@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.7
+
+- Change of license and build method
+
 ## v1.0.6
 
 - Bidirectional

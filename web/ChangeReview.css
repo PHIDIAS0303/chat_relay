@@ -1,0 +1,24 @@
+.change-review {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-block: 4px;
+}
+.change-review [role="status"] { margin-right: 8px; color: #adb2bd; font-size: 13px; }
+.change-review-list { max-height: 54vh; overflow: auto; }
+.change-review-list table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.change-review-list th, .change-review-list td {
+	padding: 10px 8px;
+	text-align: left;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	border-bottom: 1px solid #80808044;
+}
+.change-review-list thead th { position: sticky; top: 0; background: var(--ant-color-bg-elevated, #222); color: #fff; }
+.change-review-list small { display: block; font-weight: 400; opacity: 0.75; }
+.change-review-list tbody td:last-child { color: #69b1ff; }
+@media (max-width: 480px) {
+	.change-review-list th, .change-review-list td { padding: 8px 4px; font-size: 13px; }
+}

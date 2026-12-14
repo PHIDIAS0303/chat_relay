@@ -1,41 +1,36 @@
-import type * as lib from '@clusterio/lib';
-import {Type} from '@sinclair/typebox';
-import type {Static} from '@sinclair/typebox';
+import type * as lib from "@clusterio/lib";
+import {Type, type Static} from "@sinclair/typebox";
 
-/* Shared declarations for the chat relay plugin.
- * `sanitiseForFactorio` is used by both processes: the controller cleans text
- * before it leaves, and the instance cleans it again before it reaches game.print.
- */
+// Shared declarations for the chat relay plugin.
+// `sanitiseForFactorio` is run by the instance, the process that calls game.print: whatever
+// publishes a line from Discord, it is cleaned where it is printed.
+//
 
-export const chatFromDiscord = Type.Object({
-    author_name: Type.String(),
-    channel_id: Type.String(),
-    datetime: Type.String(),
-    message: Type.String(),
-});
+export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
+export const MAX_TEMPLATE_LENGTH = 200;
 
-export type ChatFromDiscord = Static<typeof chatFromDiscord>;
-
+/** A line somebody wrote in Discord, sent to each instance that prints it. */
 export class ChatFromDiscordEvent {
-    declare ['constructor']: typeof ChatFromDiscordEvent;
-    static type = 'event' as const;
-    static src = 'controller' as const;
-    static dst = 'instance' as const;
-    static plugin = 'chat_relay' as const;
-    static permission = null;
+	declare ["constructor"]: typeof ChatFromDiscordEvent;
+	static type = "event" as const;
+	static src = "controller" as const;
+	static dst = "instance" as const;
+	static plugin = "chat_relay" as const;
+	static permission = null;
 
-    constructor(
-        public author_name: string,
-        public channel_id: string,
-        public datetime: string,
-        public message: string,
-    ) {}
+	constructor(
+		public author_name: string,
+		public message: string,
+	) {}
 
-    static jsonSchema = chatFromDiscord;
+	static jsonSchema = Type.Object({
+		"author_name": Type.String(),
+		"message": Type.String(),
+	});
 
-    static fromJSON(json: Static<typeof ChatFromDiscordEvent.jsonSchema>) {
-        return new this(json.author_name, json.channel_id, json.datetime, json.message);
-    }
+	static fromJSON(json: Static<typeof ChatFromDiscordEvent.jsonSchema>) {
+		return new this(json.author_name, json.message);
+	}
 }
 
 export const MAX_INBOUND_LENGTH = 400;
@@ -44,95 +39,707 @@ export const MAX_INBOUND_LENGTH = 400;
 // or a fake speaker line. Whitelist the real tags rather than matching \[.*\],
 // which would also eat innocent text like 'array[0]' or '[lol]'.
 const RICH_TEXT_RE = new RegExp(
-    String.raw`\[/?(?:color|font|item|entity|technology|recipe|fluid|tile|virtual-signal`
-    + String.raw`|gps|img|specialisation|achievement|train|planet|space-location|quality)(?:=[^\]]*)?\]`,
-    'gi',
+	String.raw`\[/?(?:color|font|item|entity|technology|recipe|fluid|tile|virtual-signal` +
+	String.raw`|gps|img|specialisation|achievement|train|planet|space-location|quality` +
+	String.raw`|item-group|special-item|armor|train-stop|shortcut|tip|tooltip|space-platform|asteroid-chunk|space-age` +
+	String.raw`)(?:=[^\]]*)?\]`,
+	"gi",
 );
 
 /** Make arbitrary text safe to print in-game. Shared by both processes. */
 export function sanitiseForFactorio(text: string, limit = MAX_INBOUND_LENGTH): string {
-    let clean = text
-        .replace(RICH_TEXT_RE, '')
-        .replace(/[\u0000-\u001f\u007f]/g, '')   // control chars, including newlines
-        .replace(/\s+/g, ' ')
-        .trim();
+	// Line breaks and tabs become a space and the other control chars go, before the tags are
+	// looked for: taken out afterwards, one would join the two halves of a tag it was typed in.
+	let clean = text
+		.replace(/\s+/g, " ")
+		.replace(/[\u0000-\u001f\u007f]/g, "");
 
-    // Code points, not UTF-16 units: emoji paste from Discord is real here, and a
-    // lone surrogate in a Lua string sent over stdin is not something I'd trust.
-    const chars = Array.from(clean);
-    if (chars.length > limit) {
-        clean = `${chars.slice(0, limit - 3).join('').trimEnd()}...`;
-    }
+	// Again until none is left: a tag taken out of the middle of another one, as in
+	// `[col[item]or=red]`, leaves a tag behind.
+	let before: string;
+	do {
+		before = clean;
+		clean = clean.replace(RICH_TEXT_RE, "");
+	} while (clean !== before);
 
-    return clean;
+	clean = clean.replace(/ +/g, " ").trim();
+
+	// Code points, not UTF-16 units: emoji paste from Discord is real here, and a
+	// lone surrogate in a Lua string sent over stdin is not something I'd trust.
+	const chars = Array.from(clean);
+	if (chars.length > limit) {
+		clean = `${chars.slice(0, limit - 3).join("").trimEnd()}...`;
+	}
+
+	return clean;
+}
+
+const ChatKindSchema = Type.Union([
+	Type.Literal("CHAT"), Type.Literal("JOIN"), Type.Literal("LEAVE"), Type.Literal("KICK"), Type.Literal("AUTOSAVE"),
+]);
+export type ChatKind = Static<typeof ChatKindSchema>;
+
+// Older hosts send only the formatted line until they restart. Chat always has a colon
+// after the player name, so a player typing a notice cannot match these prefixes.
+function legacyChatKind(message: string): ChatKind {
+	if (/^\*\*AUTO SAVE SLOT \d+\*\*$/.test(message)) { return "AUTOSAVE"; }
+	const action = /^\*\*`[^`]*`\*\* (joined the game|left the game|was kicked)\b/.exec(message)?.[1];
+	if (action === "joined the game") { return "JOIN"; }
+	if (action === "left the game") { return "LEAVE"; }
+	if (action === "was kicked") { return "KICK"; }
+	return "CHAT";
 }
 
 export class ChatEvent {
-    declare ['constructor']: typeof ChatEvent;
-    static type = 'event' as const;
-    static src = 'instance' as const;
-    static dst = 'controller' as const;
-    static plugin = 'chat_relay' as const;
-    static permission = null;
+	declare ["constructor"]: typeof ChatEvent;
+	static type = "event" as const;
+	static src = "instance" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = null;
 
-    constructor(
-        public instance_name: string,
-        public datetime: string,
-        public message: string,
-    ) {}
+	constructor(
+		public instance_name: string,
+		public datetime: string,
+		public message: string,
+		public kind: ChatKind = legacyChatKind(message),
+	) {}
 
-    static jsonSchema = Type.Object({
-        'instance_name': Type.String(),
-        'datetime': Type.String(),
-        'message': Type.String(),
-    });
+	static jsonSchema = Type.Object({
+		"instance_name": Type.String(),
+		"datetime": Type.String(),
+		"message": Type.String(),
+		"kind": Type.Optional(ChatKindSchema),
+	});
 
-    static fromJSON(json: Static<typeof ChatEvent.jsonSchema>) {
-        return new this(json.instance_name, json.datetime, json.message);
-    }
+	static fromJSON(json: Static<typeof ChatEvent.jsonSchema>) {
+		return new this(json.instance_name, json.datetime, json.message, json.kind);
+	}
 }
 
-declare module '@clusterio/lib' {
-    interface ControllerConfigFields {
-        'chat_relay.discord_bot_token': string;
-        'chat_relay.datetime_on_message': boolean;
-        'chat_relay.discord_channel_mapping': Record<string, string>;
-    }
+const channelKind = Type.Union([
+	Type.Literal("text"), Type.Literal("voice"), Type.Literal("announcement"), Type.Literal("stage"),
+]);
+export type ChannelKind = Static<typeof channelKind>;
+
+/** Where a channel is: its name, and the Discord server it is in. */
+export interface ChannelPlace {
+	readonly channelName: string;
+	readonly kind?: ChannelKind;
+	readonly guildId: string;
+	readonly guildName: string;
+	/** The hash of the server's icon, or null for a server without one. */
+	readonly guildIcon: string | null;
 }
+
+/**
+ * How a lookup ended. `ok`: Discord knows it and it can be used. `refused`: it cannot be used,
+ * and asking again gives the same answer. `unchecked`: Discord could not be asked, because the
+ * bot is not connected or Discord did not answer, so nothing is known about the value.
+ */
+export type CheckVerdict = "ok" | "refused" | "unchecked";
+
+const checkVerdict = Type.Union([Type.Literal("ok"), Type.Literal("refused"), Type.Literal("unchecked")]);
+
+/** What Discord says about a channel: whether the bot can use it, and what it is called. */
+export class ChannelCheckResult {
+	constructor(
+		/** `ok` when the bot can read and send there. */
+		public verdict: CheckVerdict,
+		/** Why it was refused, in a word or two for beside a field. Null unless `refused`. */
+		public brief: string | null,
+		/** `#channel in Server`, or null when Discord would not say. */
+		public label: string | null,
+		/** Why the channel cannot be used, in full. Empty when `ok`. */
+		public problems: string[],
+		/** The parts of `label`, with the server's icon. Null when Discord would not say. */
+		public place: ChannelPlace | null,
+	) {}
+
+	static jsonSchema = Type.Object({
+		"verdict": checkVerdict,
+		"brief": Type.Union([Type.String(), Type.Null()]),
+		"label": Type.Union([Type.String(), Type.Null()]),
+		"problems": Type.Array(Type.String()),
+		"place": Type.Union([
+			Type.Object({
+				"channelName": Type.String(),
+				"kind": Type.Optional(channelKind),
+				"guildId": Type.String(),
+				"guildName": Type.String(),
+				"guildIcon": Type.Union([Type.String(), Type.Null()]),
+			}),
+			Type.Null(),
+		]),
+	});
+
+	static fromJSON(json: Static<typeof ChannelCheckResult.jsonSchema>) {
+		return new this(json.verdict, json.brief, json.label, json.problems, json.place);
+	}
+}
+
+/** What Discord says about an invite link: where it leads, and when it stops working. */
+export class InviteCheckResult {
+	constructor(
+		/** `ok` when the link leads to a server. */
+		public verdict: CheckVerdict,
+		/** Why it was refused, in a word or two for beside a field. Null unless `refused`. */
+		public brief: string | null,
+		/** Why the link cannot be used, in full. Empty when `ok`. */
+		public problems: string[],
+		/** The server the link leads to, and the channel a new member lands in. */
+		public place: ChannelPlace | null,
+		public members: number | null,
+		public online: number | null,
+		/** When the link stops working, as an ISO 8601 time, or null when it never does. */
+		public expiresAt: string | null,
+	) {}
+
+	static jsonSchema = Type.Object({
+		"verdict": checkVerdict,
+		"brief": Type.Union([Type.String(), Type.Null()]),
+		"problems": Type.Array(Type.String()),
+		"place": ChannelCheckResult.jsonSchema.properties.place,
+		"members": Type.Union([Type.Number(), Type.Null()]),
+		"online": Type.Union([Type.Number(), Type.Null()]),
+		"expiresAt": Type.Union([Type.String(), Type.Null()]),
+	});
+
+	static fromJSON(json: Static<typeof InviteCheckResult.jsonSchema>) {
+		return new this(
+			json.verdict, json.brief, json.problems, json.place, json.members, json.online, json.expiresAt,
+		);
+	}
+}
+
+/** Asked by the dashboard: look up the invite whose code is typed in a field, saved or not. */
+export class CheckInviteRequest {
+	declare ["constructor"]: typeof CheckInviteRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = CHECK_CHANNEL_PERMISSION;
+	static Response = InviteCheckResult;
+
+	constructor(
+		public invite: string,
+	) {}
+
+	static jsonSchema = Type.Object({
+		"invite": Type.String(),
+	});
+
+	static fromJSON(json: Static<typeof CheckInviteRequest.jsonSchema>) {
+		return new this(json.invite);
+	}
+}
+
+/** Sent to the instance a player joined: print the invite link to that player. */
+export class InviteNoticeEvent {
+	declare ["constructor"]: typeof InviteNoticeEvent;
+	static type = "event" as const;
+	static src = "controller" as const;
+	static dst = "instance" as const;
+	static plugin = "chat_relay" as const;
+	static permission = null;
+
+	constructor(
+		public player_name: string,
+		public invite: string,
+		public server_name?: string,
+	) {}
+
+	static jsonSchema = Type.Object({
+		"player_name": Type.String(),
+		"invite": Type.String(),
+		"server_name": Type.Optional(Type.String()),
+	});
+
+	static fromJSON(json: Static<typeof InviteNoticeEvent.jsonSchema>) {
+		return new this(json.player_name, json.invite, json.server_name);
+	}
+}
+
+/**
+ * Asked by the dashboard: look a channel up. The channel is whatever is typed in the field,
+ * saved or not. Nothing is posted there.
+ */
+export class CheckChannelRequest {
+	declare ["constructor"]: typeof CheckChannelRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = CHECK_CHANNEL_PERMISSION;
+	static Response = ChannelCheckResult;
+
+	constructor(
+		public channel: string,
+	) {}
+
+	static jsonSchema = Type.Object({
+		"channel": Type.String(),
+	});
+
+	static fromJSON(json: Static<typeof CheckChannelRequest.jsonSchema>) {
+		return new this(json.channel);
+	}
+}
+
+/** A Discord server the bot is in. */
+export interface ServerEntry {
+	readonly id: string;
+	readonly name: string;
+	/** The hash of the server's icon, or null for a server without one. */
+	readonly icon: string | null;
+}
+
+/** A channel the bot can read and send in. */
+export interface ChannelEntry {
+	readonly id: string;
+	readonly name: string;
+	readonly kind?: ChannelKind;
+	/** The name of the category the channel is under, or null for one that is under none. */
+	readonly category: string | null;
+}
+
+/** The servers the bot is in, by name. */
+export class ServerListResult {
+	constructor(
+		/** False when Discord could not be asked: nothing is known, and `servers` is empty. */
+		public listed: boolean,
+		public servers: ServerEntry[],
+	) {}
+
+	static jsonSchema = Type.Object({
+		"listed": Type.Boolean(),
+		"servers": Type.Array(Type.Object({
+			"id": Type.String(),
+			"name": Type.String(),
+			"icon": Type.Union([Type.String(), Type.Null()]),
+		})),
+	});
+
+	static fromJSON(json: Static<typeof ServerListResult.jsonSchema>) {
+		return new this(json.listed, json.servers);
+	}
+}
+
+/** Asked by the dashboard: the servers the bot is in, for the dropdown a server is chosen from. */
+export class ListServersRequest {
+	declare ["constructor"]: typeof ListServersRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = CHECK_CHANNEL_PERMISSION;
+	static Response = ServerListResult;
+
+	static jsonSchema = Type.Object({});
+
+	static fromJSON() {
+		return new this();
+	}
+}
+
+/** The channels of one server that the bot can read and send in, in Discord's order. */
+export class ChannelListResult {
+	constructor(
+		/** False when Discord could not be asked: nothing is known, and `channels` is empty. */
+		public listed: boolean,
+		public channels: ChannelEntry[],
+	) {}
+
+	static jsonSchema = Type.Object({
+		"listed": Type.Boolean(),
+		"channels": Type.Array(Type.Object({
+			"id": Type.String(),
+			"name": Type.String(),
+			"category": Type.Union([Type.String(), Type.Null()]),
+			"kind": Type.Optional(channelKind),
+		})),
+	});
+
+	static fromJSON(json: Static<typeof ChannelListResult.jsonSchema>) {
+		return new this(json.listed, json.channels);
+	}
+}
+
+/** Asked by the dashboard: the channels of a server, for the dropdown a channel is chosen from. */
+export class ListChannelsRequest {
+	declare ["constructor"]: typeof ListChannelsRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = CHECK_CHANNEL_PERMISSION;
+	static Response = ChannelListResult;
+
+	constructor(
+		/** The ID of the server. */
+		public server: string,
+	) {}
+
+	static jsonSchema = Type.Object({
+		"server": Type.String(),
+	});
+
+	static fromJSON(json: Static<typeof ListChannelsRequest.jsonSchema>) {
+		return new this(json.server);
+	}
+}
+
+/**
+ * Where the bot stands with Discord. `refused`: Discord does not accept the token.
+ * `unreachable`: Discord could not be asked, so the token may still be good.
+ */
+export type BotState = "no_token" | "connecting" | "connected" | "refused" | "unreachable";
+
+/**
+ * Whether what is written in Discord arrives. `off`: nothing is to arrive, because the bot is
+ * not connected or no instance has a channel. `down`: it should arrive and does not, because
+ * Discord would not open the connection it arrives over, or closed it.
+ */
+export type InboundState = "off" | "connecting" | "listening" | "down";
+
+/** The bot's connection, for the dashboard. No part of the token is in it. */
+export class BotStatus {
+	constructor(
+		public state: BotState,
+		/** The bot's name on Discord. Null unless `connected`. */
+		public name: string | null,
+		/**
+		 * Whether the bot has the Message Content intent, which Discord to game needs. Null
+		 * when it is not connected or Discord would not say.
+		 */
+		public readsMessages: boolean | null,
+		/** The bot's user ID on Discord. Null unless `connected`. */
+		public userId: string | null = null,
+		/** The hash of the bot's picture on Discord. Null unless `connected`, and for a bot without one. */
+		public avatar: string | null = null,
+		public inbound: InboundState = "off",
+	) {}
+
+	static jsonSchema = Type.Object({
+		"state": Type.Union([
+			Type.Literal("no_token"), Type.Literal("connecting"), Type.Literal("connected"),
+			Type.Literal("refused"), Type.Literal("unreachable"),
+		]),
+		"name": Type.Union([Type.String(), Type.Null()]),
+		"readsMessages": Type.Union([Type.Boolean(), Type.Null()]),
+		"userId": Type.Union([Type.String(), Type.Null()]),
+		"avatar": Type.Union([Type.String(), Type.Null()]),
+		"inbound": Type.Union([
+			Type.Literal("off"), Type.Literal("connecting"), Type.Literal("listening"), Type.Literal("down"),
+		]),
+	});
+
+	static fromJSON(json: Static<typeof BotStatus.jsonSchema>) {
+		return new this(json.state, json.name, json.readsMessages, json.userId, json.avatar, json.inbound);
+	}
+}
+
+/**
+ * What the bot's row on the dashboard shows. `bot`: its picture and name. `field`: the field a
+ * token is pasted into. `nothing`: the controller has not said yet how the bot stands.
+ * `unknown`: it was asked and did not answer.
+ */
+export type BotView = "nothing" | "connecting" | "bot" | "field" | "unknown";
+
+export interface BotViewInput {
+	/** Whether the controller has answered the question, or refused to. */
+	answered: boolean;
+	/** Null before the answer, for an account that may not ask, and when no answer came. */
+	bot: BotStatus | null;
+	/** A new token is being entered: it was asked for, or one is typed. */
+	replacing: boolean;
+	/** The controller was asked how the bot stands, and the question failed. */
+	failed?: boolean;
+}
+
+/**
+ * The token field is shown only while there is a reason to paste a token: no bot is connected,
+ * or the stored token is being replaced. An account that may not ask how the bot stands sees
+ * the field alone. A question that failed says nothing about the bot, so the field is not
+ * shown for it: a bot that works would look as if it had no token.
+ */
+export function botView({answered, bot, replacing, failed = false}: BotViewInput): BotView {
+	if (replacing) { return "field"; }
+	if (!answered) { return "nothing"; }
+	if (failed) { return "unknown"; }
+	if (bot === null) { return "field"; }
+	if (bot.state === "connecting") { return "connecting"; }
+	return bot.state === "connected" ? "bot" : "field";
+}
+
+/**
+ * The address of a picture on Discord's CDN: the `avatars` of a user or the `icons` of a server,
+ * by the ID of the one and the hash of the other. Built here from the two values, and only when
+ * they look like what Discord issues, so no other address can be loaded.
+ */
+export function discordImageUrl(
+	kind: "avatars" | "icons",
+	id: string | null | undefined,
+	hash: string | null | undefined,
+): string | undefined {
+	if (!id || !hash || !/^\d+$/.test(id) || !/^\w+$/.test(hash)) { return undefined; }
+	return `https://cdn.discordapp.com/${kind}/${id}/${hash}.png?size=64`;
+}
+
+/** The address of the bot's picture. */
+export function botAvatarUrl(bot: BotStatus | null): string | undefined {
+	return discordImageUrl("avatars", bot?.userId, bot?.avatar);
+}
+
+/** Asked by the dashboard: whether the bot is connected to Discord, and as whom. */
+export class BotStatusRequest {
+	declare ["constructor"]: typeof BotStatusRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = CHECK_CHANNEL_PERMISSION;
+	static Response = BotStatus;
+
+	static jsonSchema = Type.Object({});
+
+	static fromJSON() {
+		return new this();
+	}
+}
+
+// A Discord bot token is three runs of letters, digits, dashes and underscores with a dot
+// between them, about 70 characters in all.
+export const MAX_TOKEN_LENGTH = 128;
+
+/** A token as it is typed or pasted, without what cannot be part of one. */
+export function cleanTokenInput(typed: string): string {
+	return typed.replace(/[^A-Za-z0-9._-]/g, "").slice(0, MAX_TOKEN_LENGTH);
+}
+
+export type NoticeKind = Exclude<ChatKind, "CHAT"> | "INSTANCE" | "HOST";
+export type TestKind = NoticeKind;
+
+function notice<S extends string>(
+	suffix: S, label: string, description: string, {enabled = true, maintenance = false} = {},
+) {
+	return {
+		label, description, enabled, maintenance,
+		field: `chat_relay.notify_${suffix}` as const,
+		maintenanceField: `chat_relay.maintenance_${suffix}` as const,
+	};
+}
+
+/** The same events, in dashboard order, drive registration, settings, routing and tests. */
+export const NOTICES = {
+	INSTANCE: notice("instance_status", "Instance status", "Post starts, stops and failed starts.",
+		{maintenance: true}),
+	JOIN: notice("player_joins", "Player joins", "Post who joined and the online count."),
+	HOST: notice("host_connections", "Host connections",
+		"Post connections and disconnections using the Default row.", {maintenance: true}),
+	LEAVE: notice("player_leaves", "Player leaves", "Post who left and the online count."),
+	AUTOSAVE: notice("autosaves", "Autosaves", "Post the filename when an autosave finishes.",
+		{enabled: false, maintenance: true}),
+	KICK: notice("player_kicks", "Player kicks", "Post who was kicked and the reason given."),
+} as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;
+
+type Notice = typeof NOTICES[NoticeKind];
+export const NOTICE_KINDS = Object.keys(NOTICES) as readonly NoticeKind[];
+
+export function mapNotices<T>(select: (notice: Notice) => T): Record<NoticeKind, T> {
+	return Object.fromEntries(NOTICE_KINDS.map(kind => [kind, select(NOTICES[kind])])) as Record<NoticeKind, T>;
+}
+
+export const MAINTENANCE_FIELDS = mapNotices(item => item.maintenanceField);
+
+type NoticeFields = Record<Notice["field" | "maintenanceField"], boolean>;
+
+function noticeFields() {
+	const flag = (title: string, description: string, initialValue: boolean) => ({
+		title, description, type: "boolean" as const, initialValue, hidden: true,
+	});
+	return Object.fromEntries(Object.values(NOTICES).flatMap(item => {
+		const name = item.label.toLowerCase();
+		return [
+			[item.field, flag(`Notify ${item.label}`, item.description, item.enabled)],
+			[item.maintenanceField, flag(`Maintenance channel for ${name}`,
+				`Route ${name} to the maintenance channel when separate routing is enabled.`, item.maintenance)],
+		] as const;
+	}));
+}
+
+/** Only controller editors with channel access can send a sample to the saved route. */
+export class TestNotificationRequest {
+	declare ["constructor"]: typeof TestNotificationRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser) {
+		user.checkPermission("core.controller.update_config");
+		user.checkPermission(CHECK_CHANNEL_PERMISSION);
+	}
+
+	constructor(
+		public kind: TestKind,
+		public instanceId: number | null,
+		public chat: string,
+		public maintenance: string | null,
+		public server: string,
+		public template: string,
+	) {}
+
+	static jsonSchema = Type.Object({
+		kind: Type.Union(NOTICE_KINDS.map(kind => Type.Literal(kind))),
+		instanceId: Type.Union([Type.Integer(), Type.Null()]),
+		chat: Type.String({maxLength: 19}),
+		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
+		server: Type.String({maxLength: 19}),
+		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
+	});
+
+	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {
+		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template);
+	}
+}
+
+declare module "@clusterio/lib" {
+	interface ControllerConfigFields extends NoticeFields {
+		"chat_relay.discord_bot_token": string | null;
+		"chat_relay.default_channel_id": string | null;
+		"chat_relay.separate_maintenance_channel": boolean;
+		"chat_relay.default_maintenance_channel_id": string | null;
+		"chat_relay.discord_invite": string | null;
+		"chat_relay.message_template": string;
+	}
+
+	interface InstanceConfigFields {
+		"chat_relay.channel_id": string | null;
+		"chat_relay.maintenance_channel_id": string | null;
+	}
+
+	interface Permissions {
+		"chat_relay.channel.check": never;
+	}
+}
+
+/** Template for chat lines sent to Discord, and what stands in for one without `{content}`. */
+export const DEFAULT_TEMPLATE = "[{instance_name}] {content}";
 
 export const plugin: lib.PluginDeclaration = {
-    name: 'chat_relay',
-    title: 'Chat Relay',
-    description: 'Bidirectional chat relay between Factorio and Discord.',
-    instanceEntrypoint: 'dist/node/instance.js',
-    controllerEntrypoint: 'dist/node/controller.js',
-    controllerConfigFields: {
-        'chat_relay.discord_bot_token': {
-            title: 'Discord Bot Token',
-            description: 'API Token',
-            type: 'string',
-            credential: ['controller'],
-        },
-        'chat_relay.datetime_on_message': {
-            title: 'Message Datetime',
-            description: 'Append datetime in front',
-            type: 'boolean',
-            initialValue: true,
-        },
-        'chat_relay.discord_channel_mapping': {
-            title: 'Discord Channels',
-            description: 'Instance and Discord channel ID relations, used in both directions',
-            type: 'object',
-            initialValue: {
-                'S1': '123',
-            },
-        },
-    },
-    messages: [
-        ChatEvent,
-        ChatFromDiscordEvent,
-    ],
-    features: [
-		'ScriptCommands',
+	name: "chat_relay",
+	title: "Chat Relay",
+	description: "Bidirectional chat relay between Factorio and Discord.",
+	instanceEntrypoint: "dist/node/instance.js",
+	controllerEntrypoint: "dist/node/controller.js",
+	ctlEntrypoint: "dist/node/ctl.js",
+	webEntrypoint: "./web",
+	// The plugin's own page. Listed here so the controller serves the dashboard at this address.
+	routes: ["/chat_relay"],
+	// Every setting is entered on the plugin's own page, which looks each value up before it is
+	// saved. So the fields are hidden from the config pages, where only Load Plugin is left.
+	// `clusterioctl` sets them as before.
+	controllerConfigFields: {
+		"chat_relay.discord_bot_token": {
+			title: "Discord Bot Token",
+			description: "API Token",
+			type: "string",
+			// Empty until a token is stored. Clusterio refuses a field that is neither optional
+			// nor has an initial value.
+			optional: true,
+			credential: ["controller"],
+			hidden: true,
+		},
+		"chat_relay.default_channel_id": {
+			title: "Default Discord Channel",
+			description:
+				"Channel ID used by every instance that does not set chat_relay.channel_id in its own" +
+				' config. Empty or "off" for none.',
+			type: "string",
+			optional: true,
+			hidden: true,
+		},
+		"chat_relay.separate_maintenance_channel": {
+			title: "Separate maintenance channel",
+			description: "Allow selected notifications to go to a second channel on the same Discord server.",
+			type: "boolean",
+			initialValue: false,
+			hidden: true,
+		},
+		"chat_relay.default_maintenance_channel_id": {
+			title: "Default maintenance channel",
+			description: "Discord channel for selected notifications, including host notices when selected.",
+			type: "string",
+			optional: true,
+			hidden: true,
+		},
+		"chat_relay.discord_invite": {
+			title: "Discord Invite",
+			description:
+				"Code of the Discord invite, the part after https://discord.gg/. The link is shown to each" +
+				" player who joins, on every instance. Empty for none.",
+			type: "string",
+			optional: true,
+			hidden: true,
+		},
+		"chat_relay.message_template": {
+			title: "Message Template",
+			description:
+				"Template for Discord chat and notifications. {content} is the message and {instance_name}" +
+				" is the instance or host name. Add {datetime} for the event time, which every reader sees in" +
+				" their own time zone, or pick one of Discord's styles: {datetime:t} {datetime:T}" +
+				" {datetime:d} {datetime:D} {datetime:f} {datetime:F} {datetime:s} {datetime:S}" +
+				" {datetime:R}. Use {utctime:T} for UTC." +
+				" A template without {content} is ignored.",
+			type: "string",
+			initialValue: DEFAULT_TEMPLATE,
+			hidden: true,
+		},
+		...noticeFields(),
+	},
+	instanceConfigFields: {
+		"chat_relay.maintenance_channel_id": {
+			title: "Maintenance channel",
+			description: "Channel for selected notifications. Empty inherits the default on the same server.",
+			type: "string",
+			optional: true,
+			hidden: true,
+		},
+		"chat_relay.channel_id": {
+			title: "Discord Channel",
+			description:
+				"Channel ID this instance relays chat to and from. Empty uses the controller's" +
+				' chat_relay.default_channel_id; "off" relays nothing for this instance. Anyone who may' +
+				" edit this instance's config can connect it to any channel the bot is in.",
+			type: "string",
+			optional: true,
+			hidden: true,
+		},
+	},
+	messages: [
+		BotStatusRequest,
+		ChatEvent,
+		ChatFromDiscordEvent,
+		CheckChannelRequest,
+		CheckInviteRequest,
+		InviteNoticeEvent,
+		ListChannelsRequest,
+		ListServersRequest,
+		TestNotificationRequest,
+	],
+	permissions: [
+		{
+			name: CHECK_CHANNEL_PERMISSION,
+			title: "Check Discord channels and invites",
+			description:
+				"See on the Chat Relay page whether the bot is connected and as whom, the Discord servers the" +
+				" bot is in with the channels it can read and send in, the name of any channel the bot can be" +
+				" asked about, and where an invite link leads.",
+			grantByDefault: false,
+		},
+	],
+	features: [
+		"ScriptCommands",
 	],
 };

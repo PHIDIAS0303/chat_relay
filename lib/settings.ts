@@ -1,0 +1,143 @@
+import {validateTemplate} from "./messages.js";
+import {NOTICES} from "../index.js";
+import {parseChannelSetting} from "./channels.js";
+
+/* The settings the Chat Relay page edits, as it holds them between reading and storing them. */
+
+// The config fields the page edits. The ones of the controller are the token, the defaults
+// and how lines are written; an instance has a channel of its own.
+export const TOKEN = "chat_relay.discord_bot_token";
+export const DEFAULT_CHANNEL = "chat_relay.default_channel_id";
+export const INSTANCE_CHANNEL = "chat_relay.channel_id";
+export const SEPARATE_MAINTENANCE = "chat_relay.separate_maintenance_channel";
+export const DEFAULT_MAINTENANCE = "chat_relay.default_maintenance_channel_id";
+export const INSTANCE_MAINTENANCE = "chat_relay.maintenance_channel_id";
+// One invite for the cluster: an instance has none of its own.
+export const INVITE = "chat_relay.discord_invite";
+export const TEMPLATE = "chat_relay.message_template";
+export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;
+export const HOST_NOTICES = NOTICES.HOST.field;
+export const AUTOSAVE_NOTICES = NOTICES.AUTOSAVE.field;
+export const JOIN_NOTICES = NOTICES.JOIN.field;
+export const LEAVE_NOTICES = NOTICES.LEAVE.field;
+export const KICK_NOTICES = NOTICES.KICK.field;
+
+export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(item => [
+	item.field, item.maintenanceField,
+]);
+
+// The token is not among them: the controller never sends it out.
+export const CONTROLLER_FIELDS: readonly string[] = [
+	DEFAULT_CHANNEL, INVITE, TEMPLATE, SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
+	...NOTICE_FIELDS,
+];
+export const INSTANCE_FIELDS: readonly string[] = [INSTANCE_CHANNEL, INSTANCE_MAINTENANCE];
+
+const channelFields = new Set([DEFAULT_CHANNEL, INSTANCE_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_MAINTENANCE]);
+export const isChannelField = (field: string) => channelFields.has(field);
+
+/** Whose config a field is in: an instance, or null for the controller. */
+export type Owner = number | null;
+/** Null is a setting that is not set. */
+export type Value = string | boolean | null;
+
+/** A value that was changed on the page and is not stored yet. */
+export interface Edit {
+	readonly owner: Owner;
+	readonly field: string;
+	readonly value: Value;
+}
+
+export const keyOf = (owner: Owner, field: string) => `${owner ?? "controller"}/${field}`;
+export const fieldsOf = (owner: Owner) => (owner === null ? CONTROLLER_FIELDS : INSTANCE_FIELDS);
+
+/** One Clusterio staged write per configuration, for the dashboard and ctl. */
+export function batches(edits: Iterable<Edit>) {
+	const groups = new Map<Owner, Record<string, string>>();
+	for (const edit of edits) {
+		const fields = groups.get(edit.owner) ?? {};
+		fields[edit.field] = wireOf(edit);
+		groups.set(edit.owner, fields);
+	}
+	return groups;
+}
+
+/** Values for the review and controller log. Never include a credential or an invite. */
+export function describeValue(field: string, value: unknown): string {
+	if (field === TOKEN || field === INVITE) { return value ? "Configured" : "Empty"; }
+	if (value === true) { return "On"; }
+	if (value === false) { return "Off"; }
+	if (value === null || value === undefined || value === "") {
+		return INSTANCE_FIELDS.includes(field) ? "Inherit" : "Empty";
+	}
+	return String(value);
+}
+
+export function auditChange(owner: string, field: string, curr: unknown, prev: unknown): string | null {
+	if (curr === prev || !(field === TOKEN || CONTROLLER_FIELDS.includes(field) || INSTANCE_FIELDS.includes(field))) {
+		return null;
+	}
+	const before = describeValue(field, prev);
+	const after = describeValue(field, curr);
+	return JSON.stringify({owner, field, before, after: before === after ? "Replaced" : after});
+}
+
+/** A config value as the page holds it. An empty text is a setting that is not set. */
+export function valueOf(raw: unknown): Value {
+	if (typeof raw === "boolean") { return raw; }
+	return typeof raw === "string" && raw !== "" ? raw : null;
+}
+
+/** The values of one config that the page shows, each under its key. */
+export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
+	const fields = typeof config === "object" && config !== null ? config as Record<string, unknown> : {};
+	return fieldsOf(owner).map(field => {
+		const value = valueOf(fields[field]);
+		// Legacy defaults of "off" and a cleared default have the same effect.
+		const clear = field === DEFAULT_CHANNEL && parseChannelSetting(value).kind === "off";
+		return [keyOf(owner, field), clear ? null : value];
+	});
+}
+
+/** What is sent to store a value: the config requests take text. */
+export function wireOf({field, value}: Edit): string {
+	if (field === TEMPLATE) {
+		const {effective, problem} = validateTemplate(value);
+		if (problem) { throw new Error(problem); }
+		return effective;
+	}
+	if (typeof value === "boolean") { return String(value); }
+	return value ?? "";
+}
+
+/** The edits with one more value entered. A value that is the stored one again is no edit. */
+export function withEdit(
+	edits: ReadonlyMap<string, Edit>,
+	stored: Value,
+	edit: Edit,
+): ReadonlyMap<string, Edit> {
+	const next = new Map(edits);
+	const key = keyOf(edit.owner, edit.field);
+
+	if (edit.value === stored) {
+		next.delete(key);
+	} else {
+		next.set(key, edit);
+	}
+	return next;
+}
+
+/**
+ * The edits that are left after some were stored. An edit that was changed again while it was
+ * being stored is still an edit.
+ */
+export function withoutStored(
+	edits: ReadonlyMap<string, Edit>,
+	stored: ReadonlyMap<string, Edit>,
+): ReadonlyMap<string, Edit> {
+	const next = new Map(edits);
+	for (const [key, edit] of stored) {
+		if (next.get(key)?.value === edit.value) { next.delete(key); }
+	}
+	return next;
+}

@@ -1,0 +1,112 @@
+import {CommandError} from "@clusterio/lib";
+import {parseChannelSetting} from "./channels.js";
+import {parseInviteSetting} from "./invites.js";
+import {validateTemplate} from "./messages.js";
+import {
+	INSTANCE_CHANNEL, INVITE, TEMPLATE, isChannelField,
+	fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
+} from "./settings.js";
+
+type Settings = Record<string, Value>;
+export interface InstanceRef { id: number; name: string }
+export interface Seed {
+	version: 1;
+	controller: Settings;
+	instances: {id: number; name: string; settings: Settings}[];
+}
+
+const short = (field: string) => field.replace(/^chat_relay\./, "");
+
+/** Only plugin settings that are safe to read. The token is write-only. */
+export function exportSettings(owner: Owner, config: unknown): Settings {
+	const values = new Map(valuesOf(owner, config));
+	const settings: Settings = {};
+	for (const field of fieldsOf(owner)) {
+		const value = values.get(keyOf(owner, field));
+		if (value === undefined) { throw new CommandError(`Cannot read ${field}`); }
+		// Older controllers can hold invalid drafts. Export the template that actually runs.
+		settings[short(field)] = field === TEMPLATE ? validateTemplate(value).effective : value;
+	}
+	return settings;
+}
+
+function record(value: unknown, label: string, allowed?: string[]): Record<string, unknown> {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		throw new CommandError(`Expected object for ${label}`);
+	}
+	if (allowed && Object.keys(value).some(k => !allowed.includes(k))) {
+		throw new CommandError(`Unexpected key in ${label}`);
+	}
+	return value as Record<string, unknown>;
+}
+
+function settingValue(field: string, raw: unknown, cli: boolean): Value {
+	if (isChannelField(field)) {
+		const channel = parseChannelSetting(raw);
+		if (channel.kind === "unset") { return null; }
+		if (channel.kind === "channel") { return channel.id; }
+		if (channel.kind === "off" && field === INSTANCE_CHANNEL) { return "off"; }
+		throw new CommandError(`${field} needs a quoted Discord channel ID or null`);
+	}
+	if (field === INVITE) {
+		const invite = parseInviteSetting(raw);
+		if (invite.kind === "invalid") { throw new CommandError("Invalid Discord invite"); }
+		return invite.kind === "invite" ? invite.code : null;
+	}
+	if (field === TEMPLATE) {
+		const {effective, problem} = validateTemplate(raw);
+		if (problem) { throw new CommandError(problem); }
+		return effective;
+	}
+	if (typeof raw === "boolean") { return raw; }
+	if (cli && (raw === "on" || raw === "true")) { return true; }
+	if (cli && (raw === "off" || raw === "false")) { return false; }
+	throw new CommandError(`${field} needs true or false`);
+}
+
+export function parseSettings(owner: Owner, settings: unknown, cli = false): Edit[] {
+	const edits = new Map<string, Edit>();
+	for (const [key, raw] of Object.entries(record(settings, "settings"))) {
+		const field = `chat_relay.${short(key).replaceAll("-", "_")}`;
+		// Version 1 exports used to include separate switches for dashboard tests.
+		if (!cli && owner === null && ["chat_relay.notify_debug", "chat_relay.maintenance_debug"].includes(field)) {
+			continue;
+		}
+		if (!fieldsOf(owner).includes(field) || edits.has(field)) {
+			throw new CommandError(`Unknown or repeated Chat Relay setting: ${key}`);
+		}
+		const value = settingValue(field, cli && raw === "clear" ? null : raw, cli);
+		edits.set(field, {owner, field, value});
+	}
+	return [...edits.values()];
+}
+
+/** IDs can change when a Docker cluster is recreated. Never guess between duplicate names. */
+export function resolveOwner(instances: InstanceRef[], name: unknown, id?: unknown): number {
+	if (name !== undefined && typeof name !== "string") { throw new CommandError("Invalid instance name"); }
+	if (id !== undefined && !Number.isSafeInteger(id)) { throw new CommandError("Invalid instance ID"); }
+	if (!name && id === undefined) { throw new CommandError("Instance name or ID required"); }
+	const matches = instances.filter(i => (name === undefined ? i.id === id : i.name === name));
+	const exact = matches.find(i => i.id === id);
+	if (exact) { return exact.id; }
+	if (matches.length === 1) { return matches[0].id; }
+	throw new CommandError(`Missing or ambiguous instance: ${name ?? id}`);
+}
+
+/** Validate the complete document and resolve every owner before issuing a write. */
+export function parseSeed(input: unknown, instances: InstanceRef[]): Edit[] {
+	const data = record(input, "seed", ["version", "controller", "instances"]);
+	if (data.version !== 1) { throw new CommandError("Expected Chat Relay seed version 1"); }
+	const edits = data.controller === undefined ? [] : parseSettings(null, data.controller);
+	const rows = data.instances === undefined ? [] : data.instances;
+	if (!Array.isArray(rows)) { throw new CommandError("Expected an instances array"); }
+	const seen = new Set<number>();
+	for (const item of rows) {
+		const row = record(item, "instance", ["id", "name", "settings"]);
+		const owner = resolveOwner(instances, row.name, row.id);
+		if (seen.has(owner)) { throw new CommandError(`Duplicate instance ${owner}`); }
+		seen.add(owner);
+		edits.push(...parseSettings(owner, row.settings));
+	}
+	return edits;
+}

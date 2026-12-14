@@ -1,0 +1,110 @@
+import {useContext, useState} from "react";
+import {ControlContext} from "@clusterio/web_ui";
+import {Button, Modal, Select, Typography, message} from "antd";
+import {SendOutlined} from "@ant-design/icons";
+import {TestNotificationRequest, type TestKind, type ChannelPlace} from "../index.js";
+import {sameServer} from "../lib/channels.js";
+import {sampleRoute, testEvents, usesMaintenance} from "../lib/samples.js";
+import {INSTANCE_CHANNEL, INSTANCE_MAINTENANCE} from "../lib/settings.js";
+import {useLookups} from "./DiscordLookupContext.js";
+import {useLookup} from "./SelectById.js";
+import type {RelaySettings} from "./useRelaySettings.js";
+import type {Row} from "./useChannelRouting.js";
+
+export interface PreviewProps {
+	rows: Row[];
+	savedOf: RelaySettings["savedOf"];
+	connected: boolean;
+	tokenChanged: boolean;
+	allowed: boolean;
+}
+
+export interface TestProps extends PreviewProps {
+	template: string;
+	invalid: boolean;
+}
+
+/** Only a deliberate test needs a real route. Opening the dialog never posts to Discord. */
+export function TestDialog(props: TestProps) {
+	const [open, setOpen] = useState(false);
+	if (!props.allowed) { return null; }
+	return <>
+		<Button icon={<SendOutlined />} disabled={props.invalid || !props.connected || props.tokenChanged}
+			onClick={() => setOpen(true)}>Send test…</Button>
+		{open && <TestForm {...props} close={() => setOpen(false)} />}
+	</>;
+}
+
+function usePlace(channel: string | null): ChannelPlace | null {
+	const {channels} = useLookups();
+	const check = useLookup(channels, channel);
+	return check?.state === "answered" && check.result.verdict === "ok" ? check.result.place : null;
+}
+
+function TestForm(props: TestProps & {close: () => void}) {
+	const {rows, savedOf, template, connected, tokenChanged, close} = props;
+	const control = useContext(ControlContext);
+	const {channels} = useLookups();
+	const [sending, setSending] = useState(false);
+	const [kind, setKind] = useState<TestKind>("INSTANCE");
+	const [key, setKey] = useState(() => rows.find(row => row.owner !== null)?.key ?? rows[0]?.key);
+	const selected = rows.find(row => (kind === "HOST" ? row.owner === null : row.key === key));
+	const owner = selected?.owner ?? null;
+	const route = selected && sampleRoute(kind, field => savedOf(null, field), owner === null ? undefined : {
+		id: owner, name: selected.name, running: false,
+		channel: savedOf(owner, INSTANCE_CHANNEL),
+		maintenance: savedOf(owner, INSTANCE_MAINTENANCE),
+	});
+	const chat = usePlace(route?.chat ?? null);
+	const second = usePlace(route?.maintenance ?? null);
+	const place = route?.maintenance ? second : chat;
+	const reason = () => {
+		if (props.invalid) { return "Correct the message template before testing."; }
+		if (!selected) { return "Choose an available route."; }
+		if (!connected || tokenChanged) { return "Wait for the saved bot connection before testing."; }
+		if (!route) {
+			return usesMaintenance(kind, field => savedOf(null, field))
+				? "No saved maintenance route for this event." : "No saved chat channel for this event.";
+		}
+		if (!sameServer(chat?.guildId, place?.guildId)) { return "Couldn’t verify the saved channel."; }
+		return null;
+	};
+	const blocked = reason();
+	const send = async () => {
+		if (blocked || !route || !place || sending) { return; }
+		setSending(true);
+		try {
+			await control.send(new TestNotificationRequest(
+				kind, owner, route.chat, route.maintenance, place.guildId, template,
+			));
+			close();
+			message.success(`Test sent to ${place.guildName} / #${place.channelName}`);
+		} catch (err) {
+			void channels.refresh(route.chat);
+			if (route.maintenance) { void channels.refresh(route.maintenance); }
+			message.error(err instanceof Error ? err.message : "Check Discord before retrying.");
+		} finally {
+			setSending(false);
+		}
+	};
+	return <Modal open title="Send test" width={440}
+		onCancel={() => { if (!sending) { close(); } }} onOk={send}
+		okText={place && !blocked ? `Send to #${place.channelName}` : "Send"}
+		okButtonProps={{disabled: Boolean(blocked), className: "cr-send-test", title: place?.guildName}}
+		cancelButtonProps={{disabled: sending}}
+		confirmLoading={sending}>
+		<div className="cr-dialog">
+			<div className="cr-field">
+				<label htmlFor="cr-test-event">Event</label>
+				<Select id="cr-test-event" value={kind} disabled={sending} onChange={setKind}
+					options={testEvents} />
+			</div>
+			{kind !== "HOST" && <div className="cr-field">
+				<label htmlFor="cr-test-route">Use saved routing for</label>
+				<Select id="cr-test-route" value={selected?.key} disabled={sending} onChange={setKey}
+					options={rows.map(row => ({value: row.key, label: row.name}))} />
+			</div>}
+			{blocked && <Typography.Text type="warning">{blocked}</Typography.Text>}
+		</div>
+	</Modal>;
+}

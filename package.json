@@ -1,6 +1,7 @@
 {
 	"name": "@phidias0303/chat_relay",
 	"version": "2.0.0",
+	"packageManager": "pnpm@12.4.1+sha512.2e81e399d73fe8390dab25e06aa788ab7a5908248d2f5a370f82b481147a6a7a367bf8048f9a6fdb6460f21a66f0542dedb8b94ca2c8723596741920b1656d4c",
 	"description": "Chat relay of Discord and Factorio, one channel for the cluster or a separate channel per instance",
 	"author": "PHIDIAS <phidias@aperx.org>",
 	"contributors": ["solarcloud7"],
@@ -29,7 +30,7 @@
 	],
 	"scripts": {
 		"build": "tsc --build && vite build",
-		"prepublishOnly": "npm run build",
+		"prepack": "pnpm run build",
 		"test": "tsc -p tsconfig.test.json && vitest run",
 		"test:visual": "vite build --config visual/vite.config.js && playwright test --config visual/playwright.config.js",
 		"test:watch": "vitest",

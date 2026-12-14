@@ -21,24 +21,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.x
-          cache: npm
+          cache: pnpm
 
       - name: Install
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       # Type-checks the plugin and its page, then bundles the page.
       - name: Build
-        run: npm run build
+        run: pnpm run build
 
       - name: Lint
-        run: npm run lint
+        run: pnpm run lint
 
       # Type-checks the tests, then runs them.
       - name: Test
-        run: npm test
+        run: pnpm test
 
   # Match the OS used for the checked-in Chromium screenshots and system fonts.
   visual:
@@ -46,13 +47,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.x
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install chromium --only-shell
-      - run: npm run test:visual
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium --only-shell
+      - run: pnpm run test:visual
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

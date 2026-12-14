@@ -137,18 +137,18 @@ Development
 | `test/` | Tests. `test/lib/` and `test/discord/` follow the source folders; the files in `test/` itself test `index.ts`, `instance.ts` and `relay.ts`. |
 | `docs/` | Longer reference pages. |
 
-The plugin installs and builds by itself, with npm and Node 24:
+The plugin builds independently with Node 24 and pnpm 12.4.1, matching Clusterio. Use the version pinned in `package.json`. With Corepack you can run `corepack pnpm` in place of `pnpm`.
 
 ```
-npm install
-npm run build
-npm test
-npm run lint
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm test
+pnpm run lint
 ```
 
 ### Dashboard regression tests
 
-On Windows with Node 24, run `npx playwright install chromium --only-shell` and `npm run test:visual`.
+On Windows with Node 24, run `pnpm exec playwright install chromium --only-shell` and `pnpm run test:visual`.
 These tests mount the dashboard with an isolated controller fixture. They simulate token rotation, cross-server changes and recovery from failed Discord lookups and compare desktop and mobile screenshots. No token or running cluster is needed.
 
-CI uses Windows to match the baseline fonts. Review differences in `dist/visual-results` before accepting intentional changes with `npm run test:visual -- --update-snapshots`.
+CI uses Windows to match the baseline fonts. Review differences in `dist/visual-results` before accepting intentional changes with `pnpm run test:visual --update-snapshots`.

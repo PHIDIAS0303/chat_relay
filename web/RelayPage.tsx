@@ -166,7 +166,7 @@ function Notifications({settings, separate, canWriteController}: {
 				checked={get(null, maintenanceField) === true}
 				disabled={!canWriteController}
 				onChange={event => set(null, maintenanceField, event.target.checked)}
-			>Maintenance</Checkbox>}
+			>Maintenance Only</Checkbox>}
 			<Switch
 				id={field}
 				aria-label={label}

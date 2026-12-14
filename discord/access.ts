@@ -4,7 +4,7 @@ import {
 } from "discord.js";
 import {parseChannelSetting, type ChannelId} from "../lib/channels.js";
 import type {Diagnostic} from "../lib/diagnostics.js";
-import type {ChannelEntry, ChannelPlace, CheckVerdict, ServerEntry} from "../index.js";
+import type {ChannelEntry, ChannelKind, ChannelPlace, CheckVerdict, ServerEntry} from "../index.js";
 
 // What the bot may do in a channel, asked of Discord before anything is sent there.
 //
@@ -77,11 +77,11 @@ interface GuildContext {
 
 const EVERY_PERMISSION = ~0n;
 
-const MESSAGE_CHANNELS: ReadonlySet<ChannelType> = new Set([
-	ChannelType.GuildText,
-	ChannelType.GuildAnnouncement,
-	ChannelType.GuildVoice,
-	ChannelType.GuildStageVoice,
+const MESSAGE_CHANNELS: ReadonlyMap<ChannelType, ChannelKind> = new Map([
+	[ChannelType.GuildText, "text"],
+	[ChannelType.GuildAnnouncement, "announcement"],
+	[ChannelType.GuildVoice, "voice"],
+	[ChannelType.GuildStageVoice, "stage"],
 ]);
 
 const THREADS: ReadonlySet<ChannelType> = new Set([
@@ -212,6 +212,7 @@ export class ChannelInspector {
 		const {guild, member} = await this.guildContext(channel.guild_id);
 		const place: ChannelPlace = {
 			channelName: channel.name ?? channelId,
+			kind: MESSAGE_CHANNELS.get(channel.type),
 			guildId: guild.id,
 			guildName: guild.name,
 			guildIcon: guild.icon ?? null,
@@ -330,6 +331,7 @@ export function usableChannels(
 		.map(channel => ({
 			id: channel.id,
 			name: channel.name ?? channel.id,
+			kind: MESSAGE_CHANNELS.get(channel.type),
 			category: (channel.parent_id ? categories.get(channel.parent_id)?.name : null) ?? null,
 		}));
 }

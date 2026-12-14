@@ -150,6 +150,21 @@ test("rotation redacts the token and ignores a late health check from the old bo
 	await expect(page.getByText("ReplacementBot", {exact: true})).toBeVisible();
 });
 
+test("channel icons distinguish voice, announcements and stages and survive inheritance", async ({page}) => {
+	await openDashboard(page);
+	const chat = page.getByRole("combobox", {name: "Discord channel for Default"});
+	await chat.press("ArrowDown");
+	const menu = page.locator(".ant-select-dropdown");
+	await expect(menu.getByText("#chat", {exact: true})).toBeVisible();
+	for (const [name, type] of [["lounge", "Voice"], ["news", "Announcement"], ["events", "Stage"]]) {
+		await expect(menu.getByText(name, {exact: true}).getByRole("img", {name: `${type} channel`})).toBeVisible();
+	}
+	await chat.fill("lou");
+	await menu.getByText("lounge", {exact: true}).click();
+	const routing = page.getByRole("table", {name: "Channel routing"});
+	await expect(routing.getByRole("img", {name: "Voice channel"})).toHaveCount(2);
+});
+
 test("failed server and channel lists recover without a reload", async ({page}) => {
 	await openDashboard(page, "lists");
 	const server = page.getByRole("combobox", {name: "Discord server for Default"});

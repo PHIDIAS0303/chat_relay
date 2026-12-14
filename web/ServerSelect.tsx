@@ -3,6 +3,7 @@ import {discordImageUrl, type ChannelPlace, type ServerEntry} from "../index.js"
 import {OFF_CHOICE, type RowChannel} from "../lib/places.js";
 import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
 import {useDiscordSearch, useLookup} from "./SelectById.js";
+import {channelLabel} from "./ChannelLabel.js";
 import type {ChannelCellProps} from "./useChannelRouting.js";
 
 const {Text} = Typography;
@@ -24,7 +25,7 @@ export function ServerBadge({place}: {place: ChannelPlace}) {
 			{initials(place.guildName)}
 		</Avatar>
 		<Text>{place.guildName}</Text>
-		{place.channelName !== "" && <Text code>#{place.channelName}</Text>}
+		{place.channelName !== "" && <Text code>{channelLabel(place.channelName, place.kind)}</Text>}
 	</Space>;
 }
 

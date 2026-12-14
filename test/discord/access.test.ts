@@ -35,7 +35,7 @@ const guild = (everyone: bigint): GuildPermissions & {name: string} => ({
 });
 
 /** Where `textChannel()` is, as the inspector reports it. The fake server has no icon. */
-const PLACE = {channelName: "chat", guildId: "g", guildName: "Guild", guildIcon: null};
+const PLACE = {channelName: "chat", kind: "text", guildId: "g", guildName: "Guild", guildIcon: null};
 
 /** A Discord that knows the given channels, one server, and the bot as a member without roles. */
 class FakeDiscord implements RestReader {
@@ -73,6 +73,7 @@ describe("usableChannels", () => {
 		{id: "c2", type: 4, name: "Games", position: 2},
 		{id: "c1", type: 4, name: "Info", position: 1},
 		{id: "7", type: 2, name: "Voice", position: 0, parent_id: "c2"},
+		{id: "8", type: 13, name: "Stage", position: 1, parent_id: "c2"},
 		{id: "6", type: 0, name: "factorio", position: 5, parent_id: "c2"},
 		{id: "5", type: 0, name: "secret", position: 4, parent_id: "c2", permission_overwrites: hidden},
 		{id: "4", type: 5, name: "news", position: 3, parent_id: "c1"},
@@ -83,10 +84,11 @@ describe("usableChannels", () => {
 
 	it("lists the message channels the bot can read and send in, in Discord's order", () => {
 		expect(usableChannels(listed, guild(ViewChannel | SendMessages), member)).toEqual([
-			{id: "1", name: "lobby", category: null},
-			{id: "4", name: "news", category: "Info"},
-			{id: "6", name: "factorio", category: "Games"},
-			{id: "7", name: "Voice", category: "Games"},
+			{id: "1", name: "lobby", kind: "text", category: null},
+			{id: "4", name: "news", kind: "announcement", category: "Info"},
+			{id: "6", name: "factorio", kind: "text", category: "Games"},
+			{id: "7", name: "Voice", kind: "voice", category: "Games"},
+			{id: "8", name: "Stage", kind: "stage", category: "Games"},
 		]);
 	});
 
@@ -105,7 +107,7 @@ describe("usableChannels", () => {
 		};
 
 		const channels = await new ChannelInspector(discord, "bot").usableChannels("g");
-		expect(channels.map(channel => channel.name)).toEqual(["lobby", "news", "factorio", "Voice"]);
+		expect(channels.map(channel => channel.name)).toEqual(["lobby", "news", "factorio", "Voice", "Stage"]);
 	});
 });
 
@@ -192,6 +194,13 @@ describe("checkChannel", () => {
 			{verdict: "ok", brief: null, label: "#chat in Guild", problems: [], place: PLACE},
 		);
 	});
+
+	it.each([[2, "voice"], [5, "announcement"], [13, "stage"]])(
+		"keeps channel type %i when looking up a pasted ID", async (type, kind) => {
+			const result = await checkChannel(A, probeOf({[A]: textChannel({type})}));
+			expect(result.place?.kind).toBe(kind);
+		},
+	);
 
 	it("uses the overwrites of the parent channel for a thread", async () => {
 		const parent = textChannel({

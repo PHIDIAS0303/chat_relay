@@ -117,9 +117,15 @@ export class ChatEvent {
 	}
 }
 
+const channelKind = Type.Union([
+	Type.Literal("text"), Type.Literal("voice"), Type.Literal("announcement"), Type.Literal("stage"),
+]);
+export type ChannelKind = Static<typeof channelKind>;
+
 /** Where a channel is: its name, and the Discord server it is in. */
 export interface ChannelPlace {
 	readonly channelName: string;
+	readonly kind?: ChannelKind;
 	readonly guildId: string;
 	readonly guildName: string;
 	/** The hash of the server's icon, or null for a server without one. */
@@ -158,6 +164,7 @@ export class ChannelCheckResult {
 		"place": Type.Union([
 			Type.Object({
 				"channelName": Type.String(),
+				"kind": Type.Optional(channelKind),
 				"guildId": Type.String(),
 				"guildName": Type.String(),
 				"guildIcon": Type.Union([Type.String(), Type.Null()]),
@@ -292,6 +299,7 @@ export interface ServerEntry {
 export interface ChannelEntry {
 	readonly id: string;
 	readonly name: string;
+	readonly kind?: ChannelKind;
 	/** The name of the category the channel is under, or null for one that is under none. */
 	readonly category: string | null;
 }
@@ -349,6 +357,7 @@ export class ChannelListResult {
 			"id": Type.String(),
 			"name": Type.String(),
 			"category": Type.Union([Type.String(), Type.Null()]),
+			"kind": Type.Optional(channelKind),
 		})),
 	});
 

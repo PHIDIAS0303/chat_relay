@@ -3,6 +3,7 @@ import {Select, Tooltip, type SelectProps} from "antd";
 import type {ChannelEntry} from "../index.js";
 import {OFF_CHOICE, type RowChannel} from "../lib/places.js";
 import {useLookups} from "./DiscordLookupContext.js";
+import {channelLabel} from "./ChannelLabel.js";
 import {useDiscordSearch, useLookup} from "./SelectById.js";
 
 export interface ChannelIssue {
@@ -17,8 +18,8 @@ function channelOptions(channels: readonly ChannelEntry[]): Options {
 	const options: Options = [];
 	const groups = new Map<string, Options>();
 
-	for (const {id, name, category} of channels) {
-		const option = {value: id, name, label: `#${name}`};
+	for (const {id, name, category, kind} of channels) {
+		const option = {value: id, name, label: channelLabel(name, kind)};
 		if (category === null) {
 			options.push(option);
 			continue;
@@ -48,18 +49,20 @@ function useChannelChoices(row: RowChannel, chat?: RowChannel) {
 	const inList = row.channel !== null && listed.some(channel => channel.id === row.channel);
 	// A channel that is not listed, such as a thread, is still shown by its name.
 	if (row.channel !== null && !inList && row.place) {
-		options.unshift({value: row.channel, name: row.place.channelName, label: `#${row.place.channelName}`});
+		const {channelName, kind} = row.place;
+		options.unshift({value: row.channel, name: channelName, label: channelLabel(channelName, kind)});
 	}
 	const shown = row.channel !== null && (inList || row.place) ? row.channel : undefined;
 	if (match.kind === "channel" && match.place.guildId === row.server && match.id !== exclude && match.id !== shown) {
-		options.unshift({value: match.id, name: match.place.channelName, label: `#${match.place.channelName}`});
+		const {channelName, kind} = match.place;
+		options.unshift({value: match.id, name: channelName, label: channelLabel(channelName, kind)});
 	}
 	const unavailable = !available || Boolean(chat && !chat.channel);
 	return {options, shown, searchProps, unavailable, loading: row.loading || list?.state === "asking"};
 }
 
 function channelPlaceholder(row: RowChannel, issue?: ChannelIssue) {
-	if (row.inherited && row.place) { return `#${row.place.channelName}`; }
+	if (row.inherited && row.place) { return channelLabel(row.place.channelName, row.place.kind); }
 	if (row.channel && issue && !row.place) { return "Unavailable"; }
 	return row.server === OFF_CHOICE ? "Off" : "Select channel";
 }

@@ -10,7 +10,12 @@ const server = {id: "100000000000000001", name: "Solar", icon: null};
 const chat = {id: "100000000000000002", name: "chat", category: null};
 const maintenance = {id: "100000000000000003", name: "operations", category: null};
 const second = {id: "100000000000000004", name: "outpost", category: null};
-const channels = [chat, maintenance, second];
+const channels = [
+	chat, maintenance, second,
+	{id: "100000000000000006", name: "lounge", category: null, kind: "voice"},
+	{id: "100000000000000007", name: "news", category: null, kind: "announcement"},
+	{id: "100000000000000008", name: "events", category: null, kind: "stage"},
+];
 const remote = {id: "200000000000000001", name: "Lunar", icon: null};
 const lunarChat = {id: "200000000000000002", name: "lunar-chat", category: null};
 const lunarOps = {id: "200000000000000003", name: "lunar-ops", category: null};
@@ -38,7 +43,7 @@ function channelCheck(id) {
 		return new ChannelCheckResult("refused", "no access", null, ["Missing View Channel"], null);
 	}
 	return new ChannelCheckResult("ok", null, null, [], {
-		channelName: channel.name, guildId: guild.id, guildName: guild.name, guildIcon: null,
+		channelName: channel.name, kind: channel.kind, guildId: guild.id, guildName: guild.name, guildIcon: null,
 	});
 }
 

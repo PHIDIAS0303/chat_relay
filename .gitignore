@@ -1,4 +1,19 @@
-# npm stuff
+# What installing leaves.
 /node_modules/
-/package-lock.json
-/dist
+
+# What building, testing and packing leave.
+/dist/
+/coverage/
+*.tsbuildinfo
+*.tgz
+*.log
+
+# Each developer's own editor and system files.
+/.vscode/
+/.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets, such as a Discord bot token kept for a local run.
+.env
+.env.*

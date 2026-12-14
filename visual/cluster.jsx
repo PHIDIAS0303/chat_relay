@@ -1,0 +1,104 @@
+import {createContext} from "react";
+import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
+import {
+	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
+	CheckInviteRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
+} from "../index";
+import * as fields from "../lib/settings";
+
+const server = {id: "100000000000000001", name: "Solar", icon: null};
+const chat = {id: "100000000000000002", name: "chat", category: null};
+const maintenance = {id: "100000000000000003", name: "operations", category: null};
+const second = {id: "100000000000000004", name: "outpost", category: null};
+const channels = [chat, maintenance, second];
+const remote = {id: "200000000000000001", name: "Lunar", icon: null};
+const lunarChat = {id: "200000000000000002", name: "lunar-chat", category: null};
+const lunarOps = {id: "200000000000000003", name: "lunar-ops", category: null};
+const remoteChannels = [lunarChat, lunarOps];
+const instances = new Map([[1, {id: 1, name: "Dev One"}], [2, {id: 2, name: "Dev Two"}]]);
+const config = {
+	[fields.DEFAULT_CHANNEL]: chat.id,
+	[fields.TEMPLATE]: DEFAULT_TEMPLATE,
+	[fields.DEFAULT_MAINTENANCE]: maintenance.id,
+	[fields.SEPARATE_MAINTENANCE]: true,
+};
+for (const item of Object.values(NOTICES)) {
+	config[item.field] = item.enabled;
+	config[item.maintenanceField] = item.maintenance;
+}
+
+const outage = new URLSearchParams(location.search).get("outage");
+const checks = new Map();
+function channelCheck(id) {
+	const guild = remoteChannels.some(item => item.id === id) ? remote : server;
+	const channel = [...channels, ...remoteChannels].find(item => item.id === id);
+	const count = (checks.get(id) ?? 0) + 1;
+	checks.set(id, count);
+	if (outage === channel.name && count === 2) {
+		return new ChannelCheckResult("refused", "no access", null, ["Missing View Channel"], null);
+	}
+	return new ChannelCheckResult("ok", null, null, [], {
+		channelName: channel.name, guildId: guild.id, guildName: guild.name, guildIcon: null,
+	});
+}
+
+let failServers = outage === "lists";
+let failChannels = outage === "lists";
+let pendingStatus;
+let bot = new BotStatus("connected", "FactoBot", true, server.id);
+let statusChecks = 0;
+export const ControlContext = createContext({
+	async send(request) {
+		if (request instanceof ControllerConfigGetRequest) { return config; }
+		if (request instanceof InstanceConfigGetRequest) {
+			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
+			return request.id === 2 ? {[fields.INSTANCE_CHANNEL]: second.id} : {};
+		}
+		if (request instanceof BotStatusRequest) {
+			statusChecks += 1;
+			if (outage === "rotation" && statusChecks === 2) {
+				return new Promise(resolve => { pendingStatus = resolve; });
+			}
+			return bot;
+		}
+		if (request instanceof ControllerConfigSetRequest && outage === "rotation" && pendingStatus) {
+			// Deliver the obsolete health check after saving, before the next connecting poll.
+			window.setTimeout(pendingStatus, 100, bot);
+			bot = new BotStatus("connected", "ReplacementBot", true, "100000000000000005");
+			return undefined;
+		}
+		if (request instanceof CheckInviteRequest) {
+			if (request.invite === "expired") {
+				return new InviteCheckResult("refused", "Expired", ["Expired"], null, null, null, null);
+			}
+			return new InviteCheckResult("ok", null, [], null, null, null, null);
+		}
+		if (request instanceof ListServersRequest) {
+			if (failServers) {
+				failServers = false;
+				throw new Error("Server lookup interrupted");
+			}
+			return {listed: true, servers: [server, remote]};
+		}
+		if (request instanceof ListChannelsRequest) {
+			if (failChannels) {
+				failChannels = false;
+				return {listed: false, channels: []};
+			}
+			return {listed: true, channels: request.server === remote.id ? remoteChannels : channels};
+		}
+		if (request instanceof CheckChannelRequest) { return channelCheck(request.channel); }
+		throw new Error("Unexpected request in dashboard fixture");
+	},
+});
+export const useAccount = () => ({hasPermission: () => true});
+export const useInstances = () => [instances];
+export const notifyErrorHandler = () => error => { throw error; };
+export const PageLayout = ({children}) => <main>{children}</main>;
+export const PageHeader = ({title, extra}) => (
+	<header style={{display: "flex", flexWrap: "wrap", alignItems: "center", marginBottom: 16}}>
+		<h2 style={{margin: 0}}>{title}</h2>
+		<div style={{marginLeft: "auto"}}>{extra}</div>
+	</header>
+);
+export const Link = ({to, children}) => <a style={{color: "#79b7ff"}} href={to}>{children}</a>;

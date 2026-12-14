@@ -1,0 +1,495 @@
+import {Client, GatewayIntentBits, REST, Routes, type Message} from "discord.js";
+import {BotStatus, type ChannelEntry, type InboundState, type ServerEntry} from "../index.js";
+import {isDiscordId, type ChannelId} from "../lib/channels.js";
+import {stackOf} from "../lib/diagnostics.js";
+import {
+	ChannelInspector, channelFailure, checkChannel, hasMessageContentIntent, listServers,
+	type ChannelAccess, type ChannelCheck, type RestReader,
+} from "./access.js";
+import {checkInvite, type InviteCheck} from "./invites.js";
+
+// The plugin's connection to Discord, and the only place that holds one.
+//
+// Sending (Factorio -> Discord) and everything the dashboard asks talk to the REST API
+// directly: no socket, no intents. Receiving (Discord -> Factorio) needs messageCreate, so it
+// owns a real gateway Client. Both are built from the same token and dropped together by
+// `connect`, so a token rotation can't leave one half running on the old credential.
+//
+// Nothing is queued here: the relay (relay.ts) runs `connect` and `listen` one at a time. Nothing
+// is tried again here either: `listen` says when the gateway could not be opened, and
+// `onGatewayLost` when an open one is gone for good, and the relay decides when to ask again.
+//
+
+// Discord's hard limit is 2000; keep headroom for future decoration.
+export const MAX_MESSAGE_LENGTH = 1950;
+
+// Only break on a word boundary if it gets us at least this far into the window.
+const MIN_WORD_BREAK_FILL = 0.5;
+
+// What Discord reads as a heading, a quote or a list, and only where a line starts.
+const LINE_START_MARK = /^[#>*-]/;
+const LINE_START_NUMBER = /^(\d+)\./;
+
+/**
+ * A chunk that continues a line, written so that Discord shows it as it is. It is sent as a
+ * message of its own, so what was in the middle of the line is now where a line starts.
+ */
+function continued(chunk: string): string {
+	return LINE_START_MARK.test(chunk) ? `\\${chunk}` : chunk.replace(LINE_START_NUMBER, "$1\\.");
+}
+
+/**
+ * Split `text` into chunks of at most `limit` code points, preferring word boundaries. A
+ * backslash stays with the character it escapes, and a chunk that continues a line starts
+ * nothing that Discord reads at the start of one.
+ */
+export function splitMessage(text: string, limit: number): string[] {
+	if (text.length <= limit) {
+		return text.length === 0 ? [] : [text];
+	}
+
+	// Array.from, not slice, so we never cut a surrogate pair in half.
+	const chars = Array.from(text);
+	const chunks: string[] = [];
+	let offset = 0;
+	// Whether the chunk before this one ended where the line did.
+	let lineStart = true;
+
+	while (offset < chars.length) {
+		// A chunk that continues a line may get a backslash in front, which needs its place.
+		let end = Math.min(offset + (lineStart ? limit : limit - 1), chars.length);
+		let atNewline = false;
+
+		if (end < chars.length) {
+			const window = chars.slice(offset, end);
+			let newline = -1;
+			let space = -1;
+
+			for (let i = window.length - 1; i > 0; i--) {
+				if (window[i] === "\n") {
+					newline = i;
+					break;
+				}
+
+				if (space === -1 && window[i] === " ") {
+					space = i;
+				}
+			}
+
+			const cut = newline > 0 ? newline : space;
+			if (cut >= window.length * MIN_WORD_BREAK_FILL) {
+				end = offset + cut;
+				atNewline = cut === newline;
+			} else {
+				// Cut inside a word. A backslash that would end the chunk escapes the character
+				// after it, so the two go to the next chunk together.
+				let backslashes = 0;
+				while (end - 1 - backslashes > offset && chars[end - 1 - backslashes] === "\\") { backslashes += 1; }
+				if (backslashes % 2 === 1 && end - 1 > offset) { end -= 1; }
+			}
+		}
+
+		const chunk = chars.slice(offset, end).join("").trim();
+		chunks.push(lineStart ? chunk : continued(chunk));
+		lineStart = atNewline;
+		offset = end;
+
+		// Skip the whitespace we broke on so it doesn't open the next chunk.
+		while (offset < chars.length && /\s/.test(chars[offset])) {
+			offset += 1;
+		}
+	}
+
+	return chunks.filter(chunk => chunk.length > 0);
+}
+
+/** Where the bot writes its log lines. The controller's logger fits. */
+export interface BotLogger {
+	info(message: string): unknown;
+	warn(message: string): unknown;
+	error(message: string): unknown;
+}
+
+/** What somebody wrote in a channel of a server. Lines by bots, and empty ones, never get here. */
+export interface DiscordMessage {
+	readonly channelId: string;
+	/** The author's name in that server. */
+	readonly authorName: string;
+	readonly content: string;
+}
+
+/**
+ * What is posted to a channel for one piece of a line. Nobody is notified by it: a player who
+ * types `@everyone` in the game does not ping the channel.
+ */
+export function messageBody(content: string): {content: string, allowed_mentions: {parse: []}} {
+	// `allowed_mentions` is the REST API's own name for it. Sent as `allowedMentions`, Discord ignores it.
+	return {content, allowed_mentions: {parse: []}};
+}
+
+/** What a message from Discord is to the relay, or null when it is not a line somebody wrote in a server. */
+export function readMessage(message: Message): DiscordMessage | null {
+	// The loop guard. Our own outbound posts are authored by the bot, as are
+	// webhooks and other bots, so Factorio -> Discord -> Factorio dies here.
+	if (message.author.bot) { return null; }
+
+	// DMs and group DMs have no instance behind them.
+	if (!message.inGuild()) { return null; }
+
+	// What Discord writes itself, such as the line for a new thread, which holds its name.
+	if (message.system) { return null; }
+
+	if (!message.content) { return null; }
+
+	return {
+		channelId: message.channelId,
+		authorName: message.member?.displayName ?? message.author.username,
+		// With the names of the people, roles and channels that are mentioned, not their IDs.
+		content: message.cleanContent,
+	};
+}
+
+/** How sending one line went. A long line is sent in pieces. */
+export interface SendOutcome {
+	/** How many pieces Discord took. */
+	readonly sent: number;
+	/**
+	 * Why the rest was not sent. `refused`: the channel is the problem, and stays the problem
+	 * for every line. `failed`: anything else.
+	 */
+	readonly stopped?:
+		| {readonly kind: "refused", readonly reason: string}
+		| {readonly kind: "failed", readonly error: unknown};
+}
+
+/** The part of the REST client that is used here. discord.js's own fits. */
+export interface RestClient extends RestReader {
+	post(route: `/${string}`, options: {body: unknown}): Promise<unknown>;
+}
+
+/** The part of a gateway client that is used here. discord.js's own fits. */
+export interface GatewayClient {
+	on(event: "messageCreate", listener: (message: Message) => void): unknown;
+	on(event: "error", listener: (err: Error) => void): unknown;
+	/** discord.js says this when the connection is gone and it will not open it again. */
+	on(event: "shardDisconnect", listener: () => void): unknown;
+	login(token: string): Promise<unknown>;
+	destroy(): Promise<unknown>;
+}
+
+/** Where the bot gets its two connections from. The tests hand it ones that do not reach Discord. */
+export interface DiscordConnections {
+	rest(token: string): RestClient;
+	gateway(): GatewayClient;
+}
+
+const DISCORD_JS: DiscordConnections = {
+	rest: token => new REST({version: "10"}).setToken(token),
+	gateway: () => new Client({intents: [
+		GatewayIntentBits.Guilds,
+		GatewayIntentBits.GuildMessages,
+		GatewayIntentBits.MessageContent,
+	]}),
+};
+
+export class DiscordBot {
+	private rest: RestClient | null = null;
+	private client: GatewayClient | null = null;
+	private token: string | null = null;
+	private botUserId: string | null = null;
+	private closed = false;
+	// Whether `listen` was last asked to receive, and whether a gateway is being opened for it.
+	private wanted = false;
+	private opening = false;
+	private refreshingIntent: Promise<boolean> | null = null;
+	// What the dashboard is told about the connection. It is `connecting` from the moment a
+	// token is stored, so whoever asks right after saving one is not told about the old token.
+	private current = new BotStatus("connecting", null, null);
+
+	constructor(
+		private readonly logger: BotLogger,
+		/** Called for each line written in a server while the bot is listening. */
+		private readonly onMessage: (message: DiscordMessage) => Promise<void>,
+		/** Called when an open gateway is gone and discord.js will not open it again. */
+		private readonly onGatewayLost: () => void = () => {},
+		private readonly discord: DiscordConnections = DISCORD_JS,
+	) {}
+
+	get status(): BotStatus {
+		const {state, name, readsMessages, userId, avatar} = this.current;
+		return new BotStatus(state, name, readsMessages, userId, avatar, this.inbound);
+	}
+
+	/** Whether what is written in Discord arrives here right now. */
+	private get inbound(): InboundState {
+		if (this.current.state !== "connected" || !this.wanted) { return "off"; }
+		if (this.client) { return "listening"; }
+		return this.opening ? "connecting" : "down";
+	}
+
+	/** A new token is stored and has not been tried yet. */
+	markConnecting(): void {
+		this.current = new BotStatus("connecting", null, null);
+	}
+
+	/**
+	 * Drop the connection there is and make one with this token. True when Discord took the
+	 * token: the bot can then send and answer, and `listen` decides whether it also receives.
+	 */
+	async connect(token: string | undefined): Promise<boolean> {
+		// Drop both halves first: the old REST client holds the previous token, and
+		// the old gateway is logged in with it.
+		this.rest = null;
+		this.token = null;
+		this.botUserId = null;
+		this.wanted = false;
+		await this.closeGateway();
+
+		if (!token) {
+			this.current = new BotStatus("no_token", null, null);
+			this.logger.error("[Chat Relay] Discord bot token not configured.");
+			return false;
+		}
+
+		const newRest = this.discord.rest(token);
+
+		let userId: string;
+		let botName: string;
+		let botAvatar: string | null;
+		try {
+			// Fail fast at startup instead of silently on the first chat line.
+			const me = await newRest.get(Routes.user("@me")) as {id: string, username: string, avatar?: string | null};
+			this.logger.info(`[Chat Relay] Authenticated with Discord as ${me.username} (${me.id}).`);
+			userId = me.id;
+			botName = me.username;
+			botAvatar = me.avatar ?? null;
+		} catch (err) {
+			// 401 is Discord's answer to a token it does not know. Anything else says nothing
+			// about the token.
+			const refused = (err as {status?: unknown} | null)?.status === 401;
+			this.current = new BotStatus(refused ? "refused" : "unreachable", null, null);
+			const what = refused ? "Discord token rejected" : "Discord could not be reached";
+			this.logger.error(`[Chat Relay] ${what}:\n${stackOf(err)}`);
+			return false;
+		}
+
+		this.botUserId = userId;
+		if (this.closed) { return false; }
+
+		this.rest = newRest;
+		this.token = token;
+
+		// Without it the gateway refuses the login, with an error that does not say what to do.
+		const readsMessages = await hasMessageContentIntent(newRest);
+		this.current = new BotStatus("connected", botName, readsMessages, userId, botAvatar);
+		if (readsMessages === false) {
+			this.logger.warn(
+				"[Chat Relay] The bot does not have the Message Content intent. Enable it on the Bot page of" +
+				" the Discord Developer Portal; until then nothing written in Discord reaches the game.",
+			);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Ask Discord again whether the bot has the Message Content intent, while it is connected
+	 * without it: the intent is turned on in the Developer Portal, which tells nobody. True when
+	 * the bot has it now, and `listen` can open what the missing intent kept closed.
+	 */
+	refreshIntent(): Promise<boolean> {
+		this.refreshingIntent ??= this.readIntentAgain().finally(() => { this.refreshingIntent = null; });
+		return this.refreshingIntent;
+	}
+
+	private async readIntentAgain(): Promise<boolean> {
+		const discord = this.rest;
+		const before = this.current;
+		if (!discord || this.closed || before.state !== "connected" || before.readsMessages !== false) { return false; }
+
+		const readsMessages = await hasMessageContentIntent(discord);
+		// Another token may have been stored while Discord was asked.
+		if (readsMessages !== true || this.rest !== discord || this.current !== before) { return false; }
+
+		this.current = new BotStatus("connected", before.name, true, before.userId, before.avatar);
+		this.logger.info("[Chat Relay] The bot now has the Message Content intent.");
+		return true;
+	}
+
+	/**
+	 * Receive what is written in Discord, or stop receiving. Sending does not depend on it. False
+	 * when the gateway was wanted and could not be opened: asking again later may open it.
+	 */
+	async listen(wanted: boolean): Promise<boolean> {
+		this.wanted = wanted;
+		if (wanted) { return this.openGateway(); }
+
+		await this.closeGateway();
+		return true;
+	}
+
+	/** Post one line to a channel. Nothing is sent while the bot is not connected. */
+	async send(channelId: ChannelId, message: string): Promise<SendOutcome> {
+		// Not configured, or the token was rejected. connect() already logged it.
+		const discord = this.rest;
+		if (this.closed || !discord) { return {sent: 0}; }
+
+		// trim() here also means an empty chat line produces zero chunks rather than
+		// a 50006 'cannot send an empty message' from Discord.
+		const chunks = splitMessage(message.trim(), MAX_MESSAGE_LENGTH);
+		let sent = 0;
+
+		for (const chunk of chunks) {
+			try {
+				// discord.js REST handles rate limits (429) and retries for us.
+				await discord.post(Routes.channelMessages(channelId), {
+					body: messageBody(chunk),
+				});
+				sent += 1;
+			} catch (err) {
+				// Don't keep hammering a channel that just rejected us.
+				const reason = channelFailure(err);
+				return {sent, stopped: reason ? {kind: "refused", reason} : {kind: "failed", error: err}};
+			}
+		}
+
+		return {sent};
+	}
+
+	/**
+	 * What the bot may do in a channel, for a run of channels: what is read about a server is
+	 * read once per run. Null while the bot is not connected.
+	 */
+	inspector(): ((channelId: ChannelId) => Promise<ChannelAccess>) | null {
+		const discord = this.rest;
+		if (!discord || !this.botUserId || this.closed) { return null; }
+
+		const inspector = new ChannelInspector(discord, this.botUserId);
+		return channelId => inspector.inspect(channelId);
+	}
+
+	/** Check a channel as it was typed into the dashboard. */
+	checkChannel(raw: unknown): Promise<ChannelCheck> {
+		const discord = this.rest;
+		const probe = discord && this.botUserId && !this.closed
+			? {inspector: new ChannelInspector(discord, this.botUserId)}
+			: null;
+
+		return checkChannel(raw, probe);
+	}
+
+	/** The servers the bot is in. Null when Discord cannot be asked. */
+	async listServers(): Promise<ServerEntry[] | null> {
+		const discord = this.rest;
+		if (!discord || this.closed) { return null; }
+
+		try {
+			return await listServers(discord);
+		} catch (err) {
+			this.logger.warn(`[Chat Relay] Discord would not list the bot's servers:\n${stackOf(err)}`);
+			return null;
+		}
+	}
+
+	/** The channels of one server that the bot can use. Null when Discord cannot be asked. */
+	async listChannels(server: string): Promise<ChannelEntry[] | null> {
+		const discord = this.rest;
+		// The ID becomes part of the address that is asked of Discord, so it has to be one.
+		if (!discord || !this.botUserId || this.closed || !isDiscordId(server)) { return null; }
+
+		try {
+			return await new ChannelInspector(discord, this.botUserId).usableChannels(server);
+		} catch (err) {
+			this.logger.warn(`[Chat Relay] Discord would not list the channels of server ${server}:\n${stackOf(err)}`);
+			return null;
+		}
+	}
+
+	/** Check an invite as it was typed into the dashboard. */
+	checkInvite(raw: unknown): Promise<InviteCheck> {
+		const discord = this.rest;
+		const read = discord && !this.closed
+			? (code: string) => discord.get(Routes.invite(code), {query: new URLSearchParams({with_counts: "true"})})
+			: null;
+
+		return checkInvite(raw, read);
+	}
+
+	/** The controller is shutting down: nothing is sent, asked or received after this. */
+	async close(): Promise<void> {
+		// Nothing to tear down on the REST side; in-flight calls aren't cancellable
+		// and will finish or time out. The gateway does need an explicit destroy.
+		this.closed = true;
+		await this.closeGateway();
+	}
+
+	private async closeGateway(): Promise<void> {
+		const old = this.client;
+		this.client = null;
+
+		if (old) {
+			try {
+				await old.destroy();
+			} catch (err) {
+				this.logger.error(`[Chat Relay] Discord gateway shutdown error:\n${stackOf(err)}`);
+			}
+		}
+	}
+
+	/**
+	 * Requires an authenticated `rest`: a gateway is only opened with a token Discord took. False
+	 * when Discord would not open one.
+	 */
+	private async openGateway(): Promise<boolean> {
+		const token = this.token;
+		if (!token || !this.rest || this.client || this.opening) { return true; }
+
+		const newClient = this.discord.gateway();
+
+		newClient.on("messageCreate", (message) => {
+			// Ignore a late event from a gateway whose token was removed or replaced.
+			if (this.client !== newClient) { return; }
+			this.receive(message).catch((err) => {
+				this.logger.error(`[Chat Relay] Inbound handler failed:\n${stackOf(err)}`);
+			});
+		});
+
+		newClient.on("error", err => this.logger.error(`[Chat Relay] Discord gateway error:\n${stackOf(err)}`));
+		newClient.on("shardDisconnect", () => {
+			// Also said for a gateway that is closed here, which is no longer `client` by then.
+			if (this.client !== newClient) { return; }
+
+			this.client = null;
+			this.logger.warn("[Chat Relay] Discord gateway disconnected for good; inbound chat is down.");
+			newClient.destroy().catch(() => {});
+			this.onGatewayLost();
+		});
+
+		this.opening = true;
+		try {
+			await newClient.login(token);
+		} catch (err) {
+			// Outbound still works off `rest`; only inbound is down.
+			this.logger.error(`[Chat Relay] Discord gateway login failed (inbound down):\n${stackOf(err)}`);
+			await newClient.destroy().catch(() => {});
+			return false;
+		} finally {
+			this.opening = false;
+		}
+
+		// The token was replaced, or the gateway is no longer wanted, while Discord was asked.
+		if (this.closed || this.token !== token || !this.wanted) {
+			await newClient.destroy().catch(() => {});
+			return true;
+		}
+
+		this.client = newClient;
+		this.logger.info("[Chat Relay] Discord gateway connected; inbound chat enabled.");
+		return true;
+	}
+
+	private async receive(message: Message): Promise<void> {
+		const line = this.closed ? null : readMessage(message);
+		if (line) { await this.onMessage(line); }
+	}
+}

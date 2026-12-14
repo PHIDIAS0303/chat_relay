@@ -1,0 +1,124 @@
+import {useSyncExternalStore, type ReactNode} from "react";
+import {validateTemplate} from "../lib/messages.js";
+import {NOTICES, type BotStatus} from "../index.js";
+import {parseChannelSetting} from "../lib/channels.js";
+import {parseInviteSetting} from "../lib/invites.js";
+import {saveable} from "../lib/lookups.js";
+import {
+	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
+	TEMPLATE, TOKEN, describeValue, isChannelField, keyOf, type Edit, type Value,
+} from "../lib/settings.js";
+import {ChangeReview, type Change} from "./ChangeReview.js";
+import type {Lookups} from "./DiscordLookupContext.js";
+import type {ChannelRow} from "./useChannelRouting.js";
+import type {RelaySettings, SaveOptions} from "./useRelaySettings.js";
+
+/** The channel or invite an edit holds, with the cache that knows about it. */
+function lookupOf({field, value}: Edit, lookups: Lookups) {
+	if (isChannelField(field)) {
+		const setting = parseChannelSetting(value);
+		const key = setting.kind === "channel" ? setting.id : null;
+		return {invalid: setting.kind === "invalid", cache: lookups.channels, key};
+	}
+	if (field === INVITE) {
+		const setting = parseInviteSetting(value);
+		const key = setting.kind === "invite" ? setting.code : null;
+		return {invalid: setting.kind === "invalid", cache: lookups.invites, key};
+	}
+	return null;
+}
+
+/** An edit that is known not to work: it is not a channel or invite, or Discord refused it. */
+function isRefused(lookup: ReturnType<typeof lookupOf>): boolean {
+	if (!lookup) { return false; }
+	return lookup.invalid || (lookup.key !== null && saveable(lookup.cache.get(lookup.key)) === "no");
+}
+
+function reviewLabel(field: string) {
+	if (field === TOKEN) { return "Bot token"; }
+	if (field === INVITE) { return "Player invite"; }
+	if (field === TEMPLATE) { return "Message template"; }
+	if (field === SEPARATE_MAINTENANCE) { return "Separate maintenance channel"; }
+	if (field === DEFAULT_CHANNEL || field === INSTANCE_CHANNEL) { return "Chat channel"; }
+	if (field === DEFAULT_MAINTENANCE || field === INSTANCE_MAINTENANCE) { return "Maintenance channel"; }
+	for (const item of Object.values(NOTICES)) {
+		if (item.field === field) { return item.label; }
+		if (item.maintenanceField === field) { return `${item.label} · Maintenance`; }
+	}
+	return field;
+}
+
+function reviewValue(field: string, value: Value, channels: Lookups["channels"]) {
+	if (isChannelField(field) && value) {
+		const lookup = channels.get(String(value));
+		const place = lookup?.state === "answered" && lookup.result.place;
+		if (place) { return `${place.guildName} / #${place.channelName}`; }
+	}
+	return describeValue(field, value);
+}
+
+interface SettingsReviewProps extends Pick<SaveOptions, "onTokenStored" | "onAllStored"> {
+	settings: RelaySettings;
+	rows: readonly ChannelRow[];
+	lookups: Lookups;
+	bot: BotStatus | null;
+	extra?: ReactNode;
+	onDiscard: () => void;
+}
+
+/** Only display-safe values reach the reusable review dialog. */
+function reviewChange({owner, field, value}: Edit, {settings, rows, lookups, bot}: SettingsReviewProps): Change {
+	const row = rows.find(item => item.owner === owner);
+	const group = owner !== null || isChannelField(field) ? row?.name ?? String(owner) : "Controller";
+	const change = {key: keyOf(owner, field), group, label: reviewLabel(field)};
+	if (field === TOKEN) {
+		return {
+			...change,
+			before: bot?.state === "no_token" ? "Empty" : "Hidden",
+			after: value ? "Set new token" : "Remove and disconnect",
+		};
+	}
+	const previous = settings.savedOf(owner, field);
+	const before = reviewValue(field, previous, lookups.channels);
+	let after = reviewValue(field, value, lookups.channels);
+	if (field === INVITE && previous && value) { after = "Replace invite"; }
+	if (field === TEMPLATE) { after = validateTemplate(value).effective; }
+	return {...change, before, after};
+}
+
+/** Recheck pending Discord answers on confirmation before writing any settings. */
+export function SettingsReview(props: SettingsReviewProps) {
+	const {settings, rows, lookups, onTokenStored, onAllStored, onDiscard, extra} = props;
+	useSyncExternalStore(lookups.channels.subscribe, lookups.channels.getVersion);
+	useSyncExternalStore(lookups.invites.subscribe, lookups.invites.getVersion);
+
+	const edits = [...settings.edits.values()];
+	const incomplete = rows.filter(row => row.cells.selection.assignment === "incomplete");
+	const refused = edits.filter(edit => isRefused(lookupOf(edit, lookups)));
+	const template = settings.edits.get(keyOf(null, TEMPLATE));
+	let problem = template && validateTemplate(template.value).problem ? "Invalid message template" : undefined;
+	if (refused.length) { problem = `Invalid settings (${refused.length})`; }
+	if (incomplete.length) { problem = `Choose a channel (${incomplete.length})`; }
+
+	const save = async () => {
+		if (problem) { return; }
+		await settings.save({
+			isRefused: async edit => {
+				const lookup = lookupOf(edit, lookups);
+				if (lookup?.key) { await lookup.cache.settled(lookup.key); }
+				return isRefused(lookup);
+			},
+			onTokenStored,
+			onAllStored,
+		});
+	};
+
+	return <ChangeReview
+		extra={extra}
+		changes={edits.map(edit => reviewChange(edit, props))}
+		problem={problem}
+		saving={settings.saving}
+		onDiscard={onDiscard}
+		onSave={save}
+	/>;
+}

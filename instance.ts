@@ -1,129 +1,123 @@
-import type {InstancePluginContext} from '@clusterio/host';
-import {ChatEvent, ChatFromDiscordEvent, sanitiseForFactorio} from './index.js';
+import type {InstancePluginContext} from "@clusterio/host";
+import * as lib from "@clusterio/lib";
+import {ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio} from "./index.js";
+import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
+import {OutboundQueue, actionLine, autosaveLine, type OutboundLine} from "./lib/outbound.js";
 
-interface ChatMessage {
-    datetime: string;
-    message: string;
+interface ChatMessage extends OutboundLine {
+	/** When the line was said, as `Date.prototype.toISOString` writes it. */
+	datetime: string;
 }
 
-function datetime(): string {
-    const now = new Date();
-    const p = (n: number) => String(n).padStart(2, '0');
-    return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())} ${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+// How many lines wait for a controller that cannot be reached. Past that the oldest is dropped.
+const QUEUE_LIMIT = 200;
+
+/** Keep Clusterio 2.1.2's slot prediction confined to hosts without the completion hook. */
+function attachAutosaveFinished(
+	{instance, plugin, logger}: InstancePluginContext, finished: (name: string) => Promise<void>,
+) {
+	const hooks = instance.hooks as typeof instance.hooks & {autosaveFinished?: lib.AsyncHook<[string]>};
+	if (hooks.autosaveFinished) {
+		hooks.autosaveFinished.attach(plugin.name, finished);
+		return;
+	}
+
+	instance.server.on("autosave-finished", name => {
+		const slots = instance.config.get("factorio.player_online_autosave_slots");
+		if (slots > 0 && (instance._hadPlayersOnline || instance.playersOnline.size)) {
+			const slot = instance._playerAutosaveSlot;
+			name = `_autosave_po${slot > slots ? 1 : slot}`;
+		}
+		finished(name).catch(err => logger.warn(`[Chat Relay] Autosave notice failed: ${err}`));
+	});
 }
 
-// Message body only. `.+?` (not `\S+`) so a manual save named 'my map' still parses.
-const SAVE_LINE_RE = /Saving to (.+?) \((?:non-)?blocking\)\./;
-
-// Factorio's autosaves are literally named '_autosave1'..'_autosaveN'.
-const AUTOSAVE_NAME_RE = /^_autosave(\d+)$/;
-
-function parse_save(line: string): number | null {
-    const m = SAVE_LINE_RE.exec(line);
-    if (!m) return null;
-    const slot = AUTOSAVE_NAME_RE.exec(m[1]);
-    return slot ? Number(slot[1]) : null;
-}
-
-/** Escape a JS string for embedding in a double-quoted Lua literal. */
-function luaString(text: string): string {
-    return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+/** The command that prints the invite to one player, and to nobody when they have left again. */
+export function inviteNoticeCommand(playerName: string, code: InviteCode, serverName: string): string {
+	const name = sanitiseForFactorio(serverName, 100);
+	const line = `${name ? `${name} • ` : ""}Discord: ${inviteUrl(code)}`;
+	return `/sc local player = game.get_player("${lib.escapeString(playerName)}") ` +
+		`if player and player.connected then player.print("${lib.escapeString(line)}") end`;
 }
 
 export default async function(context: InstancePluginContext) {
-    const {instance, host, plugin, logger} = context;
-    const queue: ChatMessage[] = [];
-    let flushing = false;
+	const {instance, host, plugin, logger} = context;
+	const queue = new OutboundQueue<ChatMessage>(
+		QUEUE_LIMIT,
+		({datetime, message, kind}) => instance.sendTo(
+			"controller", new ChatEvent(instance.name, datetime, message, kind),
+		),
+		() => host.connector.connected,
+		{
+			failed: err => logger.warn(`[Chat Relay] Failed to send chat to controller: ${err}`),
+			full: limit => logger.warn(
+				`[Chat Relay] ${limit} lines wait for the controller, which cannot be reached.` +
+				" The oldest are dropped from here on.",
+			),
+			dropped: count => logger.warn(
+				`[Chat Relay] ${count} lines were dropped while the controller could not be reached.`,
+			),
+		},
+	);
 
-    // Log-once guard: a busy channel plus a stopped instance or dead RCON would
-    // otherwise write one error per message. Re-armed on controller connect.
-    const warnedPrintFail = new Set<string>();
+	// Log-once guard: a busy channel plus a stopped instance or dead RCON would
+	// otherwise write one error per message. Re-armed on controller connect.
+	const warnedPrintFail = new Set<string>();
 
-    const flush = async () => {
-        if (flushing || queue.length === 0 || !host.connector.connected) {
-            return;
-        }
+	const enqueue = (line: OutboundLine | null) => {
+		if (line) { queue.push({...line, datetime: new Date().toISOString()}); }
+		// Even an ignored action gives a previously failed send another chance.
+		return queue.flush();
+	};
 
-        flushing = true;
+	instance.hooks.controllerConnectionEvent.attach(plugin.name, async (event) => {
+		if (event === "connect" || event === "resume") {
+			warnedPrintFail.clear();
+			await queue.flush();
+		}
+	});
 
-        try {
-            while (queue.length > 0 && host.connector.connected) {
-                try {
-                    await instance.sendTo('controller', new ChatEvent(instance.name, queue[0].datetime, queue[0].message));
-                    queue.shift();
-                } catch (err) {
-                    logger.warn(`[Chat Relay] Failed to send chat to controller: ${err}`);
-                    break;
-                }
-            }
-        } finally {
-            flushing = false;
-        }
-    };
+	instance.hooks.output.attach(plugin.name, async (output) => {
+		if (output.type === "action") {
+			await enqueue(actionLine(output.action, output.message, instance.playersOnline));
+		}
+	});
 
-    instance.hooks.controllerConnectionEvent.attach(plugin.name, async (event) => {
-        if (event === 'connect') {
-            warnedPrintFail.clear();
-            await flush();
-        }
-    });
+	attachAutosaveFinished(context, name => enqueue({kind: "AUTOSAVE", message: autosaveLine(name)}));
 
-    instance.hooks.output.attach(plugin.name, async (output) => {
-        if (output.type === 'action') {
-            const dt = datetime();
-            const action = output.action;
-            let message = output.message.trim();
+	instance.handle(ChatFromDiscordEvent, async (event: ChatFromDiscordEvent) => {
+		// Sanitised here, and nowhere before: any producer can publish this event, and this is
+		// the process that actually calls game.print.
+		const author = sanitiseForFactorio(event.author_name, 40);
+		const message = sanitiseForFactorio(event.message);
+		if (!message) { return; }
 
-            if (action === 'CHAT' || action === 'SHOUT') {
-                message = message.replace(/\[special-item=.*?\]/g, '<blueprint>').replace(/<@/g, '<@\u200c>');
-                const message_index = message.indexOf(':');
-                const message_username = message_index === -1 ? message : message.slice(0, message_index);
-                const message_content = message_index === -1 ? '' : message.slice(message_index + 1).trim();
+		const line = `[DC] ${author}: ${message}`;
 
-                queue.push({datetime: dt, message: `**\`${message_username}\`**: ${message_content}`});
-            } else if (action === 'JOIN' || action === 'LEAVE' || action === 'KICK') {
-                const message_index = message.indexOf(' ');
-                const message_username = message_index === -1 ? message : message.slice(0, message_index);
-                const message_content = message_index === -1 ? '' : message.slice(message_index + 1).trim();
-                const player_count = instance.playersOnline.size + (action === 'LEAVE' ? -1 : 0);
+		try {
+			// game.print reaches every player and does NOT fire on_console_chat,
+			// so this cannot echo back out through the outbound half.
+			await instance.sendRcon(`/sc game.print("${lib.escapeString(line)}")`);
+			logger.info(`[Chat Relay] ${line}`);
+		} catch (err) {
+			if (!warnedPrintFail.has(instance.name)) {
+				warnedPrintFail.add(instance.name);
+				logger.error(`[Chat Relay] Failed to print Discord message in game:\n${(err as Error).stack}`);
+			}
+		}
+	});
 
-                queue.push({datetime: dt, message: `**\`${message_username}\`** ${message_content} (${player_count})`});
-            }
+	instance.handle(InviteNoticeEvent, async (event: InviteNoticeEvent) => {
+		// Read again here: any producer can publish this event, and this is the process
+		// that puts the text in a command.
+		const setting = parseInviteSetting(event.invite);
+		const player = sanitiseForFactorio(event.player_name, 60);
+		if (setting.kind !== "invite" || !player) { return; }
 
-            await flush();
-        } else if (output.type === 'log') {
-            const message = output.message.trim();
-            const save_slot = parse_save(message);
-
-            if (!save_slot) {
-                return;
-            }
-
-            const dt = datetime();
-            queue.push({datetime: dt, message: `**AUTO SAVE SLOT ${save_slot}**`});
-            await flush();
-        }
-    });
-
-    instance.handle(ChatFromDiscordEvent, async (event: ChatFromDiscordEvent) => {
-        // Re-sanitise here too: any producer can publish this event, and this is
-        // the process that actually calls game.print.
-        const author = sanitiseForFactorio(event.author_name, 40);
-        const message = sanitiseForFactorio(event.message);
-        if (!message) return;
-
-        const line = `[DC] ${author}: ${message}`;
-
-        try {
-            // game.print reaches every player and does NOT fire on_console_chat,
-            // so this cannot echo back out through the outbound half.
-            await instance.sendRcon(`/sc game.print(${luaString(line)})`);
-            logger.info(`[Chat Relay] ${line}`);
-        } catch (err) {
-            if (!warnedPrintFail.has(instance.name)) {
-                warnedPrintFail.add(instance.name);
-                logger.error(`[Chat Relay] Failed to print Discord message in game:\n${(err as Error).stack}`);
-            }
-        }
-    });
+		try {
+			await instance.sendRcon(inviteNoticeCommand(player, setting.code, event.server_name || instance.name));
+		} catch (err) {
+			logger.warn(`[Chat Relay] Failed to print the Discord invite to ${player}: ${(err as Error).message}`);
+		}
+	});
 }

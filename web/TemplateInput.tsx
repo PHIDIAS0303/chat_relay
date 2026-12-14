@@ -1,0 +1,67 @@
+import {UndoOutlined} from "@ant-design/icons";
+import {Button, Flex, Input, Typography} from "antd";
+import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
+import {FIELDS} from "../lib/templateEditor.js";
+import {ExtendedPreview} from "./ExtendedPreview.js";
+import type {PreviewProps} from "./TestDialog.js";
+import {TimestampGuide} from "./TimestampGuide.js";
+import {useTemplateEditor} from "./useTemplateEditor.js";
+
+const {Text} = Typography;
+
+export interface TemplateFieldProps {
+	/** The id of the text field, for its label. */
+	id?: string;
+	value: string;
+	onChange: (value: string) => void;
+	disabled?: boolean;
+	preview: PreviewProps;
+}
+
+/** Preview chat and notifications as the template changes. */
+export function TemplateField({
+	id, value, onChange, disabled, preview,
+}: TemplateFieldProps) {
+	const editor = useTemplateEditor(value, onChange);
+	const {text, problem, clocks, repeated, unknown, hint} = editor;
+	return <div className="cr-template">
+		<Flex vertical gap="small">
+			<Input.TextArea
+				rows={2}
+				spellCheck={false}
+				ref={editor.input}
+				id={id}
+				value={text}
+				maxLength={MAX_TEMPLATE_LENGTH}
+				disabled={disabled}
+				status={problem ? "error" : undefined}
+				aria-invalid={Boolean(problem)}
+				onFocus={editor.clearHint}
+				onChange={event => editor.typeText(event.target.value)}
+			/>
+			<Flex align="center" wrap gap={6} className="cr-muted">
+				{disabled ? "Placeholders" : "Insert"}
+				{FIELDS.map(word => <Button size="small" key={word} disabled={disabled}
+					onClick={() => editor.insert(word)}
+				>{word}</Button>)}
+				<TimestampGuide disabled={disabled} insert={editor.insert}
+					mode={clocks.custom ? null : clocks.mode} change={editor.changeClock} />
+				{!disabled && <Button size="small" className="cr-reset" icon={<UndoOutlined />}
+					disabled={text === DEFAULT_TEMPLATE} onClick={editor.reset}
+				>Reset template</Button>}
+			</Flex>
+			{hint && <Text role="status" type="secondary">{hint}</Text>}
+			{problem && <Text role="alert" type="danger">
+				{problem} Preview uses the default template.
+			</Text>}
+			{!text && <Text type="secondary">Saving restores the default template.</Text>}
+			{repeated.length > 0 && <Text type="warning">
+				Repeated placeholders will repeat their values in Discord. Check {repeated.join(", ")}.
+			</Text>}
+			{unknown.length > 0 && <Text type="warning">
+				Unknown placeholders appear as typed: {unknown.join(", ")}
+			</Text>}
+		</Flex>
+		<ExtendedPreview {...preview} template={editor.effective} invalid={Boolean(problem)} />
+	</div>;
+}

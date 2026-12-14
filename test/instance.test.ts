@@ -1,0 +1,150 @@
+import {describe, expect, it, vi} from "vitest";
+import type {InstancePluginContext} from "@clusterio/host";
+
+import {ChatEvent, InviteNoticeEvent} from "../index.js";
+import loadInstance, {inviteNoticeCommand} from "../instance.js";
+import {parseInviteSetting, type InviteCode} from "../lib/invites.js";
+
+async function setup(modern = true) {
+	const sendTo = vi.fn();
+	const connector = {connected: true};
+	const hook = {attach: vi.fn()};
+	const server = {on: vi.fn()};
+	const output = {attach: vi.fn()};
+	const connection = {attach: vi.fn()};
+	const instance = {
+		name: "Dev", sendTo, server, handle: vi.fn(), config: {get: () => 2}, playersOnline: new Set(["Ada"]),
+		_playerAutosaveSlot: 3, _hadPlayersOnline: false,
+		hooks: {output, controllerConnectionEvent: connection, autosaveFinished: modern ? hook : undefined},
+	};
+	await loadInstance({
+		instance, plugin: {name: "chat_relay"}, host: {connector}, logger: {warn: vi.fn()},
+	} as unknown as InstancePluginContext);
+	const listener = modern ? hook.attach : server.on;
+	return {
+		instance, connector, sendTo,
+		listeners: hook.attach.mock.calls.length + server.on.mock.calls.length,
+		finish: listener.mock.calls[0][1],
+		output: output.attach.mock.calls[0][1],
+		connection: connection.attach.mock.calls[0][1],
+	};
+}
+
+describe("completed autosaves", () => {
+	it.each([true, false])("registers one completion listener, hook available %s", async modern => {
+		const {sendTo, output, finish, listeners} = await setup(modern);
+		await output({type: "log", message: "Saving to _autosave2 (blocking)."});
+		expect(sendTo).not.toHaveBeenCalled();
+		expect(listeners).toBe(1);
+		await finish(modern ? "_autosave2.zip" : "_autosave2");
+		expect(sendTo).toHaveBeenCalledTimes(1);
+		expect(sendTo.mock.calls[0][1]).toMatchObject({
+			kind: "AUTOSAVE", message: modern ? "**Autosaved** `_autosave2.zip`" : "**Autosaved** `_autosave_po1.zip`",
+		});
+	});
+
+	it("predicts legacy rotation only when someone played since the previous autosave", async () => {
+		const {instance, sendTo, finish} = await setup(false);
+		instance.playersOnline.clear();
+		instance._playerAutosaveSlot = 2;
+		await finish("_autosave4");
+		instance._hadPlayersOnline = true;
+		await finish("_autosave5");
+		expect(sendTo.mock.calls.map(([, line]) => line.message)).toEqual([
+			"**Autosaved** `_autosave4.zip`", "**Autosaved** `_autosave_po2.zip`",
+		]);
+	});
+});
+
+describe("instance queue", () => {
+	it.each(["resume", "connect"])("drains once on %s, in order with original timestamps", async event => {
+		const {sendTo, connector, connection, output, finish} = await setup();
+		const first = "2026-12-14T01:00:00.000Z";
+		const second = "2026-12-14T01:00:10.000Z";
+		vi.useFakeTimers();
+		try {
+			connector.connected = false;
+			await connection("drop");
+			vi.setSystemTime(new Date(first));
+			await finish("_autosave4.zip");
+			vi.setSystemTime(new Date(second));
+			await output({type: "action", action: "SHOUT", message: "Ada: hi"});
+			expect(sendTo).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(30000);
+			connector.connected = true;
+			await connection(event);
+			await connection("resume");
+			expect(sendTo.mock.calls.map(([, line]) => line)).toEqual([
+				new ChatEvent("Dev", first, "**Autosaved** `_autosave4.zip`", "AUTOSAVE"),
+				new ChatEvent("Dev", second, "**`Ada`**: hi", "CHAT"),
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("retries a failed send on an ignored action without relaying the action", async () => {
+		const {sendTo, output} = await setup();
+		sendTo.mockRejectedValueOnce(new Error("offline"));
+		await output({type: "action", action: "LEAVE", message: "Ada left the game"});
+		await output({type: "action", action: "COMMAND", message: "Ada ran a command"});
+		expect(sendTo).toHaveBeenCalledTimes(2);
+		expect(sendTo.mock.calls[1]).toEqual(sendTo.mock.calls[0]);
+		expect(sendTo.mock.calls[1][1]).toMatchObject({kind: "LEAVE", message: "**`Ada`** left the game (0)"});
+	});
+});
+
+describe("ChatEvent", () => {
+	const stamp = {instance_name: "Nauvis", datetime: "2026-12-12T00:00:00.000Z"};
+	it.each([
+		["**AUTO SAVE SLOT 5**", "AUTOSAVE"],
+		["**`Ada`** joined the game (1)", "JOIN"],
+		["**`Ada`** left the game (0)", "LEAVE"],
+		["**`Ada`** was kicked by Bob. (1)", "KICK"],
+		["**`Ada`**: joined the game (3)", "CHAT"],
+		["**`Ada`**: **AUTO SAVE SLOT 2**", "CHAT"],
+	])("recognizes the legacy format %s", (message, kind) => {
+		expect(ChatEvent.fromJSON({...stamp, message}).kind).toBe(kind);
+	});
+
+	it("uses the explicit kind even if the text has changed", () => {
+		expect(ChatEvent.fromJSON({...stamp, message: "different", kind: "LEAVE"}).kind).toBe("LEAVE");
+	});
+});
+
+const codeOf = (raw: string): InviteCode => {
+	const setting = parseInviteSetting(raw);
+	if (setting.kind !== "invite") { throw new Error(`${raw} is not an invite`); }
+	return setting.code;
+};
+
+describe("inviteNoticeCommand", () => {
+	it("prints the short link to the one player, if they are still there", () => {
+		expect(inviteNoticeCommand("Ada", codeOf("https://discord.com/invite/abc123"), "Nauvis")).toBe(
+			'/sc local player = game.get_player("Ada") ' +
+			'if player and player.connected then player.print("Nauvis • Discord: https://discord.gg/abc123") end',
+		);
+	});
+
+	it("strips Factorio tags and escapes quotes in a server name", () => {
+		const name = '[color=red]Test[/color]\n"Hub"';
+		expect(inviteNoticeCommand("Ada", codeOf("abc"), name))
+			.toContain('player.print("Test \\"Hub\\" • Discord: https://discord.gg/abc")');
+	});
+
+	it("carries the Discord name and accepts events from older controllers", () => {
+		const old = {player_name: "Ada", invite: "https://discord.gg/abc"};
+		expect(InviteNoticeEvent.fromJSON(old).server_name).toBeUndefined();
+		expect(InviteNoticeEvent.fromJSON({...old, server_name: "Hub"}).server_name).toBe("Hub");
+	});
+
+	it("keeps a quote or a backslash in a name inside the Lua string", () => {
+		expect(inviteNoticeCommand('a"b\\c', codeOf("discord.gg/x1"), "Discord Server"))
+			.toContain('game.get_player("a\\"b\\\\c")');
+	});
+
+	it("keeps an apostrophe or a line break in a name inside the Lua string", () => {
+		expect(inviteNoticeCommand("a'b\nc", codeOf("discord.gg/x1"), "Discord Server"))
+			.toContain('game.get_player("a\\\'b\\nc")');
+	});
+});

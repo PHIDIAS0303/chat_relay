@@ -1,7 +1,154 @@
 Chat Relay
 ========================
 
-Chat relay of Discord and Factorio, seperate channel
+Chat relay of Discord and Factorio, one channel for the cluster or a separate channel per instance
 
 Plugin of Clusterio
 https://github.com/clusterio/clusterio
+
+Upgrading from 1.x
+------------------------
+
+Update the controller and all hosts together. Replace `chat_relay.discord_channel_mapping` with the default and per-instance channel settings below. To keep timestamps, replace `chat_relay.datetime_on_message` with `{datetime}` in the message template. See the [template guide](docs/message-template.md) for examples.
+
+Channels
+------------------------
+
+| Setting | Where | Effect |
+|---|---|---|
+| `chat_relay.default_channel_id` | Controller config | Channel for every instance without its own. |
+| `chat_relay.channel_id` | Instance config | Channel for that instance. `off` relays nothing for it. |
+
+- A value that is not a channel ID relays nothing. The instance does not fall back to the default.
+- A message written in a Discord channel is printed in every running instance that uses that channel.
+
+Chat lines
+------------------------
+
+- What a player types is shown in Discord as typed. Formatting, masked links and mentions in it do nothing, and nobody is pinged. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
+- While an instance cannot reach the controller it keeps its last 200 lines, and sends them when it can.
+- When Discord closes the connection its messages arrive over, the bot asks for it again at once. When Discord will not open it, the bot asks again after 30 seconds, then twice as long each time, up to 15 minutes. A bot without the Message Content intent does not ask again until the Chat Relay page finds the intent turned on.
+
+Controller config
+------------------------
+
+| Field | Default | Meaning |
+|---|---|---|
+| `chat_relay.discord_bot_token` | empty | Bot token. See [Discord bot](docs/discord-bot.md) for creating the bot and what it needs. |
+| `chat_relay.default_channel_id` | empty | Chat channel for instances without their own. Host notices use the Default row. |
+| `chat_relay.separate_maintenance_channel` | `false` | Allow selected Discord notifications to use a second channel. |
+| `chat_relay.default_maintenance_channel_id` | empty | Default maintenance channel on the same server as chat. |
+| `chat_relay.maintenance_*` | Status, hosts, and autosaves | One choice per notification. Replace `notify_` in any field below with `maintenance_` to select its maintenance destination. |
+| `chat_relay.discord_invite` | empty | Invite code shown to each player who joins. See [Invite link](#invite-link). |
+| `chat_relay.message_template` | `[{instance_name}] {content}` | Chat lines sent to Discord. See [Message template](docs/message-template.md). |
+| `chat_relay.notify_instance_status` | `true` | Post a line when an instance starts, stops or fails to start. |
+| `chat_relay.notify_host_connections` | `true` | Post a line when a host connects or disconnects. |
+| `chat_relay.notify_autosaves` | `false` | Post the filename when an autosave finishes. Game saves continue either way. |
+| `chat_relay.notify_player_joins` | `true` | Post player joins. Private in-game invites work independently. |
+| `chat_relay.notify_player_leaves` | `true` | Post player departures. |
+| `chat_relay.notify_player_kicks` | `true` | Post player kicks, including any reason given. |
+
+Instance config
+------------------------
+
+| Field | Default | Meaning |
+|---|---|---|
+| `chat_relay.channel_id` | empty | Channel for this instance. Empty uses the default; `off` relays nothing. |
+| `chat_relay.maintenance_channel_id` | empty | Override the maintenance channel for this instance. Empty inherits the default if it is on the same server. |
+
+Separate maintenance channel
+------------------------
+
+1. In **Channel routing**, select **Separate maintenance channel**.
+2. Choose a second channel in the **Default** row. Each instance can inherit it or choose another channel on its own chat server. Clear an instance’s maintenance selection to inherit again. If a server change leaves an **Unavailable override**, use **Clear maintenance override** beside that field to keep the chat selection and restore inheritance.
+3. In **Notifications**, turn on the events you want. Check **Maintenance** beside any event that should go only to the second channel. Choose **Save changes**.
+
+Host connections use the Default row. All other notifications use the instance row. A checked event is skipped if the maintenance destination is missing, matches the regular channel, or cannot be verified on the same server. If a route changes during Discord verification, the relay drops the pending alert. **Off** still silences an instance. Only regular chat assignments relay Discord messages back to the game.
+
+**Single channel** returns enabled notifications to chat and remembers your maintenance choices. New configurations preselect instance status, host connections, and autosaves for maintenance. Autosave posts still require the Autosaves switch.
+
+Notices
+------------------------
+
+| Line | When |
+|---|---|
+| `[<name>] **INSTANCE STARTED**` | The instance finished starting. |
+| `[<name>] **INSTANCE FAILED TO START**` | It stopped while starting. |
+| `[<name>] **INSTANCE STOPPED**` | It was stopped. |
+| `[<name>] **INSTANCE STOPPED WITHOUT SHUTTING DOWN**` | It crashed or was killed. |
+| `[<name>] **HOST CONNECTED**` / `[<name>] **HOST DISCONNECTED**` | A host connected, or its connection was closed. |
+
+All notices use the message template. For host connections, `{instance_name}` contains the host name. If the template omits `{instance_name}`, the status message includes the name so readers can identify the source.
+
+Invite link
+------------------------
+
+`chat_relay.discord_invite` is the code of a Discord invite: `abc123` for `https://discord.gg/abc123`. A whole link works too.
+
+- Each player who joins sees a private line such as `Nauvis • Discord: https://discord.gg/abc123`. The name comes from the invite’s Discord server. If Discord is unavailable, the game instance name is used.
+- It is one invite for the whole cluster.
+- Use an invite that never expires. An expired one is still printed.
+
+Dashboard
+------------------------
+
+Every setting is on the **Chat Relay** page in the sidebar of the Clusterio web interface. The config pages show only `Load Plugin` for the plugin; `clusterioctl` sets the fields as before.
+
+| Section | What it does |
+|---|---|
+| Discord bot | Open **Manage bot** beside **Discard changes** and **Save changes** for connection and token actions. **Invite bot** opens Discord’s server picker. After authorization, **Refresh** checks bot status and reloads servers and channels without discarding edits. **Rotate token** replaces the token. **Remove token** clears it and disconnects the bot when you save. The stored token is never sent to the browser. |
+| Player invite | Shows where the Discord link for joining players leads and when it expires. |
+| Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
+| Message template | Press Enter for a new line or choose **Both** to place both clocks above the message. Content and instance buttons reuse existing fields. Select text to replace it. **Reset template** restores the default draft. Open **Extended preview** to compare chat and every notification side by side with their event labels. The table uses mock names and includes disabled notifications. The **Time** buttons change the draft and all examples immediately. Hover over the info icon for formats. Previews show the live format. Only **Send test** adds `-test`. Include `{content}` to use the template. |
+| Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
+| Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. The send button names the destination channel. Sending posts one message ending in `-test` using the current template. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
+
+**Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
+
+Use [clusterioctl and Docker seeds](docs/cli.md) to configure, export and import the same settings from the command line.
+
+A channel or invite that Discord refuses is marked red and cannot be saved.
+
+An instance whose config cannot be read keeps its row, which says so and cannot be edited. **Try again** reads the configs again.
+
+Permissions
+------------------------
+
+| Permission | Needed for |
+|---|---|
+| `core.controller.get_config` / `update_config` | The bot, invite, default channel, template and notices. |
+| `core.instance.get_config` / `update_config` | The channel of each instance. |
+| `chat_relay.channel.check` | The bot's status, the dropdowns and the checks. Not granted by default. |
+
+- `chat_relay.channel.check` reveals the bot's name, its servers, their channels, and where any invite leads.
+- Whoever may edit an instance's config can point it at any channel the bot is in.
+
+Development
+------------------------
+
+| Path | What is in it |
+|---|---|
+| `index.ts` | The plugin declaration, config fields and events. |
+| `controller.ts`, `instance.ts` | The two entrypoints. |
+| `relay.ts` | Which line goes to which channel and which instances print a Discord line, and when Discord is asked again. |
+| `discord/` | Everything that talks to Discord, and every import of discord.js. |
+| `lib/` | Settings, the template, the lines an instance sends and the dashboard's logic. |
+| `web/` | The Chat Relay page. |
+| `test/` | Tests. `test/lib/` and `test/discord/` follow the source folders; the files in `test/` itself test `index.ts`, `instance.ts` and `relay.ts`. |
+| `docs/` | Longer reference pages. |
+
+The plugin installs and builds by itself, with npm and Node 24:
+
+```
+npm install
+npm run build
+npm test
+npm run lint
+```
+
+### Dashboard regression tests
+
+On Windows with Node 24, run `npx playwright install chromium --only-shell` and `npm run test:visual`.
+These tests mount the dashboard with an isolated controller fixture. They simulate token rotation, cross-server changes and recovery from failed Discord lookups and compare desktop and mobile screenshots. No token or running cluster is needed.
+
+CI uses Windows to match the baseline fonts. Review differences in `dist/visual-results` before accepting intentional changes with `npm run test:visual -- --update-snapshots`.

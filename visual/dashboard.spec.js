@@ -1,0 +1,249 @@
+import {fileURLToPath} from "node:url";
+import {test, expect} from "@playwright/test";
+
+async function openDashboard(page, outage = "") {
+	// Serve only the built fixture in memory. No controller, Discord or external requests.
+	await page.route("**/*", route => {
+		const url = new URL(route.request().url());
+		const file = url.pathname === "/" ? "/index.html" : url.pathname;
+		if (url.hostname !== "dashboard.test" || !/^\/(index\.html|assets\/[\w-]+\.(js|css))$/.test(file)) {
+			return route.abort();
+		}
+		return route.fulfill({path: fileURLToPath(new URL(`../dist/visual${file}`, import.meta.url))});
+	});
+	await page.clock.install({time: new Date("2026-12-09T08:05:03Z")});
+	await page.goto(`/?outage=${outage}`);
+	await expect(page.getByText("#outpost", {exact: true})).toBeVisible();
+	await expect(page.getByText("#operations", {exact: true})).toHaveCount(3);
+}
+
+for (const width of [1040, 390]) {
+	test(`dashboard at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 960});
+		await openDashboard(page);
+		await page.getByText("Extended preview").click();
+		await page.getByText("Both", {exact: true}).click();
+		const preview = page.getByRole("table", {name: "Discord preview"});
+		await expect(preview.getByRole("row")).toHaveCount(8);
+		await expect(preview).toContainText("08:05 UTC - 3:05 AM");
+		await expect(preview).not.toContainText("-test");
+		await page.mouse.move(0, 0);
+		const header = page.locator("header");
+		await expect(header.getByRole("button")).toHaveText(["Manage bot", "Discard changes", "Save changes"]);
+		await expect(page.getByRole("main")).toHaveScreenshot(`dashboard-${width}.png`);
+	});
+}
+
+for (const [name, affected] of [["outpost", 1], ["operations", 3], ["chat", 2]]) {
+	test(`${name} loses access and recovers without a reload`, async ({page}) => {
+		await openDashboard(page, name);
+		const routing = page.getByRole("table", {name: "Channel routing"});
+		const warnings = routing.getByRole("button", {name: /Missing View Channel/});
+		const height = (await routing.boundingBox()).height;
+		await expect(warnings).toHaveCount(0);
+		await page.clock.fastForward(61_000);
+		await expect(warnings).toHaveCount(affected);
+		await expect(routing.getByRole("cell").filter({has: page.getByRole("button", {name: /Missing View Channel/}),
+			hasText: `#${name}`})).toHaveCount(affected);
+		expect((await routing.boundingBox()).height).toBe(height);
+		await page.clock.fastForward(61_000);
+		await expect(warnings).toHaveCount(0);
+		await expect(page.getByText("All changes saved")).toBeVisible();
+	});
+}
+
+test("clock selection updates every row and only edits the draft", async ({page}) => {
+	await openDashboard(page);
+	await page.getByText("Extended preview").click();
+	const messages = page.locator(".cr-message");
+	for (const [mode, prefix] of [["Discord", "3:05 AM - "], ["UTC", "08:05 - "], ["Off", "["]]) {
+		await page.getByText(mode, {exact: true}).click();
+		await expect(messages).toHaveCount(7);
+		expect((await messages.allTextContents()).every(line => line.startsWith(prefix))).toBe(true);
+	}
+	await expect(page.getByText("All changes saved")).toBeVisible();
+});
+
+test("bot actions and notification guidance are available on demand", async ({page}) => {
+	await openDashboard(page);
+	await page.locator("header").getByText("Manage bot").click();
+	await expect(page.getByRole("menuitem")).toHaveCount(4);
+	await page.getByText("Remove token").click();
+	await page.getByText("Undo removal").click();
+	await expect(page.getByText("All changes saved")).toBeVisible();
+	await page.getByRole("button", {name: "About Autosaves"}).focus();
+	await expect(page.getByRole("tooltip")).toContainText("filename");
+});
+
+test("every switch and maintenance checkbox has its own reviewed change", async ({page}) => {
+	await openDashboard(page);
+	const labels = [
+		"Instance status", "Host connections", "Autosaves", "Player joins", "Player leaves", "Player kicks",
+	];
+	for (const label of labels) {
+		await page.getByRole("switch", {name: label, exact: true}).click();
+		await page.getByRole("checkbox", {name: `Use maintenance channel for ${label}`}).click();
+	}
+	await page.getByRole("button", {name: "Save changes"}).click();
+	const review = page.getByRole("dialog", {name: "Review 12 changes"});
+	await expect(review.getByRole("rowheader")).toHaveCount(12);
+	for (const label of labels) {
+		await expect(review.getByRole("rowheader").filter({hasText: label})).toHaveCount(2);
+		const enabled = label === "Autosaves" ? "Off On" : "On Off";
+		const routed = ["Instance status", "Host connections", "Autosaves"].includes(label) ? "On Off" : "Off On";
+		await expect(review.getByRole("row", {name: `Controller ${label} ${enabled}`, exact: true})).toBeVisible();
+		await expect(review.getByRole("row", {
+			name: `Controller ${label} · Maintenance ${routed}`, exact: true,
+		})).toBeVisible();
+	}
+	await review.getByText("Back to editing").click();
+	await page.getByText("Discard changes").click();
+	await expect(page.getByText("All changes saved")).toBeVisible();
+});
+
+test("manual refresh rechecks channels without losing edits", async ({page}) => {
+	await openDashboard(page, "outpost");
+	await page.getByRole("switch", {name: "Autosaves"}).click();
+	const refresh = async () => {
+		await page.getByText("Manage bot").click();
+		await page.getByRole("menuitem", {name: "Refresh"}).click();
+	};
+	const warning = page.getByRole("button", {name: /Missing View Channel/});
+	await refresh();
+	await expect(warning).toHaveCount(1);
+	await refresh();
+	await expect(page.getByText("#outpost", {exact: true})).toBeVisible();
+	await expect(warning).toHaveCount(0);
+	await expect(page.getByText("1 change")).toBeVisible();
+});
+
+test("review blocks refused invites and shows channel names without exposing codes", async ({page}) => {
+	await openDashboard(page);
+	const invite = page.getByLabel("Player invite");
+	const save = page.getByRole("button", {name: "Save changes"});
+	await invite.fill("expired");
+	await invite.blur();
+	await expect(page.getByText("Invalid settings (1)")).toBeVisible();
+	await expect(save).toBeDisabled();
+	await invite.fill("mockInvite");
+	await page.getByRole("button", {name: "Reset Dev Two to default"}).click();
+	await save.click();
+	const review = page.getByRole("dialog", {name: "Review 2 changes"});
+	await expect(review.getByRole("row", {name: "Controller Player invite Empty Configured"})).toBeVisible();
+	await expect(review.getByRole("row", {name: "Dev Two Chat channel Solar / #outpost Inherit"})).toBeVisible();
+	await expect(review).not.toContainText("mockInvite");
+});
+
+test("rotation redacts the token and ignores a late health check from the old bot", async ({page}) => {
+	await openDashboard(page, "rotation");
+	await page.getByText("Manage bot").click();
+	await page.getByText("Rotate token").click();
+	await page.getByLabel("Bot token", {exact: true}).fill("mock.private.token");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	const review = page.getByRole("dialog", {name: "Review 1 change"});
+	await expect(review.getByRole("row", {name: "Controller Bot token Hidden Set new token"})).toBeVisible();
+	await expect(review).not.toContainText("mock.private.token");
+	await page.clock.fastForward(61_000);
+	await review.getByText("Confirm save").click();
+	await expect(page.getByText("All changes saved")).toBeVisible();
+	await page.clock.runFor(1500);
+	await expect(page.getByText("ReplacementBot", {exact: true})).toBeVisible();
+});
+
+test("failed server and channel lists recover without a reload", async ({page}) => {
+	await openDashboard(page, "lists");
+	const server = page.getByRole("combobox", {name: "Discord server for Default"});
+	const chat = page.getByRole("combobox", {name: "Discord channel for Default"});
+	await expect(server).toBeDisabled();
+	await expect(chat).toBeDisabled();
+	await page.clock.fastForward(61_000);
+	await expect(server).toBeEnabled();
+	await expect(chat).toBeEnabled();
+	await chat.press("ArrowDown");
+	await expect(page.locator(".ant-select-dropdown").getByText("#outpost", {exact: true})).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByText("All changes saved")).toBeVisible();
+});
+
+test("pasting another server’s channel exposes stale overrides and allows independent reset", async ({page}) => {
+	await openDashboard(page, "move");
+	const server = page.getByRole("combobox", {name: "Discord server for Default"});
+	await server.press("ArrowDown");
+	await server.fill("200000000000000002");
+	await page.getByText("#lunar-chat", {exact: true}).click();
+	const row = page.getByRole("row", {name: /Dev One/});
+	await expect(row).toContainText("#lunar-chat");
+	await expect(row.getByRole("button", {name: /#operations belongs to Solar/})).toBeVisible();
+	await expect(page.getByText("2 changes")).toBeVisible();
+	await page.getByRole("combobox", {name: "Maintenance channel for Default"}).press("ArrowDown");
+	await page.getByText("#lunar-ops", {exact: true}).click();
+	await row.getByRole("button", {name: "Clear maintenance override for Dev One"}).click();
+	await expect(row).toContainText("#lunar-ops");
+	await expect(row).toContainText("#lunar-chat");
+	await expect(row.getByRole("button", {name: /override/})).toHaveCount(0);
+	await page.getByRole("button", {name: "Save changes"}).click();
+	const review = page.getByRole("dialog", {name: "Review 3 changes"});
+	await expect(review.getByRole("row", {name: "Dev One Maintenance channel Solar / #operations Inherit"}))
+		.toBeVisible();
+	await expect(review.getByRole("row", {name: /Dev One Chat channel/})).toHaveCount(0);
+});
+
+test("the preview is mounted only while expanded and bold content renders once for every event", async ({page}) => {
+	await openDashboard(page);
+	const toggle = page.getByText("Extended preview");
+	const lines = page.locator(".cr-message");
+	await page.getByLabel("Message template").fill("**{content}**");
+	await expect(lines).toHaveCount(0);
+	await toggle.click();
+	await expect(lines).toHaveCount(7);
+	await expect(lines.locator("strong")).toHaveCount(7);
+	await expect(page.getByRole("table", {name: "Discord preview"})).not.toContainText("**");
+	await expect(lines.filter({hasText: "Autosaved"}).locator("strong code")).toHaveText("_autosave2.zip");
+	await toggle.click();
+	await expect(lines).toHaveCount(0);
+});
+
+test("invalid drafts block save and test, while clearing restores the default", async ({page}) => {
+	await openDashboard(page);
+	const field = page.getByLabel("Message template");
+	const save = page.getByRole("button", {name: "Save changes"});
+	await field.fill("{instance_name}");
+	await page.getByText("Extended preview").click();
+	const send = page.getByRole("button", {name: /Send test/});
+	await expect(page.getByRole("alert")).toContainText("Include {content}");
+	await expect(save).toBeDisabled();
+	await expect(send).toBeDisabled();
+	await field.fill("");
+	await expect(send).toBeEnabled();
+	await save.click();
+	const review = page.getByRole("dialog", {name: "Review 1 change"});
+	await expect(review.getByRole("cell").last()).toHaveText("[{instance_name}] {content}");
+	await review.getByText("Back to editing").click();
+	await field.fill("{content}");
+	await expect(save).toBeEnabled();
+});
+
+test("Both keeps an absolute UTC clock next to a relative Discord timestamp", async ({page}) => {
+	await openDashboard(page);
+	const field = page.getByLabel("Message template");
+	await field.fill("{datetime:R} - [{instance_name}] {content}");
+	await page.getByText("Both", {exact: true}).click();
+	await expect(field).toHaveValue("{utctime} UTC - {datetime:R}\n[{instance_name}] {content}");
+	await page.getByText("Extended preview").click();
+	const lines = page.locator(".cr-message");
+	await expect(lines.locator(".cr-timestamp")).toHaveCount(7);
+	expect((await lines.allTextContents()).every(line => line.startsWith("08:05 UTC - "))).toBe(true);
+});
+
+test("the time guide edits only the intended clock in a pair", async ({page}) => {
+	await openDashboard(page);
+	const guide = page.getByRole("button", {name: "Timestamp formats and examples"});
+	const field = page.getByLabel("Message template");
+	await page.getByText("Both", {exact: true}).click();
+	await guide.hover();
+	await page.getByRole("button", {name: "{utctime:T}", exact: true}).click();
+	await expect(field).toHaveValue("{utctime:T} UTC - {datetime}\n[{instance_name}] {content}");
+	await guide.focus();
+	await page.getByRole("button", {name: "{datetime:R}", exact: true}).click();
+	await expect(field).toHaveValue("{utctime:T} UTC - {datetime:R}\n[{instance_name}] {content}");
+});

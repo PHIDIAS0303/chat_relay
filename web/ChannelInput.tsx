@@ -1,0 +1,82 @@
+import {useEffect, useState} from "react";
+import type {ChannelCheckResult, ChannelPlace} from "../index.js";
+import type {Lookup} from "../lib/lookups.js";
+import {maintenanceRow, rowChannel, type RowChannel} from "../lib/places.js";
+import {useLookups} from "./DiscordLookupContext.js";
+import {useLookup} from "./SelectById.js";
+import {ChannelSelect, type ChannelIssue} from "./ChannelSelect.js";
+import {ServerSelect} from "./ServerSelect.js";
+import type {ChannelCellProps} from "./useChannelRouting.js";
+
+/** Retain names during an outage. Only the dropdowns see these, never validation or delivery. */
+function useDisplayPlace(row: RowChannel): RowChannel {
+	const [known, setKnown] = useState<{id: string, place: ChannelPlace}>();
+	const {channel, place} = row;
+	useEffect(() => {
+		if (channel && place) { setKnown({id: channel, place}); }
+	}, [channel, place]);
+	if (!place && channel && known?.id === channel && (!row.server || row.server === known.place.guildId)) {
+		return {...row, place: known.place, server: known.place.guildId};
+	}
+	return row;
+}
+
+function channelIssue(invalid: boolean, lookup?: Lookup<ChannelCheckResult>): ChannelIssue | undefined {
+	if (invalid) { return {status: "error", text: "Invalid channel ID."}; }
+	if (!lookup || lookup.state === "asking") { return undefined; }
+	if (lookup.state === "failed" || lookup.result.verdict === "unchecked") {
+		return {status: "warning", text: "Couldn’t verify this channel. Access will be checked again automatically."};
+	}
+	if (lookup.result.verdict === "refused") {
+		const {problems, brief} = lookup.result;
+		return {status: "error", text: problems.join(" ") || brief || "The bot cannot use this channel."};
+	}
+	return undefined;
+}
+
+export function ChannelCells(props: ChannelCellProps) {
+	const {channels} = useLookups();
+	const {assignment, id} = props.selection;
+	const lookup = useLookup(channels, id);
+	const row = useDisplayPlace(rowChannel(props.selection, lookup));
+	const issue = channelIssue(assignment === "invalid", lookup)
+		?? (row.incomplete ? {status: "warning" as const, text: "Select a channel to save."} : undefined);
+	return <>
+		<td><span>Discord server</span><ServerSelect {...props} row={row} /></td>
+		<td>
+			<span>Channel</span>
+			<ChannelSelect name={props.name} disabled={props.disabled} row={row} issue={issue}
+				onChange={value => { if (value) { props.onChoose(value, row.server); } }} />
+		</td>
+		{props.maintenance && <MaintenanceCell {...props.maintenance} chat={row}
+			name={props.name} disabled={props.disabled} shared={props.shared} />}
+	</>;
+}
+
+type MaintenanceProps = NonNullable<ChannelCellProps["maintenance"]>
+	& Pick<ChannelCellProps, "name" | "disabled" | "shared"> & {chat: RowChannel};
+
+function MaintenanceCell({selection, chat, name, disabled, shared, needed, onChange}: MaintenanceProps) {
+	const {channels} = useLookups();
+	const lookup = useLookup(channels, chat.channel ? selection.id : null);
+	const row = useDisplayPlace(maintenanceRow(chat, selection, lookup));
+	const own = selection.setting.kind !== "unset";
+	let issue = channelIssue(selection.assignment === "invalid", lookup);
+	if (!issue && chat.server && chat.channel && !row.channel && (needed || own)) {
+		const place = lookup?.state === "answered" && lookup.result.place;
+		let text = "Choose a separate maintenance channel on this server. Otherwise these alerts are skipped.";
+		if (own && place && place.guildId !== chat.server) {
+			text = `#${place.channelName} belongs to ${place.guildName}. Clear the override or choose a channel here.`;
+		} else if (own && selection.id === chat.channel) {
+			text = "Chat and maintenance use the same channel. Clear the override or select another channel.";
+		} else if (!shared && !own && chat.inherited) {
+			text = "Choose a default maintenance channel or set one for this instance.";
+		}
+		issue = {status: "warning", text};
+	}
+	return <td>
+		<span>Maintenance channel</span>
+		<ChannelSelect name={name} disabled={disabled} row={row} issue={issue} chat={chat}
+			override={own} onChange={onChange} />
+	</td>;
+}

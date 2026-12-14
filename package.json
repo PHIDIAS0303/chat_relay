@@ -1,45 +1,80 @@
 {
-  "name": "@phidias0303/chat_relay",
-  "version": "1.0.7",
-  "description": "Chat relay of Discord and Factorio, seperate channel",
-  "author": "PHIDIAS <phidias@aperx.org>",
-  "license": "Apache 2.0",
-  "homepage": "https://github.com/PHIDIAS0303/chat_relay#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/PHIDIAS0303/chat_relay"
-  },
-  "bugs": {
-    "url": "https://github.com/PHIDIAS0303/chat_relay/issues"
-  },
-  "type": "module",
-  "keywords": [
-    "aperx",
-    "clusterio",
-    "factorio",
-    "discord",
-    "clusterio-plugin"
-  ],
-  "main": "dist/node/index.js",
-  "scripts": {
-		"prepare": "tsc --build && vite build",
-		"test": "echo \"Error: run tests from root\" && exit 1"
-  },
-  "peerDependencies": {
-    "@clusterio/controller": "workspace:^",
-    "@clusterio/lib": "workspace:^"
-  },
-  "devDependencies": {
-    "@clusterio/controller": "workspace:^",
-    "@clusterio/lib": "workspace:^",
-    "@clusterio/web_ui": "workspace:^",
-    "vite": "catalog:"
-  },
-  "dependencies": {
-    "discord.js": "^14.27.0",
-    "@sinclair/typebox": "catalog:"
-  },
-  "publishConfig": {
-    "access": "public"
-  }
+	"name": "@phidias0303/chat_relay",
+	"version": "2.0.0",
+	"description": "Chat relay of Discord and Factorio, one channel for the cluster or a separate channel per instance",
+	"author": "PHIDIAS <phidias@aperx.org>",
+	"contributors": ["solarcloud7"],
+	"license": "Apache-2.0",
+	"homepage": "https://github.com/PHIDIAS0303/chat_relay#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/PHIDIAS0303/chat_relay"
+	},
+	"bugs": {
+		"url": "https://github.com/PHIDIAS0303/chat_relay/issues"
+	},
+	"type": "module",
+	"keywords": [
+		"aperx",
+		"clusterio",
+		"factorio",
+		"discord",
+		"clusterio-plugin"
+	],
+	"main": "dist/node/index.js",
+	"files": [
+		"dist/node/**/*.js",
+		"dist/web/",
+		"CHANGELOG.md"
+	],
+	"scripts": {
+		"build": "tsc --build && vite build",
+		"prepublishOnly": "npm run build",
+		"test": "tsc -p tsconfig.test.json && vitest run",
+		"test:visual": "vite build --config visual/vite.config.js && playwright test --config visual/playwright.config.js",
+		"test:watch": "vitest",
+		"coverage": "vitest run --coverage",
+		"lint": "oxlint",
+		"lint:fix": "oxlint --fix"
+	},
+	"peerDependencies": {
+		"@clusterio/controller": "^2.1.2",
+		"@clusterio/host": "^2.1.2",
+		"@clusterio/lib": "^2.1.2"
+	},
+	"peerDependenciesMeta": {
+		"@clusterio/controller": {
+			"optional": true
+		},
+		"@clusterio/host": {
+			"optional": true
+		}
+	},
+	"dependencies": {
+		"@sinclair/typebox": "^0.34.52",
+		"discord.js": "^14.27.0"
+	},
+	"devDependencies": {
+		"@ant-design/icons": "^5.6.1",
+		"@clusterio/controller": "2.1.2",
+		"@clusterio/ctl": "2.1.2",
+		"@clusterio/host": "2.1.2",
+		"@clusterio/lib": "2.1.2",
+		"@clusterio/web_ui": "2.1.2",
+		"@playwright/test": "1.63.0",
+		"@stylistic/eslint-plugin": "^5.10.0",
+		"@types/node": "^24.19.2",
+		"@types/react": "^18.3.31",
+		"@vitest/coverage-v8": "^5.1.2",
+		"antd": "^5.29.3",
+		"oxlint": "^1.88.0",
+		"react": "^18.3.1",
+		"react-dom": "^18.3.1",
+		"typescript": "^7.0.2",
+		"vite": "^8.3.4",
+		"vitest": "^5.1.2"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
 }

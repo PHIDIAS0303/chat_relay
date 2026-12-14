@@ -61,7 +61,7 @@ Separate maintenance channel
 
 1. In **Channel routing**, select **Separate maintenance channel**.
 2. Choose a second channel in the **Default** row. Each instance can inherit it or choose another channel on its own chat server. Clear an instance’s maintenance selection to inherit again. If a server change leaves an **Unavailable override**, use **Clear maintenance override** beside that field to keep the chat selection and restore inheritance.
-3. In **Notifications**, turn on the events you want. Check **Maintenance** beside any event that should go only to the second channel. Choose **Save changes**.
+3. In **Notifications**, turn on the events you want. Select **Maintenance Only** beside any event that should go only to the second channel. Choose **Save changes**.
 
 Host connections use the Default row. All other notifications use the instance row. A checked event is skipped if the maintenance destination is missing, matches the regular channel, or cannot be verified on the same server. If a route changes during Discord verification, the relay drops the pending alert. **Off** still silences an instance. Only regular chat assignments relay Discord messages back to the game.
 

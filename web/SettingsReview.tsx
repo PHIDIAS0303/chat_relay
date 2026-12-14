@@ -43,7 +43,7 @@ function reviewLabel(field: string) {
 	if (field === DEFAULT_MAINTENANCE || field === INSTANCE_MAINTENANCE) { return "Maintenance channel"; }
 	for (const item of Object.values(NOTICES)) {
 		if (item.field === field) { return item.label; }
-		if (item.maintenanceField === field) { return `${item.label} · Maintenance`; }
+		if (item.maintenanceField === field) { return `${item.label} · Maintenance Only`; }
 	}
 	return field;
 }

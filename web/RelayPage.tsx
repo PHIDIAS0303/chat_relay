@@ -162,7 +162,7 @@ function Notifications({settings, separate, canWriteController}: {
 				</Tooltip>
 			</div>
 			{separate && <Checkbox
-				aria-label={`Use maintenance channel for ${label}`}
+				aria-label={`Maintenance Only for ${label}`}
 				checked={get(null, maintenanceField) === true}
 				disabled={!canWriteController}
 				onChange={event => set(null, maintenanceField, event.target.checked)}
@@ -180,8 +180,8 @@ function Notifications({settings, separate, canWriteController}: {
 	return <section className="cr-panel">
 		<h3><BellOutlined />Notifications</h3>
 		{separate && <p className="cr-muted">
-			Check Maintenance to send an enabled notification only to the maintenance channel.
-			{" "}If no matching channel is available, the post is skipped.
+			Select Maintenance Only to send alerts exclusively to the maintenance channel.
+			{" "}If it’s unavailable, the relay skips the alert.
 		</p>}
 		<div className="cr-notices">{notifications.map(notice)}</div>
 	</section>;

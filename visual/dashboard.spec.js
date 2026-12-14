@@ -82,7 +82,7 @@ test("every switch and maintenance checkbox has its own reviewed change", async 
 	];
 	for (const label of labels) {
 		await page.getByRole("switch", {name: label, exact: true}).click();
-		await page.getByRole("checkbox", {name: `Use maintenance channel for ${label}`}).click();
+		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`, exact: true}).click();
 	}
 	await page.getByRole("button", {name: "Save changes"}).click();
 	const review = page.getByRole("dialog", {name: "Review 12 changes"});
@@ -93,7 +93,7 @@ test("every switch and maintenance checkbox has its own reviewed change", async 
 		const routed = ["Instance status", "Host connections", "Autosaves"].includes(label) ? "On Off" : "Off On";
 		await expect(review.getByRole("row", {name: `Controller ${label} ${enabled}`, exact: true})).toBeVisible();
 		await expect(review.getByRole("row", {
-			name: `Controller ${label} · Maintenance ${routed}`, exact: true,
+			name: `Controller ${label} · Maintenance Only ${routed}`, exact: true,
 		})).toBeVisible();
 	}
 	await review.getByText("Back to editing").click();

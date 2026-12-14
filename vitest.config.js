@@ -7,7 +7,7 @@ export default defineConfig({
 		include: ["test/**/*.test.ts"],
 		coverage: {
 			include: ["*.ts", "lib/**/*.ts", "discord/**/*.ts"],
-			reporter: ["text"],
+			reporter: ["text", "html", "json-summary"],
 		},
 	},
 });

@@ -1,0 +1,9 @@
+name: chat-relay-checks
+services:
+  smoke:
+    build:
+      context: ..
+      dockerfile: ci/smoke.Dockerfile
+    network_mode: none
+    read_only: true
+    user: node

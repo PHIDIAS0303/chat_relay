@@ -146,6 +146,10 @@ pnpm test
 pnpm run lint
 ```
 
+Run `pnpm run test:package` with Docker Compose to check the tarball in a clean Clusterio installation.
+This requires neither Factorio nor Discord credentials. See [CI and releases](docs/ci.md) for the checks,
+release rehearsal and publishing setup.
+
 ### Dashboard regression tests
 
 On Windows with Node 24, run `pnpm exec playwright install chromium --only-shell` and `pnpm run test:visual`.

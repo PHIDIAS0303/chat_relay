@@ -1,4 +1,3 @@
-import {RESTJSONErrorCodes} from "discord.js";
 import type {ChannelPlace, CheckVerdict} from "../index.js";
 import {parseInviteSetting, type InviteCode} from "../lib/invites.js";
 
@@ -28,9 +27,9 @@ export type InviteReader = (code: InviteCode) => Promise<unknown>;
 // for a code it never issued or that was revoked, "Invite is expired." for one that ran out.
 const DEAD_INVITES: Partial<Record<number, {readonly problem: string, readonly brief: string}>> = {
 	// UnknownInvite
-	[10006]: {problem: "it does not exist", brief: "doesn't exist"},
+	10006: {problem: "it does not exist", brief: "doesn't exist"},
 	// InviteIsExpired
-	[50270]: {problem: "it has expired", brief: "expired"},
+	50270: {problem: "it has expired", brief: "expired"},
 };
 
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);

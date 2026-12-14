@@ -27,8 +27,10 @@ export type InviteReader = (code: InviteCode) => Promise<unknown>;
 // What Discord answers for a link that leads nowhere, by its JSON error code: "Unknown Invite"
 // for a code it never issued or that was revoked, "Invite is expired." for one that ran out.
 const DEAD_INVITES: Partial<Record<number, {readonly problem: string, readonly brief: string}>> = {
-	[RESTJSONErrorCodes.UnknownInvite]: {problem: "it does not exist", brief: "doesn't exist"},
-	[RESTJSONErrorCodes.InviteIsExpired]: {problem: "it has expired", brief: "expired"},
+	// UnknownInvite
+	[10006]: {problem: "it does not exist", brief: "doesn't exist"},
+	// InviteIsExpired
+	[50270]: {problem: "it has expired", brief: "expired"},
 };
 
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);

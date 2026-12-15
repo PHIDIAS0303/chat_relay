@@ -2,6 +2,7 @@ import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {parse, timeout} from "@clusterio/lib";
 import type {Achievement} from "../index.js";
+import {SAMPLE_ACHIEVEMENT_ID} from "./iconPack.js";
 
 type DataPath = (...parts: string[]) => string;
 
@@ -24,7 +25,7 @@ async function readIcon(mod: string, id: string, dataPath?: DataPath) {
 }
 
 export function previewIcon(dataPath?: DataPath) {
-	return readIcon("base", "getting-on-track", dataPath);
+	return readIcon("base", SAMPLE_ACHIEVEMENT_ID, dataPath);
 }
 
 /** Share the fixed thumbnail between previews and test deliveries. Retry misses as hosts come online. */

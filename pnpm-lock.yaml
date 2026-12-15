@@ -172,6 +172,9 @@ importers:
       discord.js:
         specifier: ^14.27.0
         version: 14.28.1
+      pngjs:
+        specifier: 7.0.0
+        version: 7.0.0
     devDependencies:
       '@ant-design/icons':
         specifier: ^5.6.1
@@ -200,6 +203,9 @@ importers:
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.5
+      '@types/pngjs':
+        specifier: 6.0.5
+        version: 6.0.5
       '@types/react':
         specifier: ^18.3.31
         version: 18.3.32
@@ -815,6 +821,9 @@ packages:
 
   '@types/node@24.19.5':
     resolution: {integrity: sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==}
+
+  '@types/pngjs@6.0.5':
+    resolution: {integrity: sha512-0k5eKfrA83JOZPppLtS2C7OUtyNAl2wKNxfyYl9Q5g9lPkgBl/9hNyAu6HuEH2J4XmIv2znEpkDd0SaZVxW6iQ==}
 
   '@types/prop-types@15.7.15':
     resolution: {integrity: sha512-F6bEyamV9jKGAFBEmlQnesRPGOQqS2+Uwi0Em15xenOxHaf2hv6L8YCVn3rPdPJOiJfPiCnLIRyvwVaqMY3MIw==}
@@ -3400,6 +3409,10 @@ snapshots:
   '@types/node@24.19.5':
     dependencies:
       undici-types: 7.24.6
+
+  '@types/pngjs@6.0.5':
+    dependencies:
+      '@types/node': 24.19.5
 
   '@types/prop-types@15.7.15': {}
 

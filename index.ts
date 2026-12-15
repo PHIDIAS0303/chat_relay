@@ -81,6 +81,7 @@ const ChatKindSchema = Type.Union([
 export type ChatKind = Static<typeof ChatKindSchema>;
 
 const AchievementSchema = Type.Object({
+	id: Type.Optional(Type.String({minLength: 1, maxLength: 200})),
 	title: Type.String({minLength: 1, maxLength: 200}),
 	description: Type.Optional(Type.String({maxLength: 1000})),
 	icon: Type.Optional(Type.String({maxLength: 131072})),

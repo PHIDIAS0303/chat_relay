@@ -57,6 +57,15 @@ for (const [name, affected] of [["outpost", 1], ["operations", 3], ["chat", 2]])
 	});
 }
 
+test("uses an exported achievement directly without requesting the host thumbnail", async ({page}) => {
+	await openDashboard(page, "exported");
+	await page.getByText("Extended preview").click();
+	const tile = page.locator(".cr-achievement .factorio-icon");
+	await expect(tile).toHaveAttribute("data-mod-pack", "7");
+	await expect(tile).toHaveAttribute("data-name", "getting-on-track");
+	expect(await page.evaluate(() => window.previewRequests ?? 0)).toBe(0);
+});
+
 test("renders the game thumbnail when available and tolerates an older controller", async ({page}) => {
 	// A single pixel keeps proprietary game graphics out of the repository.
 	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";

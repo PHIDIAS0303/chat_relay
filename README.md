@@ -60,12 +60,15 @@ Clusterio's `factorio.enable_script_commands` can disable achievements for a sav
 independently of game eligibility.
 
 The host uses installed English achievement names and descriptions, falling back to a readable prototype
-name for missing or modded entries. For thumbnails, the host checks the installed game and then
-`CHAT_RELAY_FACTORIO_DATA` (defaults to `/opt/factorio-client/data`). Point that variable at a full
-Factorio installation's `data` directory or mount the directory read-only there for a headless host.
-**Extended preview** and **Send test** look for the **Getting on track** icon on the controller, then
-on running game hosts. Cards still work without graphics. Discord needs **Embed Links** for cards
-and **Attach Files** for images. See [Discord permissions](docs/discord-bot.md).
+name for missing or modded entries. When Clusterio exports achievement icons, live alerts use the
+instance's mod pack. **Extended preview** and **Send test** use **Getting on track** from the default
+pack or the most recently updated pack with an icon export. Discord receives only the matching tile.
+
+Clusterio 2.1.2 omits achievements from its sprite sheet. With that version or a missing tile, live
+alerts use the host's installed artwork. The preview and test can also use the controller's local copy
+or a running game host. For headless installations, mount the full client's `data` directory read-only
+at `/opt/factorio-client/data` or set `CHAT_RELAY_FACTORIO_DATA` to its path. Cards still work without
+graphics. See [Discord permissions](docs/discord-bot.md) for thumbnail and embed permissions.
 
 Instance config
 ------------------------

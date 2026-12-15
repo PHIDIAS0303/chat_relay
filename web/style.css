@@ -166,6 +166,8 @@
 }
 .cr-achievement strong { display: block; font-size: 16px; margin-bottom: 2px; }
 .cr-achievement img { flex-shrink: 0; object-fit: contain; }
+.cr-achievement .cr-tile { flex: 0 0 54px; height: 54px; overflow: hidden; }
+.cr-achievement .factorio-icon { display: block; transform: scale(1.6875); transform-origin: top left; }
 .cr-notices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 40px; }
 .cr-notice { justify-content: space-between; }
 .cr-dialog { display: grid; gap: 12px; margin-top: 16px; overflow-wrap: anywhere; }

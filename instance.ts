@@ -109,7 +109,7 @@ export default async function(context: InstancePluginContext) {
 		const datetime = new Date().toISOString();
 		const line = event.kind === "DEATH"
 			? deathLine(event.player, event.cause, event.killer)
-			: achievementLine(event.player, await lookup(event.achievement));
+			: achievementLine(event.player, {id: event.achievement, ...await lookup(event.achievement)});
 		await enqueue(line, datetime);
 	});
 

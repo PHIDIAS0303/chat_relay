@@ -59,7 +59,7 @@ describe("patched player events", () => {
 			const event = ChatEvent.fromJSON(JSON.parse(JSON.stringify(sendTo.mock.calls[i][1])));
 			expect(event.kind).toBe("ACHIEVEMENT");
 			expect(event.message).toContain(player);
-			expect(event.achievement).toEqual({title: "Modded rail network"});
+			expect(event.achievement).toEqual({id: "modded-rail-network", title: "Modded rail network"});
 		}
 	});
 

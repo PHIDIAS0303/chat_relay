@@ -24,7 +24,10 @@ for (const width of [1040, 390]) {
 		await page.getByText("Extended preview").click();
 		await page.getByText("Both", {exact: true}).click();
 		const preview = page.getByRole("table", {name: "Discord preview"});
-		await expect(preview.getByRole("row")).toHaveCount(8);
+		await expect(preview.getByRole("row")).toHaveCount(10);
+		await expect(preview.getByRole("row", {name: /Player deaths/})).toContainText("was killed by a big biter");
+		await expect(preview.locator(".cr-achievement")).toContainText("Getting on track");
+		await expect(preview.locator(".cr-achievement")).toContainText("Build a locomotive.");
 		await expect(preview).toContainText("08:05 UTC - 3:05 AM");
 		await expect(preview).not.toContainText("-test");
 		await page.mouse.move(0, 0);
@@ -58,7 +61,7 @@ test("clock selection updates every row and only edits the draft", async ({page}
 	const messages = page.locator(".cr-message");
 	for (const [mode, prefix] of [["Discord", "3:05 AM - "], ["UTC", "08:05 - "], ["Off", "["]]) {
 		await page.getByText(mode, {exact: true}).click();
-		await expect(messages).toHaveCount(7);
+		await expect(messages).toHaveCount(9);
 		expect((await messages.allTextContents()).every(line => line.startsWith(prefix))).toBe(true);
 	}
 	await expect(page.getByText("All changes saved")).toBeVisible();
@@ -79,14 +82,15 @@ test("every switch and maintenance checkbox has its own reviewed change", async 
 	await openDashboard(page);
 	const labels = [
 		"Instance status", "Host connections", "Autosaves", "Player joins", "Player leaves", "Player kicks",
+		"Player deaths", "Achievements",
 	];
 	for (const label of labels) {
 		await page.getByRole("switch", {name: label, exact: true}).click();
 		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`, exact: true}).click();
 	}
 	await page.getByRole("button", {name: "Save changes"}).click();
-	const review = page.getByRole("dialog", {name: "Review 12 changes"});
-	await expect(review.getByRole("rowheader")).toHaveCount(12);
+	const review = page.getByRole("dialog", {name: `Review ${labels.length * 2} changes`});
+	await expect(review.getByRole("rowheader")).toHaveCount(labels.length * 2);
 	for (const label of labels) {
 		await expect(review.getByRole("rowheader").filter({hasText: label})).toHaveCount(2);
 		const enabled = label === "Autosaves" ? "Off On" : "On Off";
@@ -210,10 +214,10 @@ test("the preview is mounted only while expanded and bold content renders once f
 	await page.getByLabel("Message template").fill("**{content}**");
 	await expect(lines).toHaveCount(0);
 	await toggle.click();
-	await expect(lines).toHaveCount(7);
-	await expect(lines.locator("strong")).toHaveCount(7);
+	await expect(lines).toHaveCount(9);
+	await expect(lines.locator("strong")).toHaveCount(9);
 	await expect(page.getByRole("table", {name: "Discord preview"})).not.toContainText("**");
-	await expect(lines.filter({hasText: "Autosaved"}).locator("strong code")).toHaveText("_autosave2.zip");
+	await expect(lines.filter({hasText: ":floppy_disk:"}).locator("strong code")).toHaveText("_autosave2.zip");
 	await toggle.click();
 	await expect(lines).toHaveCount(0);
 });
@@ -246,7 +250,7 @@ test("Both keeps an absolute UTC clock next to a relative Discord timestamp", as
 	await expect(field).toHaveValue("{utctime} UTC - {datetime:R}\n[{instance_name}] {content}");
 	await page.getByText("Extended preview").click();
 	const lines = page.locator(".cr-message");
-	await expect(lines.locator(".cr-timestamp")).toHaveCount(7);
+	await expect(lines.locator(".cr-timestamp")).toHaveCount(9);
 	expect((await lines.allTextContents()).every(line => line.startsWith("08:05 UTC - "))).toBe(true);
 });
 

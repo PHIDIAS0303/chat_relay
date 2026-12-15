@@ -26,6 +26,7 @@
 	"files": [
 		"dist/node/**/*.js",
 		"dist/web/",
+		"module/",
 		"CHANGELOG.md"
 	],
 	"scripts": {

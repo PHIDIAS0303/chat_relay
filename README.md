@@ -45,6 +45,23 @@ Controller config
 | `chat_relay.notify_player_joins` | `true` | Post player joins. Private in-game invites work independently. |
 | `chat_relay.notify_player_leaves` | `true` | Post player departures. |
 | `chat_relay.notify_player_kicks` | `true` | Post player kicks, including any reason given. |
+| `chat_relay.notify_player_deaths` | `true` | Report deaths and the cause when known. |
+| `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
+
+### Deaths and achievements
+
+Both use regular chat by default. Use **Maintenance Only** to move either one. Try them in
+**Extended preview** or use **Send test** to post a sample to the saved route.
+
+Install the plugin on the controller and hosts. These two events require `factorio.enable_save_patching`
+and an instance restart to load the bundled Lua module. Existing chat still works without patching.
+Achievements depend on Factorio raising [on_achievement_gained](https://lua-api.factorio.com/latest/events.html#on_achievement_gained).
+Clusterio's `factorio.enable_script_commands` can disable achievements for a save. A test card works
+independently of game eligibility.
+
+The host uses installed English achievement names and descriptions, falling back to a readable prototype
+name for missing or modded entries. Headless servers can send cards without graphics. See the
+[Discord permissions](docs/discord-bot.md) for optional thumbnails and text fallback.
 
 Instance config
 ------------------------

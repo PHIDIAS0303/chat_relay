@@ -47,6 +47,8 @@ function fakeDiscord() {
 		/** The tokens a REST client was made with, in order. */
 		tokens: [] as string[],
 		posts: [] as {route: string, body: unknown}[],
+		files: [] as string[],
+		rejectCard: false,
 		gateways: [] as FakeGateway[],
 		/** What Discord answers when the bot asks who it is, in place of the bot. */
 		meError: null as unknown,
@@ -69,8 +71,13 @@ function fakeDiscord() {
 					if (route === "/applications/@me") { return {flags: world.flags}; }
 					throw new Error(`Discord was asked for ${route}`);
 				},
-				post: async (route, {body}) => {
+				post: async (route, {body, files}) => {
+					if (world.rejectCard && files) {
+						const code = RESTJSONErrorCodes.MissingPermissions;
+						throw Object.assign(new Error("Permission changed"), {code});
+					}
 					if (world.postError) { throw world.postError; }
+					if (files) { world.files.push(...files.map(file => file.name)); }
 					world.posts.push({route, body});
 				},
 			};
@@ -326,6 +333,47 @@ describe("DiscordBot receiving", () => {
 });
 
 describe("DiscordBot.send", () => {
+	const card = {title: "Getting on track", description: "Build a locomotive.", icon: "iVBORw0KGgo="};
+	const content = "[Nauvis] Ada unlocked an achievement! 🏆";
+	async function withPermissions(canEmbed: boolean, canAttach: boolean) {
+		const {bot, world} = setup();
+		await bot.connect("token-1");
+		vi.spyOn(bot, "inspector").mockReturnValue(async () => ({label: "chat", problems: [], canEmbed, canAttach}));
+		return {bot, world};
+	}
+
+	it("posts an achievement with its local thumbnail and no mentions", async () => {
+		const {bot, world} = await withPermissions(true, true);
+		expect(await bot.send(CHANNEL, content, card)).toEqual({sent: 1});
+		expect(world.files).toEqual(["achievement.png"]);
+		expect(world.posts[0].body).toMatchObject({
+			content, allowed_mentions: {parse: []},
+			embeds: [{
+				title: card.title, description: card.description, thumbnail: {url: "attachment://achievement.png"},
+			}],
+		});
+	});
+
+	it("keeps the card when attachments are disabled or no graphics are installed", async () => {
+		for (const attach of [true, false]) {
+			const {bot, world} = await withPermissions(true, attach);
+			await bot.send(CHANNEL, content, attach ? {title: card.title} : card);
+			expect(world.posts[0].body).toMatchObject({embeds: [{title: card.title}]});
+			expect(world.posts[0].body).not.toHaveProperty("embeds.0.thumbnail");
+			expect(world.files).toHaveLength(0);
+		}
+	});
+
+	it.each([true, false])("sends one text fallback if Embed Links is missing or revoked (%s)", async changed => {
+		const {bot, world} = await withPermissions(changed, false);
+		world.rejectCard = changed;
+		expect(await bot.send(CHANNEL, `${content} -test`, card)).toEqual({sent: 1});
+		expect(world.posts).toEqual([{
+			route: Routes.channelMessages(CHANNEL),
+			body: {content: `${content} — Getting on track -test`, allowed_mentions: {parse: []}},
+		}]);
+	});
+
 	it("posts a line to the channel, and notifies nobody with it", async () => {
 		const {bot, world} = setup();
 		await bot.connect("token-1");
@@ -340,10 +388,10 @@ describe("DiscordBot.send", () => {
 	it("preserves internal newlines in one Discord post", async () => {
 		const {bot, world} = setup();
 		await bot.connect("token-1");
-		const content = "01:12 UTC - <t:123:t>\n[Dev One] **Autosaved** `_autosave2.zip`";
-		expect(await bot.send(CHANNEL, content)).toEqual({sent: 1});
+		const line = "01:12 UTC - <t:123:t>\n[Dev One] :floppy_disk: `_autosave2.zip`";
+		expect(await bot.send(CHANNEL, line)).toEqual({sent: 1});
 		expect(world.posts).toEqual([{
-			route: Routes.channelMessages(CHANNEL), body: {content, allowed_mentions: {parse: []}},
+			route: Routes.channelMessages(CHANNEL), body: {content: line, allowed_mentions: {parse: []}},
 		}]);
 	});
 

@@ -2,7 +2,8 @@
 
 ## Checks
 
-Pull requests and pushes to main run the Linux package and unit checks alongside the Windows dashboard tests.
+Pull requests and pushes to main run the Clusterio workspace build and tests, standalone Linux package
+checks and Windows dashboard tests. The Linux package job also runs the Lua player-event harness.
 Use Node 24, the pnpm version in `package.json` and Docker Compose with Linux containers.
 
 ```sh
@@ -16,7 +17,7 @@ pnpm test --coverage
 The consumer pins Clusterio to the development versions and resolves the plugin's production dependencies
 as a new installation would. BuildKit caches the pnpm store on the same builder. The loader runs offline
 as an unprivileged user with a read-only filesystem. It checks the plugin declaration, controller, instance,
-CLI, dashboard route and manifest bundle. It does not start game servers or connect to Discord.
+CLI, save module, dashboard route and manifest bundle. It does not start game servers or connect to Discord.
 
 Unit coverage covers the root TypeScript files, `lib/` and `discord/`. Download the `unit-coverage`
 artifact and open `index.html` for details. The dashboard has [separate browser tests](../README.md#dashboard-regression-tests).
@@ -31,23 +32,23 @@ artifacts. A fresh hosted runner cannot reuse a previous runner's local Docker v
 
 ## Rehearse a release
 
-Run **CI → Run workflow** in Actions. This runs both jobs, checks the version and notes and uploads
+Run **CI → Run workflow** in Actions. This runs all checks, validates the version and notes and uploads
 the tarball and `release-notes.md` together for 14 days. A manual run never publishes, even on a tag.
 For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` and inspect
-`dist/release-notes.md`. Use `pnpm publish ./dist/chat_relay.tgz --no-git-checks --ignore-scripts --dry-run`
+`dist/release-notes.md`. Use `npm publish ./dist/chat_relay.tgz --ignore-scripts --tag rehearsal --dry-run`
 to preview the package without publishing it.
 
 ## Enable releases upstream
 
-1. Confirm ownership of `@phidias0303/chat_relay` on npm. If the package has no settings page yet,
-   have the scope owner bootstrap it with a reviewed initial version before enabling automation.
-   Reserve a new version for the first automated release.
-2. Create the `npm-publish` GitHub environment, require approval and restrict release tag creation to maintainers.
+1. Confirm maintainer access to `@phidias0303/chat_relay` on npm. Reserve a new version for the release.
+2. The publish job targets the `npm-publish` GitHub environment. We recommend that the repository owner
+   configure required reviewers and restrict release tags to maintainers.
 3. In [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), authorize GitHub Actions for
    `PHIDIAS0303/chat_relay`, workflow `ci.yml`, environment `npm-publish`, with direct publishing enabled.
    No stored npm token is needed.
-4. After a successful rehearsal, set the upstream Actions repository variable `CHAT_RELAY_PUBLISH` to `true`.
-   Leave it unset to run checks without publication.
+4. After a successful rehearsal, set the upstream Actions repository variable `CHAT_RELAY_PUBLISH` to the
+   exact tag, for example `2.1.0`. Leave it unset for checks only. Setting it to `true` enables all
+   supported new release tags. The workflow uses pnpm to build and pack and the npm CLI for OIDC publication.
 
 ## Ship a version
 
@@ -66,7 +67,7 @@ For example, install a candidate with `pnpm add @phidias0303/chat_relay@rc`.
 To promote it, release a new stable version without the suffix. Review the version and channel before
 approving the environment. A stable release moves `latest`.
 
-After both checks pass, the publish job sends the tested tarball to npm with provenance.
+After all three CI jobs pass, the publish job sends the tested tarball to npm with provenance.
 The GitHub release job downloads the same artifact by ID and attaches it with the extracted notes.
 If that job fails after npm accepts the version, verify the registry version and use **Re-run failed jobs**.
 If a partial GitHub release already exists, inspect it and attach any missing asset from the original

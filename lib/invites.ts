@@ -7,8 +7,8 @@ export function botInviteUrl(botId?: string | null, serverId?: string): string |
 	const url = new URL("https://discord.com/oauth2/authorize");
 	url.searchParams.set("client_id", botId);
 	url.searchParams.set("scope", "bot");
-	// View Channel and Send Messages for regular text channels.
-	url.searchParams.set("permissions", "3072");
+	// View Channel, Send Messages and Embed Links. File attachments remain optional.
+	url.searchParams.set("permissions", "19456");
 	if (serverId && isDiscordId(serverId)) { url.searchParams.set("guild_id", serverId); }
 	return url.href;
 }

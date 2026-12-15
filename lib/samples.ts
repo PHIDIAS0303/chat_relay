@@ -2,7 +2,7 @@ import {NOTICE_KINDS, NOTICES, type TestKind} from "../index.js";
 import {ChannelDirectory, type InstanceView} from "./channels.js";
 import type {MessageTemplate} from "./messages.js";
 import {DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
-import {actionLine, autosaveLine} from "./outbound.js";
+import {achievementLine, actionLine, autosaveLine, deathLine} from "./outbound.js";
 
 type ExampleKind = TestKind | "CHAT";
 type Example = {name: string} & (
@@ -12,11 +12,20 @@ type Example = {name: string} & (
 
 // Mock names are for the preview only. A test uses its selected instance and saved route.
 const samplePlayers = new Set(["Ada", "Bob", "Charlie"]);
+export const sampleAchievement = {title: "Getting on track", description: "Build a locomotive."};
 const examples: Record<ExampleKind, Example> = {
 	CHAT: {name: "Nauvis Hub", message: "Ada: anyone have spare iron?"},
 	JOIN: {name: "Nauvis Hub", message: "Ada joined the game"},
 	LEAVE: {name: "Fulgora", message: "Ada left the game"},
 	KICK: {name: "Gleba", message: "Ada was kicked. Reason: Sample event"},
+	DEATH: {
+		name: "Nauvis Hub",
+		render: (format, name, seconds) => format.render(name, deathLine("Ada", "big-biter").message, seconds),
+	},
+	ACHIEVEMENT: {
+		name: "Nauvis Hub",
+		render: (format, name, time) => format.render(name, achievementLine("Ada", sampleAchievement).message, time),
+	},
 	INSTANCE: {
 		name: "Vulcanus",
 		render: (format, name, seconds) => format.instanceNotice(name, "starting", "running", seconds),

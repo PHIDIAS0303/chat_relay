@@ -9,10 +9,13 @@ What the bot needs
 | Scope | `bot` | Joining a server. |
 | Permission | View Channels | Seeing the channel. |
 | Permission | Send Messages | Game to Discord. |
+| Permission | Embed Links | Optional for achievement cards. Without it the bot sends the achievement name as text. |
+| Permission | Attach Files | Optional for thumbnails when the game host has the achievement icon. |
 | Permission | Send Messages in Threads | Only when the channel is a thread. |
 | Privileged intent | Message Content | Discord to game. |
 
-- Permissions number: `274877910016`. Without threads: `3072`.
+- The invite requests `19456` for chat and achievement cards, or `274877926400` with threads.
+- For an existing bot, grant **Embed Links** in the destination channel. Grant **Attach Files** there to allow thumbnails.
 - Nothing else: no Administrator, no Read Message History, no slash commands.
 
 Reference: [permissions](https://docs.discord.com/developers/topics/permissions), [privileged intents](https://docs.discord.com/developers/events/gateway#privileged-intents), [bot authorization](https://docs.discord.com/developers/topics/oauth2#bot-authorization-flow).
@@ -30,10 +33,10 @@ Add it to a server
 
 You need **Manage Server** there.
 
-1. With the bot connected, open **Chat Relay → Discord bot → Invite bot**. The link requests View Channels and Send Messages. For threads, use the following link with your Application ID instead.
+1. With the bot connected, open **Chat Relay → Manage bot → Invite bot**. The link requests View Channels, Send Messages and Embed Links. For threads, use the following link with your Application ID instead.
 
    ```
-   https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot&permissions=274877910016
+   https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot&permissions=274877926400
    ```
 
 2. Pick the server → **Authorize**.

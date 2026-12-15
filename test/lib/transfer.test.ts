@@ -9,6 +9,14 @@ const id = "1234567890123456789";
 const instances = [{id: 2, name: "Dev One"}];
 
 describe("Chat Relay settings transfer", () => {
+	it("keeps player deaths and achievements independent across CLI and JSON settings", () => {
+		const edits = parseSettings(null, {"notify-player-deaths": "off", "maintenance-achievements": "on"}, true);
+		expect(batches(edits).get(null)).toEqual({
+			"chat_relay.notify_player_deaths": "false", "chat_relay.maintenance_achievements": "true",
+		});
+		const controller = {notify_player_deaths: false, maintenance_achievements: true};
+		expect(parseSeed({version: 1, controller}, [])).toEqual(edits);
+	});
 	it("reads old exports without restoring obsolete debug settings", () => {
 		const controller = {notify_debug: false, maintenance_debug: true, default_channel_id: id};
 		expect(parseSeed({version: 1, controller}, [])).toEqual([{owner: null, field: DEFAULT_CHANNEL, value: id}]);

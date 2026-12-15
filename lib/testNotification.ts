@@ -3,7 +3,7 @@ import {MAX_MESSAGE_LENGTH, type DiscordBot} from "../discord/bot.js";
 import type {TestNotificationRequest} from "../index.js";
 import {isDiscordId, parseChannelSetting, sameServer} from "./channels.js";
 import {MessageTemplate} from "./messages.js";
-import {exampleMessage, type sampleRoute} from "./samples.js";
+import {exampleMessage, sampleAchievement, type sampleRoute} from "./samples.js";
 
 export async function sendTestNotification(
 	bot: Pick<DiscordBot, "checkChannel" | "send">, request: TestNotificationRequest, name: string,
@@ -40,7 +40,9 @@ export async function sendTestNotification(
 	}
 	// The route can change while waiting for Discord's permission checks.
 	verifyRoute();
-	const result = await bot.send(target.id, line);
+	const result = kind === "ACHIEVEMENT"
+		? await bot.send(target.id, line, sampleAchievement)
+		: await bot.send(target.id, line);
 	if (result.sent !== 1 || result.stopped) {
 		throw new ValidationError("Discord did not confirm the test. Check the channel before retrying.");
 	}

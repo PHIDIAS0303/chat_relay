@@ -1,5 +1,13 @@
 name: CI
 
+env:
+  # Also build in the supported Clusterio workspace to catch integration issues.
+  CLUSTERIO_REPOSITORY: clusterio/clusterio
+  # Latest clusterio release
+  CLUSTERIO_REF: v2.1.2
+  # Node version to use for the tests. This is used by the setup-node action
+  NODE_VERSION: lts/*
+
 on:
   push:
     branches: [main]
@@ -16,6 +24,38 @@ concurrency:
 
 jobs:
   test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: external_plugins/chat_relay
+    steps:
+      - name: Checkout Clusterio
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.CLUSTERIO_REPOSITORY }}
+          ref: ${{ env.CLUSTERIO_REF }}
+      - name: Checkout Chat Relay
+        uses: actions/checkout@v7
+        with:
+          path: external_plugins/chat_relay
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install workspace dependencies
+        working-directory: .
+        run: pnpm install --no-frozen-lockfile
+      # Type-checks the plugin and its page, then bundles the page.
+      - name: Build
+        run: pnpm --filter "@phidias0303/*" run build
+      - name: Lint
+        run: pnpm --filter "@phidias0303/*" run lint
+      # Type-checks the tests, then runs them.
+      - name: Test
+        run: pnpm --filter "@phidias0303/*" test
+
+  package:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -41,8 +81,8 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Lint
-        run: pnpm run lint
+      - name: Check the save module with simulated Factorio events
+        run: pnpm --package=fengari-node-cli@0.1.0 dlx fengari test/player-events.lua
 
       # prepack builds and type-checks the plugin and dashboard once.
       - name: Build, pack and load in an isolated Clusterio installation
@@ -64,7 +104,9 @@ jobs:
       - name: Check identity, version and release notes
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         id: release
-        run: node ci/release.mjs
+        run: |
+          node ci/release.mjs
+          npm publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run
 
       - uses: actions/upload-artifact@v7
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
@@ -99,10 +141,10 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [test, visual]
+    needs: [test, package, visual]
     if: >-
       github.event_name == 'push' && github.ref_type == 'tag' && github.event.created &&
-      github.repository == 'PHIDIAS0303/chat_relay' && vars.CHAT_RELAY_PUBLISH == 'true'
+      github.repository == 'PHIDIAS0303/chat_relay' && (vars.CHAT_RELAY_PUBLISH == github.ref_name || vars.CHAT_RELAY_PUBLISH == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: npm-publish
@@ -110,28 +152,22 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: package.json
-          sparse-checkout-cone-mode: false
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24.x
       - uses: actions/download-artifact@v8
         with:
-          artifact-ids: ${{ needs.test.outputs.artifact-id }}
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
           merge-multiple: true
           path: release
       - name: Publish the tested tarball to npm
         env:
-          CHANNEL: ${{ needs.test.outputs.channel }}
-        run: pnpm publish ./release/chat_relay.tgz --ignore-scripts --no-git-checks --access public --provenance --tag "$CHANNEL"
+          CHANNEL: ${{ needs.package.outputs.channel }}
+        run: npm publish ./release/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
 
   # Re-run only this job if npm accepted the package and release creation failed.
   github-release:
-    needs: [test, publish]
+    needs: [package, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -139,13 +175,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          artifact-ids: ${{ needs.test.outputs.artifact-id }}
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
           merge-multiple: true
           path: release
       - name: Attach the published tarball and changelog section
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ needs.test.outputs.channel }}
+          CHANNEL: ${{ needs.package.outputs.channel }}
         run: |
           flags=()
           if [[ "$CHANNEL" != latest ]]; then flags+=(--prerelease); fi

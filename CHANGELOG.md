@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.1.0
+
+### Features
+
+- Discord now reports player deaths with the cause when Factorio provides it. #13
+- Achievement unlocks appear as Discord cards with a text fallback. #14
+- Both notifications start enabled in the regular chat channel. Each can be previewed, disabled or routed to maintenance independently. #15
+- Release automation checks the packaged plugin in Clusterio and keeps prereleases off npm's `latest` channel. #4 #5 #10
+
+### Fixes
+
+- Backticks in player names no longer break Discord formatting. #15
+
+### Upgrade notes
+
+Upgrade the controller and hosts together. Enable save patching and restart instances to load the player events.
+Only eligible saves can report achievement unlocks. Give the bot **Embed Links** for cards and **Attach Files** for available thumbnails.
+
 ## v2.0.0
 
 ### Breaking

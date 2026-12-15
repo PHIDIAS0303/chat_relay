@@ -1,11 +1,13 @@
 import type {InstancePluginContext} from "@clusterio/host";
 import * as lib from "@clusterio/lib";
-import {ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio} from "./index.js";
+import {
+	AchievementPreviewRequest, ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio,
+} from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {
 	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, type OutboundLine,
 } from "./lib/outbound.js";
-import {achievementLookup} from "./lib/achievements.js";
+import {achievementLookup, previewIcon} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";
 import {Check as check} from "@sinclair/typebox/value";
 
@@ -99,7 +101,9 @@ export default async function(context: InstancePluginContext) {
 
 	attachAutosaveFinished(context, name => enqueue({kind: "AUTOSAVE", message: autosaveLine(name)}));
 
-	const lookup = achievementLookup((...parts) => instance.server.dataPath(...parts));
+	const dataPath = (...parts: string[]) => instance.server.dataPath(...parts);
+	const lookup = achievementLookup(dataPath);
+	instance.handle(AchievementPreviewRequest, async () => ({icon: await previewIcon(dataPath)}));
 	instance.server.handle<unknown>("chat_relay", async event => {
 		if (!check(playerEvent, event)) { return; }
 		const datetime = new Date().toISOString();

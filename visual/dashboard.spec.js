@@ -22,13 +22,15 @@ for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 960});
 		await openDashboard(page);
 		await page.getByText("Extended preview").click();
-		await page.getByText("Both", {exact: true}).click();
+		await expect(page.getByText("Both", {exact: true})).toHaveCount(0);
+		await page.getByText("Discord", {exact: true}).click();
 		const preview = page.getByRole("table", {name: "Discord preview"});
 		await expect(preview.getByRole("row")).toHaveCount(10);
 		await expect(preview.getByRole("row", {name: /Player deaths/})).toContainText("was killed by a big biter");
 		await expect(preview.locator(".cr-achievement")).toContainText("Getting on track");
 		await expect(preview.locator(".cr-achievement")).toContainText("Build a locomotive.");
-		await expect(preview).toContainText("08:05 UTC - 3:05 AM");
+		await expect(preview).toContainText("3:05 AM - ");
+		await expect(preview.locator(".cr-achievement img")).toHaveCount(0);
 		await expect(preview).not.toContainText("-test");
 		await page.mouse.move(0, 0);
 		const header = page.locator("header");
@@ -54,6 +56,22 @@ for (const [name, affected] of [["outpost", 1], ["operations", 3], ["chat", 2]])
 		await expect(page.getByText("All changes saved")).toBeVisible();
 	});
 }
+
+test("renders the game thumbnail when available and tolerates an older controller", async ({page}) => {
+	// A single pixel keeps proprietary game graphics out of the repository.
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+	await page.addInitScript(icon => { window.previewIcon = icon; }, png);
+	await openDashboard(page);
+	await page.getByText("Extended preview").click();
+	const card = page.locator(".cr-achievement");
+	const image = card.locator("img");
+	await expect(image).toHaveAttribute("src", `data:image/png;base64,${png}`);
+	await expect(image).toHaveJSProperty("naturalWidth", 1);
+	await page.goto("/?outage=artwork");
+	await page.getByText("Extended preview").click();
+	await expect(card).toContainText("Getting on track");
+	await expect(image).toHaveCount(0);
+});
 
 test("clock selection updates every row and only edits the draft", async ({page}) => {
 	await openDashboard(page);
@@ -215,7 +233,7 @@ test("the preview is mounted only while expanded and bold content renders once f
 	await expect(lines).toHaveCount(0);
 	await toggle.click();
 	await expect(lines).toHaveCount(9);
-	await expect(lines.locator("strong")).toHaveCount(9);
+	await expect(lines.locator(":scope > strong")).toHaveCount(9);
 	await expect(page.getByRole("table", {name: "Discord preview"})).not.toContainText("**");
 	await expect(lines.filter({hasText: ":floppy_disk:"}).locator("strong code")).toHaveText("_autosave2.zip");
 	await toggle.click();
@@ -242,23 +260,24 @@ test("invalid drafts block save and test, while clearing restores the default", 
 	await expect(save).toBeEnabled();
 });
 
-test("Both keeps an absolute UTC clock next to a relative Discord timestamp", async ({page}) => {
+test("saved paired clocks still render and can be replaced with one preset", async ({page}) => {
 	await openDashboard(page);
 	const field = page.getByLabel("Message template");
-	await field.fill("{datetime:R} - [{instance_name}] {content}");
-	await page.getByText("Both", {exact: true}).click();
+	await field.fill("{utctime} UTC - {datetime:R}\n[{instance_name}] {content}");
 	await expect(field).toHaveValue("{utctime} UTC - {datetime:R}\n[{instance_name}] {content}");
 	await page.getByText("Extended preview").click();
 	const lines = page.locator(".cr-message");
 	await expect(lines.locator(".cr-timestamp")).toHaveCount(9);
 	expect((await lines.allTextContents()).every(line => line.startsWith("08:05 UTC - "))).toBe(true);
+	await page.getByText("UTC", {exact: true}).click();
+	await expect(field).toHaveValue("{utctime} - [{instance_name}] {content}");
 });
 
 test("the time guide edits only the intended clock in a pair", async ({page}) => {
 	await openDashboard(page);
 	const guide = page.getByRole("button", {name: "Timestamp formats and examples"});
 	const field = page.getByLabel("Message template");
-	await page.getByText("Both", {exact: true}).click();
+	await field.fill("{utctime} UTC - {datetime}\n[{instance_name}] {content}");
 	await guide.hover();
 	await page.getByRole("button", {name: "{utctime:T}", exact: true}).click();
 	await expect(field).toHaveValue("{utctime:T} UTC - {datetime}\n[{instance_name}] {content}");

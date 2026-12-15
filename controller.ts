@@ -4,10 +4,12 @@ import {ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
+	AchievementPreviewRequest,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
 } from "./index.js";
+import {previewIconLookup} from "./lib/achievements.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {secondsOf} from "./lib/messages.js";
 import {
@@ -83,6 +85,18 @@ export default async function(context: ControllerPluginContext) {
 	// The top of the plugin's page: whether the token that is stored works.
 	controller.handle(BotStatusRequest, async () => relay.botStatus());
 
+	const sampleIcon = previewIconLookup(() => {
+		// Instances on the same host share one client installation.
+		const hosts = new Map<number, number>();
+		for (const instance of controller.instances.values()) {
+			if (instance.status !== "running") { continue; }
+			const host = instance.config.get("instance.assigned_host");
+			if (host !== null) { hosts.set(host, instance.id); }
+		}
+		return hosts.values();
+	}, async instanceId => (await controller.sendTo({instanceId}, new AchievementPreviewRequest())) ?? {});
+	controller.handle(AchievementPreviewRequest, async () => ({icon: await sampleIcon()}));
+
 	const tests = new TokenBuckets(4, 0.5, () => {});
 	controller.handle(TestNotificationRequest, async (request: TestNotificationRequest, src: lib.Address) => {
 		if (!tests.take(String(src.id))) { throw new ValidationError("Wait a few seconds before testing again."); }
@@ -95,7 +109,7 @@ export default async function(context: ControllerPluginContext) {
 			return viewOf(record);
 		};
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
-		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route);
+		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route, sampleIcon);
 		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
 	});
 

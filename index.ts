@@ -87,6 +87,20 @@ const AchievementSchema = Type.Object({
 });
 export type Achievement = Static<typeof AchievementSchema>;
 
+// Only the fixed preview icon can be requested. Callers cannot supply a path or prototype.
+export class AchievementPreviewRequest {
+	declare ["constructor"]: typeof AchievementPreviewRequest;
+	static type = "request" as const;
+	static src = ["control", "controller"] as const;
+	static dst = ["controller", "instance"] as const;
+	static plugin = "chat_relay" as const;
+	static permission = "core.controller.get_config" as const;
+	static Response = {
+		jsonSchema: Type.Object({icon: AchievementSchema.properties.icon}),
+		fromJSON: (result: {icon?: string}) => result,
+	};
+}
+
 // Older hosts send only the formatted line until they restart. Chat always has a colon
 // after the player name, so a player typing a notice cannot match these prefixes.
 function legacyChatKind(message: string): ChatKind {
@@ -731,6 +745,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 	},
 	messages: [
+		AchievementPreviewRequest,
 		BotStatusRequest,
 		ChatEvent,
 		ChatFromDiscordEvent,

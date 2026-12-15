@@ -8,7 +8,7 @@ import {TIMESTAMP_STYLES} from "../lib/markup.js";
 
 interface TimestampGuideProps {
 	disabled?: boolean;
-	mode: ClockMode | null;
+	mode: ClockMode | null | undefined;
 	change: (mode: ClockMode) => void;
 	insert: (word: string) => void;
 }
@@ -21,7 +21,7 @@ function TimestampFormats({disabled, insert, mode}: Omit<TimestampGuideProps, "c
 		<p>
 			{mode === null && "Custom timestamps are preserved. Edit them directly or select one to replace it. "}
 			Discord shows local time for each reader. UTC stays the same for everyone.
-			{" "}R is relative. In Both mode it changes the Discord clock. Avoid backticks around Discord timestamps.
+			{" "}R shows relative time. Avoid backticks around Discord timestamps.
 		</p>
 		<table>
 			<thead><tr>
@@ -73,12 +73,11 @@ export function TimestampGuide({disabled, insert, mode, change}: TimestampGuideP
 					}}><InfoCircleOutlined /></button>
 			</Popover>
 		</div>
-		<Radio.Group aria-label="Timestamp format" size="small" value={mode}
+		<Radio.Group aria-label="Timestamp format" size="small" value={mode ?? null}
 			disabled={disabled || mode === null} onChange={event => change(event.target.value)}>
 			<Radio.Button value="off">Off</Radio.Button>
 			<Radio.Button value="datetime">Discord</Radio.Button>
 			<Radio.Button value="utctime">UTC</Radio.Button>
-			<Radio.Button value="both">Both</Radio.Button>
 		</Radio.Group>
 		{mode === null && <span>Custom</span>}
 	</div>;

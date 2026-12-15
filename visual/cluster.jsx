@@ -1,7 +1,7 @@
 import {createContext} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
+	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
@@ -54,6 +54,10 @@ let bot = new BotStatus("connected", "FactoBot", true, server.id);
 let statusChecks = 0;
 export const ControlContext = createContext({
 	async send(request) {
+		if (request instanceof AchievementPreviewRequest) {
+			if (outage === "artwork") { throw new Error("Older controller"); }
+			return {icon: window.previewIcon};
+		}
 		if (request instanceof ControllerConfigGetRequest) { return config; }
 		if (request instanceof InstanceConfigGetRequest) {
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }

@@ -5,7 +5,7 @@ import {
 
 export const FIELDS = ["{content}", "{instance_name}"];
 
-export type ClockMode = "off" | "datetime" | "utctime" | "both";
+export type ClockMode = "off" | "datetime" | "utctime";
 
 type Source = "datetime" | "utctime";
 
@@ -20,33 +20,27 @@ export function templateClocks(text: string) {
 	const fields = clocks.filter(match => match.index < prefix.length);
 	const body = text.slice(prefix.length);
 	const custom = clocks.length !== fields.length;
-	let mode: ClockMode = "off";
-	if (fields.length === 2) { mode = "both"; }
-	if (fields.length === 1) { mode = sourceOf(fields[0][2]); }
-
-	function token(source: Source, paired: boolean) {
-		const current = fields.find(match => sourceOf(match[2]) === source);
-		const style = current?.[3] ?? (fields.length === 1 ? fields[0][3] : undefined);
-		// Relative time has no time zone. In a pair keep UTC absolute.
-		if (paired && source === "utctime" && style === "R") { return "{utctime}"; }
-		return `{${source}${style ? `:${style}` : ""}}`;
-	}
+	// A saved two-clock prefix can still be edited or replaced, but has no preset.
+	const pair = fields.length === 2;
+	let mode: ClockMode | undefined = "off";
+	if (fields.length) { mode = pair ? undefined : sourceOf(fields[0][2]); }
 
 	function change(next: ClockMode) {
 		if (custom || mode === next) { return text; }
 		if (next === "off") { return body; }
 		const base = body.trim() ? body : DEFAULT_TEMPLATE;
-		if (next === "both") { return `${token("utctime", true)} UTC - ${token("datetime", true)}\n${base}`; }
-		return `${token(next, false)} - ${base}`;
+		const field = pair ? fields.find(match => sourceOf(match[2]) === next) : fields[0];
+		const style = field?.[3];
+		return `{${next}${style ? `:${style}` : ""}} - ${base}`;
 	}
 
 	function insert(word: string, clock: string) {
-		if (mode === "both" && word.endsWith(":R}")) {
+		if (pair && word.endsWith(":R}")) {
 			word = "{datetime:R}";
 			clock = "datetime";
 		}
 		const target = clocks.find(match => sourceOf(match[2]) === sourceOf(clock));
-		if (target && (mode === "both" || custom)) {
+		if (target && (pair || custom)) {
 			const next = text.slice(0, target.index) + word + text.slice(target.index + target[0].length);
 			return {next, caret: target.index + word.length};
 		}

@@ -31,16 +31,16 @@ jobs:
         working-directory: external_plugins/chat_relay
     steps:
       - name: Checkout Clusterio
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ env.CLUSTERIO_REPOSITORY }}
           ref: ${{ env.CLUSTERIO_REF }}
       - name: Checkout Chat Relay
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: external_plugins/chat_relay
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install and build

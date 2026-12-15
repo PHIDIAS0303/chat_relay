@@ -11,9 +11,9 @@ export interface OutboundLine {
 // A blueprint that is linked in chat is a long string of its own.
 const BLUEPRINT_TAG = /\[special-item=.*?\]/g;
 
-/** A player's name as the line shows it: in a code span, which a backtick in the name would end. */
+/** Put the username in a code span. */
 function nameSpan(name: string): string {
-	return `**\`${name.replaceAll("`", "")}\`**`;
+	return `**\`${name}\`**`;
 }
 
 /**
@@ -51,7 +51,7 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 /** Older server events supply the basename. The newer instance hook includes .zip. */
 export function autosaveLine(name: string): string {
 	const base = name.split(/[\\/]/).pop()!.replace(/[`\r\n]/g, "").replace(/\.zip$/i, "");
-	return `**Autosaved** \`${base}.zip\``;
+	return `:floppy_disk: \`${base}.zip\``;
 }
 
 /** What the queue tells its owner, for the log. */

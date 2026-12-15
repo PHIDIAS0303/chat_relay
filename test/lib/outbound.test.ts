@@ -84,12 +84,12 @@ describe("actionLine", () => {
 
 describe("autosaveLine", () => {
 	it("names the completed save from either version of the host", () => {
-		expect(autosaveLine("_autosave3")).toBe("**Autosaved** `_autosave3.zip`");
-		expect(autosaveLine("_autosave_po12.zip")).toBe("**Autosaved** `_autosave_po12.zip`");
+		expect(autosaveLine("_autosave3")).toBe(":floppy_disk: `_autosave3.zip`");
+		expect(autosaveLine("_autosave_po12.zip")).toBe(":floppy_disk: `_autosave_po12.zip`");
 	});
 
 	it("omits directories and prevents a file name breaking out of its code span", () => {
-		expect(autosaveLine("saves/World`\n1.zip")).toBe("**Autosaved** `World1.zip`");
+		expect(autosaveLine("saves/World`\n1.zip")).toBe(":floppy_disk: `World1.zip`");
 	});
 });
 

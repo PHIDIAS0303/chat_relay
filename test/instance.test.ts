@@ -39,7 +39,8 @@ describe("completed autosaves", () => {
 		await finish(modern ? "_autosave2.zip" : "_autosave2");
 		expect(sendTo).toHaveBeenCalledTimes(1);
 		expect(sendTo.mock.calls[0][1]).toMatchObject({
-			kind: "AUTOSAVE", message: modern ? ":floppy_disk: **`_autosave2.zip`" : ":floppy_disk: **`_autosave_po1.zip`",
+			kind: "AUTOSAVE",
+			message: modern ? ":floppy_disk: **`_autosave2.zip`" : ":floppy_disk: **`_autosave_po1.zip`",
 		});
 	});
 
@@ -121,10 +122,10 @@ const codeOf = (raw: string): InviteCode => {
 describe("inviteNoticeCommand", () => {
 	it("prints the short link to the one player, if they are still there", () => {
 		expect(inviteNoticeCommand("Ada", codeOf("https://discord.com/invite/abc123"), "Nauvis"))
-		.toBe(
-			'/sc local player = game.get_player("Ada") ' +
-			'if player and player.connected then player.print("Nauvis • Discord: https://discord.gg/abc123") end',
-		);
+			.toBe(
+				'/sc local player = game.get_player("Ada") ' +
+				'if player and player.connected then player.print("Nauvis • Discord: https://discord.gg/abc123") end',
+			);
 	});
 
 	it("strips Factorio tags and escapes quotes in a server name", () => {

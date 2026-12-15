@@ -26,6 +26,8 @@ Steps to reproduce the behaviour:
 3. Scroll down to '....'
 4. See error in log
 
+Check if there is any private or sensitive content before posting!
+
 ### Expected behaviour
 
 A clear and concise description of what you expected to happen.

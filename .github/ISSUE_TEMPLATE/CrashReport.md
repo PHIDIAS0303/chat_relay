@@ -28,6 +28,8 @@ Steps to reproduce the behaviour:
 3. Scroll down to '....'
 4. See error in log
 
+Check if there is any private or sensitive content before posting!
+
 ### Additional context
 
 Add any other context about the problem here.

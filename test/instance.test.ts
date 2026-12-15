@@ -120,7 +120,8 @@ const codeOf = (raw: string): InviteCode => {
 
 describe("inviteNoticeCommand", () => {
 	it("prints the short link to the one player, if they are still there", () => {
-		expect(inviteNoticeCommand("Ada", codeOf("https://discord.com/invite/abc123"), "Nauvis")).toBe(
+		expect(inviteNoticeCommand("Ada", codeOf("https://discord.com/invite/abc123"), "Nauvis"))
+		.toBe(
 			'/sc local player = game.get_player("Ada") ' +
 			'if player and player.connected then player.print("Nauvis • Discord: https://discord.gg/abc123") end',
 		);

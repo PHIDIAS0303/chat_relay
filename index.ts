@@ -76,8 +76,16 @@ export function sanitiseForFactorio(text: string, limit = MAX_INBOUND_LENGTH): s
 
 const ChatKindSchema = Type.Union([
 	Type.Literal("CHAT"), Type.Literal("JOIN"), Type.Literal("LEAVE"), Type.Literal("KICK"), Type.Literal("AUTOSAVE"),
+	Type.Literal("DEATH"), Type.Literal("ACHIEVEMENT"),
 ]);
 export type ChatKind = Static<typeof ChatKindSchema>;
+
+const AchievementSchema = Type.Object({
+	title: Type.String({minLength: 1, maxLength: 200}),
+	description: Type.Optional(Type.String({maxLength: 1000})),
+	icon: Type.Optional(Type.String({maxLength: 131072})),
+});
+export type Achievement = Static<typeof AchievementSchema>;
 
 // Older hosts send only the formatted line until they restart. Chat always has a colon
 // after the player name, so a player typing a notice cannot match these prefixes.
@@ -103,6 +111,7 @@ export class ChatEvent {
 		public datetime: string,
 		public message: string,
 		public kind: ChatKind = legacyChatKind(message),
+		public achievement?: Achievement,
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -110,10 +119,11 @@ export class ChatEvent {
 		"datetime": Type.String(),
 		"message": Type.String(),
 		"kind": Type.Optional(ChatKindSchema),
+		"achievement": Type.Optional(AchievementSchema),
 	});
 
 	static fromJSON(json: Static<typeof ChatEvent.jsonSchema>) {
-		return new this(json.instance_name, json.datetime, json.message, json.kind);
+		return new this(json.instance_name, json.datetime, json.message, json.kind, json.achievement);
 	}
 }
 
@@ -542,6 +552,9 @@ export const NOTICES = {
 	AUTOSAVE: notice("autosaves", "Autosaves", "Post the filename when an autosave finishes.",
 		{enabled: false, maintenance: true}),
 	KICK: notice("player_kicks", "Player kicks", "Post who was kicked and the reason given."),
+	DEATH: notice("player_deaths", "Player deaths", "Show who died and the cause when known. Requires save patching."),
+	ACHIEVEMENT: notice("achievements", "Achievements",
+		"Show achievement unlocks reported by Factorio. Requires save patching and an eligible save."),
 } as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;
 
 type Notice = typeof NOTICES[NoticeKind];

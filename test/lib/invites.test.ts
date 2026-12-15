@@ -8,11 +8,11 @@ describe("botInviteUrl", () => {
 	const bot = "123456789012345678";
 	const server = "987654321098765432";
 
-	it("requests only text relay permissions and lets the user change the suggested server", () => {
+	it("requests chat and embeds and lets the user change the suggested server", () => {
 		const url = new URL(botInviteUrl(bot, server)!);
 		expect(url.origin + url.pathname).toBe("https://discord.com/oauth2/authorize");
 		expect(Object.fromEntries(url.searchParams)).toEqual({
-			client_id: bot, scope: "bot", permissions: "3072", guild_id: server,
+			client_id: bot, scope: "bot", permissions: "19456", guild_id: server,
 		});
 	});
 

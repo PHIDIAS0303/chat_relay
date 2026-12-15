@@ -20,6 +20,8 @@ export interface RestReader {
 
 /** What was found out about one channel. No problems means the bot can read and send there. */
 export interface ChannelAccess {
+	readonly canEmbed?: boolean;
+	readonly canAttach?: boolean;
 	/** `#name in Server`, or the ID when Discord would not say. */
 	readonly label: string;
 	readonly problems: readonly string[];
@@ -248,7 +250,11 @@ export class ChannelInspector {
 			};
 		}
 
-		return {label, place, problems: []};
+		return {
+			label, place, problems: [],
+			canEmbed: has(permissions, PermissionFlagsBits.EmbedLinks),
+			canAttach: has(permissions, PermissionFlagsBits.AttachFiles),
+		};
 	}
 
 	/**

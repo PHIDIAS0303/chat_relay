@@ -1,4 +1,5 @@
 import {normalizeBold, templateClocks} from "../../lib/templateEditor.js";
+import {deathLine} from "../../lib/outbound.js";
 import {describe, expect, it} from "vitest";
 
 import {
@@ -33,6 +34,12 @@ describe("timestamp buttons", () => {
 });
 
 describe("MessageTemplate", () => {
+	it("keeps both player names inside a single bold death notice", () => {
+		const line = deathLine("Ada", undefined, "B`ob");
+		expect(MessageTemplate.parse("**{content}**").render("Demo", line.message, 0))
+			.toBe("**`Ada` was killed by `Bob`. 💀**");
+	});
+
 	it("repairs only the legacy duplicated relative prefix and preserves custom placement", () => {
 		const pair = "{utctime:R} UTC - {datetime:R}\r\n{content}";
 		expect(MessageTemplate.parse(pair).render("Demo", "hi", 0)).toBe("00:00 UTC - <t:0:R>\nhi");
@@ -44,8 +51,8 @@ describe("MessageTemplate", () => {
 		const format = MessageTemplate.parse("**{instance_name}** **{content}**");
 		expect(format.render("Demo", "**`Ada`**: $& \\* {content}", 0))
 			.toBe("**Demo** **`Ada`: $& \\* {content}**");
-		expect(format.render("Demo", ":floppy_disk: **`_autosave2.zip`", 0))
-			.toBe("**Demo** :floppy_disk: **`_autosave2.zip`**");
+		expect(format.render("Demo", ":floppy_disk: `_autosave2.zip`", 0))
+			.toBe("**Demo** **:floppy_disk: `_autosave2.zip`**");
 	});
 
 	it("preserves internal blank lines and normalizes Windows line endings in live templates", () => {

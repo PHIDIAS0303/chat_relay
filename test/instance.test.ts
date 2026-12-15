@@ -9,7 +9,7 @@ async function setup(modern = true) {
 	const sendTo = vi.fn();
 	const connector = {connected: true};
 	const hook = {attach: vi.fn()};
-	const server = {on: vi.fn()};
+	const server = {on: vi.fn(), handle: vi.fn(), dataPath: (...parts: string[]) => parts.join("/")};
 	const output = {attach: vi.fn()};
 	const connection = {attach: vi.fn()};
 	const instance = {
@@ -23,12 +23,54 @@ async function setup(modern = true) {
 	const listener = modern ? hook.attach : server.on;
 	return {
 		instance, connector, sendTo,
+		playerEvent: server.handle.mock.calls[0][1],
 		listeners: hook.attach.mock.calls.length + server.on.mock.calls.length,
 		finish: listener.mock.calls[0][1],
 		output: output.attach.mock.calls[0][1],
 		connection: connection.attach.mock.calls[0][1],
 	};
 }
+
+describe("patched player events", () => {
+	it("reports each death and falls back cleanly when the cause is gone", async () => {
+		const {sendTo, playerEvent, instance} = await setup();
+		expect(instance.server.handle).toHaveBeenCalledExactlyOnceWith("chat_relay", expect.any(Function));
+		const death = {kind: "DEATH", player: "A`da"};
+		await playerEvent({...death, cause: "big-biter"});
+		await playerEvent({...death, killer: "B`ob"});
+		await playerEvent(death);
+		expect(sendTo.mock.calls.map(([, event]) => event.message)).toEqual([
+			"**`Ada`** was killed by a big biter. 💀", "**`Ada`** was killed by `Bob`. 💀", "**`Ada`** died. 💀",
+		]);
+	});
+
+	it("keeps simultaneous unlocks for different players through a reconnect", async () => {
+		const {sendTo, playerEvent, connector, connection} = await setup();
+		connector.connected = false;
+		await Promise.all(["Ada", "Bob"].map(player => playerEvent({
+			player, kind: "ACHIEVEMENT", achievement: "modded-rail-network",
+		})));
+		expect(sendTo).not.toHaveBeenCalled();
+		connector.connected = true;
+		await connection("resume");
+		await connection("resume");
+		expect(sendTo).toHaveBeenCalledTimes(2);
+		for (const [i, player] of ["Ada", "Bob"].entries()) {
+			const event = ChatEvent.fromJSON(JSON.parse(JSON.stringify(sendTo.mock.calls[i][1])));
+			expect(event.kind).toBe("ACHIEVEMENT");
+			expect(event.message).toContain(player);
+			expect(event.achievement).toEqual({title: "Modded rail network"});
+		}
+	});
+
+	it("ignores malformed IPC data", async () => {
+		const {sendTo, playerEvent} = await setup();
+		await playerEvent({kind: "DEATH", player: "Ada", cause: {}});
+		await playerEvent({kind: "ACHIEVEMENT", player: "Ada"});
+		await playerEvent(null);
+		expect(sendTo).not.toHaveBeenCalled();
+	});
+});
 
 describe("completed autosaves", () => {
 	it.each([true, false])("registers one completion listener, hook available %s", async modern => {
@@ -40,7 +82,7 @@ describe("completed autosaves", () => {
 		expect(sendTo).toHaveBeenCalledTimes(1);
 		expect(sendTo.mock.calls[0][1]).toMatchObject({
 			kind: "AUTOSAVE",
-			message: modern ? ":floppy_disk: **`_autosave2.zip`" : ":floppy_disk: **`_autosave_po1.zip`",
+			message: modern ? ":floppy_disk: `_autosave2.zip`" : ":floppy_disk: `_autosave_po1.zip`",
 		});
 	});
 
@@ -52,7 +94,7 @@ describe("completed autosaves", () => {
 		instance._hadPlayersOnline = true;
 		await finish("_autosave5");
 		expect(sendTo.mock.calls.map(([, line]) => line.message)).toEqual([
-			":floppy_disk: **`_autosave4.zip`", ":floppy_disk: **`_autosave_po2.zip`",
+			":floppy_disk: `_autosave4.zip`", ":floppy_disk: `_autosave_po2.zip`",
 		]);
 	});
 });
@@ -76,7 +118,7 @@ describe("instance queue", () => {
 			await connection(event);
 			await connection("resume");
 			expect(sendTo.mock.calls.map(([, line]) => line)).toEqual([
-				new ChatEvent("Dev", first, ":floppy_disk: **`_autosave4.zip`", "AUTOSAVE"),
+				new ChatEvent("Dev", first, ":floppy_disk: `_autosave4.zip`", "AUTOSAVE"),
 				new ChatEvent("Dev", second, "**`Ada`**: hi", "CHAT"),
 			]);
 		} finally {

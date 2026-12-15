@@ -2,7 +2,21 @@ import type {InstancePluginContext} from "@clusterio/host";
 import * as lib from "@clusterio/lib";
 import {ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio} from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
-import {OutboundQueue, actionLine, autosaveLine, type OutboundLine} from "./lib/outbound.js";
+import {
+	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, type OutboundLine,
+} from "./lib/outbound.js";
+import {achievementLookup} from "./lib/achievements.js";
+import {Type} from "@sinclair/typebox";
+import {Check as check} from "@sinclair/typebox/value";
+
+const eventText = Type.String({minLength: 1, maxLength: 200});
+const playerEvent = Type.Union([
+	Type.Object({
+		kind: Type.Literal("DEATH"), player: eventText,
+		killer: Type.Optional(eventText), cause: Type.Optional(eventText),
+	}),
+	Type.Object({kind: Type.Literal("ACHIEVEMENT"), player: eventText, achievement: eventText}),
+]);
 
 interface ChatMessage extends OutboundLine {
 	/** When the line was said, as `Date.prototype.toISOString` writes it. */
@@ -44,8 +58,8 @@ export default async function(context: InstancePluginContext) {
 	const {instance, host, plugin, logger} = context;
 	const queue = new OutboundQueue<ChatMessage>(
 		QUEUE_LIMIT,
-		({datetime, message, kind}) => instance.sendTo(
-			"controller", new ChatEvent(instance.name, datetime, message, kind),
+		({datetime, message, kind, achievement}) => instance.sendTo(
+			"controller", new ChatEvent(instance.name, datetime, message, kind, achievement),
 		),
 		() => host.connector.connected,
 		{
@@ -64,8 +78,8 @@ export default async function(context: InstancePluginContext) {
 	// otherwise write one error per message. Re-armed on controller connect.
 	const warnedPrintFail = new Set<string>();
 
-	const enqueue = (line: OutboundLine | null) => {
-		if (line) { queue.push({...line, datetime: new Date().toISOString()}); }
+	const enqueue = (line: OutboundLine | null, datetime = new Date().toISOString()) => {
+		if (line) { queue.push({...line, datetime}); }
 		// Even an ignored action gives a previously failed send another chance.
 		return queue.flush();
 	};
@@ -84,6 +98,16 @@ export default async function(context: InstancePluginContext) {
 	});
 
 	attachAutosaveFinished(context, name => enqueue({kind: "AUTOSAVE", message: autosaveLine(name)}));
+
+	const lookup = achievementLookup((...parts) => instance.server.dataPath(...parts));
+	instance.server.handle<unknown>("chat_relay", async event => {
+		if (!check(playerEvent, event)) { return; }
+		const datetime = new Date().toISOString();
+		const line = event.kind === "DEATH"
+			? deathLine(event.player, event.cause, event.killer)
+			: achievementLine(event.player, await lookup(event.achievement));
+		await enqueue(line, datetime);
+	});
 
 	instance.handle(ChatFromDiscordEvent, async (event: ChatFromDiscordEvent) => {
 		// Sanitised here, and nowhere before: any producer can publish this event, and this is

@@ -65,6 +65,19 @@ const textChannel = (extra: Record<string, unknown> = {}) => (
 );
 const thread = (parent: string) => ({type: 11, name: "thread", guild_id: "g", parent_id: parent});
 
+it("checks embeds and attachments independently without blocking regular chat", async () => {
+	const permissions = ViewChannel | SendMessages | PermissionFlagsBits.EmbedLinks | PermissionFlagsBits.AttachFiles;
+	const deny = (flag: bigint) => textChannel({
+		permission_overwrites: [overwrite("g", OverwriteType.Role, {deny: flag})],
+	});
+	const discord = new FakeDiscord({
+		[A]: deny(PermissionFlagsBits.AttachFiles), [B]: deny(PermissionFlagsBits.EmbedLinks),
+	}, permissions);
+	const inspector = new ChannelInspector(discord, "bot");
+	expect(await inspector.inspect(A)).toMatchObject({canEmbed: true, canAttach: false, problems: []});
+	expect(await inspector.inspect(B)).toMatchObject({canEmbed: false, canAttach: true, problems: []});
+});
+
 describe("usableChannels", () => {
 	const member = {userId: "bot", roleIds: []};
 	const hidden = [overwrite("g", OverwriteType.Role, {deny: ViewChannel})];

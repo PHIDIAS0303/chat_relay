@@ -77,7 +77,7 @@ export default async function(context: ControllerPluginContext) {
 		// A line is stamped by the instance when it is said, and may arrive later. A stamp that
 		// names no moment is from an instance on an older version: the line is given the time now.
 		const seconds = secondsOf(request.datetime) ?? Math.floor(Date.now() / 1000);
-		await relay.chat(viewOf(instance), seconds, request.message, request.kind);
+		await relay.chat(viewOf(instance), seconds, request.message, request.kind, request.achievement);
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.

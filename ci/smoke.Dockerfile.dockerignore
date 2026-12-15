@@ -1,0 +1,4 @@
+**
+!package.json
+!ci/smoke.mjs
+!dist/chat_relay.tgz

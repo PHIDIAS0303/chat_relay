@@ -1,17 +1,17 @@
 name: CI
 
 env:
-  # The packages use workspace:^ and catalog: versions, so they only resolve
-  # inside a clusterio checkout with this repository under external_plugins
+  # Also build in the supported Clusterio workspace to catch integration issues.
   CLUSTERIO_REPOSITORY: clusterio/clusterio
   # Latest clusterio release
   CLUSTERIO_REF: v2.1.2
   # Node version to use for the tests. This is used by the setup-node action
   NODE_VERSION: lts/*
-  
+
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]*', '[0-9]*.[0-9]*.[0-9]*']
   pull_request:
   workflow_dispatch:
 
@@ -19,8 +19,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   test:
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Install and build
+      - name: Install workspace dependencies
         working-directory: .
         run: pnpm install --no-frozen-lockfile
       # Type-checks the plugin and its page, then bundles the page.
@@ -54,6 +54,70 @@ jobs:
       # Type-checks the tests, then runs them.
       - name: Test
         run: pnpm --filter "@phidias0303/*" test
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      artifact-id: ${{ steps.packed.outputs.artifact-id }}
+      channel: ${{ steps.release.outputs.channel }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+          persist-credentials: false
+
+      - name: Require release commits to be on main
+        if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the save module with simulated Factorio events
+        run: pnpm --package=fengari-node-cli@0.1.0 dlx fengari test/player-events.lua
+
+      # prepack builds and type-checks the plugin and dashboard once.
+      - name: Build, pack and load in an isolated Clusterio installation
+        run: pnpm run test:package
+
+      - name: Test with coverage
+        run: pnpm test --coverage
+
+      - name: Summarize unit coverage
+        run: |
+          jq -r '.total | "Unit coverage — lines \(.lines.pct)%, branches \(.branches.pct)%, functions \(.functions.pct)%"' \
+            coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unit-coverage
+          path: coverage/
+          retention-days: 7
+
+      - name: Check identity, version and release notes
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        id: release
+        run: |
+          node ci/release.mjs
+          npm publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run
+
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        id: packed
+        with:
+          name: release-${{ github.run_attempt }}
+          path: |
+            dist/chat_relay.tgz
+            dist/release-notes.md
+          if-no-files-found: error
+          retention-days: 14
 
   # Match the OS used for the checked-in Chromium screenshots and system fonts.
   visual:
@@ -75,3 +139,51 @@ jobs:
           name: dashboard-visual-diffs
           path: dist/visual-results/
           retention-days: 7
+
+  publish:
+    needs: [test, package, visual]
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' && github.event.created &&
+      github.repository == 'PHIDIAS0303/chat_relay' && (vars.CHAT_RELAY_PUBLISH == github.ref_name || vars.CHAT_RELAY_PUBLISH == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+          path: release
+      - name: Publish the tested tarball to npm
+        env:
+          CHANNEL: ${{ needs.package.outputs.channel }}
+        run: npm publish ./release/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
+
+  # Re-run only this job if npm accepted the package and release creation failed.
+  github-release:
+    needs: [package, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+          path: release
+      - name: Attach the published tarball and changelog section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.package.outputs.channel }}
+        run: |
+          flags=()
+          if [[ "$CHANNEL" != latest ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" release/chat_relay.tgz --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --notes-file release/release-notes.md "${flags[@]}"

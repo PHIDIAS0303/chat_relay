@@ -1,10 +1,8 @@
 Chat Relay
 ========================
 
-Chat relay of Discord and Factorio, one channel for the cluster or a separate channel per instance
-
-Plugin of Clusterio
-https://github.com/clusterio/clusterio
+Chat Relay is a [Clusterio](https://github.com/clusterio/clusterio) plugin for two-way chat between Factorio and Discord.
+Share one Discord channel across the cluster or choose a separate channel for each instance.
 
 Upgrading from 1.x
 ------------------------
@@ -162,6 +160,10 @@ pnpm run build
 pnpm test
 pnpm run lint
 ```
+
+Run `pnpm run test:package` with Docker Compose to check the tarball in a clean Clusterio installation.
+This requires neither Factorio nor Discord credentials. See [CI and releases](docs/ci.md) for the checks,
+release rehearsal and publishing setup.
 
 ### Dashboard regression tests
 

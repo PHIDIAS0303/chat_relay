@@ -13,7 +13,7 @@ Message template
 
 Include `{content}` before saving or sending a test. Clearing the field restores the default on save. If an older configuration contains a template without `{content}` or longer than 200 characters, the relay and CLI export use the default. Unknown placeholders appear as typed.
 
-Use `**[{instance_name}]** {content}` to bold the instance name. Use `**{content}**` to bold the whole message, including built-in labels such as **Autosaved**.
+Use `**[{instance_name}]** {content}` to bold the instance name. Use `**{content}**` to bold the whole message.
 
 Editing templates
 ------------------------

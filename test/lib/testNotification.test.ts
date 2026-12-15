@@ -38,7 +38,7 @@ describe("Dashboard test notifications", () => {
 		const test = request(maintenance);
 		test.template = "**{content}**";
 		await sendTestNotification(bot, test, "Dev One", live(true));
-		expect(bot.send).toHaveBeenCalledExactlyOnceWith(maintenance, "**Autosaved `_autosave2.zip`** -test");
+		expect(bot.send).toHaveBeenCalledExactlyOnceWith(maintenance, ":floppy_disk: **`_autosave2.zip`** -test");
 	});
 
 	it("rejects a template without content before checking or posting to Discord", async () => {
@@ -65,7 +65,7 @@ describe("Dashboard test notifications", () => {
 		test.template = "[{instance_name}]\r\n{content}\r\n";
 		await sendTestNotification(bot, test, "Dev One", live(true));
 		expect(bot.send).toHaveBeenCalledExactlyOnceWith(maintenance,
-			"[Dev One]\n**Autosaved** `_autosave2.zip` -test");
+			"[Dev One]\n:floppy_disk: **`_autosave2.zip` -test");
 	});
 	it("still enforces the template length limit before calling Discord", async () => {
 		const bot = botWith();

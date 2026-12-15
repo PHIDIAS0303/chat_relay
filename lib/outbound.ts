@@ -13,7 +13,7 @@ const BLUEPRINT_TAG = /\[special-item=.*?\]/g;
 
 /** Put the username in a code span. */
 function nameSpan(name: string): string {
-	return `**\`${name}\`**`;
+	return `**\`${name.replaceAll("`", "")}\`**`;
 }
 
 /**

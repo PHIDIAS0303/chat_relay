@@ -82,7 +82,8 @@ describe("Dashboard test notifications", () => {
 		expect(preview).not.toMatch(/-test|\[TEST\]|null|undefined/);
 		const test = new TestNotificationRequest(kind, kind === "HOST" ? null : 1, chat, null, server, text);
 		await sendTestNotification(bot, test, "Test map", () => sampleRoute(kind, saved(false)));
-		expect(bot.send).toHaveBeenCalledExactlyOnceWith(chat, `${preview} -test`);
+		const card = kind === "ACHIEVEMENT" ? [{title: "Getting on track", description: "Build a locomotive."}] : [];
+		expect(bot.send).toHaveBeenCalledExactlyOnceWith(chat, `${preview} -test`, ...card);
 	});
 	it.each([["HOST", "Example host", "HOST CONNECTED"], ["INSTANCE", "Dev One", "INSTANCE STARTED"]] as const)(
 		"applies a custom template once to the %s sample", (kind, name, status) => {

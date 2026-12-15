@@ -1,7 +1,7 @@
 import {useState} from "react";
 import {ClockCircleOutlined} from "@ant-design/icons";
 import {MessageTemplate} from "../lib/messages.js";
-import {exampleMessage, previewEvents} from "../lib/samples.js";
+import {exampleMessage, previewEvents, sampleAchievement} from "../lib/samples.js";
 import {DiscordLine} from "./DiscordLine.js";
 import {TestDialog, type TestProps} from "./TestDialog.js";
 
@@ -15,6 +15,10 @@ function PreviewTable({template}: {template: string}) {
 				<th scope="row">{label}</th>
 				<td className="cr-message">
 					<DiscordLine text={exampleMessage(value, undefined, format, now)} />
+					{value === "ACHIEVEMENT" && <div className="cr-achievement">
+						<div>{sampleAchievement.title}</div>
+						{sampleAchievement.description}
+					</div>}
 				</td>
 			</tr>)}</tbody>
 		</table>

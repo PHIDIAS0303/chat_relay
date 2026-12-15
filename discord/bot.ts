@@ -1,5 +1,8 @@
-import {Client, GatewayIntentBits, REST, Routes, type Message} from "discord.js";
-import {BotStatus, type ChannelEntry, type InboundState, type ServerEntry} from "../index.js";
+import {
+	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type Message, type RawFile,
+} from "discord.js";
+import {BotStatus, type Achievement, type ChannelEntry, type InboundState, type ServerEntry} from "../index.js";
+import {escapeMarkup} from "../lib/markup.js";
 import {isDiscordId, type ChannelId} from "../lib/channels.js";
 import {stackOf} from "../lib/diagnostics.js";
 import {
@@ -164,7 +167,35 @@ export interface SendOutcome {
 
 /** The part of the REST client that is used here. discord.js's own fits. */
 export interface RestClient extends RestReader {
-	post(route: `/${string}`, options: {body: unknown}): Promise<unknown>;
+	post(route: `/${string}`, options: {body: unknown, files?: RawFile[]}): Promise<unknown>;
+}
+
+function achievementPost(content: string, card: Achievement, attach: boolean) {
+	const embed = new EmbedBuilder().setTitle(escapeMarkup(card.title).slice(0, 256)).setColor(0xf0b742);
+	if (card.description) { embed.setDescription(escapeMarkup(card.description)); }
+	const files: RawFile[] = [];
+	if (attach && card.icon?.startsWith("iVBORw0KGgo")) {
+		files.push({name: "achievement.png", data: Buffer.from(card.icon, "base64"), contentType: "image/png"});
+		embed.setThumbnail("attachment://achievement.png");
+	}
+	return {body: {...messageBody(content), embeds: [embed.toJSON()]}, files};
+}
+
+function achievementText(content: string, card: Achievement) {
+	const suffix = content.endsWith(" -test") ? " -test" : "";
+	return `${content.slice(0, content.length - suffix.length)} — ${escapeMarkup(card.title)}${suffix}`;
+}
+
+async function postCard(
+	discord: RestClient, route: `/${string}`, chunk: string, card: Achievement, access: ChannelAccess,
+) {
+	try {
+		await discord.post(route, achievementPost(chunk, card, Boolean(access.canAttach)));
+	} catch (err) {
+		// Only retry a definite permission rejection. A timeout might have delivered the card.
+		if ((err as {code?: number})?.code !== RESTJSONErrorCodes.MissingPermissions) { throw err; }
+		await discord.post(route, {body: messageBody(achievementText(chunk, card))});
+	}
 }
 
 /** The part of a gateway client that is used here. discord.js's own fits. */
@@ -329,22 +360,28 @@ export class DiscordBot {
 	}
 
 	/** Post one line to a channel. Nothing is sent while the bot is not connected. */
-	async send(channelId: ChannelId, message: string): Promise<SendOutcome> {
+	async send(channelId: ChannelId, message: string, achievement?: Achievement): Promise<SendOutcome> {
 		// Not configured, or the token was rejected. connect() already logged it.
 		const discord = this.rest;
 		if (this.closed || !discord) { return {sent: 0}; }
 
 		// trim() here also means an empty chat line produces zero chunks rather than
 		// a 50006 'cannot send an empty message' from Discord.
-		const chunks = splitMessage(message.trim(), MAX_MESSAGE_LENGTH);
+		const access = achievement && await this.inspector()?.(channelId);
+		if (this.closed || this.rest !== discord) { return {sent: 0}; }
+		const text = achievement && !access?.canEmbed ? achievementText(message, achievement) : message;
+		const chunks = splitMessage(text.trim(), MAX_MESSAGE_LENGTH);
 		let sent = 0;
 
 		for (const chunk of chunks) {
 			try {
 				// discord.js REST handles rate limits (429) and retries for us.
-				await discord.post(Routes.channelMessages(channelId), {
-					body: messageBody(chunk),
-				});
+				const route = Routes.channelMessages(channelId);
+				if (achievement && access?.canEmbed && sent === 0) {
+					await postCard(discord, route, chunk, achievement, access);
+				} else {
+					await discord.post(route, {body: messageBody(chunk)});
+				}
 				sent += 1;
 			} catch (err) {
 				// Don't keep hammering a channel that just rejected us.

@@ -1,9 +1,10 @@
-import type {ChatKind} from "../index.js";
+import type {Achievement, ChatKind} from "../index.js";
 import {escapeMarkup} from "./markup.js";
 
 export interface OutboundLine {
 	kind: ChatKind;
 	message: string;
+	achievement?: Achievement;
 }
 
 /* What an instance sends to the controller: the lines of its game, and the queue they wait in. */
@@ -11,9 +12,24 @@ export interface OutboundLine {
 // A blueprint that is linked in chat is a long string of its own.
 const BLUEPRINT_TAG = /\[special-item=.*?\]/g;
 
-/** Put the username in a code span. */
+function playerCode(name: string): string {
+	return `\`${name.replace(/[`\r\n]/g, "") || "Player"}\``;
+}
+
 function nameSpan(name: string): string {
-	return `**\`${name.replaceAll("`", "")}\`**`;
+	return `**${playerCode(name)}**`;
+}
+
+export function deathLine(player: string, cause?: string, killer?: string): OutboundLine {
+	const entity = escapeMarkup((cause ?? "").replace(/[-_\r\n]+/g, " ").trim());
+	const article = /^[aeiou]/i.test(entity) ? "an" : "a";
+	const by = killer ? playerCode(killer) : entity && `${article} ${entity}`;
+	const message = by ? `was killed by ${by}.` : "died.";
+	return {kind: "DEATH", message: `${nameSpan(player)} ${message} 💀`};
+}
+
+export function achievementLine(player: string, achievement: Achievement): OutboundLine {
+	return {kind: "ACHIEVEMENT", message: `${nameSpan(player)} unlocked an achievement! 🏆`, achievement};
 }
 
 /**

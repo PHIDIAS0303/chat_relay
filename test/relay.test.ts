@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 
 import type {ChannelAccess, SendOutcome} from "../discord/index.js";
-import {BotStatus} from "../index.js";
+import {BotStatus, mapNotices} from "../index.js";
 import type {ChannelId, InstanceView} from "../lib/channels.js";
 import {Relay, type Cluster, type RelayBot, type RelayConfig} from "../relay.js";
 
@@ -81,7 +81,7 @@ const instance = (id: number, name: string, channel: unknown = "", running = tru
 	id, name, channel, running,
 });
 
-const notices = {INSTANCE: true, HOST: true, AUTOSAVE: false, JOIN: true, LEAVE: true, KICK: true};
+const notices = mapNotices(item => item.enabled);
 
 function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Partial<RelayConfig> = {}) {
 	const bot = new FakeBot();
@@ -191,8 +191,23 @@ describe("Relay: maintenance routing", () => {
 	const game = {...instance(1, "Nauvis"), maintenance: custom};
 	const maintenance = {
 		defaultChannel: OTHER,
-		selected: {JOIN: true, LEAVE: false, KICK: true, AUTOSAVE: true, INSTANCE: true, HOST: true},
+		selected: {...mapNotices(item => item.maintenance), JOIN: true, KICK: true},
 	};
+
+	it.each(["DEATH", "ACHIEVEMENT"] as const)("routes %s to chat until explicitly moved", async kind => {
+		const {bot, relay, world} = setup([game], {maintenance});
+		bot.servers = new Map([[DEFAULT, "s"], [custom, "s"]]);
+		const send = vi.spyOn(bot, "send");
+		const card = kind === "ACHIEVEMENT" ? {title: "Getting on track"} : undefined;
+		await relay.chat(game, 1, "first", kind, card);
+		expect(send).toHaveBeenLastCalledWith(DEFAULT, "[Nauvis] first", card);
+		const selected = {...maintenance.selected, [kind]: true};
+		world.config = {...world.config, maintenance: {...maintenance, selected}};
+		await relay.chat(game, 2, "second", kind, card);
+		expect(send).toHaveBeenLastCalledWith(custom, "[Nauvis] second", card);
+		await relay.chat({...game, channel: "off"}, 3, "quiet", kind, card);
+		expect(send).toHaveBeenCalledTimes(2);
+	});
 
 	it("routes selected events exactly once, keeps regular chat and honors the master switches", async () => {
 		const {bot, relay, world} = setup([game], {maintenance});
@@ -377,20 +392,21 @@ describe("Relay: notices", () => {
 		]);
 	});
 
-	it.each(["JOIN", "LEAVE", "KICK", "AUTOSAVE"] as const)("filters %s live, independently of chat", async kind => {
-		const {bot, relay, world} = setup();
-		const game = instance(1, "Nauvis");
-		const other = kind === "JOIN" ? "KICK" : "JOIN";
-		world.config = {...world.config, notices: {...world.config.notices, [kind]: false}};
-		await relay.chat(game, 1, "muted", kind);
-		await relay.chat(game, 2, "hello", "CHAT");
-		await relay.chat(game, 3, "another event", other);
-		world.config = {...world.config, notices: {...world.config.notices, [kind]: true}};
-		await relay.chat(game, 4, "enabled", kind);
-		expect(bot.sent.map(line => line.message)).toEqual([
-			"[Nauvis] hello", "[Nauvis] another event", "[Nauvis] enabled",
-		]);
-	});
+	it.each(["JOIN", "LEAVE", "KICK", "AUTOSAVE", "DEATH", "ACHIEVEMENT"] as const)(
+		"filters %s live, independently of chat", async kind => {
+			const {bot, relay, world} = setup();
+			const game = instance(1, "Nauvis");
+			const other = kind === "JOIN" ? "KICK" : "JOIN";
+			world.config = {...world.config, notices: {...world.config.notices, [kind]: false}};
+			await relay.chat(game, 1, "muted", kind);
+			await relay.chat(game, 2, "hello", "CHAT");
+			await relay.chat(game, 3, "another event", other);
+			world.config = {...world.config, notices: {...world.config.notices, [kind]: true}};
+			await relay.chat(game, 4, "enabled", kind);
+			expect(bot.sent.map(line => line.message)).toEqual([
+				"[Nauvis] hello", "[Nauvis] another event", "[Nauvis] enabled",
+			]);
+		});
 
 	it("posts that an instance started where its chat goes", async () => {
 		const vulcanus = instance(2, "Vulcanus", OTHER);

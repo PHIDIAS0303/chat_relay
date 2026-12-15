@@ -17,7 +17,7 @@ type Statistics = {
 	lineDeletions: number,
 };
 
-const repository = "explosivegaming/ExpCluster";
+const repository = "PHIDIAS0303/chat_relay";
 const branch = "main";
 
 export const changelogSections = [

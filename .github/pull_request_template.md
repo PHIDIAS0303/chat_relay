@@ -6,6 +6,9 @@ The changelog lines below will be copied directly from merged pull requests to t
 If there are no relevant changelog entries replace the code block below with "None." followed by an optional reason for why it is not needed.
 -->
 
+Checklist
+- [] The PR include a changes requiring a migration notes, and the changelog is included below.
+
 ### Changelog
 ```
 ### Features

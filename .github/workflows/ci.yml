@@ -1,5 +1,14 @@
 name: CI
 
+env:
+  # The packages use workspace:^ and catalog: versions, so they only resolve
+  # inside a clusterio checkout with this repository under external_plugins
+  CLUSTERIO_REPOSITORY: clusterio/clusterio
+  # Latest clusterio release
+  CLUSTERIO_REF: v2.1.2
+  # Node version to use for the tests. This is used by the setup-node action
+  NODE_VERSION: lts/*
+  
 on:
   push:
     branches: [main]
@@ -17,29 +26,34 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-
+    defaults:
+      run:
+        working-directory: external_plugins/chat_relay
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - name: Checkout Clusterio
+        uses: actions/checkout@v4
         with:
-          node-version: 24.x
-          cache: pnpm
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
+          repository: ${{ env.CLUSTERIO_REPOSITORY }}
+          ref: ${{ env.CLUSTERIO_REF }}
+      - name: Checkout Chat Relay
+        uses: actions/checkout@v4
+        with:
+          path: external_plugins/chat_relay
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install and build
+        working-directory: .
+        run: pnpm install --no-frozen-lockfile
       # Type-checks the plugin and its page, then bundles the page.
       - name: Build
-        run: pnpm run build
-
+        run: pnpm --filter "@phidias0303/*" run build
       - name: Lint
-        run: pnpm run lint
-
+        run: pnpm --filter "@phidias0303/*" run lint
       # Type-checks the tests, then runs them.
       - name: Test
-        run: pnpm test
+        run: pnpm --filter "@phidias0303/*" test
 
   # Match the OS used for the checked-in Chromium screenshots and system fonts.
   visual:

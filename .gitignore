@@ -1,16 +1,17 @@
 # What installing leaves.
-/node_modules/
+node_modules/
+package-lock.json
 
 # What building, testing and packing leave.
-/dist/
-/coverage/
+dist/
+coverage/
 *.tsbuildinfo
 *.tgz
 *.log
 
 # Each developer's own editor and system files.
-/.vscode/
-/.idea/
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db
 

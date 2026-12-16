@@ -5,9 +5,9 @@ local feature, config = Feature.register("extra_logging", {
 	player_left = true, -- Enable event player left log
 	player_died = true, -- Enable event player died log
 	rocket_launched = true, -- Enable event rocket launched log
+    rocket_launch_display_rate = 500, -- After the first few launches, log every this many rockets
 	research_finished = true, -- Enable event research finished log
 	achievement_gained = true, -- Enable event achievement gained log
-    rocket_launch_display_rate = 500, -- After the first few launches, log every this many rockets
 })
 
 local format_string = string.format

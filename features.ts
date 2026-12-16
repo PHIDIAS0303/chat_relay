@@ -63,9 +63,9 @@ export const features: Feature[] = [
 			bool("player_left", "Player left", "Enable event player left log", true),
 			bool("player_died", "Player died", "Enable event player died log", true),
 			bool("rocket_launched", "Rocket launched", "Enable event rocket launched log", true),
+			num("rocket_launch_display_rate", "Rocket log interval", "After the first few launches, log every this many rockets", 500, 1, "rockets"),
 			bool("research_finished", "Research finished", "Enable event research finished log", true),
 			bool("achievement_gained", "Achievement gained", "Enable event achievement gained log", true),
-			num("rocket_launch_display_rate", "Rocket log interval", "After the first few launches, log every this many rockets", 500, 1, "rockets"),
 		],
 	},
 ];

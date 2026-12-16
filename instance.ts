@@ -77,15 +77,6 @@ export default async function(context: InstancePluginContext) {
 	/** Enabled state of features which need it on this side, by name */
 	const featureEnabled = new Map<string, boolean>();
 
-	/** Subscribe, then send every feature */
-	async function syncFeatures() {
-		await instance.sendTo("controller", new lib.SubscriptionRequest(
-			`chat_relay:${FeatureUpdatedEvent.name}`, "subscribe", Date.now(),
-		));
-		const records = await instance.sendTo("controller", new FeatureListRequest());
-		await luaSendFeatures(records);
-	}
-
 	/** Every value of each feature is sent, so the lua side sets them all */
 	async function luaSendFeatures(records: FeatureRecord[]) {
 		if (!records.length) {
@@ -101,6 +92,15 @@ export default async function(context: InstancePluginContext) {
 			return { name: record.id, values };
 		});
 		await instance.sendRcon(`/sc chat_relay.features.receive_update(${luaJson(updates)})`, true);
+	}
+
+	/** Subscribe, then send every feature */
+	async function syncFeatures() {
+		await instance.sendTo("controller", new lib.SubscriptionRequest(
+			`chat_relay:${FeatureUpdatedEvent.name}`, "subscribe", Date.now(),
+		));
+		const records = await instance.sendTo("controller", new FeatureListRequest());
+		await luaSendFeatures(records);
 	}
 
 	const queue = new OutboundQueue<ChatMessage>(
@@ -172,7 +172,7 @@ export default async function(context: InstancePluginContext) {
 		await enqueue(line, datetime);
 	});
 
-	instance.handle(messages.FeatureUpdatedEvent, async event => {
+	instance.handle(FeatureUpdatedEvent, async event => {
 		if (started) {
 			await luaSendFeatures(event.updates.filter(feature => !feature.isDeleted));
 		}

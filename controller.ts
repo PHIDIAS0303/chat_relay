@@ -5,7 +5,7 @@ import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
 	AchievementPreviewRequest, BotStatusRequest, ChannelCheckResult, ChannelListResult,
-  ChatEvent, ChatFromDiscordEvent, CheckChannelRequest, CheckInviteRequest,
+	ChatEvent, ChatFromDiscordEvent, CheckChannelRequest, CheckInviteRequest,
 	FeatureRecord, FeatureUpdatedEvent, FeatureListRequest, FeatureUpdateRequest,
 	InviteCheckResult, InviteNoticeEvent, ListChannelsRequest, ListServersRequest,
   mapNotices, ServerListResult, TestNotificationRequest,

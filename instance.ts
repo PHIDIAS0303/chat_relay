@@ -66,6 +66,8 @@ export function inviteNoticeCommand(playerName: string, code: InviteCode, server
 
 export default async function(context: InstancePluginContext) {
 	const {instance, host, plugin, logger} = context;
+	// Save patching only changes on restart, even if the controller updates the setting mid-game.
+	const patched = instance.config.get("factorio.enable_save_patching");
 	const queue = new OutboundQueue<ChatMessage>(
 		QUEUE_LIMIT,
 		({datetime, message, kind, achievement}) => instance.sendTo(
@@ -104,8 +106,7 @@ export default async function(context: InstancePluginContext) {
 	instance.hooks.output.attach(plugin.name, async (output) => {
 		if (output.type === "action") {
 			// Patched saves supply the roster and disconnect reason. Kicks retain the log's reason.
-			if ((output.action === "JOIN" || output.action === "LEAVE")
-				&& instance.config.get("factorio.enable_save_patching") === true) { return; }
+			if (patched && (output.action === "JOIN" || output.action === "LEAVE")) { return; }
 			await enqueue(actionLine(output.action, output.message, instance.playersOnline));
 		}
 	});

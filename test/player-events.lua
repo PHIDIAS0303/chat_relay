@@ -69,10 +69,17 @@ check(e.on_cargo_pod_finished_ascending, {launched_by_rocket = false})
 check(e.on_research_finished, {by_script = true})
 check(e.on_research_finished, {research = {name = "automation"}}, {kind = "RESEARCH", technology = "automation"})
 check(e.on_research_finished, {research = {
-	name = "mining-productivity-4", research_unit_count_formula = "100*L", level = 7,
+	name = "mining-productivity-4", research_unit_count_formula = "100*L", level = 7, researched = false,
 }}, {kind = "RESEARCH", technology = "mining-productivity-4", level = 6})
+check(e.on_research_finished, {research = {
+	name = "capped-1", research_unit_count_formula = "100*L", level = 3, researched = true,
+}}, {kind = "RESEARCH", technology = "capped-1", level = 3})
 
 -- Older versions without optional event IDs must still load the other handlers.
 e.on_achievement_gained = nil
 e.on_cargo_pod_finished_ascending = nil
-assert(dofile(module_path).events[died])
+defines.disconnect_reason = nil
+events = dofile(module_path).events
+assert(events[died])
+check(e.on_player_left_game, {player_index = 1},
+	{kind = "LEAVE", player = "Ada", reason = "left the game", online = 2})

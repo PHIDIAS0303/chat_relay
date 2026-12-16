@@ -13,9 +13,9 @@ local departure = {
 	banned = "was banned",
 	switching_servers = "is switching servers",
 }
-local reasons = {}
-for name, reason in pairs(defines.disconnect_reason) do
-	reasons[reason] = departure[name]
+local reason_names = {}
+for name, reason in pairs(defines.disconnect_reason or {}) do
+	reason_names[reason] = name
 end
 
 events[e.on_player_joined_game] = function(event)
@@ -27,13 +27,13 @@ end
 
 events[e.on_player_left_game] = function(event)
 	-- The host handles KICK from the log, which also includes the moderator's reason.
-	local reason = event.reason
-	if reason == defines.disconnect_reason.kicked or reason == defines.disconnect_reason.kicked_and_deleted then return end
+	local reason = reason_names[event.reason]
+	if reason == "kicked" or reason == "kicked_and_deleted" then return end
 	local player = game.get_player(event.player_index)
 	if player then
 		api.send_json("chat_relay", {
 			kind = "LEAVE", player = player.name, online = #game.connected_players,
-			reason = reasons[reason] or "left the game",
+			reason = departure[reason] or "left the game",
 		})
 	end
 end
@@ -72,7 +72,8 @@ events[e.on_research_finished] = function(event)
 	local research = event.research
 	local data = {kind = "RESEARCH", technology = research.name}
 	if research.research_unit_count_formula then
-		data.level = research.level - 1
+		-- Factorio advances to the next level only when more levels remain.
+		data.level = research.researched and research.level or research.level - 1
 	end
 	api.send_json("chat_relay", data)
 end

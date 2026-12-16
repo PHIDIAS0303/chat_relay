@@ -33,6 +33,21 @@ async function setup(modern = true, patched = false) {
 }
 
 describe("patched player events", () => {
+	it.each([true, false])("keeps the active presence source until restart (patched: %s)", async patched => {
+		const {instance, sendTo, playerEvent, output} = await setup(true, patched);
+		vi.spyOn(instance.config, "get").mockReturnValue(!patched);
+
+		await output({type: "action", action: "JOIN", message: "Ada joined the game"});
+		if (patched) {
+			await playerEvent({kind: "JOIN", player: "Ada", online: 1});
+			await playerEvent({kind: "LEAVE", player: "Ada", reason: "was afk", online: 0});
+		}
+		await output({type: "action", action: "LEAVE", message: "Ada left the game"});
+
+		expect(sendTo.mock.calls.map(([, event]) => event.kind)).toEqual(["JOIN", "LEAVE"]);
+		expect(sendTo.mock.calls[1][1].message).toContain(patched ? "was afk" : "left the game");
+	});
+
 	it("relays patched joins and departures once and keeps the kick reason from the log", async () => {
 		const {sendTo, playerEvent, output} = await setup(true, true);
 		await output({type: "action", action: "JOIN", message: "Ada joined the game"});

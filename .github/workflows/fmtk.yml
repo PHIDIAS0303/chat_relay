@@ -21,15 +21,11 @@ jobs:
           sparse-checkout: packages/host/modules
           sparse-checkout-cone-mode: false
       - uses: pnpm/action-setup@v6
-        with:
-          version: 10
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
       - name: Generate Factorio typedefs
-        run: |
-          pnpm install factoriomod-debug
-          pnpm exec fmtk luals-addon "$RUNNER_TEMP"
+        run: pnpm --package=factoriomod-debug@2.1.9 dlx fmtk luals-addon "$RUNNER_TEMP"
       - name: Install emmylua_check
         run: |
           curl -fsSL "https://github.com/EmmyLuaLs/emmylua-analyzer-rust/releases/download/${EMMYLUA_CHECK_VERSION}/emmylua_check-linux-x64.tar.gz" \
@@ -82,12 +78,15 @@ jobs:
               "::\(.level) file=\(.file),line=\(.line + 1),endLine=\(.endLine + 1),col=\(.col + 1),endColumn=\(.endColumn + 1),title=\(.title)::\(.message) (\(.title))"' \
             check.json
 
-          # An entry is emitted for every file checked, including clean ones, so
-          # the gate counts diagnostics and asserts the workspace was actually read
-          if [[ $(jq 'length' check.json) -lt 100 ]] ; then
-            echo "::error::Only $(jq 'length' check.json) files were checked, expected the whole workspace"
-            exit 1
-          elif [[ $(jq '[.[].diagnostics[]] | length' check.json) -gt 0 ]] ; then
+          # The report includes clean files. Verify each tracked Lua file was checked.
+          git ls-files --error-unmatch '*.lua' > "$RUNNER_TEMP/lua-files"
+          while IFS= read -r file; do
+            if ! jq -e --arg file "$file" 'any(.[]; .file == $file or (.file | endswith("/" + $file)))' check.json >/dev/null; then
+              echo "::error::Lua lint did not check $file"
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/lua-files"
+          if [[ $(jq '[.[].diagnostics[]] | length' check.json) -gt 0 ]] ; then
             exit 1
           else
             echo "✅ All checks succeeded!" | tee -a "$GITHUB_STEP_SUMMARY"

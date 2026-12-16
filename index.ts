@@ -108,7 +108,8 @@ export class AchievementPreviewRequest {
 function legacyChatKind(message: string): ChatKind {
 	if (/^\*\*AUTO SAVE SLOT \d+\*\*$/.test(message)) { return "AUTOSAVE"; }
 	const action = /^\*\*`[^`]*`\*\* (joined the game|left the game|was kicked)\b/.exec(message)?.[1];
-	if !(action === "joined the game" | action === "left the game" | action === "was kicked") { return "CHAT"; }
+	if (!(action === "joined the game" || action === "left the game" || action === "was kicked")) { return "CHAT"; }
+	return "NONE";
 }
 
 export class ChatEvent {

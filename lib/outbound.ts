@@ -20,14 +20,6 @@ function nameSpan(name: string): string {
 	return `**${playerCode(name)}**`;
 }
 
-export function deathLine(player: string, cause?: string, killer?: string): OutboundLine {
-	const entity = escapeMarkup((cause ?? "").replace(/[-_\r\n]+/g, " ").trim());
-	const article = /^[aeiou]/i.test(entity) ? "an" : "a";
-	const by = killer ? playerCode(killer) : entity && `${article} ${entity}`;
-	const message = by ? `was killed by ${by}.` : "died.";
-	return {kind: "DEATH", message: `${nameSpan(player)} ${message} 💀`};
-}
-
 export function achievementLine(player: string, achievement: Achievement): OutboundLine {
 	return {kind: "ACHIEVEMENT", message: `${nameSpan(player)} unlocked an achievement! 🏆`, achievement};
 }

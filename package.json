@@ -1,7 +1,6 @@
 {
 	"name": "@phidias0303/chat_relay",
 	"version": "2.1.0",
-	"packageManager": "pnpm@12.4.1+sha512.2e81e399d73fe8390dab25e06aa788ab7a5908248d2f5a370f82b481147a6a7a367bf8048f9a6fdb6460f21a66f0542dedb8b94ca2c8723596741920b1656d4c",
 	"description": "Clusterio plugin for two-way chat between Factorio and Discord with shared or per-instance channels",
 	"author": "PHIDIAS <phidias@aperx.org>",
 	"contributors": ["solarcloud7"],
@@ -22,6 +21,7 @@
 		"discord",
 		"clusterio-plugin"
 	],
+	"packageManager": "pnpm@12.4.1+sha512.2e81e399d73fe8390dab25e06aa788ab7a5908248d2f5a370f82b481147a6a7a367bf8048f9a6fdb6460f21a66f0542dedb8b94ca2c8723596741920b1656d4c",
 	"main": "dist/node/index.js",
 	"files": [
 		"dist/node/**/*.js",
@@ -32,6 +32,7 @@
 	"scripts": {
 		"build": "tsc --build && vite build",
 		"prepack": "pnpm run build",
+		"prepare": "pnpm run build",
 		"test:package": "pnpm pack --out dist/chat_relay.tgz && docker compose -f ci/compose.yaml run --rm --build smoke",
 		"test": "node --test ci/release.test.mjs && tsc -p tsconfig.test.json && vitest run",
 		"test:visual": "vite build --config visual/vite.config.js && playwright test --config visual/playwright.config.js",

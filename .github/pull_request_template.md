@@ -7,7 +7,7 @@ If there are no relevant changelog entries replace the code block below with "No
 -->
 
 Checklist
-- [] The PR include a changes requiring a migration notes, and the changelog is included below.
+- [ ] The PR include a changes requiring a migration notes, and the changelog is included below.
 
 ### Changelog
 ```

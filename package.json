@@ -40,10 +40,13 @@
 		"lint": "oxlint",
 		"lint:fix": "oxlint --fix"
 	},
+	"engines": {
+		"node": ">=22"
+	},
 	"peerDependencies": {
-		"@clusterio/controller": "^2.1.2",
-		"@clusterio/host": "^2.1.2",
-		"@clusterio/lib": "^2.1.2"
+		"@clusterio/controller": "workspace:^",
+		"@clusterio/host": "workspace:^",
+		"@clusterio/lib": "workspace:^"
 	},
 	"peerDependenciesMeta": {
 		"@clusterio/controller": {
@@ -55,29 +58,29 @@
 	},
 	"devDependencies": {
 		"@ant-design/icons": "^5.6.1",
-		"@clusterio/controller": "2.1.2",
-		"@clusterio/ctl": "2.1.2",
-		"@clusterio/host": "2.1.2",
-		"@clusterio/lib": "2.1.2",
-		"@clusterio/web_ui": "2.1.2",
+		"@clusterio/controller": "workspace:^",
+		"@clusterio/ctl": "workspace:^",
+		"@clusterio/host": "workspace:^",
+		"@clusterio/lib": "workspace:^",
+		"@clusterio/web_ui": "workspace:^",
 		"@playwright/test": "1.63.0",
 		"@stylistic/eslint-plugin": "^5.10.0",
-		"@types/node": "^24.19.2",
+		"@types/node": "catalog:",
 		"@types/pngjs": "6.0.5",
 		"@types/react": "^18.3.31",
 		"@vitest/coverage-v8": "^5.1.2",
-		"antd": "^5.29.3",
+		"antd": "catalog:",
 		"oxlint": "^1.88.0",
-		"react": "^18.3.1",
-		"react-dom": "^18.3.1",
-		"typescript": "^7.0.2",
-		"vite": "^8.3.4",
+		"react": "catalog:",
+		"react-dom": "catalog:",
+		"typescript": "catalog:",
+		"vite": "catalog:",
 		"vitest": "^5.1.2"
 	},
 	"dependencies": {
 		"discord.js": "^14.27.0",
-		"@sinclair/typebox": "^0.34.52",
-		"@expcluster/lib_util": "^7.0.5",
+		"@sinclair/typebox": "catalog:",
+		"@expcluster/lib_util": "workspace:^",
 		"pngjs": "7.0.0"
 	},
 	"publishConfig": {

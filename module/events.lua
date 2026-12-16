@@ -54,6 +54,7 @@ local function api_json(kind, data)
 	}
 
 	for _, v in pairs({'line', 'player', 'killer', 'cause', 'achievement'}) do
+		---@diagnostic disable-next-line: need-check-nil
 		if data[v] then pkg[v] = data[v] end
 	end
 
@@ -74,7 +75,7 @@ local function on_player_joined_game(event)
 			line = format_string(
 				"`%s` joined the game (%d)",
 				player.name,
-				#game.connected_players,
+				#game.connected_players
 			),
 		}
 	)
@@ -92,7 +93,7 @@ local function on_player_left_game(event)
 				"`%s` %s (%d)",
 				player.name,
 				disconnect_reason[event.reason],
-				#game.connected_players,
+				#game.connected_players
 			),
 		}
 	)
@@ -114,7 +115,7 @@ local function on_pre_player_died(event)
 				and format_string(
 					":skull: %s died because of %s",
 					player.name,
-					assert(cause.player).name,
+					assert(cause.player).name
 				)
 				or format_string(
 					":skull: %s died because of %s",
@@ -185,9 +186,9 @@ local function on_achievement_gained(event)
 		"ACHIEVEMENT",
 		{
 			line = format_string(
-				"`%s` %s",
+				"`%s` just accomplished %s",
 				player.name,
-				event.achievement.name
+				event.achievement.localised_name
 			),
 			player = player.name,
 			achievement = event.achievement.name,

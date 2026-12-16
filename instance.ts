@@ -5,7 +5,7 @@ import {
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {
-	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, type OutboundLine,
+	OutboundQueue, achievementLine, actionLine, autosaveLine, type OutboundLine,
 } from "./lib/outbound.js";
 import {achievementLookup, previewIcon} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";

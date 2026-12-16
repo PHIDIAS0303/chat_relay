@@ -1,11 +1,16 @@
 local api = require("modules/clusterio/api")
-config = {
-    rocket_launch_display_rate = 500, -- after the counts below, log every this many rockets
-}
-local format_string = string.format
+local Feature = require("modules/features")
+local feature, config = Feature.register("extra_logging", {
+	player_join = true, -- Enable event player join log
+	player_left = true, -- Enable event player left log
+	player_died = true, -- Enable event player died log
+	rocket_launched = true, -- Enable event rocket launched log
+	research_finished = true, -- Enable event research finished log
+	achievement_gained = true, -- Enable event achievement gained log
+    rocket_launch_display_rate = 500, -- After the first few launches, log every this many rockets
+})
 
-local e = defines.events
-local ddr = defines.disconnect_reason
+local format_string = string.format
 
 --- Rocket counts which are always logged
 local rocket_launch_display = {
@@ -18,6 +23,8 @@ local rocket_launch_display = {
     [100] = true,
     [200] = true,
 }
+
+local ddr = defines.disconnect_reason
 
 local disconnect_reason = {
     [ddr.quit] = "left the game",
@@ -59,6 +66,8 @@ end
 
 --- @param event EventData.on_player_joined_game
 local function on_player_joined_game(event)
+	if not config.player_join then return end
+
     local player = assert(game.get_player(event.player_index))
 	api_json(
 		"JOIN",
@@ -74,6 +83,8 @@ end
 
 --- @param event EventData.on_player_left_game
 local function on_player_left_game(event)
+	if not config.player_left then return end
+
     local player = assert(game.get_player(event.player_index))
 	api_json(
 		"LEAVE",
@@ -90,6 +101,8 @@ end
 
 --- @param event EventData.on_pre_player_died
 local function on_pre_player_died(event)
+	if not config.player_died then return end
+
     local player = assert(game.get_player(event.player_index))
     local cause = event.cause
 
@@ -139,6 +152,8 @@ end
 
 --- @param event EventData.on_cargo_pod_finished_ascending
 local function on_cargo_pod_finished_ascending(event)
+	if not config.rocket_launched then return end
+    
     if not event.launched_by_rocket then return end
 
 	local force = event.cargo_pod.force --[[@as LuaForce]]
@@ -161,6 +176,8 @@ end
 
 --- @param event EventData.on_research_finished
 local function on_research_finished(event)
+	if not config.research_finished then return end
+
     if event.by_script then return end
 	
     if event.research.research_unit_count_formula then
@@ -189,6 +206,8 @@ end
 
 --- @param event EventData.on_achievement_gained
 local function on_achievement_gained(event)
+	if not config.achievement_gained then return end
+
     local player = assert(game.get_player(event.player_index))
 
 	api_json(
@@ -205,7 +224,9 @@ local function on_achievement_gained(event)
 	)
 end
 
-return {
+local e = defines.events
+
+return feature:guard{
     events = {
 		[e.on_player_joined_game] = on_player_joined_game,
 		[e.on_player_left_game] = on_player_left_game,

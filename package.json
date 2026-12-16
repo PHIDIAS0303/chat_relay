@@ -54,10 +54,6 @@
 			"optional": true
 		}
 	},
-	"dependencies": {
-		"@sinclair/typebox": "^0.34.52",
-		"discord.js": "^14.27.0"
-	},
 	"devDependencies": {
 		"@ant-design/icons": "^5.6.1",
 		"@clusterio/controller": "2.1.2",
@@ -77,6 +73,11 @@
 		"typescript": "^7.0.2",
 		"vite": "^8.3.4",
 		"vitest": "^5.1.2"
+	},
+	"dependencies": {
+		"discord.js": "^14.27.0",
+		"@sinclair/typebox": "^0.34.52",
+		"@expcluster/lib_util": "^7.0.5"
 	},
 	"publishConfig": {
 		"access": "public"

@@ -3,9 +3,11 @@
 	"load": [
 	],
 	"require": [
+		"globals.lua",
 		"control.lua"
 	],
 	"dependencies": {
-		"clusterio": "*"
+		"clusterio": "*",
+		"exp_util": "*"
 	}
 }

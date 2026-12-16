@@ -75,7 +75,7 @@ export function sanitiseForFactorio(text: string, limit = MAX_INBOUND_LENGTH): s
 }
 
 const ChatKindSchema = Type.Union([
-	Type.Literal("NONE"), Type.Literal("CHAT"), Type.Literal("AUTOSAVE"),
+	Type.Literal("CHAT"), Type.Literal("AUTOSAVE"),
 	Type.Literal("JOIN"), Type.Literal("LEAVE"), Type.Literal("DEATH"), 
 	Type.Literal("ROCKET"), Type.Literal("RESEARCH"), Type.Literal("ACHIEVEMENT"),
 ]);
@@ -109,7 +109,7 @@ function legacyChatKind(message: string): ChatKind {
 	if (/^\*\*AUTO SAVE SLOT \d+\*\*$/.test(message)) { return "AUTOSAVE"; }
 	const action = /^\*\*`[^`]*`\*\* (joined the game|left the game|was kicked)\b/.exec(message)?.[1];
 	if (!(action === "joined the game" || action === "left the game" || action === "was kicked")) { return "CHAT"; }
-	return "NONE";
+	return "JOIN";
 }
 
 export class ChatEvent {

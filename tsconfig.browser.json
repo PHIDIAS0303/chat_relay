@@ -13,7 +13,7 @@
 		"web/**/*.tsx", "web/**/*.ts",
 		"index.ts", "features.ts",
 		"lib/channels.ts", "lib/diagnostics.ts", "lib/messages.ts", "lib/outbound.ts",
-		"lib/samples.ts", "lib/templateEditor.ts", "lib/markup.ts", "lib/invites.ts",
-		"lib/lookups.ts", "lib/places.ts", "lib/settings.ts"
+		"lib/samples.ts", "lib/templateEditor.ts", "lib/iconPack.ts", "lib/markup.ts",
+    "lib/invites.ts", "lib/lookups.ts", "lib/places.ts", "lib/settings.ts"
 	]
 }

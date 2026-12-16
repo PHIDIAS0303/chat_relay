@@ -22,7 +22,7 @@ Press Enter to put part of a message on a new line. Internal line breaks and bla
 
 With no text selected, the content and instance buttons insert a missing field with spacing or move the cursor to the existing field. Selecting text replaces it. You can still type repeated fields deliberately. The editor warns when a value will appear more than once.
 
-**Time** changes the draft and updates every preview row. Choose **Discord** for local time, **UTC** for fixed time, or **Off** to remove the standard prefix. **Both** puts both clocks on their own line above the message. With the default template, the result is
+**Time** changes the draft and updates every preview row. Choose **Discord** for local time, **UTC** for fixed time, or **Off** to remove the standard prefix. Existing two-clock templates still work. To show both clocks manually, enter
 
 ```text
 {utctime} UTC - {datetime}
@@ -32,7 +32,9 @@ With no text selected, the content and instance buttons insert a missing field w
 Timestamp styles
 ------------------------
 
-**Extended preview** shows chat and all six notification types with mock data. The examples use your draft template, including line breaks. Open **Send test** to choose a real saved route for one notification.
+**Extended preview** shows chat and every notification type with mock data. The examples use your draft template, including line breaks. The achievement card uses the game's **Getting on track** image when available. Open **Send test** to choose a real saved route for one notification.
+
+[Desktop preview](preview-1040.png) · [Mobile preview](preview-390.png)
 
 Hover over or focus the info icon beside **Time** to see both sets of formats. If your template has custom timestamp placement, edit the text directly or select a placeholder to replace it. The preset buttons are disabled to preserve custom formatting. Click a time button to add a prefix like `{datetime:T} - [{instance_name}] {content}`. Choosing another format replaces that prefix. With two clocks, selecting a relative format updates the Discord clock and keeps UTC absolute. Other formats update their own clock. Select text first to replace it instead. Older templates using `{servertime}` now use UTC.
 

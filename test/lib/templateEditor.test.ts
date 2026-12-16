@@ -30,10 +30,8 @@ describe("Inserting a timestamp in the editor", () => {
 		expect(exampleMessage("AUTOSAVE", "Dev One", MessageTemplate.parse(state.next), 0))
 			.toBe("00:00 - [**Dev One**] :floppy_disk: `_autosave2.zip`");
 	});
-	it("inserts a two-line clock pair once and edits either style independently", () => {
-		const pair = templateClocks(`{datetime} - ${base}`).change("both");
-		expect(pair).toBe(`{utctime} UTC - {datetime}\n${base}`);
-		expect(templateClocks(pair).change("both")).toBe(pair);
+	it("edits either style in a saved two-line clock pair independently", () => {
+		const pair = `{utctime} UTC - {datetime}\n${base}`;
 		const utc = insertPlaceholder(pair, "{utctime:T}", 0, 0);
 		const local = insertPlaceholder(utc.next, "{datetime:R}", 0, 0);
 		expect(local.next).toBe(`{utctime:T} UTC - {datetime:R}\n${base}`);
@@ -44,7 +42,7 @@ describe("Inserting a timestamp in the editor", () => {
 		expect(insertPlaceholder("At {datetime} {content}", "{datetime:S}", 0, 0).next)
 			.toBe("At {datetime:S} {content}");
 		const custom = "{utctime} - {datetime} [{instance_name}] {content}";
-		expect(templateClocks(custom).change("both")).toBe(custom);
+		expect(templateClocks(custom).change("datetime")).toBe(custom);
 		expect(insertPlaceholder(custom, "{datetime:T}", 0, 0).next)
 			.toBe("{utctime} - {datetime:T} [{instance_name}] {content}");
 	});
@@ -78,13 +76,11 @@ describe("Template analysis", () => {
 		expect(analyzeTemplate(`${limit}x`).problem).toMatch(/200 characters/);
 	});
 
-	it.each(["datetime", "utctime", "utc"])("keeps UTC absolute when switching from %s:R to Both", clock => {
-		const text = templateClocks(`{${clock}:R} - ${DEFAULT_TEMPLATE}`).change("both");
-		expect(text).toBe(`{utctime} UTC - {datetime:R}\n${DEFAULT_TEMPLATE}`);
-		expect(MessageTemplate.parse(text).render("A", "hi", 0)).toBe("00:00 UTC - <t:0:R>\n[A] hi");
+	it.each(["datetime", "utctime", "utc"])("removes the saved %s:R prefix cleanly", clock => {
+		expect(templateClocks(`{${clock}:R} - ${DEFAULT_TEMPLATE}`).change("off")).toBe(DEFAULT_TEMPLATE);
 	});
 
-	it("keeps UTC seconds when clicking a relative format in Both", () => {
+	it("keeps UTC seconds when clicking a relative format in a saved pair", () => {
 		const text = "{utctime:T} UTC - {datetime:t}\n{content}";
 		expect(insertPlaceholder(text, "{utctime:R}", 0, 0).next)
 			.toBe("{utctime:T} UTC - {datetime:R}\n{content}");

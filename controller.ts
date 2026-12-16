@@ -4,12 +4,15 @@ import {ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
-	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent,
-	ChatFromDiscordEvent, CheckChannelRequest, CheckInviteRequest,
-	FeatureRecord, FeatureUpdatedEvent, FeatureListRequest, FeatureUpdateRequest
-	InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
-	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
+	AchievementPreviewRequest, BotStatusRequest, ChannelCheckResult, ChannelListResult,
+  ChatEvent, ChatFromDiscordEvent, CheckChannelRequest, CheckInviteRequest,
+	FeatureRecord, FeatureUpdatedEvent, FeatureListRequest, FeatureUpdateRequest,
+	InviteCheckResult, InviteNoticeEvent, ListChannelsRequest, ListServersRequest,
+  mapNotices, ServerListResult, TestNotificationRequest,
 } from "./index.js";
+import {previewIconLookup} from "./lib/achievements.js";
+import {exportedIconLookup} from "./lib/exportedIcons.js";
+import {previewPack, SAMPLE_ACHIEVEMENT_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {secondsOf} from "./lib/messages.js";
 import {
@@ -130,6 +133,10 @@ export default async function(context: ControllerPluginContext) {
 		await featureStore.save();
 	});
 
+	const exportedIcon = exportedIconLookup();
+	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
+	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
+
 	controller.handle(ChatEvent, async (request: ChatEvent, src: lib.Address) => {
 		// The address the event arrived from says which instance sent it. The name in
 		// the payload is only what that instance called itself when it queued the line.
@@ -139,11 +146,34 @@ export default async function(context: ControllerPluginContext) {
 		// A line is stamped by the instance when it is said, and may arrive later. A stamp that
 		// names no moment is from an instance on an older version: the line is given the time now.
 		const seconds = secondsOf(request.datetime) ?? Math.floor(Date.now() / 1000);
-		await relay.chat(viewOf(instance), seconds, request.message, request.kind, request.achievement);
+		let card = request.achievement;
+		if (request.kind === "ACHIEVEMENT" && card?.id) {
+			// An instance's modded achievement may differ from a namesake in another pack.
+			const pack = packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId());
+			const icon = await exportedIcon(pack, card.id);
+			if (icon) { card = {...card, icon}; }
+		}
+		await relay.chat(viewOf(instance), seconds, request.message, request.kind, card);
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.
 	controller.handle(BotStatusRequest, async () => relay.botStatus());
+
+	const installedIcon = previewIconLookup(() => {
+		// Instances on the same host share one client installation.
+		const hosts = new Map<number, number>();
+		for (const instance of controller.instances.values()) {
+			if (instance.status !== "running") { continue; }
+			const host = instance.config.get("instance.assigned_host");
+			if (host !== null) { hosts.set(host, instance.id); }
+		}
+		return hosts.values();
+	}, async instanceId => (await controller.sendTo({instanceId}, new AchievementPreviewRequest())) ?? {});
+	const sampleIcon = async () => {
+		const pack = previewPack(packById(defaultPackId()), controller.modPacks.values());
+		return await exportedIcon(pack, SAMPLE_ACHIEVEMENT_ID) ?? installedIcon();
+	};
+	controller.handle(AchievementPreviewRequest, async () => ({icon: await sampleIcon()}));
 
 	const tests = new TokenBuckets(4, 0.5, () => {});
 	controller.handle(TestNotificationRequest, async (request: TestNotificationRequest, src: lib.Address) => {
@@ -157,7 +187,7 @@ export default async function(context: ControllerPluginContext) {
 			return viewOf(record);
 		};
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
-		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route);
+		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route, sampleIcon);
 		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
 	});
 

@@ -1,7 +1,7 @@
 import {createContext} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
+	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
@@ -33,6 +33,17 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+const pack = {id: 7, exportManifest: {assets: {metadata: "metadata.json", spritesheet: "spritesheet.png"}}};
+export const useDefaultModPack = () => pack;
+export const useModPacks = () => [new Map([[pack.id, pack]])];
+export const useExportPrototypeMetadata = () => {
+	const entry = {name: "getting-on-track", base_type: "achievement", icon: {x: 32, y: 0, size: 32}};
+	const category = outage === "exported" ? "achievement" : "item";
+	return new Map([[category, new Map([[entry.name, entry]])]]);
+};
+export const FactorioIcon = ({prototype, modPackId}) => (
+	<span className="factorio-icon" data-mod-pack={modPackId} data-name={prototype.name} />
+);
 const checks = new Map();
 function channelCheck(id) {
 	const guild = remoteChannels.some(item => item.id === id) ? remote : server;
@@ -54,6 +65,11 @@ let bot = new BotStatus("connected", "FactoBot", true, server.id);
 let statusChecks = 0;
 export const ControlContext = createContext({
 	async send(request) {
+		if (request instanceof AchievementPreviewRequest) {
+			window.previewRequests = (window.previewRequests ?? 0) + 1;
+			if (outage === "artwork") { throw new Error("Older controller"); }
+			return {icon: window.previewIcon};
+		}
 		if (request instanceof ControllerConfigGetRequest) { return config; }
 		if (request instanceof InstanceConfigGetRequest) {
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }

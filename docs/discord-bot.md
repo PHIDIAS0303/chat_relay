@@ -10,7 +10,7 @@ What the bot needs
 | Permission | View Channels | Seeing the channel. |
 | Permission | Send Messages | Game to Discord. |
 | Permission | Embed Links | Optional for achievement cards. Without it the bot sends the achievement name as text. |
-| Permission | Attach Files | Optional for thumbnails when the game host has the achievement icon. |
+| Permission | Attach Files | Optional for thumbnails from a mod pack export or installed game files. |
 | Permission | Send Messages in Threads | Only when the channel is a thread. |
 | Privileged intent | Message Content | Discord to game. |
 

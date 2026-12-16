@@ -14,7 +14,11 @@ import {Check as check} from "@sinclair/typebox/value";
 const eventText = Type.String({minLength: 1, maxLength: 200});
 const playerEvent = Type.Union([
 	Type.Object({kind: Type.Literal("ACHIEVEMENT"), player: eventText, achievement: eventText}),
-	Type.Object({kind: eventText, player: eventText}),
+	Type.Object({kind: Type.Literal("JOIN"), line: eventText}),
+	Type.Object({kind: Type.Literal("LEAVE"), line: eventText}),
+	Type.Object({kind: Type.Literal("DEATH"), line: eventText}),
+	Type.Object({kind: Type.Literal("ROCKET"), line: eventText}),
+	Type.Object({kind: Type.Literal("RESEARCH"), line: eventText}),
 ]);
 
 interface ChatMessage extends OutboundLine {

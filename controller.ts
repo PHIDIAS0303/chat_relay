@@ -4,8 +4,10 @@ import {ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
-	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
-	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
+	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent,
+	ChatFromDiscordEvent, CheckChannelRequest, CheckInviteRequest,
+	FeatureRecord, FeatureUpdatedEvent, FeatureListRequest, FeatureUpdateRequest
+	InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
 } from "./index.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
@@ -18,6 +20,7 @@ import {TokenBuckets} from "./lib/buckets.js";
 import {sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
+import { features, pruneFeatureValues, validateFeatureValues } from "./features.js";
 
 // Controller-side half of the chat relay: it hands the cluster to the relay (relay.ts), tells it
 // what happens there, and answers what the dashboard asks.
@@ -30,6 +33,11 @@ const SETTINGS_CHECKED: ReadonlySet<string> = new Set([
 
 export default async function(context: ControllerPluginContext) {
 	const {controller, logger, plugin} = context;
+
+	const featureStore = await lib.SubscribableDatastore.fromProvider(new lib.JsonIdDatastoreProvider(
+		path.join(databaseDirectory, "chat_relay", "features.json"),
+		FeatureRecord.fromJSON.bind(FeatureRecord),
+	));
 
 	const viewOf = (instance: Readonly<InstanceRecord>): InstanceView => ({
 		id: instance.id,
@@ -67,6 +75,60 @@ export default async function(context: ControllerPluginContext) {
 			await controller.sendTo({instanceId}, new ChatFromDiscordEvent(authorName, message));
 		},
 	}, logger);
+
+	/** Add new features, delete removed ones, and drop stored values which no longer fit a field */
+	function reconcileFeatures() {
+		const declared = new Map(features.map(feature => [feature.name, feature]));
+		for (const record of featureStore.values()) {
+			const feature = declared.get(record.id);
+			if (!feature) {
+				logger.warn(`Dropping stored config of removed feature ${record.id}`);
+				featureStore.delete(record);
+				continue;
+			}
+
+			const { kept, dropped } = pruneFeatureValues(feature, record.values);
+			if (dropped.length) {
+				logger.warn(`Dropping stored values of ${record.id} which no longer match a setting: ${dropped.join(", ")}`);
+				featureStore.set(new FeatureRecord(record.id, record.enabled, kept));
+			}
+		}
+
+		const missing = features.filter(feature => !featureStore.has(feature.name));
+		if (missing.length) {
+			featureStore.setMany(missing.map(feature => new FeatureRecord(feature.name, true)));
+		}
+	}
+
+	reconcileFeatures();
+
+	controller.subscriptions.handle(FeatureUpdatedEvent, async request => {
+		const updates = [...featureStore.values()].filter(feature => feature.updatedAtMs > request.lastRequestTimeMs);
+		return updates.length ? new FeatureUpdatedEvent(updates) : null;
+	});
+
+	featureStore.on("update", updates => {
+		controller.subscriptions.broadcast(new FeatureUpdatedEvent(updates));
+	});
+
+	controller.handle(FeatureListRequest, async () => [...featureStore.values()]);
+
+	controller.handle(FeatureUpdateRequest, async (request: FeatureUpdateRequest) => {
+		let values;
+		try {
+			values = validateFeatureValues(request.id, request.values);
+		} catch (err: any) {
+			throw new lib.ValidationError(err.message);
+		}
+
+		const feature = new FeatureRecord(request.id, request.enabled, values);
+		featureStore.set(feature);
+		return feature;
+	});
+
+	controller.hooks.save.attach(plugin.name, async () => {
+		await featureStore.save();
+	});
 
 	controller.handle(ChatEvent, async (request: ChatEvent, src: lib.Address) => {
 		// The address the event arrived from says which instance sent it. The name in
@@ -181,7 +243,10 @@ export default async function(context: ControllerPluginContext) {
 		relay.hostEvent(controller.hosts.get(connection.id)?.name ?? String(connection.id), event);
 	});
 
-	controller.hooks.shutdown.attach(plugin.name, () => relay.shutdown());
+	controller.hooks.shutdown.attach(plugin.name, async () => {
+		relay.shutdown();
+		await featureStore.save();
+	});
 
 	await relay.start();
 }

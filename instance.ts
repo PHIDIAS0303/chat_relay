@@ -1,6 +1,9 @@
 import type {InstancePluginContext} from "@clusterio/host";
 import * as lib from "@clusterio/lib";
-import {ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio} from "./index.js";
+import {
+	ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent,
+	FeatureListRequest, FeatureUpdatedEvent, FeatureRecord, sanitiseForFactorio
+} from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {
 	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, type OutboundLine,
@@ -8,6 +11,7 @@ import {
 import {achievementLookup} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";
 import {Check as check} from "@sinclair/typebox/value";
+import { features, FeatureValue } from "./features.js";
 
 const eventText = Type.String({minLength: 1, maxLength: 200});
 const playerEvent = Type.Union([
@@ -54,8 +58,51 @@ export function inviteNoticeCommand(playerName: string, code: InviteCode, server
 		`if player and player.connected then player.print("${lib.escapeString(line)}") end`;
 }
 
+/** Json as a lua expression for a table, inside a long bracket the json does not contain */
+export function luaJson(value: unknown) {
+	const json = JSON.stringify(value);
+	let level = "=";
+	while (json.includes(`]${level}]`)) {
+		level += "=";
+	}
+	return `helpers.json_to_table[${level}[${json}]${level}]`;
+}
+
 export default async function(context: InstancePluginContext) {
 	const {instance, host, plugin, logger} = context;
+
+	/** Rcon is up and the lua side can take updates */
+	let started = false;
+
+	/** Enabled state of features which need it on this side, by name */
+	const featureEnabled = new Map<string, boolean>();
+
+	/** Subscribe, then send every feature */
+	async function syncFeatures() {
+		await instance.sendTo("controller", new lib.SubscriptionRequest(
+			`chat_relay:${FeatureUpdatedEvent.name}`, "subscribe", Date.now(),
+		));
+		const records = await instance.sendTo("controller", new FeatureListRequest());
+		await luaSendFeatures(records);
+	}
+
+	/** Every value of each feature is sent, so the lua side sets them all */
+	async function luaSendFeatures(records: FeatureRecord[]) {
+		if (!records.length) {
+			return;
+		}
+
+		const updates = records.map(record => {
+			featureEnabled.set(record.id, record.enabled);
+			const values: Record<string, FeatureValue> = { enabled: record.enabled };
+			for (const field of features.find(feature => feature.name === record.id)?.fields ?? []) {
+				values[field.name] = field.name in record.values ? record.values[field.name] : field.default;
+			}
+			return { name: record.id, values };
+		});
+		await instance.sendRcon(`/sc chat_relay.features.receive_update(${luaJson(updates)})`, true);
+	}
+
 	const queue = new OutboundQueue<ChatMessage>(
 		QUEUE_LIMIT,
 		({datetime, message, kind, achievement}) => instance.sendTo(
@@ -84,10 +131,24 @@ export default async function(context: InstancePluginContext) {
 		return queue.flush();
 	};
 
+	instance.hooks.start.attach(plugin.name, async () => {
+		started = true;
+		await syncFeatures();
+	});
+
+	instance.hooks.exit.attach(plugin.name, async () => {
+		started = false;
+	});
+
 	instance.hooks.controllerConnectionEvent.attach(plugin.name, async (event) => {
 		if (event === "connect" || event === "resume") {
 			warnedPrintFail.clear();
 			await queue.flush();
+		}
+
+		// A new session means the controller restarted and forgot the subscription
+		if (event === "connect" && started) {
+			await syncFeatures();
 		}
 	});
 
@@ -107,6 +168,12 @@ export default async function(context: InstancePluginContext) {
 			? deathLine(event.player, event.cause, event.killer)
 			: achievementLine(event.player, await lookup(event.achievement));
 		await enqueue(line, datetime);
+	});
+
+	instance.handle(messages.FeatureUpdatedEvent, async event => {
+		if (started) {
+			await luaSendFeatures(event.updates.filter(feature => !feature.isDeleted));
+		}
 	});
 
 	instance.handle(ChatFromDiscordEvent, async (event: ChatFromDiscordEvent) => {

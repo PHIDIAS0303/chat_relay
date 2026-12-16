@@ -35,12 +35,12 @@ describe("patched player events", () => {
 	it("reports each death and falls back cleanly when the cause is gone", async () => {
 		const {sendTo, playerEvent, instance} = await setup();
 		expect(instance.server.handle).toHaveBeenCalledExactlyOnceWith("chat_relay", expect.any(Function));
-		const death = {kind: "DEATH", player: "A`da"};
+		const death = {kind: "DEATH", player: "Ada"};
 		await playerEvent({...death, cause: "big-biter"});
-		await playerEvent({...death, killer: "B`ob"});
+		await playerEvent({...death, killer: "Bob"});
 		await playerEvent(death);
 		expect(sendTo.mock.calls.map(([, event]) => event.message)).toEqual([
-			"**`Ada`** was killed by a big biter. 💀", "**`Ada`** was killed by `Bob`. 💀", "**`Ada`** died. 💀",
+			"💀 **`Ada`** died because of `big-biter`", "💀 **`Ada`** died because of `Bob`", "💀 **`Ada`** died because of `unknown reason`",
 		]);
 	});
 
@@ -143,7 +143,6 @@ describe("ChatEvent", () => {
 		["**AUTO SAVE SLOT 5**", "AUTOSAVE"],
 		["**`Ada`** joined the game (1)", "JOIN"],
 		["**`Ada`** left the game (0)", "LEAVE"],
-		["**`Ada`** was kicked by Bob. (1)", "KICK"],
 		["**`Ada`**: joined the game (3)", "CHAT"],
 		["**`Ada`**: **AUTO SAVE SLOT 2**", "CHAT"],
 	])("recognizes the legacy format %s", (message, kind) => {

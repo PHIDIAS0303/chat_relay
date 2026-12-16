@@ -73,7 +73,7 @@ local function on_player_joined_game(event)
 		"JOIN",
 		{
 			line = format_string(
-				"`%s` joined the game (%d)",
+				"**`%s`** joined the game (%d)",
 				player.name,
 				#game.connected_players
 			),
@@ -90,7 +90,7 @@ local function on_player_left_game(event)
 		"LEAVE",
 		{
 			line = format_string(
-				"`%s` %s (%d)",
+				"**`%s`** %s (%d)",
 				player.name,
 				disconnect_reason[event.reason],
 				#game.connected_players
@@ -109,23 +109,16 @@ local function on_pre_player_died(event)
 	api_json(
 		"DEATH",
 		{
-			line = cause
-			and (
-				cause.type == "character"
-				and format_string(
-					":skull: %s died because of %s",
-					player.name,
-					assert(cause.player).name
+			line = format_string(
+				":skull: **`%s`** died because of `%s`",
+				player.name,
+				cause
+				and (
+					cause.type == "character"
+					and assert(cause.player).name
+					or cause.name
 				)
-				or format_string(
-					":skull: %s died because of %s",
-					player.name,
-					cause.name
-				)
-			)
-			or format_string(
-				":skull: %s died because of unknown reason",
-				player.name
+				or "unknown reason"
 			),
 		}
 	)

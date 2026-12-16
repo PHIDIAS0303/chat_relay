@@ -81,7 +81,7 @@ export default async function(context: InstancePluginContext) {
 	// otherwise write one error per message. Re-armed on controller connect.
 	const warnedPrintFail = new Set<string>();
 
-	const enqueue = (line: OutboundLine | null, datetime = new Date().toISOString()) => {
+	const enqueue = (line: OutboundLine | string | null, datetime = new Date().toISOString()) => {
 		if (line) { queue.push({...line, datetime}); }
 		// Even an ignored action gives a previously failed send another chance.
 		return queue.flush();

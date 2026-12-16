@@ -1,6 +1,6 @@
 --- @diagnostic disable: global-in-non-module
 
--- Access using `/sc exp_scenario.features.foo()`
-exp_scenario = {
-    features = require("modules/exp_scenario/features"),
+-- Access using `/sc chat_relay.features.foo()`
+chat_relay = {
+    features = require("modules/features"),
 }

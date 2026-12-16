@@ -186,6 +186,8 @@ describe("Relay: game to Discord", () => {
 	});
 });
 
+const gameNotices = ["DEATH", "ACHIEVEMENT", "ROCKET", "RESEARCH"] as const;
+
 describe("Relay: maintenance routing", () => {
 	const custom = "333333333333333333";
 	const game = {...instance(1, "Nauvis"), maintenance: custom};
@@ -194,7 +196,7 @@ describe("Relay: maintenance routing", () => {
 		selected: {...mapNotices(item => item.maintenance), JOIN: true, KICK: true},
 	};
 
-	it.each(["DEATH", "ACHIEVEMENT"] as const)("routes %s to chat until explicitly moved", async kind => {
+	it.each(gameNotices)("routes %s to chat until explicitly moved", async kind => {
 		const {bot, relay, world} = setup([game], {maintenance});
 		bot.servers = new Map([[DEFAULT, "s"], [custom, "s"]]);
 		const send = vi.spyOn(bot, "send");
@@ -392,7 +394,7 @@ describe("Relay: notices", () => {
 		]);
 	});
 
-	it.each(["JOIN", "LEAVE", "KICK", "AUTOSAVE", "DEATH", "ACHIEVEMENT"] as const)(
+	it.each(["JOIN", "LEAVE", "KICK", "AUTOSAVE", ...gameNotices] as const)(
 		"filters %s live, independently of chat", async kind => {
 			const {bot, relay, world} = setup();
 			const game = instance(1, "Nauvis");

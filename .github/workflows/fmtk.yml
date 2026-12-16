@@ -1,8 +1,12 @@
 name: Lua Lint
 
 on:
+  workflow_call:
   push:
-  pull_request:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
 
 env:
   EMMYLUA_CHECK_VERSION: "0.24.0"
@@ -38,9 +42,10 @@ jobs:
             '{ workspace: { library: [ $lib ], ignoreGlobs: [ ".clusterio/**" ] } }' \
             > "$RUNNER_TEMP/ci.emmyrc.json"
 
-          # Exits non zero on error severity, so the gate below is used instead
+          # Still annotate diagnostics on failure, but never accept a failed checker.
+          status=0
           "$RUNNER_TEMP/emmylua_check" . --config ".emmyrc.json,$RUNNER_TEMP/ci.emmyrc.json" \
-            --output-format json --output check.json || true
+            --output-format json --output check.json || status=$?
 
           # Credit to https://github.com/Krealle/luals-check-action/blob/main/action.yml
           # Although some minor fixes were needed
@@ -86,7 +91,7 @@ jobs:
               exit 1
             fi
           done < "$RUNNER_TEMP/lua-files"
-          if [[ $(jq '[.[].diagnostics[]] | length' check.json) -gt 0 ]] ; then
+          if [[ $status -ne 0 || $(jq '[.[].diagnostics[]] | length' check.json) -gt 0 ]] ; then
             exit 1
           else
             echo "✅ All checks succeeded!" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,203 +1,90 @@
 local api = require("modules/clusterio/api")
-local config = {
-	player_join = true, -- Enable event player join log
-	player_left = true, -- Enable event player left log
-	player_died = true, -- Enable event player died log
-	rocket_launched = true, -- Enable event rocket launched log
-    rocket_launch_display_rate = 500, -- After the first few launches, log every this many rockets
-	research_finished = true, -- Enable event research finished log
-	achievement_gained = true, -- Enable event achievement gained log
-}
-
-local format_string = string.format
-
---- Rocket counts which are always logged
-local rocket_launch_display = {
-    [1] = true,
-    [2] = true,
-    [5] = true,
-    [10] = true,
-    [20] = true,
-    [50] = true,
-    [100] = true,
-    [200] = true,
-}
-
-local ddr = defines.disconnect_reason
-
-local disconnect_reason = {
-    [ddr.quit] = "left the game",
-    [ddr.dropped] = "was dropped from the game",
-    [ddr.reconnect] = "is reconnecting",
-    [ddr.wrong_input] = "was having a wrong input",
-    [ddr.desync_limit_reached] = "had desync limit reached",
-    [ddr.cannot_keep_up] = "cannot keep up",
-    [ddr.afk] = "was afk",
-    [ddr.kicked] = "was kicked",
-    [ddr.kicked_and_deleted] = "was kicked and deleted",
-    [ddr.banned] = "was banned",
-    [ddr.switching_servers] = "is switching servers",
-}
-
---- @class ChatRelay.ApiJsonData
---- @field line string?
---- @field player string? Used by EventData.on_pre_player_died
---- @field killer string? Used by EventData.on_pre_player_died
---- @field cause string? Used by EventData.on_pre_player_died
---- @field achievement string? Used by EventData.on_achievement_gained
-
---- @param kind string
---- @param data ChatRelay.ApiJsonData?
-local function api_json(kind, data)
-	local pkg = {
-		kind = kind,
-	}
-
-	for _, v in pairs({'line', 'player', 'killer', 'cause', 'achievement'}) do
-		---@diagnostic disable-next-line: need-check-nil
-		if data[v] then pkg[v] = data[v] end
-	end
-
-	api.send_json(
-		"chat_relay",
-		pkg
-	)
-end
-
---- @param event EventData.on_player_joined_game
-local function on_player_joined_game(event)
-	if not config.player_join then return end
-
-    local player = assert(game.get_player(event.player_index))
-	api_json(
-		"JOIN",
-		{
-			line = format_string(
-				"**`%s`** joined the game (%d)",
-				player.name,
-				#game.connected_players
-			),
-		}
-	)
-end
-
---- @param event EventData.on_player_left_game
-local function on_player_left_game(event)
-	if not config.player_left then return end
-
-    local player = assert(game.get_player(event.player_index))
-	api_json(
-		"LEAVE",
-		{
-			line = format_string(
-				"**`%s`** %s (%d)",
-				player.name,
-				disconnect_reason[event.reason],
-				#game.connected_players
-			),
-		}
-	)
-end
-
---- @param event EventData.on_pre_player_died
-local function on_pre_player_died(event)
-	if not config.player_died then return end
-
-    local player = assert(game.get_player(event.player_index))
-    local cause = event.cause
-
-	api_json(
-		"DEATH",
-		{
-			line = format_string(
-				":skull: **`%s`** died because of `%s`",
-				player.name,
-				cause
-				and (
-					cause.type == "character"
-					and assert(cause.player).name
-					or cause.name
-				)
-				or "unknown reason"
-			),
-		}
-	)
-end
-
---- @param event EventData.on_cargo_pod_finished_ascending
-local function on_cargo_pod_finished_ascending(event)
-	if not config.rocket_launched then return end
-    if not event.launched_by_rocket then return end
-
-	local force = event.cargo_pod.force --[[@as LuaForce]]
-	local rockets = force.rockets_launched
-
-	if (rockets >= config.rocket_launch_display_rate
-	and rockets % config.rocket_launch_display_rate == 0)
-	or rocket_launch_display[rockets] then
-		api_json(
-			"ROCKET",
-			{
-				line = format_string(
-					"%d rockets launched",
-					rockets
-				),
-			}
-		)
-	end
-end
-
---- @param event EventData.on_research_finished
-local function on_research_finished(event)
-	if not config.research_finished then return end
-    if event.by_script then return end
-
-	api_json(
-		"RESEARCH",
-		{
-			line = event.research.research_unit_count_formula
-			and format_string(
-				"%s at level %d has been researched",
-				event.research.prototype.localised_name,
-				event.research.level - 1
-			)
-			or format_string(
-				"%s has been researched",
-				event.research.prototype.localised_name
-			),
-		}
-	)
-end
-
---- @param event EventData.on_achievement_gained
-local function on_achievement_gained(event)
-	if not config.achievement_gained then return end
-
-    local player = assert(game.get_player(event.player_index))
-
-	api_json(
-		"ACHIEVEMENT",
-		{
-			line = format_string(
-				"`%s` just accomplished %s",
-				player.name,
-				event.achievement.localised_name
-			),
-			player = player.name,
-			achievement = event.achievement.name,
-		}
-	)
-end
-
 local e = defines.events
+local events = {}
 
-return {
-    events = {
-		[e.on_player_joined_game] = on_player_joined_game,
-		[e.on_player_left_game] = on_player_left_game,
-		[e.on_pre_player_died] = on_pre_player_died,
-		[e.on_cargo_pod_finished_ascending] = on_cargo_pod_finished_ascending,
-		[e.on_research_finished] = on_research_finished,
-		[e.on_achievement_gained] = on_achievement_gained,
-	},
+-- Only send data. The host validates it and formats Discord messages and previews.
+local departure = {
+	dropped = "was dropped from the game",
+	reconnect = "is reconnecting",
+	wrong_input = "disconnected due to invalid input",
+	desync_limit_reached = "reached the desync limit",
+	cannot_keep_up = "cannot keep up",
+	afk = "was afk",
+	banned = "was banned",
+	switching_servers = "is switching servers",
 }
+local reasons = {}
+for name, reason in pairs(defines.disconnect_reason) do
+	reasons[reason] = departure[name]
+end
+
+events[e.on_player_joined_game] = function(event)
+	local player = game.get_player(event.player_index)
+	if player then
+		api.send_json("chat_relay", {kind = "JOIN", player = player.name, online = #game.connected_players})
+	end
+end
+
+events[e.on_player_left_game] = function(event)
+	-- The host handles KICK from the log, which also includes the moderator's reason.
+	local reason = event.reason
+	if reason == defines.disconnect_reason.kicked or reason == defines.disconnect_reason.kicked_and_deleted then return end
+	local player = game.get_player(event.player_index)
+	if player then
+		api.send_json("chat_relay", {
+			kind = "LEAVE", player = player.name, online = #game.connected_players,
+			reason = reasons[reason] or "left the game",
+		})
+	end
+end
+
+events[e.on_pre_player_died] = function(event)
+	local player = game.get_player(event.player_index)
+	if not player then return end
+	local data = {kind = "DEATH", player = player.name}
+	local cause = event.cause
+	if cause and cause.valid then
+		local killer = cause.type == "character" and cause.player
+		if killer and killer.valid then
+			data.killer = killer.name
+		else
+			data.cause = cause.name
+		end
+	end
+	api.send_json("chat_relay", data)
+end
+
+local milestones = {[1]=true, [2]=true, [5]=true, [10]=true, [20]=true, [50]=true, [100]=true, [200]=true}
+if e.on_cargo_pod_finished_ascending then
+	events[e.on_cargo_pod_finished_ascending] = function(event)
+		if not event.launched_by_rocket or not event.cargo_pod.valid then return end
+		local force = event.cargo_pod.force
+		if not force then return end
+		local count = force.rockets_launched
+		if milestones[count] or (count > 0 and count % 500 == 0) then
+			api.send_json("chat_relay", {kind = "ROCKET", count = count})
+		end
+	end
+end
+
+events[e.on_research_finished] = function(event)
+	if event.by_script then return end
+	local research = event.research
+	local data = {kind = "RESEARCH", technology = research.name}
+	if research.research_unit_count_formula then
+		data.level = research.level - 1
+	end
+	api.send_json("chat_relay", data)
+end
+
+if e.on_achievement_gained then
+	events[e.on_achievement_gained] = function(event)
+		local player = game.get_player(event.player_index)
+		if not player then return end
+		api.send_json("chat_relay", {
+			kind = "ACHIEVEMENT", player = player.name, achievement = event.achievement.name,
+		})
+	end
+end
+
+return {events = events}

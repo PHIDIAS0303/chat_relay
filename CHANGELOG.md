@@ -7,6 +7,7 @@
 - Discord now reports player deaths with the cause when Factorio provides it. #13
 - Achievement unlocks appear as Discord cards with a text fallback. #14
 - Both notifications start enabled in the regular chat channel. Each can be previewed, disabled or routed to maintenance independently. #15
+- Rocket milestones and completed research have their own previews and notification settings. Both default to regular chat. #18
 - Use exported achievement icons for Discord cards, previews and tests, with installed game artwork as a fallback. #14
 - The time selector offers Off, Discord and UTC. Saved two-clock templates still work.
 - Release automation checks the packaged plugin in Clusterio and keeps prereleases off npm's `latest` channel. #4 #5 #10
@@ -14,6 +15,7 @@
 ### Fixes
 
 - Backticks in player names no longer break Discord formatting. #15
+- Patched saves report disconnect reasons without duplicating join and leave notices. Kicks keep their separate setting. #18
 
 ### Upgrade notes
 

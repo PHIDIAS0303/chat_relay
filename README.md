@@ -44,18 +44,19 @@ Controller config
 | `chat_relay.notify_autosaves` | `false` | Post the filename when an autosave finishes. Game saves continue either way. |
 | `chat_relay.notify_player_joins` | `true` | Post player joins. Private in-game invites work independently. |
 | `chat_relay.notify_player_leaves` | `true` | Post player departures. |
+| `chat_relay.notify_player_kicks` | `true` | Post kicks with the reason given. |
 | `chat_relay.notify_player_deaths` | `true` | Report deaths and the cause when known. |
-| `chat_relay.notify_rocket_launched` | `true` | Report when target met. |
-| `chat_relay.notify_research_finished` | `true` | Report deaths when a research is completed. |
+| `chat_relay.notify_rocket_launched` | `true` | Report launches 1, 2, 5, 10, 20, 50, 100, 200 and each multiple of 500 per force. |
+| `chat_relay.notify_research_finished` | `true` | Report completed research, excluding completions triggered by scripts. |
 | `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
 
-### Deaths and achievements
+### Patched game events
 
-Both use regular chat by default. Use **Maintenance Only** to move either one. Try them in
+Deaths, achievements, rocket launches and research use regular chat by default. Use **Maintenance Only** to move individual events. Try them in
 **Extended preview** or use **Send test** to post a sample to the saved route.
 
-Install the plugin on the controller and hosts. These two events require `factorio.enable_save_patching`
-and an instance restart to load the bundled Lua module. Existing chat still works without patching.
+Install the plugin on the controller and hosts. These four events require `factorio.enable_save_patching`
+and an instance restart to load the bundled Lua module. Chat, joins, leaves and kicks still work without patching.
 Achievements depend on Factorio raising [on_achievement_gained](https://lua-api.factorio.com/latest/events.html#on_achievement_gained).
 Clusterio's `factorio.enable_script_commands` can disable achievements for a save. A test card works
 independently of game eligibility.

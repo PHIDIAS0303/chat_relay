@@ -1,4 +1,11 @@
 {
 	"name": "chat_relay",
-	"load": ["events.lua"]
+	"load": [
+	],
+	"require": [
+		"control.lua"
+	],
+	"dependencies": {
+		"clusterio": "*"
+	}
 }

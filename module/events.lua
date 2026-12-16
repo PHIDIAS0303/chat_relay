@@ -54,6 +54,7 @@ local function api_json(kind, data)
 	}
 
 	for _, v in pairs({'line', 'player', 'killer', 'cause', 'achievement'}) do
+		---@diagnostic disable-next-line: need-check-nil
 		if data[v] then pkg[v] = data[v] end
 	end
 
@@ -72,9 +73,9 @@ local function on_player_joined_game(event)
 		"JOIN",
 		{
 			line = format_string(
-				"`%s` joined the game (%d)",
+				"**`%s`** joined the game (%d)",
 				player.name,
-				#game.connected_players,
+				#game.connected_players
 			),
 		}
 	)
@@ -89,10 +90,10 @@ local function on_player_left_game(event)
 		"LEAVE",
 		{
 			line = format_string(
-				"`%s` %s (%d)",
+				"**`%s`** %s (%d)",
 				player.name,
 				disconnect_reason[event.reason],
-				#game.connected_players,
+				#game.connected_players
 			),
 		}
 	)
@@ -105,54 +106,27 @@ local function on_pre_player_died(event)
     local player = assert(game.get_player(event.player_index))
     local cause = event.cause
 
-    if cause then
-        if cause.type == "character" then
-			api_json(
-				"DEATH",
-				{
-					line = format_string(
-						":skull: %s died because of %s",
-						player.name,
-						assert(cause.player).name,
-					),
-					player = player.name,
-					killer = assert(cause.player).name,
-				}
-			)
-        else
-			api_json(
-				"DEATH",
-				{
-					line = format_string(
-						":skull: %s died because of %s",
-						player.name,
-						cause.name
-					),
-					player = player.name,
-					cause = cause.name,
-				}
-			)
-        end
-
-    else
-		api_json(
-			"DEATH",
-			{
-				line = format_string(
-					":skull: %s died because of unknown reason",
-					player.name
-				),
-				player = player.name,
-				cause = cause.name,
-			}
-		)
-    end	
+	api_json(
+		"DEATH",
+		{
+			line = format_string(
+				":skull: **`%s`** died because of `%s`",
+				player.name,
+				cause
+				and (
+					cause.type == "character"
+					and assert(cause.player).name
+					or cause.name
+				)
+				or "unknown reason"
+			),
+		}
+	)
 end
 
 --- @param event EventData.on_cargo_pod_finished_ascending
 local function on_cargo_pod_finished_ascending(event)
 	if not config.rocket_launched then return end
-    
     if not event.launched_by_rocket then return end
 
 	local force = event.cargo_pod.force --[[@as LuaForce]]
@@ -176,31 +150,23 @@ end
 --- @param event EventData.on_research_finished
 local function on_research_finished(event)
 	if not config.research_finished then return end
-
     if event.by_script then return end
-	
-    if event.research.research_unit_count_formula then
-		api_json(
-			"RESEARCH",
-			{
-				line = format_string(
-					"%s at level %d has been researched",
-					event.research.prototype.localised_name,
-					event.research.level - 1
-				),
-			}
-		)
-    else
-		api_json(
-			"RESEARCH",
-			{
-				line = format_string(
-					"%s has been researched",
-					event.research.prototype.localised_name
-				),
-			}
-		)
-    end
+
+	api_json(
+		"RESEARCH",
+		{
+			line = event.research.research_unit_count_formula
+			and format_string(
+				"%s at level %d has been researched",
+				event.research.prototype.localised_name,
+				event.research.level - 1
+			)
+			or format_string(
+				"%s has been researched",
+				event.research.prototype.localised_name
+			),
+		}
+	)
 end
 
 --- @param event EventData.on_achievement_gained
@@ -213,9 +179,9 @@ local function on_achievement_gained(event)
 		"ACHIEVEMENT",
 		{
 			line = format_string(
-				"`%s` %s",
+				"`%s` just accomplished %s",
 				player.name,
-				event.achievement.name
+				event.achievement.localised_name
 			),
 			player = player.name,
 			achievement = event.achievement.name,

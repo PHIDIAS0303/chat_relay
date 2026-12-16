@@ -5,7 +5,7 @@ import {
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {
-	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, type OutboundLine,
+	OutboundQueue, achievementLine, actionLine, autosaveLine, type OutboundLine,
 } from "./lib/outbound.js";
 import {achievementLookup, previewIcon} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";
@@ -13,11 +13,12 @@ import {Check as check} from "@sinclair/typebox/value";
 
 const eventText = Type.String({minLength: 1, maxLength: 200});
 const playerEvent = Type.Union([
-	Type.Object({
-		kind: Type.Literal("DEATH"), player: eventText,
-		killer: Type.Optional(eventText), cause: Type.Optional(eventText),
-	}),
 	Type.Object({kind: Type.Literal("ACHIEVEMENT"), player: eventText, achievement: eventText}),
+	Type.Object({kind: Type.Literal("JOIN"), line: eventText}),
+	Type.Object({kind: Type.Literal("LEAVE"), line: eventText}),
+	Type.Object({kind: Type.Literal("DEATH"), line: eventText}),
+	Type.Object({kind: Type.Literal("ROCKET"), line: eventText}),
+	Type.Object({kind: Type.Literal("RESEARCH"), line: eventText}),
 ]);
 
 interface ChatMessage extends OutboundLine {
@@ -107,9 +108,9 @@ export default async function(context: InstancePluginContext) {
 	instance.server.handle<unknown>("chat_relay", async event => {
 		if (!check(playerEvent, event)) { return; }
 		const datetime = new Date().toISOString();
-		const line = event.kind === "DEATH"
-			? deathLine(event.player, event.cause, event.killer)
-			: achievementLine(event.player, {id: event.achievement, ...await lookup(event.achievement)});
+		const line = event.kind === "ACHIEVEMENT"
+			? achievementLine(event.player, {id: event.achievement, ...await lookup(event.achievement)})
+			: event.line;
 		await enqueue(line, datetime);
 	});
 

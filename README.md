@@ -44,8 +44,9 @@ Controller config
 | `chat_relay.notify_autosaves` | `false` | Post the filename when an autosave finishes. Game saves continue either way. |
 | `chat_relay.notify_player_joins` | `true` | Post player joins. Private in-game invites work independently. |
 | `chat_relay.notify_player_leaves` | `true` | Post player departures. |
-| `chat_relay.notify_player_kicks` | `true` | Post player kicks, including any reason given. |
 | `chat_relay.notify_player_deaths` | `true` | Report deaths and the cause when known. |
+| `chat_relay.notify_rocket_launched` | `true` | Report when target met. |
+| `chat_relay.notify_research_finished` | `true` | Report deaths when a research is completed. |
 | `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
 
 ### Deaths and achievements

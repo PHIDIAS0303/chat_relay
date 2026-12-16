@@ -75,8 +75,9 @@ export function sanitiseForFactorio(text: string, limit = MAX_INBOUND_LENGTH): s
 }
 
 const ChatKindSchema = Type.Union([
-	Type.Literal("CHAT"), Type.Literal("JOIN"), Type.Literal("LEAVE"), Type.Literal("KICK"), Type.Literal("AUTOSAVE"),
-	Type.Literal("DEATH"), Type.Literal("ACHIEVEMENT"),
+	Type.Literal("CHAT"), Type.Literal("AUTOSAVE"),
+	Type.Literal("JOIN"), Type.Literal("LEAVE"), Type.Literal("DEATH"), 
+	Type.Literal("ROCKET"), Type.Literal("RESEARCH"), Type.Literal("ACHIEVEMENT"),
 ]);
 export type ChatKind = Static<typeof ChatKindSchema>;
 
@@ -107,10 +108,8 @@ export class AchievementPreviewRequest {
 function legacyChatKind(message: string): ChatKind {
 	if (/^\*\*AUTO SAVE SLOT \d+\*\*$/.test(message)) { return "AUTOSAVE"; }
 	const action = /^\*\*`[^`]*`\*\* (joined the game|left the game|was kicked)\b/.exec(message)?.[1];
-	if (action === "joined the game") { return "JOIN"; }
-	if (action === "left the game") { return "LEAVE"; }
-	if (action === "was kicked") { return "KICK"; }
-	return "CHAT";
+	if (!(action === "joined the game" || action === "left the game" || action === "was kicked")) { return "CHAT"; }
+	return "JOIN";
 }
 
 export class ChatEvent {
@@ -560,16 +559,17 @@ function notice<S extends string>(
 export const NOTICES = {
 	INSTANCE: notice("instance_status", "Instance status", "Post starts, stops and failed starts.",
 		{maintenance: true}),
-	JOIN: notice("player_joins", "Player joins", "Post who joined and the online count."),
 	HOST: notice("host_connections", "Host connections",
 		"Post connections and disconnections using the Default row.", {maintenance: true}),
-	LEAVE: notice("player_leaves", "Player leaves", "Post who left and the online count."),
 	AUTOSAVE: notice("autosaves", "Autosaves", "Post the filename when an autosave finishes.",
 		{enabled: false, maintenance: true}),
-	KICK: notice("player_kicks", "Player kicks", "Post who was kicked and the reason given."),
-	DEATH: notice("player_deaths", "Player deaths", "Show who died and the cause when known. Requires save patching."),
+	JOIN: notice("player_joins", "Player joins", "Post who joined and the online count."),
+	LEAVE: notice("player_leaves", "Player leaves", "Post who left and the online count."),
+	DEATH: notice("player_deaths", "Player deaths", "Show who died and the cause when known."),
+	ROCKET: notice("rocket_launched", "Rocket launched", "Message sent when target met."),
+	RESEARCH: notice("research_finished", "Research finished", "Message sent when a research is completed."),
 	ACHIEVEMENT: notice("achievements", "Achievements",
-		"Show achievement unlocks reported by Factorio. Requires save patching and an eligible save."),
+		"Show achievement unlocks reported by Factorio. Requires an eligible save."),
 } as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;
 
 type Notice = typeof NOTICES[NoticeKind];

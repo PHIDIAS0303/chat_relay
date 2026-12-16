@@ -33,6 +33,22 @@ function botWith(secondServer = server) {
 }
 
 describe("Dashboard test notifications", () => {
+	it("attaches the preview artwork to an achievement test and rechecks the route after lookup", async () => {
+		const bot = botWith();
+		const test = request(null);
+		test.kind = "ACHIEVEMENT";
+		const icon = "iVBORw0KGgo=";
+		await sendTestNotification(bot, test, "Dev One", live(false), async () => icon);
+		expect(bot.send).toHaveBeenCalledWith(chat, expect.any(String), expect.objectContaining({icon}));
+		let valid = true;
+		const route = () => (valid ? live(false)() : null);
+		await expect(sendTestNotification(bot, test, "Dev One", route, async () => {
+			valid = false;
+			return icon;
+		})).rejects.toThrow(/saved route/);
+		expect(bot.send).toHaveBeenCalledTimes(1);
+	});
+
 	it("delivers the same bold autosave as the preview with only the test suffix added", async () => {
 		const bot = botWith();
 		const test = request(maintenance);

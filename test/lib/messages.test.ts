@@ -16,13 +16,12 @@ describe("timestamp buttons", () => {
 		expect(templateClocks(body).change("datetime")).toBe(`{datetime} - ${body}`);
 		const utc = templateClocks(`{datetime:T} - ${body}`).change("utctime");
 		expect(utc).toBe(`{utctime:T} - ${body}`);
-		const both = templateClocks(utc).change("both");
-		expect(both).toBe(`{utctime:T} UTC - {datetime:T}\n${body}`);
-		expect(templateClocks(both).change("off")).toBe(body);
+		expect(templateClocks(utc).change("off")).toBe(body);
 	});
 	it("keeps the corresponding format from a pair of independently styled clocks", () => {
 		const clocks = templateClocks(`{utc:T} UTC - {datetime:f}\n${body}`);
-		expect(clocks.mode).toBe("both");
+		expect(clocks.mode).toBeUndefined();
+		expect(clocks.change("off")).toBe(body);
 		expect(clocks.change("datetime")).toBe(`{datetime:f} - ${body}`);
 		expect(clocks.change("utctime")).toBe(`{utctime:T} - ${body}`);
 	});

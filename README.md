@@ -60,8 +60,15 @@ Clusterio's `factorio.enable_script_commands` can disable achievements for a sav
 independently of game eligibility.
 
 The host uses installed English achievement names and descriptions, falling back to a readable prototype
-name for missing or modded entries. Headless servers can send cards without graphics. See the
-[Discord permissions](docs/discord-bot.md) for optional thumbnails and text fallback.
+name for missing or modded entries. When Clusterio exports achievement icons, live alerts use the
+instance's mod pack. **Extended preview** and **Send test** use **Getting on track** from the default
+pack or the most recently updated pack with an icon export. Discord receives only the matching tile.
+
+Clusterio 2.1.2 omits achievements from its sprite sheet. With that version or a missing tile, live
+alerts use the host's installed artwork. The preview and test can also use the controller's local copy
+or a running game host. For headless installations, mount the full client's `data` directory read-only
+at `/opt/factorio-client/data` or set `CHAT_RELAY_FACTORIO_DATA` to its path. Cards still work without
+graphics. See [Discord permissions](docs/discord-bot.md) for thumbnail and embed permissions.
 
 Instance config
 ------------------------
@@ -114,7 +121,7 @@ Every setting is on the **Chat Relay** page in the sidebar of the Clusterio web 
 | Discord bot | Open **Manage bot** beside **Discard changes** and **Save changes** for connection and token actions. **Invite bot** opens Discord’s server picker. After authorization, **Refresh** checks bot status and reloads servers and channels without discarding edits. **Rotate token** replaces the token. **Remove token** clears it and disconnects the bot when you save. The stored token is never sent to the browser. |
 | Player invite | Shows where the Discord link for joining players leads and when it expires. |
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
-| Message template | Press Enter for a new line or choose **Both** to place both clocks above the message. Content and instance buttons reuse existing fields. Select text to replace it. **Reset template** restores the default draft. Open **Extended preview** to compare chat and every notification side by side with their event labels. The table uses mock names and includes disabled notifications. The **Time** buttons change the draft and all examples immediately. Hover over the info icon for formats. Previews show the live format. Only **Send test** adds `-test`. Include `{content}` to use the template. |
+| Message template | Press Enter for a new line. Choose **Off**, **Discord** or **UTC** to adjust the time prefix. Hover over the info icon for formats. **Extended preview** shows your draft for every event, including disabled notifications. Only **Send test** adds `-test`. Include `{content}` in the template. See [Editing templates](docs/message-template.md#editing-templates). |
 | Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
 | Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. The send button names the destination channel. Sending posts one message ending in `-test` using the current template. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 

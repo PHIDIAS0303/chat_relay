@@ -75,7 +75,7 @@ export function sanitiseForFactorio(text: string, limit = MAX_INBOUND_LENGTH): s
 }
 
 const ChatKindSchema = Type.Union([
-	Type.Literal("CHAT"), Type.Literal("AUTOSAVE"),
+	Type.Literal("NONE"), Type.Literal("CHAT"), Type.Literal("AUTOSAVE"),
 	Type.Literal("JOIN"), Type.Literal("LEAVE"), Type.Literal("DEATH"), 
 	Type.Literal("ROCKET"), Type.Literal("RESEARCH"), Type.Literal("ACHIEVEMENT"),
 ]);

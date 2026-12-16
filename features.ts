@@ -48,11 +48,6 @@ function list(name: string, title: string, description: string, value: string[])
 	return { name, title, description, type: "string_list", default: value };
 }
 
-/** Id of a clusterio role, null when no role is picked */
-function role(name: string, title: string, description: string): FeatureField {
-	return { name, title, description, type: "number", default: null, optional: true, inputComponent: "role" };
-}
-
 export const features: Feature[] = [
 	{
 		name: "extra_logging",

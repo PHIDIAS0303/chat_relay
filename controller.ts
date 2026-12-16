@@ -1,5 +1,6 @@
 import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controller";
-import type * as lib from "@clusterio/lib";
+import * as lib from "@clusterio/lib";
+import * as path from "node:path";
 import {ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
@@ -36,6 +37,7 @@ const SETTINGS_CHECKED: ReadonlySet<string> = new Set([
 
 export default async function(context: ControllerPluginContext) {
 	const {controller, logger, plugin} = context;
+	const databaseDirectory = controller.config.get("controller.database_directory");
 
 	const featureStore = await lib.SubscribableDatastore.fromProvider(new lib.JsonIdDatastoreProvider(
 		path.join(databaseDirectory, "chat_relay", "features.json"),

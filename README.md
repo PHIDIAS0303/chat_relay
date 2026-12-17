@@ -9,6 +9,11 @@ Upgrading from 1.x
 
 Update the controller and all hosts together. Replace `chat_relay.discord_channel_mapping` with the default and per-instance channel settings below. To keep timestamps, replace `chat_relay.datetime_on_message` with `{datetime}` in the message template. See the [template guide](docs/message-template.md) for examples.
 
+Overview
+------------------------
+
+<p align="center"><img src="https://github.com/PHIDIAS0303/chat_relay/blob/main/visual/dashboard.spec.js-snapshots/dashboard-1040-win32.png" alt="translation status"></p>
+
 Channels
 ------------------------
 

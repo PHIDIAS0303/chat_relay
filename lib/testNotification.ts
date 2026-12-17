@@ -39,13 +39,4 @@ export async function sendTestNotification(
 	if (line.length > MAX_MESSAGE_LENGTH) {
 		throw new ValidationError("The sample is too long. Shorten the template.");
 	}
-	const icon = kind === "ACHIEVEMENT" ? await sampleIcon?.() : undefined;
-	// The route can change while waiting for Discord or the optional thumbnail.
-	verifyRoute();
-	const result = kind === "ACHIEVEMENT"
-		? await bot.send(target.id, line, icon ? {...sampleAchievement, icon} : sampleAchievement)
-		: await bot.send(target.id, line);
-	if (result.sent !== 1 || result.stopped) {
-		throw new ValidationError("Discord did not confirm the test. Check the channel before retrying.");
-	}
 }

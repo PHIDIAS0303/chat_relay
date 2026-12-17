@@ -2,14 +2,12 @@ import type * as lib from "@clusterio/lib";
 import {
 	describeAccess, type BotLogger, type ChannelAccess, type DiscordMessage, type SendOutcome,
 } from "./discord/index.js";
-import {NOTICE_KINDS, type Achievement, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
+import {NOTICE_KINDS, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
-import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
+import {stackOf, type Diagnostic} from "./lib/diagnostics.js";
 import {parseInviteSetting} from "./lib/invites.js";
 import {MessageTemplate, type HostEvent} from "./lib/messages.js";
-import {RetrySchedule} from "./lib/retry.js";
-import {Serial} from "./lib/serial.js";
 
 // The relay itself: which line goes to which channel, which instances print a line that was
 // written in Discord, and when Discord is asked again after it would not answer.
@@ -34,6 +32,122 @@ const INBOUND_REFILL_PER_SEC = 0.5;
 // How long to wait before Discord is asked again after it could not be reached.
 const RECONNECT_FIRST_MS = 30_000;
 const RECONNECT_MAX_MS = 15 * 60_000;
+
+/**
+ * Runs something again later, and later still each time it is asked to: after `firstMs`, then
+ * twice as long, up to `maxMs`. For what failed for a reason that passes, such as Discord not
+ * answering.
+ */
+export class RetrySchedule {
+	private delay: number;
+	private timer: ReturnType<typeof setTimeout> | null = null;
+
+	constructor(
+		private readonly firstMs: number,
+		private readonly maxMs: number,
+		private readonly run: () => void,
+	) {
+		this.delay = firstMs;
+	}
+
+	/** Run once more, after the wait that is due. One run is waiting at a time. */
+	schedule(): void {
+		this.cancel();
+
+		this.timer = setTimeout(() => {
+			this.timer = null;
+			this.run();
+		}, this.delay);
+		// The timer alone does not keep the process running.
+		this.timer.unref?.();
+		this.delay = Math.min(this.delay * 2, this.maxMs);
+	}
+
+	/** Drop the run that is waiting. The next wait is as long as it was going to be. */
+	cancel(): void {
+		if (this.timer !== null) { clearTimeout(this.timer); }
+		this.timer = null;
+	}
+
+	/** It worked, or will not be tried again: the next wait is the first one. */
+	reset(): void {
+		this.cancel();
+		this.delay = this.firstMs;
+	}
+}
+
+/**
+ * Runs what it is given one at a time, in the order it was given. One that fails is the failure
+ * of whoever asked for it, and does not stop the ones after it.
+ */
+export class Serial {
+	private chain: Promise<unknown> = Promise.resolve();
+
+	run<T>(task: () => Promise<T>): Promise<T> {
+		const result = this.chain.then(task, task);
+		this.chain = result.catch(() => {});
+		return result;
+	}
+}
+
+/** One line for the controller log about how the relay is set up. */
+export interface Diagnostic {
+	readonly level: "info" | "warn";
+	readonly text: string;
+}
+
+export type DiagnosticWriter = (diagnostic: Diagnostic) => void;
+
+/** What went wrong, with where: the stack of an error, and anything else as text. */
+export const stackOf = (err: unknown): string => (err as {stack?: string} | null)?.stack ?? String(err);
+
+/**
+ * Writes the state of something that is checked again and again. A line is written when
+ * it first appears and not again while it stays true, so a check that runs on every config
+ * change does not repeat itself.
+ */
+export class ChangeReporter {
+	private previous = new Set<string>();
+
+	constructor(private readonly write: DiagnosticWriter) {}
+
+	report(current: readonly Diagnostic[]): void {
+		for (const diagnostic of current) {
+			if (!this.previous.has(diagnostic.text)) { this.write(diagnostic); }
+		}
+
+		this.previous = new Set(current.map(diagnostic => diagnostic.text));
+	}
+
+	/** Forget what was written, so the next report writes everything. */
+	reset(): void {
+		this.previous.clear();
+	}
+}
+
+/**
+ * Runs something once per key. For a failure that repeats on every chat line, which is how
+ * one bad channel turns into a 10k-line log file.
+ */
+export class OncePerKey<K> {
+	private readonly seen = new Set<K>();
+
+	once(key: K, run: () => void): void {
+		if (this.seen.has(key)) { return; }
+
+		this.seen.add(key);
+		run();
+	}
+
+	/** Let it run again for this key. */
+	forget(key: K): void {
+		this.seen.delete(key);
+	}
+
+	reset(): void {
+		this.seen.clear();
+	}
+}
 
 /** The part of the bot the relay uses. `DiscordBot` fits. */
 export interface RelayBot {

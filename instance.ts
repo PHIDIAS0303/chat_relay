@@ -1,31 +1,22 @@
 import type {InstancePluginContext} from "@clusterio/host";
 import * as lib from "@clusterio/lib";
 import {
-	AchievementPreviewRequest, ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio,
+	ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio,
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {
-	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, presenceLine, researchLine, rocketLine,
-	type OutboundLine,
+	OutboundQueue, actionLine, autosaveLine, type OutboundLine,
 } from "./lib/outbound.js";
-import {achievementLookup, previewIcon} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";
 import {Check as check} from "@sinclair/typebox/value";
 
 const eventText = Type.String({minLength: 1, maxLength: 200});
-const positiveCount = Type.Integer({minimum: 1});
 const playerEvent = Type.Union([
-	Type.Object({kind: Type.Literal("JOIN"), player: eventText, online: positiveCount}),
-	Type.Object({
-		kind: Type.Literal("LEAVE"), player: eventText, online: Type.Integer({minimum: 0}), reason: eventText,
-	}),
-	Type.Object({kind: Type.Literal("ROCKET"), count: positiveCount}),
-	Type.Object({kind: Type.Literal("RESEARCH"), technology: eventText, level: Type.Optional(positiveCount)}),
-	Type.Object({
-		kind: Type.Literal("DEATH"), player: eventText,
-		killer: Type.Optional(eventText), cause: Type.Optional(eventText),
-	}),
-	Type.Object({kind: Type.Literal("ACHIEVEMENT"), player: eventText, achievement: eventText}),
+	Type.Object({kind: Type.Literal("JOIN"), line: eventText}),
+	Type.Object({kind: Type.Literal("LEAVE"), line: eventText}),
+	Type.Object({kind: Type.Literal("DEATH"), line: eventText}),
+	Type.Object({kind: Type.Literal("ROCKET"), line: eventText}),
+	Type.Object({kind: Type.Literal("RESEARCH"), line: eventText}),
 ]);
 
 interface ChatMessage extends OutboundLine {
@@ -70,8 +61,8 @@ export default async function(context: InstancePluginContext) {
 	const patched = instance.config.get("factorio.enable_save_patching");
 	const queue = new OutboundQueue<ChatMessage>(
 		QUEUE_LIMIT,
-		({datetime, message, kind, achievement}) => instance.sendTo(
-			"controller", new ChatEvent(instance.name, datetime, message, kind, achievement),
+		({datetime, message, kind}) => instance.sendTo(
+			"controller", new ChatEvent(instance.name, datetime, message, kind),
 		),
 		() => host.connector.connected,
 		{
@@ -114,21 +105,14 @@ export default async function(context: InstancePluginContext) {
 	attachAutosaveFinished(context, name => enqueue({kind: "AUTOSAVE", message: autosaveLine(name)}));
 
 	const dataPath = (...parts: string[]) => instance.server.dataPath(...parts);
-	const lookup = achievementLookup(dataPath);
-	instance.handle(AchievementPreviewRequest, async () => ({icon: await previewIcon(dataPath)}));
 	instance.server.handle<unknown>("chat_relay", async event => {
 		if (!check(playerEvent, event)) { return; }
 		switch (event.kind) {
-			case "JOIN": return enqueue(presenceLine(event.kind, event.player, "joined the game", event.online));
-			case "LEAVE": return enqueue(presenceLine(event.kind, event.player, event.reason, event.online));
-			case "ROCKET": return enqueue(rocketLine(event.count));
-			case "RESEARCH": return enqueue(researchLine(event.technology, event.level));
-			case "DEATH": return enqueue(deathLine(event.player, event.cause, event.killer));
-			case "ACHIEVEMENT": {
-				const datetime = new Date().toISOString();
-				const details = await lookup(event.achievement);
-				return enqueue(achievementLine(event.player, {id: event.achievement, ...details}), datetime);
-			}
+			case "JOIN": return enqueue({kind: event.kind, message: event.line});
+			case "LEAVE": return enqueue({kind: event.kind, message: event.line});
+			case "ROCKET": return enqueue({kind: event.kind, message: event.line});
+			case "RESEARCH": return enqueue({kind: event.kind, message: event.line});
+			case "DEATH": return enqueue({kind: event.kind, message: event.line});
 			default: return event satisfies never;
 		}
 	});

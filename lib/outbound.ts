@@ -20,8 +20,34 @@ function nameSpan(name: string): string {
 	return `**${playerCode(name)}**`;
 }
 
+export function deathLine(player: string, cause?: string, killer?: string): OutboundLine {
+	const entity = escapeMarkup((cause ?? "").replace(/[-_\r\n]+/g, " ").trim());
+	const article = /^[aeiou]/i.test(entity) ? "an" : "a";
+	const by = killer ? playerCode(killer) : entity && `${article} ${entity}`;
+	const message = by ? `was killed by ${by}.` : "died.";
+	return {kind: "DEATH", message: `${nameSpan(player)} ${message} 💀`};
+}
+
 export function achievementLine(player: string, achievement: Achievement): OutboundLine {
 	return {kind: "ACHIEVEMENT", message: `${nameSpan(player)} unlocked an achievement! 🏆`, achievement};
+}
+
+export function rocketLine(count: number): OutboundLine {
+	return {kind: "ROCKET", message: count === 1 ? "1 rocket launched" : `${count} rockets launched`};
+}
+
+export function researchLine(technology: string, level?: number): OutboundLine {
+	// Prototype names are stable strings. LocalisedString values can be Lua tables.
+	const base = level === undefined ? technology : technology.replace(/-\d+$/, "");
+	const name = escapeMarkup(base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase()));
+	const suffix = level === undefined ? "" : ` at level ${level}`;
+	return {kind: "RESEARCH", message: `${name}${suffix} has been researched`};
+}
+
+export function presenceLine(
+	kind: "JOIN" | "LEAVE" | "KICK", player: string, action: string, online: number,
+): OutboundLine {
+	return {kind, message: `${nameSpan(player)} ${escapeMarkup(action)} (${online})`};
 }
 
 /**
@@ -39,6 +65,18 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 
 		const content = escapeMarkup(said.replace(BLUEPRINT_TAG, "<blueprint>"));
 		return {kind: "CHAT", message: `${nameSpan(name)}: ${content}`};
+	}
+
+	if (action === "JOIN" || action === "LEAVE" || action === "KICK") {
+		const space = text.indexOf(" ");
+		const name = space === -1 ? text : text.slice(0, space);
+		const did = space === -1 ? "" : text.slice(space + 1).trim();
+		// The host can update the roster before or after the log line. Count everyone
+		// else, then include this player only if they are joining.
+		const others = playersOnline.size - (playersOnline.has(name) ? 1 : 0);
+		const count = action === "JOIN" ? others + 1 : others;
+
+		return presenceLine(action, name, did, count);
 	}
 
 	return null;

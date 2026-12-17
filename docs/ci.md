@@ -2,13 +2,21 @@
 
 ## Checks
 
-Pull requests and pushes to main run the Clusterio workspace build and tests, standalone Linux package
-checks and Windows dashboard tests. The Linux package job also runs the Lua player-event harness.
-Use Node 24, the pnpm version in `package.json` and Docker Compose with Linux containers.
+Pull requests, pushes to main, rehearsals and release tags run Lua lint, the Clusterio workspace
+build and tests, standalone Linux package checks and Windows dashboard tests. The Linux job
+extracts the save module from the tested tarball and runs it under Lua 5.2. Syntax errors,
+runtime errors and failed assertions stop publication.
+
+To block merges as well, require pull requests and passing status checks in a GitHub ruleset
+for `main`. Select the Lua lint, workspace test, package, visual and changelog checks from a
+completed PR run. The release workflow alone cannot enforce branch protection.
+
+Use Node 24, the pnpm version in `package.json`, Lua 5.2 and Docker Compose with Linux containers.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm run lint
+lua5.2 test/player-events.lua
 pnpm run test:package
 pnpm test --coverage
 ```
@@ -67,7 +75,7 @@ For example, install a candidate with `pnpm add @phidias0303/chat_relay@rc`.
 To promote it, release a new stable version without the suffix. Review the version and channel before
 approving the environment. A stable release moves `latest`.
 
-After all three CI jobs pass, the publish job sends the tested tarball to npm with provenance.
+After all four CI jobs pass, the publish job sends the tested tarball to npm with provenance.
 The GitHub release job downloads the same artifact by ID and attaches it with the extracted notes.
 If that job fails after npm accepts the version, verify the registry version and use **Re-run failed jobs**.
 If a partial GitHub release already exists, inspect it and attach any missing asset from the original

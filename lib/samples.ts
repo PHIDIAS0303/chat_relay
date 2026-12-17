@@ -2,7 +2,7 @@ import {NOTICE_KINDS, NOTICES, type TestKind} from "../index.js";
 import {ChannelDirectory, type InstanceView} from "./channels.js";
 import type {MessageTemplate} from "./messages.js";
 import {DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
-import {achievementLine, actionLine, autosaveLine} from "./outbound.js";
+import {achievementLine, actionLine, autosaveLine, deathLine, researchLine, rocketLine} from "./outbound.js";
 
 type ExampleKind = TestKind | "CHAT";
 type Example = {name: string} & (
@@ -17,9 +17,19 @@ const examples: Record<ExampleKind, Example> = {
 	CHAT: {name: "Nauvis Hub", message: "Ada: anyone have spare iron?"},
 	JOIN: {name: "Nauvis Hub", message: "Ada joined the game"},
 	LEAVE: {name: "Fulgora", message: "Ada left the game"},
-	DEATH: {name: "Nauvis Hub", message: "Ada died because of big-biter"},
-	ROCKET: {name: "Nauvis Hub", message: "100 rockets launched"},
-	RESEARCH: {name: "Nauvis Hub", message: "Mining productivity at level 6 has been researched"},
+	KICK: {name: "Gleba", message: "Ada was kicked. Reason: Sample event"},
+	ROCKET: {
+		name: "Nauvis Hub",
+		render: (format, name, seconds) => format.render(name, rocketLine(100).message, seconds),
+	},
+	RESEARCH: {
+		name: "Nauvis Hub",
+		render: (format, name, seconds) => format.render(name, researchLine("mining-productivity", 6).message, seconds),
+	},
+	DEATH: {
+		name: "Nauvis Hub",
+		render: (format, name, seconds) => format.render(name, deathLine("Ada", "big-biter").message, seconds),
+	},
 	ACHIEVEMENT: {
 		name: "Nauvis Hub",
 		render: (format, name, time) => format.render(name, achievementLine("Ada", sampleAchievement).message, time),

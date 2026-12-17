@@ -20,6 +20,8 @@ describe("notification compatibility", () => {
 		["KICK", "player_kicks", true, false],
 		["DEATH", "player_deaths", true, false],
 		["ACHIEVEMENT", "achievements", true, false],
+		["ROCKET", "rocket_launched", true, false],
+		["RESEARCH", "research_finished", true, false],
 	] as const)("keeps the stored keys and defaults for %s", (kind, suffix, enabled, maintenance) => {
 		const {field, maintenanceField} = NOTICES[kind];
 		expect(field).toBe(`chat_relay.notify_${suffix}`);

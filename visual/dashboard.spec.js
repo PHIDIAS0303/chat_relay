@@ -1,6 +1,12 @@
 import {fileURLToPath} from "node:url";
 import {test, expect} from "@playwright/test";
 
+const labels = [
+	"Instance status", "Host connections", "Autosaves", "Player joins", "Player leaves", "Player kicks",
+	"Player deaths", "Achievements", "Rocket launched", "Research finished",
+];
+const previewCount = labels.length + 1; // Chat also has a preview.
+
 async function openDashboard(page, outage = "") {
 	// Serve only the built fixture in memory. No controller, Discord or external requests.
 	await page.route("**/*", route => {
@@ -25,7 +31,10 @@ for (const width of [1040, 390]) {
 		await expect(page.getByText("Both", {exact: true})).toHaveCount(0);
 		await page.getByText("Discord", {exact: true}).click();
 		const preview = page.getByRole("table", {name: "Discord preview"});
-		await expect(preview.getByRole("row")).toHaveCount(10);
+		await expect(preview.getByRole("row")).toHaveCount(previewCount + 1);
+		await expect(preview.getByRole("row", {name: /Rocket launched/})).toContainText("100 rockets launched");
+		await expect(preview.getByRole("row", {name: /Research finished/}))
+			.toContainText("Mining productivity at level 6");
 		await expect(preview.getByRole("row", {name: /Player deaths/})).toContainText("was killed by a big biter");
 		await expect(preview.locator(".cr-achievement")).toContainText("Getting on track");
 		await expect(preview.locator(".cr-achievement")).toContainText("Build a locomotive.");
@@ -88,7 +97,7 @@ test("clock selection updates every row and only edits the draft", async ({page}
 	const messages = page.locator(".cr-message");
 	for (const [mode, prefix] of [["Discord", "3:05 AM - "], ["UTC", "08:05 - "], ["Off", "["]]) {
 		await page.getByText(mode, {exact: true}).click();
-		await expect(messages).toHaveCount(9);
+		await expect(messages).toHaveCount(previewCount);
 		expect((await messages.allTextContents()).every(line => line.startsWith(prefix))).toBe(true);
 	}
 	await expect(page.getByText("All changes saved")).toBeVisible();
@@ -107,10 +116,6 @@ test("bot actions and notification guidance are available on demand", async ({pa
 
 test("every switch and maintenance checkbox has its own reviewed change", async ({page}) => {
 	await openDashboard(page);
-	const labels = [
-		"Instance status", "Host connections", "Autosaves", "Player joins", "Player leaves", "Player kicks",
-		"Player deaths", "Achievements",
-	];
 	for (const label of labels) {
 		await page.getByRole("switch", {name: label, exact: true}).click();
 		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`, exact: true}).click();
@@ -241,8 +246,8 @@ test("the preview is mounted only while expanded and bold content renders once f
 	await page.getByLabel("Message template").fill("**{content}**");
 	await expect(lines).toHaveCount(0);
 	await toggle.click();
-	await expect(lines).toHaveCount(9);
-	await expect(lines.locator(":scope > strong")).toHaveCount(9);
+	await expect(lines).toHaveCount(previewCount);
+	await expect(lines.locator(":scope > strong")).toHaveCount(previewCount);
 	await expect(page.getByRole("table", {name: "Discord preview"})).not.toContainText("**");
 	await expect(lines.filter({hasText: ":floppy_disk:"}).locator("strong code")).toHaveText("_autosave2.zip");
 	await toggle.click();
@@ -276,7 +281,7 @@ test("saved paired clocks still render and can be replaced with one preset", asy
 	await expect(field).toHaveValue("{utctime} UTC - {datetime:R}\n[{instance_name}] {content}");
 	await page.getByText("Extended preview").click();
 	const lines = page.locator(".cr-message");
-	await expect(lines.locator(".cr-timestamp")).toHaveCount(9);
+	await expect(lines.locator(".cr-timestamp")).toHaveCount(previewCount);
 	expect((await lines.allTextContents()).every(line => line.startsWith("08:05 UTC - "))).toBe(true);
 	await page.getByText("UTC", {exact: true}).click();
 	await expect(field).toHaveValue("{utctime} - [{instance_name}] {content}");

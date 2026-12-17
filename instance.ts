@@ -5,20 +5,27 @@ import {
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {
-	OutboundQueue, achievementLine, actionLine, autosaveLine, type OutboundLine,
+	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, presenceLine, researchLine, rocketLine,
+	type OutboundLine,
 } from "./lib/outbound.js";
 import {achievementLookup, previewIcon} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";
 import {Check as check} from "@sinclair/typebox/value";
 
 const eventText = Type.String({minLength: 1, maxLength: 200});
+const positiveCount = Type.Integer({minimum: 1});
 const playerEvent = Type.Union([
+	Type.Object({kind: Type.Literal("JOIN"), player: eventText, online: positiveCount}),
+	Type.Object({
+		kind: Type.Literal("LEAVE"), player: eventText, online: Type.Integer({minimum: 0}), reason: eventText,
+	}),
+	Type.Object({kind: Type.Literal("ROCKET"), count: positiveCount}),
+	Type.Object({kind: Type.Literal("RESEARCH"), technology: eventText, level: Type.Optional(positiveCount)}),
+	Type.Object({
+		kind: Type.Literal("DEATH"), player: eventText,
+		killer: Type.Optional(eventText), cause: Type.Optional(eventText),
+	}),
 	Type.Object({kind: Type.Literal("ACHIEVEMENT"), player: eventText, achievement: eventText}),
-	Type.Object({kind: Type.Literal("JOIN"), line: eventText}),
-	Type.Object({kind: Type.Literal("LEAVE"), line: eventText}),
-	Type.Object({kind: Type.Literal("DEATH"), line: eventText}),
-	Type.Object({kind: Type.Literal("ROCKET"), line: eventText}),
-	Type.Object({kind: Type.Literal("RESEARCH"), line: eventText}),
 ]);
 
 interface ChatMessage extends OutboundLine {
@@ -59,6 +66,8 @@ export function inviteNoticeCommand(playerName: string, code: InviteCode, server
 
 export default async function(context: InstancePluginContext) {
 	const {instance, host, plugin, logger} = context;
+	// Save patching only changes on restart, even if the controller updates the setting mid-game.
+	const patched = instance.config.get("factorio.enable_save_patching");
 	const queue = new OutboundQueue<ChatMessage>(
 		QUEUE_LIMIT,
 		({datetime, message, kind, achievement}) => instance.sendTo(
@@ -96,6 +105,8 @@ export default async function(context: InstancePluginContext) {
 
 	instance.hooks.output.attach(plugin.name, async (output) => {
 		if (output.type === "action") {
+			// Patched saves supply the roster and disconnect reason. Kicks retain the log's reason.
+			if (patched && (output.action === "JOIN" || output.action === "LEAVE")) { return; }
 			await enqueue(actionLine(output.action, output.message, instance.playersOnline));
 		}
 	});
@@ -107,11 +118,19 @@ export default async function(context: InstancePluginContext) {
 	instance.handle(AchievementPreviewRequest, async () => ({icon: await previewIcon(dataPath)}));
 	instance.server.handle<unknown>("chat_relay", async event => {
 		if (!check(playerEvent, event)) { return; }
-		const datetime = new Date().toISOString();
-		const line = event.kind === "ACHIEVEMENT"
-			? achievementLine(event.player, {id: event.achievement, ...await lookup(event.achievement)})
-			: event.line;
-		await enqueue(line, datetime);
+		switch (event.kind) {
+			case "JOIN": return enqueue(presenceLine(event.kind, event.player, "joined the game", event.online));
+			case "LEAVE": return enqueue(presenceLine(event.kind, event.player, event.reason, event.online));
+			case "ROCKET": return enqueue(rocketLine(event.count));
+			case "RESEARCH": return enqueue(researchLine(event.technology, event.level));
+			case "DEATH": return enqueue(deathLine(event.player, event.cause, event.killer));
+			case "ACHIEVEMENT": {
+				const datetime = new Date().toISOString();
+				const details = await lookup(event.achievement);
+				return enqueue(achievementLine(event.player, {id: event.achievement, ...details}), datetime);
+			}
+			default: return event satisfies never;
+		}
 	});
 
 	instance.handle(ChatFromDiscordEvent, async (event: ChatFromDiscordEvent) => {

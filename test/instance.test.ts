@@ -5,7 +5,7 @@ import {ChatEvent, InviteNoticeEvent} from "../index.js";
 import loadInstance, {inviteNoticeCommand} from "../instance.js";
 import {parseInviteSetting, type InviteCode} from "../lib/invites.js";
 
-async function setup(modern = true) {
+async function setup(modern = true, patched = false) {
 	const sendTo = vi.fn();
 	const connector = {connected: true};
 	const hook = {attach: vi.fn()};
@@ -13,7 +13,8 @@ async function setup(modern = true) {
 	const output = {attach: vi.fn()};
 	const connection = {attach: vi.fn()};
 	const instance = {
-		name: "Dev", sendTo, server, handle: vi.fn(), config: {get: () => 2}, playersOnline: new Set(["Ada"]),
+		name: "Dev", sendTo, server, handle: vi.fn(), playersOnline: new Set(["Ada"]),
+		config: {get: (field: string) => (field === "factorio.enable_save_patching" ? patched : 2)},
 		_playerAutosaveSlot: 3, _hadPlayersOnline: false,
 		hooks: {output, controllerConnectionEvent: connection, autosaveFinished: modern ? hook : undefined},
 	};
@@ -32,15 +33,58 @@ async function setup(modern = true) {
 }
 
 describe("patched player events", () => {
+	it.each([true, false])("keeps the active presence source until restart (patched: %s)", async patched => {
+		const {instance, sendTo, playerEvent, output} = await setup(true, patched);
+		vi.spyOn(instance.config, "get").mockReturnValue(!patched);
+
+		await output({type: "action", action: "JOIN", message: "Ada joined the game"});
+		if (patched) {
+			await playerEvent({kind: "JOIN", player: "Ada", online: 1});
+			await playerEvent({kind: "LEAVE", player: "Ada", reason: "was afk", online: 0});
+		}
+		await output({type: "action", action: "LEAVE", message: "Ada left the game"});
+
+		expect(sendTo.mock.calls.map(([, event]) => event.kind)).toEqual(["JOIN", "LEAVE"]);
+		expect(sendTo.mock.calls[1][1].message).toContain(patched ? "was afk" : "left the game");
+	});
+
+	it("relays patched joins and departures once and keeps the kick reason from the log", async () => {
+		const {sendTo, playerEvent, output} = await setup(true, true);
+		await output({type: "action", action: "JOIN", message: "Ada joined the game"});
+		await playerEvent({kind: "JOIN", player: "Ada", online: 1});
+		await playerEvent({kind: "LEAVE", player: "Ada", reason: "was afk", online: 0});
+		await output({type: "action", action: "LEAVE", message: "Ada left the game"});
+		await output({type: "action", action: "KICK", message: "Ada was kicked. Reason: spam"});
+		expect(sendTo.mock.calls.map(([, e]) => [e.kind, e.message])).toEqual([
+			["JOIN", "**`Ada`** joined the game (1)"],
+			["LEAVE", "**`Ada`** was afk (0)"],
+			["KICK", "**`Ada`** was kicked. Reason: spam (0)"],
+		]);
+	});
+
+	it("keeps the kind and message together for rocket and research events", async () => {
+		const {sendTo, playerEvent} = await setup();
+		await playerEvent({kind: "ROCKET", count: 1});
+		await playerEvent({kind: "ROCKET", count: 500});
+		await playerEvent({kind: "RESEARCH", technology: "automation-2"});
+		await playerEvent({kind: "RESEARCH", technology: "mining-productivity-4", level: 6});
+		expect(sendTo.mock.calls.map(([, e]) => [e.kind, e.message])).toEqual([
+			["ROCKET", "1 rocket launched"],
+			["ROCKET", "500 rockets launched"],
+			["RESEARCH", "Automation 2 has been researched"],
+			["RESEARCH", "Mining productivity at level 6 has been researched"],
+		]);
+	});
+
 	it("reports each death and falls back cleanly when the cause is gone", async () => {
 		const {sendTo, playerEvent, instance} = await setup();
 		expect(instance.server.handle).toHaveBeenCalledExactlyOnceWith("chat_relay", expect.any(Function));
-		const death = {kind: "DEATH", player: "Ada"};
+		const death = {kind: "DEATH", player: "A`da"};
 		await playerEvent({...death, cause: "big-biter"});
-		await playerEvent({...death, killer: "Bob"});
+		await playerEvent({...death, killer: "B`ob"});
 		await playerEvent(death);
 		expect(sendTo.mock.calls.map(([, event]) => event.message)).toEqual([
-			"💀 **`Ada`** died because of `big-biter`", "💀 **`Ada`** died because of `Bob`", "💀 **`Ada`** died because of `unknown reason`",
+			"**`Ada`** was killed by a big biter. 💀", "**`Ada`** was killed by `Bob`. 💀", "**`Ada`** died. 💀",
 		]);
 	});
 
@@ -67,6 +111,9 @@ describe("patched player events", () => {
 		const {sendTo, playerEvent} = await setup();
 		await playerEvent({kind: "DEATH", player: "Ada", cause: {}});
 		await playerEvent({kind: "ACHIEVEMENT", player: "Ada"});
+		await playerEvent({kind: "ROCKET", count: 0});
+		await playerEvent({kind: "RESEARCH", technology: ["table"]});
+		await playerEvent({kind: "RESEARCH", line: "untrusted string"});
 		await playerEvent(null);
 		expect(sendTo).not.toHaveBeenCalled();
 	});
@@ -143,6 +190,7 @@ describe("ChatEvent", () => {
 		["**AUTO SAVE SLOT 5**", "AUTOSAVE"],
 		["**`Ada`** joined the game (1)", "JOIN"],
 		["**`Ada`** left the game (0)", "LEAVE"],
+		["**`Ada`** was kicked by Bob. (1)", "KICK"],
 		["**`Ada`**: joined the game (3)", "CHAT"],
 		["**`Ada`**: **AUTO SAVE SLOT 2**", "CHAT"],
 	])("recognizes the legacy format %s", (message, kind) => {

@@ -17,6 +17,7 @@ interface TimestampGuideProps {
 function TimestampFormats({disabled, insert, mode}: Omit<TimestampGuideProps, "change">) {
 	const seconds = Math.floor(Date.now() / 1000) - 300;
 	const clock = mode === "utctime" ? "utctime" : "datetime";
+
 	return <div className="cr-formats">
 		<p>
 			{mode === null && "Custom timestamps are preserved. Edit them directly or select one to replace it. "}
@@ -49,14 +50,17 @@ function TimestampFormats({disabled, insert, mode}: Omit<TimestampGuideProps, "c
 export function TimestampGuide({disabled, insert, mode, change}: TimestampGuideProps) {
 	const [hovered, setHovered] = useState(false);
 	const [focused, setFocused] = useState(false);
+
 	const close = () => {
 		setHovered(false);
 		setFocused(false);
 	};
+
 	const formats = <TimestampFormats disabled={disabled} mode={mode} insert={word => {
 		close();
 		insert(word);
 	}} />;
+
 	return <div className="cr-clock">
 		<div className="cr-clock-label"
 			onFocus={() => setFocused(true)}

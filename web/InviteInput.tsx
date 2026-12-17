@@ -19,7 +19,9 @@ function useSettled(value: string) {
 	const [settled, setSettled] = useState(value);
 
 	useEffect(() => {
-		if (!focused) { setSettled(value); }
+		if (!focused) {
+			setSettled(value);
+		}
 	}, [focused, value]);
 
 	return {
@@ -78,9 +80,13 @@ export interface InviteFieldProps {
  */
 function Expiry({expiresAt}: {expiresAt: string | null}) {
 	const at = expiresAt === null ? null : new Date(expiresAt);
-	if (at === null || Number.isNaN(at.getTime())) { return null; }
+
+	if (at === null || Number.isNaN(at.getTime())) {
+		return null;
+	}
 
 	const when = at.toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+
 	return <Text
 		type={at.getTime() - Date.now() < 7 * DAY_MS ? "warning" : "secondary"}
 		title="The link is printed to every player who joins: use an invite that never expires"
@@ -90,7 +96,9 @@ function Expiry({expiresAt}: {expiresAt: string | null}) {
 }
 
 function InviteLine({result}: {result: InviteCheckResult}) {
-	if (!result.place) { return null; }
+	if (!result.place) {
+		return null;
+	}
 
 	// How many are there is for whoever hovers: it would not fit on the line.
 	const counts = [

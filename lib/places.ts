@@ -22,13 +22,21 @@ export function searchDiscord(
 	input: string, entries: readonly {id: string}[], lookup?: Lookup<ChannelCheckResult>,
 ) {
 	const text = input.trim();
+
 	if (isDiscordId(text)) {
-		if (entries.some(entry => entry.id === text)) { return {kind: "exact", id: text} as const; }
-		if (!lookup || lookup.state === "asking") { return {kind: "checking", id: text} as const; }
+		if (entries.some(entry => entry.id === text)) {
+			return {kind: "exact", id: text} as const;
+		}
+
+		if (!lookup || lookup.state === "asking") {
+			return {kind: "checking", id: text} as const;
+		}
+
 		if (lookup.state === "answered" && lookup.result.verdict === "ok" && lookup.result.place) {
 			return {kind: "channel", id: text, place: lookup.result.place} as const;
 		}
 	}
+
 	return {kind: "name", query: text.toLowerCase()} as const;
 }
 
@@ -59,9 +67,17 @@ export type Selection = ReturnType<typeof channelSelection>;
 
 export function rowChannel(selection: Selection, lookup?: Lookup<ChannelCheckResult>): RowChannel {
 	const {assignment, id, picked} = selection;
-	if (assignment === "off") { return {...NONE, server: OFF_CHOICE}; }
-	if (!id) { return {...NONE, server: picked, incomplete: assignment === "incomplete"}; }
+
+	if (assignment === "off") {
+		return {...NONE, server: OFF_CHOICE};
+	}
+
+	if (!id) {
+		return {...NONE, server: picked, incomplete: assignment === "incomplete"};
+	}
+
 	const place = placeOf(lookup);
+
 	return {
 		...NONE, server: place?.guildId ?? picked, channel: id, place,
 		inherited: assignment === "inherited", loading: lookup?.state === "asking",
@@ -80,8 +96,15 @@ export function maintenanceRow(
 	const place = placeOf(lookup);
 	const row = {...NONE, server: chat.server};
 	const route = resolveDestination(chat.channel, selection.route);
-	if (!route?.maintenance || !chat.server) { return row; }
-	if (place && !sameServer(place.guildId, chat.server)) { return row; }
+
+	if (!route?.maintenance || !chat.server) {
+		return row;
+	}
+
+	if (place && !sameServer(place.guildId, chat.server)) {
+		return row;
+	}
+
 	return {
 		...row, channel: route.maintenance, place,
 		inherited: selection.assignment === "inherited", loading: lookup?.state === "asking",
@@ -97,6 +120,7 @@ export function channelSelection(value: string | null, fallback: string | null |
 	const inherit = setting.kind === "unset" && picked === null;
 	const route = resolveChannel(setting, parseChannelSetting(inherit ? fallback : null));
 	let assignment: Assignment = route.kind;
+
 	if (incomplete) {
 		assignment = "incomplete";
 	} else if (inherit && fallback === undefined) {
@@ -104,5 +128,6 @@ export function channelSelection(value: string | null, fallback: string | null |
 	} else if (route.kind === "channel" && route.source === "default") {
 		assignment = "inherited";
 	}
+
 	return {setting, picked, assignment, route, id: route.kind === "channel" ? route.id : null};
 }

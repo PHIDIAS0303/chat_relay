@@ -26,11 +26,13 @@ export function ChangeReview({changes, extra, saving, problem, onDiscard, onSave
 	const count = changes.length;
 	const blocked = !count || Boolean(problem);
 	const summary = `${count} ${count === 1 ? "change" : "changes"}`;
+
 	const confirm = async () => {
 		if (saving || blocked) { return; }
 		await onSave();
 		setOpen(false);
 	};
+
 	return <div className="change-review">
 		<div role="status">
 			{problem && <Typography.Text type="warning">{problem}</Typography.Text>}

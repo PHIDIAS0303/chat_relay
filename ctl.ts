@@ -21,12 +21,16 @@ async function config(ctl: Ctl, owner: Owner) {
 
 async function apply(ctl: Ctl, edits: Edit[], dryRun = false) {
 	const pending: Edit[] = [];
+
 	for (const owner of new Set(edits.map(edit => edit.owner))) {
 		const saved = new Map(valuesOf(owner, await config(ctl, owner)));
 		for (const edit of edits) {
-			if (edit.owner === owner && saved.get(keyOf(owner, edit.field)) !== edit.value) { pending.push(edit); }
+			if (edit.owner === owner && saved.get(keyOf(owner, edit.field)) !== edit.value) {
+				pending.push(edit);
+			}
 		}
 	}
+
 	if (!dryRun) {
 		for (const [owner, fields] of batches(pending)) {
 			if (owner === null) {
@@ -36,6 +40,7 @@ async function apply(ctl: Ctl, edits: Edit[], dryRun = false) {
 			}
 		}
 	}
+
 	ctl.output.result({dryRun, changes: pending.map(({owner, field}) => keyOf(owner, field))});
 }
 
@@ -45,10 +50,13 @@ commands.add(new lib.Command({
 	}],
 	handler: async ({file}: {file?: string}, ctl: Ctl) => {
 		const seed: Seed = {version: 1, controller: exportSettings(null, await config(ctl, null)), instances: []};
+
 		for (const {id, name} of await instances(ctl)) {
 			seed.instances.push({id, name, settings: exportSettings(id, await config(ctl, id))});
 		}
+
 		const data = `${JSON.stringify(seed, null, 2)}\n`;
+	
 		if (file && file !== "-") {
 			await writeFile(file, data, {flag: "wx", mode: 0o600});
 			ctl.output.result({file, instances: seed.instances.length});
@@ -60,7 +68,10 @@ commands.add(new lib.Command({
 
 async function input(file: string) {
 	// yargs delivers the positional "-" as an empty string, but --file - is a literal dash.
-	if (file === "-" || file === "") { return text(process.stdin); }
+	if (file === "-" || file === "") {
+		return text(process.stdin);
+	}
+
 	try {
 		return await readFile(file, "utf8");
 	} catch {
@@ -76,11 +87,13 @@ commands.add(new lib.Command({
 	handler: async ({file, dryRun}: {file: string, dryRun?: boolean}, ctl: Ctl) => {
 		let data: unknown;
 		const raw = await input(file);
+
 		try {
 			data = JSON.parse(raw.replace(/^\uFEFF/, ""));
 		} catch {
 			throw new lib.CommandError("Invalid Chat Relay JSON");
 		}
+
 		const rows = data && typeof data === "object" && "instances" in data ? await instances(ctl) : [];
 		await apply(ctl, parseSeed(data, rows), dryRun);
 	},
@@ -95,11 +108,13 @@ commands.add(new lib.Command({
 	}],
 	handler: async (args: {field: string, value: string, instance?: string, dryRun?: boolean}, ctl: Ctl) => {
 		let owner: Owner = null;
+
 		if (args.instance !== undefined) {
 			const rows = await instances(ctl);
 			owner = /^\d+$/.test(args.instance) ? resolveOwner(rows, undefined, Number(args.instance))
 				: resolveOwner(rows, args.instance);
 		}
+
 		await apply(ctl, parseSettings(owner, {[args.field]: args.value}, true), args.dryRun);
 	},
 }));
@@ -110,11 +125,16 @@ commands.add(new lib.Command({
 		y.option("clear", {type: "boolean", describe: "Remove the saved bot token"});
 	}],
 	handler: async ({file, clear}: {file?: string, clear?: boolean}, ctl: Ctl) => {
-		if (Boolean(file) === Boolean(clear)) { throw new lib.CommandError("Choose either --file or --clear"); }
+		if (Boolean(file) === Boolean(clear)) {
+			throw new lib.CommandError("Choose either --file or --clear");
+		}
+
 		const token = file ? (await input(file)).trim() : "";
+
 		if (file && (!token || token.length > MAX_TOKEN_LENGTH || cleanTokenInput(token) !== token)) {
 			throw new lib.CommandError("Invalid token file");
 		}
+
 		await ctl.send(new lib.ControllerConfigSetFieldRequest(TOKEN, token));
 		ctl.output.result({token: clear ? "removed" : "stored"});
 	},

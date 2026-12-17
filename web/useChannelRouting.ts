@@ -45,12 +45,15 @@ export function useChannelRouting(settings: RelaySettings, rows: Row[], permissi
 	const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
 
 	const mayEdit = (owner: Owner) => (owner === null ? canWriteController : canWriteInstances);
+
 	const fallback = canReadController ? text(null, DEFAULT_CHANNEL) : undefined;
 	const separate = get(null, SEPARATE_MAINTENANCE) === true;
+
 	const maintenanceNeeded = (host: boolean) => NOTICE_KINDS.some(kind => {
 		const {field, maintenanceField} = NOTICES[kind];
 		return (kind === "HOST") === host && get(null, field) && get(null, maintenanceField);
 	});
+
 	const hostMaintenance = maintenanceNeeded(true);
 	const instanceMaintenance = maintenanceNeeded(false);
 
@@ -63,6 +66,7 @@ export function useChannelRouting(settings: RelaySettings, rows: Row[], permissi
 		}
 		return next;
 	});
+
 	const channelRows: ChannelRow[] = rows.map(row => {
 		const {owner, unread, name, key} = row;
 		const shared = owner === null;
@@ -79,9 +83,11 @@ export function useChannelRouting(settings: RelaySettings, rows: Row[], permissi
 			} : undefined,
 			onChoose: (value, server, changedServer) => {
 				const fields: Record<string, Value> = {[chat]: value};
+
 				if (changedServer || !value || value === OFF_CHOICE || value === current) {
 					fields[maintenance] = null;
 				}
+
 				setMany(owner, fields);
 				pick(row, server);
 			},

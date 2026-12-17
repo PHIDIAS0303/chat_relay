@@ -31,8 +31,8 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 		const colon = text.indexOf(":");
 		const name = colon === -1 ? text : text.slice(0, colon);
 		const said = colon === -1 ? "" : text.slice(colon + 1).trim();
-
 		const content = escapeMarkup(said.replace(BLUEPRINT_TAG, "<blueprint>"));
+
 		return {kind: "CHAT", message: `${nameSpan(name)}: ${content}`};
 	}
 
@@ -42,6 +42,7 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 /** Older server events supply the basename. The newer instance hook includes .zip. */
 export function autosaveLine(name: string): string {
 	const base = name.split(/[\\/]/).pop()!.replace(/[`\r\n]/g, "").replace(/\.zip$/i, "");
+
 	return `:floppy_disk: \`${base}.zip\``;
 }
 
@@ -105,6 +106,7 @@ export class OutboundQueue<Line> {
 				} catch (err) {
 					this.lines.unshift(line);
 					this.report.failed(err);
+
 					return;
 				}
 			}

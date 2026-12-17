@@ -55,9 +55,11 @@ export function ServerSelect({name, shared, disabled, onChoose, row}: Pick<
 
 	// A server that is not listed, because Discord was not asked, is still shown by its name.
 	const known = [...listed ?? []];
+
 	if (row.place && !known.some(server => server.id === row.place?.guildId)) {
 		known.push({id: row.place.guildId, name: row.place.guildName, icon: row.place.guildIcon});
 	}
+
 	const inherited = row.inherited ? known.find(server => server.id === row.server) : undefined;
 	const {searchProps, match} = useDiscordSearch(known);
 	const found = match.kind === "channel" ? match : null;

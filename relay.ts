@@ -58,6 +58,7 @@ export class RetrySchedule {
 			this.timer = null;
 			this.run();
 		}, this.delay);
+
 		// The timer alone does not keep the process running.
 		this.timer.unref?.();
 		this.delay = Math.min(this.delay * 2, this.maxMs);
@@ -65,7 +66,10 @@ export class RetrySchedule {
 
 	/** Drop the run that is waiting. The next wait is as long as it was going to be. */
 	cancel(): void {
-		if (this.timer !== null) { clearTimeout(this.timer); }
+		if (this.timer !== null) {
+			clearTimeout(this.timer);
+		}
+
 		this.timer = null;
 	}
 
@@ -102,7 +106,9 @@ export class ChangeReporter {
 
 	report(current: readonly Diagnostic[]): void {
 		for (const diagnostic of current) {
-			if (!this.previous.has(diagnostic.text)) { this.write(diagnostic); }
+			if (!this.previous.has(diagnostic.text)) {
+				this.write(diagnostic);
+			}
 		}
 
 		this.previous = new Set(current.map(diagnostic => diagnostic.text));
@@ -122,7 +128,9 @@ export class OncePerKey<K> {
 	private readonly seen = new Set<K>();
 
 	once(key: K, run: () => void): void {
-		if (this.seen.has(key)) { return; }
+		if (this.seen.has(key)) {
+			return;
+		}
 
 		this.seen.add(key);
 		run();
@@ -170,8 +178,14 @@ type LiveEvent =
 
 /** Delivery and access checks must agree on which destinations are active. */
 function routeForKind(config: RelayConfig, kind: LiveEvent["kind"]) {
-	if (kind === "CHAT") { return "chat"; }
-	if (!config.notices[kind]) { return null; }
+	if (kind === "CHAT") {
+		return "chat";
+	}
+
+	if (!config.notices[kind]) {
+		return null;
+	}
+
 	return config.maintenance?.selected[kind] ? "maintenance" : "chat";
 }
 
@@ -275,6 +289,7 @@ export class Relay {
 
 		// An invite that is not a link is printed to nobody, so it is named here.
 		const invite = parseInviteSetting(config.invite);
+
 		if (invite.kind === "invalid") {
 			problems.push({level: "warn", text: `chat_relay.discord_invite ${invite.problem}; no invite is printed.`});
 		}
@@ -285,7 +300,10 @@ export class Relay {
 	/** Ask Discord about every channel in use: that it exists, and what the bot may do there. */
 	private async checkAccess(): Promise<void> {
 		const inspect = this.bot.inspector();
-		if (!inspect) { return; }
+
+		if (!inspect) {
+			return;
+		}
 
 		const found: Diagnostic[] = [];
 
@@ -296,11 +314,19 @@ export class Relay {
 				kind !== "HOST" && routeForKind(config, kind) === "maintenance"
 			)),
 		});
+
 		for (const [channelId, usedBy] of usage) {
 			const access = await inspect(channelId);
+
 			// A newer check will report the updated routes.
-			if (this.accessCheckQueued) { return; }
-			if (access.place) { this.serverIds.set(channelId, access.place.guildId); }
+			if (this.accessCheckQueued) {
+				return;
+			}
+
+			if (access.place) {
+				this.serverIds.set(channelId, access.place.guildId);
+			}
+
 			found.push(describeAccess(channelId, access, usedBy));
 		}
 
@@ -311,7 +337,9 @@ export class Relay {
 	// controller startup nor a config change waits on it, and changes that arrive while one
 	// is queued share it.
 	private requestAccessCheck(): void {
-		if (this.accessCheckQueued) { return; }
+		if (this.accessCheckQueued) {
+			return;
+		}
 
 		this.accessCheckQueued = true;
 		this.serial.run(async () => {
@@ -327,10 +355,16 @@ export class Relay {
 	/** Post one line to a channel. `source` names where it came from in the logs. */
 	private async post(channelId: ChannelId, source: string, message: string, achievement?: Achievement) {
 		const outcome = await this.bot.send(channelId, message, achievement);
-		if (outcome.sent > 0) { this.refusedChannels.forget(channelId); }
+
+		if (outcome.sent > 0) {
+			this.refusedChannels.forget(channelId);
+		}
 
 		const stopped = outcome.stopped;
-		if (!stopped) { return; }
+
+		if (!stopped) {
+			return;
+		}
 
 		if (stopped.kind === "refused") {
 			// The channel is the problem and stays the problem, so say why once, and
@@ -365,11 +399,22 @@ export class Relay {
 	private async verifyServers(chat: ChannelId, maintenance: ChannelId): Promise<boolean> {
 		if (!this.serverIds.has(chat) || !this.serverIds.has(maintenance)) {
 			const inspect = this.bot.inspector();
-			if (!inspect) { return false; }
+
+			if (!inspect) {
+				return false;
+			}
+
 			for (const id of [chat, maintenance]) {
-				if (this.serverIds.has(id)) { continue; }
+				if (this.serverIds.has(id)) {
+					continue;
+				}
+
 				const {place} = await inspect(id);
-				if (!place) { return false; }
+
+				if (!place) {
+					return false;
+				}
+
 				this.serverIds.set(id, place.guildId);
 			}
 		}
@@ -382,24 +427,40 @@ export class Relay {
 		route: {chat: ChannelId, maintenance: ChannelId | null},
 	): boolean {
 		const latest = this.cluster.config();
-		if (routeForKind(latest, kind) !== "maintenance") { return false; }
+
+		if (routeForKind(latest, kind) !== "maintenance") {
+			return false;
+		}
+
 		const current = this.directory(latest);
-		if (current === directory) { return true; }
+
+		if (current === directory) {
+			return true;
+		}
 
 		const updated = instance && this.cluster.instances().find(item => item.id === instance.id);
-		if (instance && !updated) { return false; }
+
+		if (instance && !updated) {
+			return false;
+		}
+
 		const now = current.destination(updated, true);
+
 		return now?.chat === route.chat && now.maintenance === route.maintenance;
 	}
 
 	private async dispatch(event: LiveEvent): Promise<void> {
 		const config = this.cluster.config();
 		const target = routeForKind(config, event.kind);
-		if (!target) { return; }
+
+		if (!target) {
+			return;
+		}
 
 		const format = MessageTemplate.parse(config.template);
 		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
 		let message: string | null;
+
 		switch (event.kind) {
 			case "HOST":
 				message = format.hostNotice(event.hostName, event.event, seconds);
@@ -410,28 +471,42 @@ export class Relay {
 			default:
 				message = format.render(event.instance.name, event.message, seconds);
 		}
-		if (!message) { return; }
+
+		if (!message) {
+			return;
+		}
 
 		const instance = event.kind === "HOST" ? undefined : event.instance;
 		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
 		const card = event.kind === "ACHIEVEMENT" ? event.achievement : undefined;
 		const directory = this.directory(config);
 		const route = directory.destination(instance, target === "maintenance");
+
 		if (target === "chat") {
 			if (route) { await this.post(route.chat, source, message, card); }
 			return;
 		}
+
 		const key = String(instance?.id ?? "host");
+
 		if (route?.maintenance) {
 			const verified = await this.verifyServers(route.chat, route.maintenance);
-			if (!this.stillUsesMaintenance(event.kind, instance, directory, route)) { return; }
+
+			if (!this.stillUsesMaintenance(event.kind, instance, directory, route)) {
+				return;
+			}
 			if (verified) {
 				this.skippedMaintenance.forget(key);
 				await this.post(route.maintenance, source, message, card);
+
 				return;
 			}
 		}
-		if (!directory.destination(instance, false)) { return; }
+
+		if (!directory.destination(instance, false)) {
+			return;
+		}
+
 		this.skippedMaintenance.once(key, () => this.logger.warn(
 			`[Chat Relay] Skipping maintenance notices for ${source}. Choose another channel on the same server.`,
 		));
@@ -450,7 +525,9 @@ export class Relay {
 		this.forgetDirectory();
 
 		// A created or deleted instance can be the first or the last one with a channel.
-		if (previous === undefined || status === "deleted") { this.channelsChanged(); }
+		if (previous === undefined || status === "deleted") {
+			this.channelsChanged();
+		}
 
 		this.dispatch({kind: "INSTANCE", instance, previous, status}).catch(this.logNoticeFailure);
 	}
@@ -467,9 +544,14 @@ export class Relay {
 		// Stopped instances are left out here, so a busy channel does not turn into one
 		// failed send per message for each of them. A channel no instance uses stops here too.
 		const instances = this.directory().listeners(message.channelId);
-		if (instances.length === 0) { return; }
 
-		if (!this.buckets.take(message.channelId)) { return; }
+		if (instances.length === 0) {
+			return;
+		}
+
+		if (!this.buckets.take(message.channelId)) {
+			return;
+		}
 
 		for (const instance of instances) {
 			try {
@@ -521,6 +603,7 @@ export class Relay {
 			} else {
 				this.reconnect.reset();
 			}
+
 			return;
 		}
 
@@ -539,7 +622,10 @@ export class Relay {
 	 * the connection.
 	 */
 	async botStatus(): Promise<BotStatus> {
-		if (await this.bot.refreshIntent()) { await this.serial.run(() => this.syncGateway()); }
+		if (await this.bot.refreshIntent()) {
+			await this.serial.run(() => this.syncGateway());
+		}
+
 		return this.bot.status;
 	}
 

@@ -46,13 +46,26 @@ const NOT_AN_ID = "is not a Discord channel ID";
 const IS_A_NUMBER = "is stored as a number, which cannot hold a Discord ID exactly; store it as text, in quotes";
 
 export function parseChannelSetting(raw: unknown): ChannelSetting {
-	if (raw === null || raw === undefined) { return UNSET; }
-	if (typeof raw === "number") { return {kind: "invalid", problem: IS_A_NUMBER}; }
-	if (typeof raw !== "string") { return {kind: "invalid", problem: NOT_AN_ID}; }
+	if (raw === null || raw === undefined) {
+		return UNSET;
+	}
+
+	if (typeof raw === "number") {
+		return {kind: "invalid", problem: IS_A_NUMBER};
+	}
+
+	if (typeof raw !== "string") {
+		return {kind: "invalid", problem: NOT_AN_ID};
+	}
 
 	const text = raw.trim();
-	if (text === "") { return UNSET; }
-	if (text.toLowerCase() === OFF) { return {kind: "off"}; }
+	if (text === "") {
+		return UNSET;
+	}
+
+	if (text.toLowerCase() === OFF) {
+		return {kind: "off"};
+	}
 
 	return CHANNEL_ID_RE.test(text)
 		? {kind: "channel", id: text as ChannelId}
@@ -61,8 +74,14 @@ export function parseChannelSetting(raw: unknown): ChannelSetting {
 
 /** Only an unset value inherits. Invalid and off both suppress the default. */
 export function resolveChannel(own: ChannelSetting, fallback: ChannelSetting): ChannelRoute {
-	if (own.kind !== "unset") { return {...own, source: "instance"}; }
-	if (fallback.kind !== "unset") { return {...fallback, source: "default"}; }
+	if (own.kind !== "unset") {
+		return {...own, source: "instance"};
+	}
+
+	if (fallback.kind !== "unset") {
+		return {...fallback, source: "default"};
+	}
+
 	return UNSET;
 }
 
@@ -72,9 +91,18 @@ export function sameServer(first?: string, second?: string): boolean {
 
 /** A requested maintenance destination must never fall back to chat. */
 export function resolveDestination(chat: ChannelId | null, maintenance: ChannelRoute | null) {
-	if (!chat) { return null; }
-	if (!maintenance) { return {chat, maintenance: null}; }
-	if (maintenance.kind !== "channel" || maintenance.id === chat) { return null; }
+	if (!chat) {
+		return null;
+	}
+
+	if (!maintenance) {
+		return {chat, maintenance: null};
+	}
+
+	if (maintenance.kind !== "channel" || maintenance.id === chat) {
+		return null;
+	}
+
 	return {chat, maintenance: maintenance.id};
 }
 
@@ -141,8 +169,12 @@ export class ChannelDirectory {
 		const usage = new Map<ChannelId, string[]>();
 
 		const add = (channel: ChannelId | null, label: string) => {
-			if (!channel) { return; }
+			if (!channel) {
+				return;
+			}
+
 			const names = usage.get(channel);
+
 			if (names) {
 				names.push(label);
 			} else {
@@ -151,10 +183,20 @@ export class ChannelDirectory {
 		};
 		for (const instance of this.instances) {
 			add(this.channelFor(instance), instance.name);
-			if (instanceMaintenance) { add(this.maintenanceFor(instance), `${instance.name} maintenance`); }
+
+			if (instanceMaintenance) {
+				add(this.maintenanceFor(instance), `${instance.name} maintenance`);
+			}
 		}
-		if (host === "chat") { add(this.defaultChannel, "host notices"); }
-		if (host === "maintenance") { add(this.maintenanceFor(), "host maintenance"); }
+
+		if (host === "chat") {
+			add(this.defaultChannel, "host notices");
+		}
+
+		if (host === "maintenance") {
+			add(this.maintenanceFor(), "host maintenance");
+		}
+
 		return usage;
 	}
 
@@ -171,6 +213,7 @@ export class ChannelDirectory {
 		const withoutChannel: string[] = [];
 		for (const instance of this.instances) {
 			const own = parseChannelSetting(instance.channel);
+
 			if (own.kind === "invalid") {
 				problems.push(
 					`chat_relay.channel_id of instance ${instance.name} ${own.problem}.` +

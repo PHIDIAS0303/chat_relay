@@ -23,7 +23,10 @@ export function templateClocks(text: string) {
 	// A saved two-clock prefix can still be edited or replaced, but has no preset.
 	const pair = fields.length === 2;
 	let mode: ClockMode | undefined = "off";
-	if (fields.length) { mode = pair ? undefined : sourceOf(fields[0][2]); }
+
+	if (fields.length) {
+		mode = pair ? undefined : sourceOf(fields[0][2]);
+	}
 
 	function change(next: ClockMode) {
 		if (custom || mode === next) { return text; }
@@ -31,6 +34,7 @@ export function templateClocks(text: string) {
 		const base = body.trim() ? body : DEFAULT_TEMPLATE;
 		const field = pair ? fields.find(match => sourceOf(match[2]) === next) : fields[0];
 		const style = field?.[3];
+
 		return `{${next}${style ? `:${style}` : ""}} - ${base}`;
 	}
 
@@ -39,14 +43,19 @@ export function templateClocks(text: string) {
 			word = "{datetime:R}";
 			clock = "datetime";
 		}
+
 		const target = clocks.find(match => sourceOf(match[2]) === sourceOf(clock));
+
 		if (target && (pair || custom)) {
 			const next = text.slice(0, target.index) + word + text.slice(target.index + target[0].length);
 			return {next, caret: target.index + word.length};
 		}
+
 		const head = `${word} - `;
+
 		return {next: head + (body.trim() ? body : DEFAULT_TEMPLATE), caret: head.length};
 	}
+
 	return {mode, custom, change, insert};
 }
 
@@ -55,6 +64,7 @@ export function analyzeTemplate(raw: string) {
 	const {text} = validation;
 	const repeated = FIELDS.filter(word => text.indexOf(word) !== text.lastIndexOf(word));
 	const unknown = [...new Set(text.match(/\{\w*(?::[^{}]*)?\}/g) ?? [])].filter(word => !isPlaceholder(word));
+
 	return {...validation, repeated, unknown, clocks: templateClocks(text)};
 }
 
@@ -63,12 +73,18 @@ export function insertPlaceholder(text: string, word: string, start: number, end
 	if (start !== end) {
 		return {next: text.slice(0, start) + word + text.slice(end), caret: start + word.length};
 	}
+
 	const clock = WHOLE_PLACEHOLDER.exec(word)?.[2];
-	if (clock) { return templateClocks(text).insert(word, clock); }
+
+	if (clock) {
+		return templateClocks(text).insert(word, clock);
+	}
 
 	// A repeated click goes to the existing field without overwriting any formatting around it.
 	const existing = text.indexOf(word);
-	if (existing >= 0) { return {next: text, caret: existing + word.length}; }
+	if (existing >= 0) {
+		return {next: text, caret: existing + word.length};
+	}
 
 	// Don't split a token if the caret happens to be inside its braces.
 	const token = [...text.matchAll(PLACEHOLDER)].find(m => m.index < start && start < m.index + m[0].length);
@@ -78,6 +94,7 @@ export function insertPlaceholder(text: string, word: string, start: number, end
 	const before = /[\p{L}\p{N}\}\]\),;:]$/u.test(left) ? " " : "";
 	const after = /^[\p{L}\p{N}\{\[\(]/u.test(right) ? " " : "";
 	const inserted = left + before + word;
+
 	return {next: inserted + after + right, caret: inserted.length};
 }
 

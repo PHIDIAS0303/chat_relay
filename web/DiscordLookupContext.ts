@@ -19,6 +19,10 @@ export const LookupContext = createContext<Lookups | null>(null);
 
 export function useLookups(): Lookups {
 	const lookups = useContext(LookupContext);
-	if (!lookups) { throw new Error("A channel or invite field needs a LookupContext around it"); }
+
+	if (!lookups) {
+		throw new Error("A channel or invite field needs a LookupContext around it");
+	}
+
 	return lookups;
 }

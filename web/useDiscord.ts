@@ -21,12 +21,20 @@ function connectionOf(bot: BotStatus | null) {
 
 function visibleChannels(rows: readonly ChannelRow[]) {
 	const channelIds = new Set<string>();
+
 	for (const row of rows) {
 		const {selection, maintenance} = row.cells;
-		if (row.unread || !selection.id) { continue; }
+		if (row.unread || !selection.id) {
+			continue;
+		}
+
 		channelIds.add(selection.id);
-		if (maintenance?.selection.id) { channelIds.add(maintenance.selection.id); }
+
+		if (maintenance?.selection.id) {
+			channelIds.add(maintenance.selection.id);
+		}
 	}
+
 	return [...channelIds].sort().join(",");
 }
 
@@ -42,28 +50,45 @@ function useChannelHealth(lookups: Lookups, ids: string | null, refreshBot: () =
 		let last = Date.now();
 		let active = true;
 		let running = false;
+
 		const check = async () => {
-			if (document.hidden || running) { return; }
+			if (document.hidden || running) {
+				return;
+			}
+
 			running = true;
 			last = Date.now();
+
 			try {
 				refreshBot();
 				lookups.servers.invalidateWhere(listUnavailable);
 				lookups.serverChannels.invalidateWhere(listUnavailable);
-				if (!ids) { return; }
+
+				if (!ids) {
+					return;
+				}
+
 				for (const id of ids.split(",")) {
-					if (!active || document.hidden) { break; }
+					if (!active || document.hidden) {
+						break;
+					}
+
 					await lookups.channels.refresh(id);
 				}
 			} finally {
 				running = false;
 			}
 		};
+
 		const resume = () => {
-			if (Date.now() - last >= interval) { void check(); }
+			if (Date.now() - last >= interval) {
+				void check();
+			}
 		};
+
 		const timer = window.setInterval(check, interval);
 		document.addEventListener("visibilitychange", resume);
+
 		return () => {
 			active = false;
 			window.clearInterval(timer);
@@ -83,6 +108,7 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 	const control = useContext(ControlContext);
 	const [status, setStatus] = useState<Status>({bot: null, answered: !canAskBot, failed: false});
 	const latest = useRef(0);
+
 	// One answer per channel and invite, shared by every row that shows it.
 	const lookups = useMemo<Lookups>(() => ({
 		channels: new LookupCache<ChannelCheckResult>(id => control.send(new CheckChannelRequest(id))),
@@ -98,9 +124,13 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 		const request = latest.current;
 		try {
 			const bot = await control.send(new BotStatusRequest());
-			if (request === latest.current) { setStatus({bot, answered: true, failed: false}); }
+			if (request === latest.current) {
+				setStatus({bot, answered: true, failed: false});
+			}
 		} catch {
-			if (request === latest.current) { setStatus({bot: null, answered: true, failed: true}); }
+			if (request === latest.current) {
+				setStatus({bot: null, answered: true, failed: true});
+			}
 		}
 	}, [control, canAskBot]);
 
@@ -110,11 +140,15 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 		} else {
 			setStatus({bot: null, answered: true, failed: false});
 		}
+
 		return () => { latest.current += 1; };
 	}, [canAskBot, checkStatus]);
 
 	useEffect(() => {
-		if (status.bot?.state !== "connecting") { return undefined; }
+		if (status.bot?.state !== "connecting") {
+			return undefined;
+		}
+
 		const timer = window.setTimeout(checkStatus, 1000);
 		return () => window.clearTimeout(timer);
 	}, [status.bot, checkStatus]);
@@ -122,6 +156,7 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 	// What a channel lookup says depends on which bot asks, and whether one is connected.
 	const connection = connectionOf(status.bot);
 	const lastConnection = useRef(connection);
+
 	useEffect(() => {
 		if (lastConnection.current !== null && lastConnection.current !== connection) {
 			clearLookups(lookups);
@@ -133,7 +168,10 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 
 	// A manual refresh also discovers new servers even if the bot identity hasn't changed.
 	const refresh = () => {
-		if (!canAskBot) { return; }
+		if (!canAskBot) {
+			return;
+		}
+
 		setStatus(previous => ({...previous, answered: false}));
 		clearLookups(lookups);
 		void checkStatus();
@@ -141,6 +179,7 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 
 	const tokenStored = () => {
 		latest.current += 1;
+
 		if (canAskBot) {
 			setStatus({bot: new BotStatus("connecting", null, null), answered: true, failed: false});
 		}

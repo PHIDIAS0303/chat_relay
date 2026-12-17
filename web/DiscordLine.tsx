@@ -14,19 +14,30 @@ const RELATIVE_UNITS: readonly (readonly [Intl.RelativeTimeFormatUnit, number])[
 export function timestampText(seconds: number, format: TimestampStyle): string {
 	// A number that is no date, such as one too large for one, is shown the way Discord shows
 	// it. Formatting it would throw, and take the whole page with it.
-	if (Number.isNaN(new Date(seconds * 1000).getTime())) { return "Invalid date"; }
+	if (Number.isNaN(new Date(seconds * 1000).getTime())) {
+		return "Invalid date";
+	}
 
-	if (format !== "R") { return new Intl.DateTimeFormat(undefined, DATE_FORMATS[format]).format(seconds * 1000); }
+	if (format !== "R") {
+		return new Intl.DateTimeFormat(undefined, DATE_FORMATS[format]).format(seconds * 1000);
+	}
 
 	const ahead = seconds - Math.floor(Date.now() / 1000);
 	const [unit, length] = RELATIVE_UNITS.find(([, size]) => Math.abs(ahead) >= size) ?? ["second", 1];
+
 	return new Intl.RelativeTimeFormat(undefined, {numeric: "auto"}).format(Math.trunc(ahead / length), unit);
 }
 
 function show(nodes: readonly Markup[]): ReactNode[] {
 	return nodes.map((node, index) => {
-		if (typeof node === "string") { return node; }
-		if (node.style === "code") { return <Text code key={index}>{node.text}</Text>; }
+		if (typeof node === "string") {
+			return node;
+		}
+
+		if (node.style === "code") {
+			return <Text code key={index}>{node.text}</Text>;
+		}
+
 		if (node.style === "timestamp") {
 			return <span key={index} className="cr-timestamp" title={timestampText(node.seconds, "F")}>
 				{timestampText(node.seconds, node.format)}
@@ -34,6 +45,7 @@ function show(nodes: readonly Markup[]): ReactNode[] {
 		}
 
 		const children = show(node.children);
+
 		switch (node.style) {
 			case "bold": return <strong key={index}>{children}</strong>;
 			case "italic": return <em key={index}>{children}</em>;

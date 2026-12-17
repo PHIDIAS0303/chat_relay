@@ -9,7 +9,11 @@ const icons = {
 
 /** Older controllers and thread lookups omit the kind. Keep their original text label. */
 export function channelLabel(name: string, kind?: ChannelKind) {
-	if (!kind || kind === "text") { return `#${name}`; }
+	if (!kind || kind === "text") {
+		return `#${name}`;
+	}
+
 	const {Icon, label} = icons[kind];
+
 	return <span><Icon title={label} aria-label={label} /> {name}</span>;
 }

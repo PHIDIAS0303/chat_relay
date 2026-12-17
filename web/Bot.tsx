@@ -32,12 +32,14 @@ function BotWarning({bot, onRecheck}: {bot: BotStatus, onRecheck: () => void}) {
 				onClick={onRecheck}>check again</Button>.
 		</Text>;
 	}
+
 	if (bot.inbound === "down") {
 		return <Text type="warning">
 			Discord messages aren’t reaching the game. The bot will reconnect automatically.{" "}
 			<Button type="link" size="small" className="cr-inline-link" onClick={onRecheck}>Check again</Button>
 		</Text>;
 	}
+
 	return null;
 }
 
@@ -89,22 +91,33 @@ function TokenField({bot, rotating, token, mayWrite, onToken, onRotate}: BotRowP
 export function BotActions({bot, answered, onRecheck, onRotate, onToken, mayWrite, token, rotating}: BotRowProps) {
 	const invite = botInviteUrl(bot?.userId, import.meta.env.VITE_CHAT_RELAY_INVITE_GUILD_ID);
 	const items: MenuProps["items"] = [];
+
 	if (bot) {
 		items.push({key: "refresh", label: "Refresh", icon: <ReloadOutlined />, onClick: onRecheck});
 	}
+
 	if (invite) {
 		items.push({key: "invite", icon: <PlusOutlined />,
 			label: <a href={invite} target="_blank" rel="noreferrer">Invite bot</a>});
 	}
+
 	if (answered && mayWrite && !rotating && token === null && bot?.state !== "no_token") {
-		if (items.length) { items.push({type: "divider"}); }
+		if (items.length) {
+			items.push({type: "divider"});
+		}
+
 		if (bot?.state === "connected") {
 			items.push({key: "rotate", icon: <KeyOutlined />, label: "Rotate token", onClick: () => onRotate(true)});
 		}
+
 		items.push({key: "remove", icon: <DeleteOutlined />, label: "Remove token", danger: true,
 			onClick: () => onToken("")});
 	}
-	if (!items.length) { return null; }
+
+	if (!items.length) {
+		return null;
+	}
+
 	return <Dropdown menu={{items}} trigger={["click"]} placement="bottomRight">
 		<Button loading={!answered}>Manage bot <DownOutlined /></Button>
 	</Dropdown>;
@@ -112,6 +125,7 @@ export function BotActions({bot, answered, onRecheck, onRotate, onToken, mayWrit
 
 export function BotRow(props: BotRowProps) {
 	const {bot, answered, failed, rotating, token, mayWrite, onToken, onRotate, onRecheck} = props;
+
 	// The stored token is never read. Null cancels the edit and an explicit empty string clears it on save.
 	if (token === "") {
 		return <section className="cr-panel">
@@ -122,6 +136,7 @@ export function BotRow(props: BotRowProps) {
 			</div>
 		</section>;
 	}
+
 	// Keep the last known identity visible during a manual refresh.
 	const view = botView({answered: answered || bot !== null, bot, failed, replacing: rotating || token !== null});
 	const connected = bot?.state === "connected";

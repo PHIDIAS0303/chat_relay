@@ -467,11 +467,26 @@ export interface BotViewInput {
  * shown for it: a bot that works would look as if it had no token.
  */
 export function botView({answered, bot, replacing, failed = false}: BotViewInput): BotView {
-	if (replacing) { return "field"; }
-	if (!answered) { return "nothing"; }
-	if (failed) { return "unknown"; }
-	if (bot === null) { return "field"; }
-	if (bot.state === "connecting") { return "connecting"; }
+	if (replacing) {
+		return "field";
+	}
+
+	if (!answered) {
+		return "nothing";
+	}
+
+	if (failed) {
+		return "unknown";
+	}
+
+	if (bot === null) {
+		return "field";
+	}
+
+	if (bot.state === "connecting") {
+		return "connecting";
+	}
+
 	return bot.state === "connected" ? "bot" : "field";
 }
 
@@ -485,7 +500,10 @@ export function discordImageUrl(
 	id: string | null | undefined,
 	hash: string | null | undefined,
 ): string | undefined {
-	if (!id || !hash || !/^\d+$/.test(id) || !/^\w+$/.test(hash)) { return undefined; }
+	if (!id || !hash || !/^\d+$/.test(id) || !/^\w+$/.test(hash)) {
+		return undefined;
+	}
+
 	return `https://cdn.discordapp.com/${kind}/${id}/${hash}.png?size=64`;
 }
 

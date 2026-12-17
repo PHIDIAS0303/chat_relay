@@ -24,6 +24,7 @@ export function TemplateField({
 }: TemplateFieldProps) {
 	const editor = useTemplateEditor(value, onChange);
 	const {text, problem, clocks, repeated, unknown, hint} = editor;
+
 	return <div className="cr-template">
 		<Flex vertical gap="small">
 			<Input.TextArea

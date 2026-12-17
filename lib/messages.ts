@@ -22,12 +22,17 @@ const LEGACY_CLOCK = new RegExp(String.raw`\{servertime(?=${STYLE}\})`, "g");
 /** Textareas count a Windows line ending as one character, including in selection offsets. */
 export function normalizeTemplate(text: string) {
 	const normalized = text.replace(/\r\n?/g, "\n").replace(LEGACY_CLOCK, "{utctime");
+
 	// Earlier Both presets copied the relative style into the UTC slot as well.
 	return normalized.replace(BOTH_PREFIX, prefix => {
-		if (!prefix.endsWith("{datetime:R}\n")) { return prefix; }
+		if (!prefix.endsWith("{datetime:R}\n")) {
+			return prefix;
+		}
+
 		return prefix.replace(/\{(?:utc|utctime):R\}/, "{utctime}");
 	});
 }
+
 export const WHOLE_PLACEHOLDER = new RegExp(`^${PLACEHOLDER.source}$`);
 
 export type Clock = "datetime" | "utctime" | "utc";
@@ -45,10 +50,14 @@ export const DATE_FORMATS: Record<Exclude<TimestampStyle, "R">, Intl.DateTimeFor
 
 /** Relative time is independent of the zone and stays live in Discord. */
 export function clockText(seconds: number, clock: Clock, style: TimestampStyle): string {
-	if (clock === "datetime" || style === "R") { return discordTimestamp(seconds, style); }
+	if (clock === "datetime" || style === "R") {
+		return discordTimestamp(seconds, style);
+	}
+
 	const format = new Intl.DateTimeFormat("en-GB", {
 		...DATE_FORMATS[style], timeZone: "UTC", hourCycle: "h23",
 	});
+
 	return format.format(seconds * 1000);
 }
 
@@ -60,6 +69,7 @@ export function isPlaceholder(word: string): boolean {
 export function validateTemplate(raw: unknown) {
 	const text = typeof raw === "string" ? normalizeTemplate(raw) : "";
 	let problem: string | undefined;
+
 	if (raw !== null && raw !== undefined && typeof raw !== "string") {
 		problem = "The message template must be text.";
 	} else if (text.length > MAX_TEMPLATE_LENGTH) {
@@ -67,6 +77,7 @@ export function validateTemplate(raw: unknown) {
 	} else if (text && !text.includes(CONTENT)) {
 		problem = "Include {content} in the message template.";
 	}
+
 	return {text, problem, effective: problem || !text ? DEFAULT_TEMPLATE : text};
 }
 
@@ -75,6 +86,7 @@ export function validateTemplate(raw: unknown) {
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
 function boldContent(content: string) {
 	const unwrapped = content.replace(/^\*\*(`[^`]*`|[^*]+?)\*\*/, "$1");
+
 	return `**${unwrapped}**`;
 }
 
@@ -87,7 +99,9 @@ const ISO_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}
  * that wrote its local time without a zone, which names no moment.
  */
 export function secondsOf(stamp: unknown): number | null {
-	if (typeof stamp !== "string" || !ISO_MOMENT.test(stamp)) { return null; }
+	if (typeof stamp !== "string" || !ISO_MOMENT.test(stamp)) {
+		return null;
+	}
 
 	const milliseconds = Date.parse(stamp);
 	return Number.isFinite(milliseconds) ? Math.floor(milliseconds / 1000) : null;
@@ -116,9 +130,18 @@ export class MessageTemplate {
 		// `{content}` in a chat line or an instance name is not expanded again. Braces around
 		// any other word are left as they are.
 		return this.text.replace(RENDER_PART, (match, name: string, clock: Clock, style?: TimestampStyle) => {
-			if (match === "**{content}**") { return boldContent(content); }
-			if (name === "content") { return content; }
-			if (name === "instance_name") { return instanceName; }
+			if (match === "**{content}**") {
+				return boldContent(content);
+			}
+
+			if (name === "content") {
+				return content;
+			}
+
+			if (name === "instance_name") {
+				return instanceName;
+			}
+
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);
 		});
 	}
@@ -126,19 +149,25 @@ export class MessageTemplate {
 	/** Keep the source visible on shared channels even for a content-only template. */
 	private notice(kind: "HOST" | "INSTANCE", name: string, status: string, seconds: number) {
 		const source = this.text.includes("{instance_name}") ? kind : `${kind} ${name}`;
+
 		return this.render(name, `**${source} ${status}**`, seconds);
 	}
 
 	instanceNotice(
 		name: string, previous: lib.InstanceStatus | undefined, current: lib.InstanceStatus, seconds: number,
 	): string | null {
-		if (previous === undefined) { return null; }
+		if (previous === undefined) {
+			return null;
+		}
+
 		const status = INSTANCE_NOTICES[`${previous}:${current}`];
+
 		return status ? this.notice("INSTANCE", name, status, seconds) : null;
 	}
 
 	hostNotice(name: string, event: HostEvent, seconds: number): string | null {
 		const status = HOST_NOTICES[event];
+
 		return status ? this.notice("HOST", name, status, seconds) : null;
 	}
 }

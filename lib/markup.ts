@@ -70,17 +70,23 @@ const PAIRED: readonly (readonly [string, MarkupStyle])[] = [
 ];
 
 function span(part: string): Markup {
-	if (part.startsWith("`")) { return {style: "code", text: part.slice(1, -1)}; }
+	if (part.startsWith("`")) {
+		return {style: "code", text: part.slice(1, -1)};
+	}
 
 	const timestamp = TIMESTAMP.exec(part);
+
 	if (timestamp) {
 		const format = (timestamp[2] ?? DISCORD_DEFAULT_STYLE) as TimestampStyle;
 		return {style: "timestamp", seconds: Number(timestamp[1]), format};
 	}
 
 	for (const [mark, style] of PAIRED) {
-		if (part.startsWith(mark)) { return {style, children: parseMarkup(part.slice(2, -2))}; }
+		if (part.startsWith(mark)) {
+			return {style, children: parseMarkup(part.slice(2, -2))};
+		}
 	}
+
 	return {style: "italic", children: parseMarkup(part.slice(1, -1))};
 }
 

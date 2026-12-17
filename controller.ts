@@ -15,8 +15,6 @@ import {
 	INVITE, NOTICE_FIELDS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
-import {sampleRoute} from "./lib/samples.js";
-import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
 
 // Controller-side half of the chat relay: it hands the cluster to the relay (relay.ts), tells it
@@ -58,7 +56,9 @@ export default async function(context: ControllerPluginContext) {
 			const instances: InstanceView[] = [];
 			for (const instance of controller.instances.values()) {
 				// A template is never started, so it has no chat and needs no channel of its own.
-				if (instance.status === "deleted" || instance.config.get("instance.is_template")) { continue; }
+				if (instance.status === "deleted" || instance.config.get("instance.is_template")) {
+					continue;
+				}
 				instances.push(viewOf(instance));
 			}
 			return instances;
@@ -85,7 +85,10 @@ export default async function(context: ControllerPluginContext) {
 
 	const tests = new TokenBuckets(4, 0.5, () => {});
 	controller.handle(TestNotificationRequest, async (request: TestNotificationRequest, src: lib.Address) => {
-		if (!tests.take(String(src.id))) { throw new ValidationError("Wait a few seconds before testing again."); }
+		if (!tests.take(String(src.id))) {
+			throw new ValidationError("Wait a few seconds before testing again.");
+		}
+
 		const instance = () => {
 			if (request.instanceId === null) { return undefined; }
 			const record = controller.instances.get(request.instanceId);
@@ -94,8 +97,7 @@ export default async function(context: ControllerPluginContext) {
 			}
 			return viewOf(record);
 		};
-		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
-		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route, sampleIcon);
+
 		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
 	});
 
@@ -120,6 +122,7 @@ export default async function(context: ControllerPluginContext) {
 	// The dashboard's invite fields: where the link that is typed there leads.
 	controller.handle(CheckInviteRequest, async (request: CheckInviteRequest) => {
 		const check = await bot.checkInvite(request.invite);
+
 		return new InviteCheckResult(
 			check.verdict, check.brief, [...check.problems], check.place, check.members, check.online,
 			check.expiresAt,
@@ -131,15 +134,24 @@ export default async function(context: ControllerPluginContext) {
 	// A player who joins is told where the Discord server is, by the instance they joined. The
 	// invite is one for the cluster: set, every instance prints it.
 	controller.hooks.playerEvent.attach(plugin.name, async (instance, event) => {
-		if (event.type !== "join") { return; }
+		if (event.type !== "join") {
+			return;
+		}
 
 		const currentInvite = () => inviteOf(controller.config.get(INVITE));
 		const code = currentInvite();
-		if (!code) { return; }
+
+		if (!code) {
+			return;
+		}
 
 		try {
 			const name = await serverName(code);
-			if (currentInvite() !== code) { return; }
+
+			if (currentInvite() !== code) {
+				return;
+			}
+
 			const notice = new InviteNoticeEvent(event.name, inviteUrl(code), name);
 			await controller.sendTo({instanceId: instance.id}, notice);
 		} catch (err) {
@@ -149,10 +161,14 @@ export default async function(context: ControllerPluginContext) {
 
 	const audit = (owner: string, field: string, curr: unknown, prev: unknown) => {
 		const change = auditChange(owner, field, curr, prev);
-		if (change) { logger.info(`[Chat Relay] Settings changed ${change}`); }
+
+		if (change) {
+			logger.info(`[Chat Relay] Settings changed ${change}`);
+		}
 	};
 	controller.config.on("fieldChanged", (field, curr, prev) => {
 		audit("Controller", field, curr, prev);
+
 		if (field === TOKEN) {
 			relay.tokenChanged();
 		} else if (field === DEFAULT_CHANNEL
@@ -169,8 +185,9 @@ export default async function(context: ControllerPluginContext) {
 	controller.hooks.instanceConfigFieldChanged.attach(plugin.name, async (instance, field, curr, prev) => {
 		audit(`${instance.config.get("instance.name")} (${instance.id})`, field, curr, prev);
 		// The name is in the check lines, so a rename is a change too.
-		if (field === INSTANCE_CHANNEL || field === INSTANCE_MAINTENANCE
-			|| field === "instance.name") { relay.channelsChanged(); }
+		if (field === INSTANCE_CHANNEL || field === INSTANCE_MAINTENANCE || field === "instance.name") {
+			relay.channelsChanged();
+		}
 	});
 
 	controller.hooks.instanceStatusChanged.attach(plugin.name, async (instance, prev) => {

@@ -33,7 +33,9 @@ export class TokenBuckets {
 		bucket.updated = now;
 
 		// Say it again once the key has calmed down.
-		if (bucket.tokens >= this.size) { bucket.limited = false; }
+		if (bucket.tokens >= this.size) {
+			bucket.limited = false;
+		}
 
 		if (bucket.tokens < 1) {
 			if (!bucket.limited) {

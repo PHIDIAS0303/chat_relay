@@ -10,7 +10,9 @@ export function useLookup<T>(cache: LookupCache<T>, key: string | null): Lookup<
 
 	// Also after the cache was cleared: the value is still shown, so it is asked about again.
 	useEffect(() => {
-		if (key !== null) { cache.request(key); }
+		if (key !== null) {
+			cache.request(key);
+		}
 	}, [cache, key, version]);
 
 	return key === null ? undefined : cache.get(key);
@@ -31,11 +33,18 @@ export function useDiscordSearch(entries: readonly {id: string}[]) {
 		onSearch: setInput,
 		onDropdownVisibleChange: (open: boolean) => { if (!open) { setInput(""); } },
 		filterOption: (_: string, option?: {value?: unknown, name?: string}) => {
-			if (match.kind === "checking") { return false; }
-			if (match.kind === "name") { return (option?.name ?? "").toLowerCase().includes(match.query); }
+			if (match.kind === "checking") {
+				return false;
+			}
+
+			if (match.kind === "name") {
+				return (option?.name ?? "").toLowerCase().includes(match.query);
+			}
+
 			return option?.value === match.id;
 		},
 		notFoundContent: match.kind === "checking" ? <Spin size="small" /> : "No matching name or accessible ID",
 	};
+
 	return {searchProps, match};
 }

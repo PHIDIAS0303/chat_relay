@@ -35,17 +35,25 @@ export class LookupCache<T> {
 
 	/** Ask about a value, unless it was asked about already. */
 	request(key: string): void {
-		if (!this.entries.has(key)) { void this.refresh(key); }
+		if (!this.entries.has(key)) {
+			void this.refresh(key);
+		}
 	}
 
 	/** Recheck in the background. Keep the previous verdict visible until the new answer arrives. */
 	refresh(key: string): Promise<void> {
 		const pending = this.asked.get(key);
-		if (pending) { return pending; }
+
+		if (pending) {
+			return pending;
+		}
 
 		const generation = this.generation;
 		const answer = (entry: Lookup<T>) => {
-			if (generation !== this.generation) { return; }
+			if (generation !== this.generation) {
+				return;
+			}
+
 			this.asked.delete(key);
 			this.set(key, entry);
 		};
@@ -55,8 +63,13 @@ export class LookupCache<T> {
 			result => answer({state: "answered", result}),
 			() => answer(FAILED),
 		);
+
 		this.asked.set(key, request);
-		if (!this.entries.has(key)) { this.set(key, ASKING); }
+
+		if (!this.entries.has(key)) {
+			this.set(key, ASKING);
+		}
+
 		return request;
 	}
 
@@ -70,13 +83,17 @@ export class LookupCache<T> {
 	/** Forget matching results. Only mounted fields will request them again. */
 	invalidateWhere(matches: (entry: Lookup<T>) => boolean): void {
 		let changed = false;
+
 		for (const [key, entry] of this.entries) {
 			if (!this.asked.has(key) && matches(entry)) {
 				this.entries.delete(key);
 				changed = true;
 			}
 		}
-		if (changed) { this.changed(); }
+
+		if (changed) {
+			this.changed();
+		}
 	}
 
 	/** Forget every answer: what they said depended on something that has changed. */
@@ -119,7 +136,13 @@ export class LookupCache<T> {
 export type Saveable = "yes" | "checking" | "no";
 
 export function saveable(lookup: Lookup<{readonly verdict: CheckVerdict}> | undefined): Saveable {
-	if (!lookup || lookup.state === "asking") { return "checking"; }
-	if (lookup.state === "failed") { return "yes"; }
+	if (!lookup || lookup.state === "asking") {
+		return "checking";
+	}
+
+	if (lookup.state === "failed") {
+		return "yes";
+	}
+
 	return lookup.result.verdict === "refused" ? "no" : "yes";
 }

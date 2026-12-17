@@ -54,22 +54,34 @@ export const fieldsOf = (owner: Owner) => (owner === null ? CONTROLLER_FIELDS : 
 /** One Clusterio staged write per configuration, for the dashboard and ctl. */
 export function batches(edits: Iterable<Edit>) {
 	const groups = new Map<Owner, Record<string, string>>();
+
 	for (const edit of edits) {
 		const fields = groups.get(edit.owner) ?? {};
 		fields[edit.field] = wireOf(edit);
 		groups.set(edit.owner, fields);
 	}
+
 	return groups;
 }
 
 /** Values for the review and controller log. Never include a credential or an invite. */
 export function describeValue(field: string, value: unknown): string {
-	if (field === TOKEN || field === INVITE) { return value ? "Configured" : "Empty"; }
-	if (value === true) { return "On"; }
-	if (value === false) { return "Off"; }
+	if (field === TOKEN || field === INVITE) {
+		return value ? "Configured" : "Empty";
+	}
+
+	if (value === true) 
+		return "On";
+	}
+
+	if (value === false) {
+		return "Off";
+	}
+
 	if (value === null || value === undefined || value === "") {
 		return INSTANCE_FIELDS.includes(field) ? "Inherit" : "Empty";
 	}
+
 	return String(value);
 }
 
@@ -77,20 +89,26 @@ export function auditChange(owner: string, field: string, curr: unknown, prev: u
 	if (curr === prev || !(field === TOKEN || CONTROLLER_FIELDS.includes(field) || INSTANCE_FIELDS.includes(field))) {
 		return null;
 	}
+
 	const before = describeValue(field, prev);
 	const after = describeValue(field, curr);
+
 	return JSON.stringify({owner, field, before, after: before === after ? "Replaced" : after});
 }
 
 /** A config value as the page holds it. An empty text is a setting that is not set. */
 export function valueOf(raw: unknown): Value {
-	if (typeof raw === "boolean") { return raw; }
+	if (typeof raw === "boolean") {
+		return raw;
+	}
+
 	return typeof raw === "string" && raw !== "" ? raw : null;
 }
 
 /** The values of one config that the page shows, each under its key. */
 export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 	const fields = typeof config === "object" && config !== null ? config as Record<string, unknown> : {};
+
 	return fieldsOf(owner).map(field => {
 		const value = valueOf(fields[field]);
 		// Legacy defaults of "off" and a cleared default have the same effect.
@@ -103,10 +121,18 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 export function wireOf({field, value}: Edit): string {
 	if (field === TEMPLATE) {
 		const {effective, problem} = validateTemplate(value);
-		if (problem) { throw new Error(problem); }
+
+		if (problem) {
+			throw new Error(problem);
+		}
+
 		return effective;
 	}
-	if (typeof value === "boolean") { return String(value); }
+
+	if (typeof value === "boolean") {
+		return String(value);
+	}
+
 	return value ?? "";
 }
 
@@ -124,6 +150,7 @@ export function withEdit(
 	} else {
 		next.set(key, edit);
 	}
+
 	return next;
 }
 
@@ -136,8 +163,10 @@ export function withoutStored(
 	stored: ReadonlyMap<string, Edit>,
 ): ReadonlyMap<string, Edit> {
 	const next = new Map(edits);
+
 	for (const [key, edit] of stored) {
 		if (next.get(key)?.value === edit.value) { next.delete(key); }
 	}
+
 	return next;
 }

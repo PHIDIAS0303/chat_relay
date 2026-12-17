@@ -9,6 +9,7 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 	const input = useRef<ComponentRef<typeof Input.TextArea>>(null);
 	const pendingCaret = useRef<number | null>(null);
 	const [hint, setHint] = useState("");
+
 	// React may replace the selection while committing a controlled textarea value.
 	useLayoutEffect(() => {
 		const caret = pendingCaret.current;
@@ -20,26 +21,37 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 	const apply = (next: string, caret?: number) => {
 		if (next.length > MAX_TEMPLATE_LENGTH) {
 			setHint(`That edit would exceed the ${MAX_TEMPLATE_LENGTH}-character limit.`);
+
 			return;
 		}
+
 		setHint("");
+
 		if (caret !== undefined) {
 			input.current?.focus();
 			pendingCaret.current = caret;
 		}
+
 		onChange(next);
 	};
 
 	const insert = (word: string) => {
 		const field = input.current?.resizableTextArea?.textArea;
-		if (!field) { return; }
+
+		if (!field) {
+			return;
+		}
+
 		const {next, caret} = insertPlaceholder(text, word, field.selectionStart, field.selectionEnd);
+
 		if (next !== text) {
 			apply(next, caret);
 			return;
 		}
+
 		field.focus();
 		field.setSelectionRange(caret, caret);
+
 		if (FIELDS.includes(word)) {
 			message.info({content: `${word} is already in the template.`, key: "cr-field-present"});
 		}

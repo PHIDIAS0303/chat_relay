@@ -39,10 +39,12 @@ function attachAutosaveFinished(
 
 	instance.server.on("autosave-finished", name => {
 		const slots = instance.config.get("factorio.player_online_autosave_slots");
+
 		if (slots > 0 && (instance._hadPlayersOnline || instance.playersOnline.size)) {
 			const slot = instance._playerAutosaveSlot;
 			name = `_autosave_po${slot > slots ? 1 : slot}`;
 		}
+
 		finished(name).catch(err => logger.warn(`[Chat Relay] Autosave notice failed: ${err}`));
 	});
 }
@@ -51,6 +53,7 @@ function attachAutosaveFinished(
 export function inviteNoticeCommand(playerName: string, code: InviteCode, serverName: string): string {
 	const name = sanitiseForFactorio(serverName, 100);
 	const line = `${name ? `${name} • ` : ""}Discord: ${inviteUrl(code)}`;
+
 	return `/sc local player = game.get_player("${lib.escapeString(playerName)}") ` +
 		`if player and player.connected then player.print("${lib.escapeString(line)}") end`;
 }
@@ -82,7 +85,10 @@ export default async function(context: InstancePluginContext) {
 	const warnedPrintFail = new Set<string>();
 
 	const enqueue = (line: OutboundLine | null, datetime = new Date().toISOString()) => {
-		if (line) { queue.push({...line, datetime}); }
+		if (line) {
+			queue.push({...line, datetime});
+		}
+
 		// Even an ignored action gives a previously failed send another chance.
 		return queue.flush();
 	};
@@ -97,7 +103,10 @@ export default async function(context: InstancePluginContext) {
 	instance.hooks.output.attach(plugin.name, async (output) => {
 		if (output.type === "action") {
 			// Patched saves supply the roster and disconnect reason. Kicks retain the log's reason.
-			if (patched && (output.action === "JOIN" || output.action === "LEAVE")) { return; }
+			if (patched && (output.action === "JOIN" || output.action === "LEAVE")) {
+				return;
+			}
+
 			await enqueue(actionLine(output.action, output.message, instance.playersOnline));
 		}
 	});
@@ -106,7 +115,10 @@ export default async function(context: InstancePluginContext) {
 
 	const dataPath = (...parts: string[]) => instance.server.dataPath(...parts);
 	instance.server.handle<unknown>("chat_relay", async event => {
-		if (!check(playerEvent, event)) { return; }
+		if (!check(playerEvent, event)) {
+			return;
+		}
+
 		switch (event.kind) {
 			case "JOIN": return enqueue({kind: event.kind, message: event.line});
 			case "LEAVE": return enqueue({kind: event.kind, message: event.line});
@@ -122,7 +134,10 @@ export default async function(context: InstancePluginContext) {
 		// the process that actually calls game.print.
 		const author = sanitiseForFactorio(event.author_name, 40);
 		const message = sanitiseForFactorio(event.message);
-		if (!message) { return; }
+
+		if (!message) {
+			return;
+		}
 
 		const line = `[DC] ${author}: ${message}`;
 
@@ -144,7 +159,10 @@ export default async function(context: InstancePluginContext) {
 		// that puts the text in a command.
 		const setting = parseInviteSetting(event.invite);
 		const player = sanitiseForFactorio(event.player_name, 60);
-		if (setting.kind !== "invite" || !player) { return; }
+
+		if (setting.kind !== "invite" || !player) {
+			return;
+		}
 
 		try {
 			await instance.sendRcon(inviteNoticeCommand(player, setting.code, event.server_name || instance.name));

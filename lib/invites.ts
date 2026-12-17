@@ -52,20 +52,33 @@ export function cleanInviteInput(typed: string): string {
 	const code = typed.trim().replace(LINK_PREFIX_RE, "").split(/[/?#]/)[0] ?? "";
 	return code.replace(/[^A-Za-z0-9-]/g, "").slice(0, MAX_INVITE_CODE_LENGTH);
 }
+
 const OFF = "off";
 
 const UNSET: InviteSetting = {kind: "unset"};
 const NOT_AN_INVITE = "is not a Discord invite code, such as abc123 from https://discord.gg/abc123";
 
 export function parseInviteSetting(raw: unknown): InviteSetting {
-	if (raw === null || raw === undefined) { return UNSET; }
-	if (typeof raw !== "string") { return {kind: "invalid", problem: NOT_AN_INVITE}; }
+	if (raw === null || raw === undefined) {
+		return UNSET;
+	}
+
+	if (typeof raw !== "string") {
+		return {kind: "invalid", problem: NOT_AN_INVITE};
+	}
 
 	const text = raw.trim();
-	if (text === "") { return UNSET; }
-	if (text.toLowerCase() === OFF) { return {kind: "off"}; }
+
+	if (text === "") {
+		return UNSET;
+	}
+
+	if (text.toLowerCase() === OFF) {
+		return {kind: "off"};
+	}
 
 	const code = INVITE_RE.exec(text)?.[1];
+
 	return code ? {kind: "invite", code: code as InviteCode} : {kind: "invalid", problem: NOT_AN_INVITE};
 }
 
@@ -80,21 +93,29 @@ export function inviteUrl(code: InviteCode): string {
  */
 export function inviteOf(value: unknown): InviteCode | null {
 	const setting = parseInviteSetting(value);
+
 	return setting.kind === "invite" ? setting.code : null;
 }
 
 /** Share a single Discord lookup across a burst of joins. Retry missing names sooner than known ones. */
 export function inviteServerName(lookup: (code: InviteCode) => Promise<string | undefined>) {
 	let cached: {code: InviteCode, until: number, result: Promise<string | undefined>} | undefined;
+
 	return (code: InviteCode) => {
 		const now = Date.now();
-		if (cached?.code === code && now < cached.until) { return cached.result; }
+
+		if (cached?.code === code && now < cached.until) {
+			return cached.result; 
+		}
 
 		const result = lookup(code).catch(() => undefined);
 		cached = {code, until: now + 60_000, result};
 		result.then(name => {
-			if (name && cached?.result === result) { cached.until = now + 15 * 60_000; }
+			if (name && cached?.result === result) {
+				cached.until = now + 15 * 60_000;
+			}
 		});
+	
 		return result;
 	};
 }

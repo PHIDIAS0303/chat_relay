@@ -65,7 +65,9 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		};
 
 		Promise.all(owners.map(read)).then((configs) => {
-			if (!current) { return; }
+			if (!current) {
+				return;
+			}
 
 			const values = new Map<string, Value>();
 			const failed = new Set<Owner>();
@@ -83,7 +85,9 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			setUnread(failed);
 
 			// One notice for however many configs it was: each row says so for itself.
-			if (firstError) { notifyErrorHandler("Error reading the Chat Relay settings")(firstError); }
+			if (firstError) {
+				notifyErrorHandler("Error reading the Chat Relay settings")(firstError);
+			}
 		});
 
 		return () => { current = false; };
@@ -92,6 +96,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const savedOf = (owner: Owner, field: string): Value => saved?.get(keyOf(owner, field)) ?? null;
 	const get = (owner: Owner, field: string): Value => {
 		const edit = edits.get(keyOf(owner, field));
+
 		return edit ? edit.value : savedOf(owner, field);
 	};
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
@@ -126,6 +131,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 					const key = keyOf(owner, field);
 					const edit = edits.get(key)!;
 					done.set(key, edit);
+
 					if (field === TOKEN) {
 						onTokenStored();
 					} else {
@@ -139,7 +145,11 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		} finally {
 			setSaved(before => new Map([...before ?? [], ...stored]));
 			setEdits(before => withoutStored(before, done));
-			if (done.size === edits.size) { onAllStored(); }
+
+			if (done.size === edits.size) {
+				onAllStored();
+			}
+
 			setSaving(false);
 		}
 	}

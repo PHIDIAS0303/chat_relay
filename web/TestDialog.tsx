@@ -27,7 +27,11 @@ export interface TestProps extends PreviewProps {
 /** Only a deliberate test needs a real route. Opening the dialog never posts to Discord. */
 export function TestDialog(props: TestProps) {
 	const [open, setOpen] = useState(false);
-	if (!props.allowed) { return null; }
+
+	if (!props.allowed) {
+		return null;
+	}
+
 	return <>
 		<Button icon={<SendOutlined />} disabled={props.invalid || !props.connected || props.tokenChanged}
 			onClick={() => setOpen(true)}>Send test…</Button>
@@ -38,6 +42,7 @@ export function TestDialog(props: TestProps) {
 function usePlace(channel: string | null): ChannelPlace | null {
 	const {channels} = useLookups();
 	const check = useLookup(channels, channel);
+
 	return check?.state === "answered" && check.result.verdict === "ok" ? check.result.place : null;
 }
 
@@ -58,20 +63,39 @@ function TestForm(props: TestProps & {close: () => void}) {
 	const chat = usePlace(route?.chat ?? null);
 	const second = usePlace(route?.maintenance ?? null);
 	const place = route?.maintenance ? second : chat;
+
 	const reason = () => {
-		if (props.invalid) { return "Correct the message template before testing."; }
-		if (!selected) { return "Choose an available route."; }
-		if (!connected || tokenChanged) { return "Wait for the saved bot connection before testing."; }
+		if (props.invalid) {
+			return "Correct the message template before testing.";
+		}
+
+		if (!selected) {
+			return "Choose an available route.";
+		}
+
+		if (!connected || tokenChanged) {
+			return "Wait for the saved bot connection before testing.";
+		}
+
 		if (!route) {
 			return usesMaintenance(kind, field => savedOf(null, field))
 				? "No saved maintenance route for this event." : "No saved chat channel for this event.";
 		}
-		if (!sameServer(chat?.guildId, place?.guildId)) { return "Couldn’t verify the saved channel."; }
+
+		if (!sameServer(chat?.guildId, place?.guildId)) {
+			return "Couldn’t verify the saved channel.";
+		}
+
 		return null;
 	};
+
 	const blocked = reason();
+
 	const send = async () => {
-		if (blocked || !route || !place || sending) { return; }
+		if (blocked || !route || !place || sending) {
+			return;
+		}
+
 		setSending(true);
 		try {
 			await control.send(new TestNotificationRequest(
@@ -81,12 +105,17 @@ function TestForm(props: TestProps & {close: () => void}) {
 			message.success(`Test sent to ${place.guildName} / #${place.channelName}`);
 		} catch (err) {
 			void channels.refresh(route.chat);
-			if (route.maintenance) { void channels.refresh(route.maintenance); }
+
+			if (route.maintenance) {
+				void channels.refresh(route.maintenance);
+			}
+
 			message.error(err instanceof Error ? err.message : "Check Discord before retrying.");
 		} finally {
 			setSending(false);
 		}
 	};
+
 	return <Modal open title="Send test" width={440}
 		onCancel={() => { if (!sending) { close(); } }} onOk={send}
 		okText={place && !blocked ? `Send to #${place.channelName}` : "Send"}

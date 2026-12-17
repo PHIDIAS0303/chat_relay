@@ -139,15 +139,23 @@ export function messageBody(content: string): {content: string, allowed_mentions
 export function readMessage(message: Message): DiscordMessage | null {
 	// The loop guard. Our own outbound posts are authored by the bot, as are
 	// webhooks and other bots, so Factorio -> Discord -> Factorio dies here.
-	if (message.author.bot) { return null; }
+	if (message.author.bot) {
+		return null;
+	}
 
 	// DMs and group DMs have no instance behind them.
-	if (!message.inGuild()) { return null; }
+	if (!message.inGuild()) {
+		return null;
+	}
 
 	// What Discord writes itself, such as the line for a new thread, which holds its name.
-	if (message.system) { return null; }
+	if (message.system) {
+		return null;
+	}
 
-	if (!message.content) { return null; }
+	if (!message.content) {
+		return null;
+	}
 
 	return {
 		channelId: message.channelId,
@@ -173,34 +181,6 @@ export interface SendOutcome {
 /** The part of the REST client that is used here. discord.js's own fits. */
 export interface RestClient extends RestReader {
 	post(route: `/${string}`, options: {body: unknown, files?: RawFile[]}): Promise<unknown>;
-}
-
-function achievementPost(content: string, card: Achievement, attach: boolean) {
-	const embed = new EmbedBuilder().setTitle(escapeMarkup(card.title).slice(0, 256)).setColor(0xf0b742);
-	if (card.description) { embed.setDescription(escapeMarkup(card.description)); }
-	const files: RawFile[] = [];
-	if (attach && card.icon?.startsWith("iVBORw0KGgo")) {
-		files.push({name: "achievement.png", data: Buffer.from(card.icon, "base64"), contentType: "image/png"});
-		embed.setThumbnail("attachment://achievement.png");
-	}
-	return {body: {...messageBody(content), embeds: [embed.toJSON()]}, files};
-}
-
-function achievementText(content: string, card: Achievement) {
-	const suffix = content.endsWith(" -test") ? " -test" : "";
-	return `${content.slice(0, content.length - suffix.length)} — ${escapeMarkup(card.title)}${suffix}`;
-}
-
-async function postCard(
-	discord: RestClient, route: `/${string}`, chunk: string, card: Achievement, access: ChannelAccess,
-) {
-	try {
-		await discord.post(route, achievementPost(chunk, card, Boolean(access.canAttach)));
-	} catch (err) {
-		// Only retry a definite permission rejection. A timeout might have delivered the card.
-		if ((err as {code?: number})?.code !== RESTJSONErrorCodes.MissingPermissions) { throw err; }
-		await discord.post(route, {body: messageBody(achievementText(chunk, card))});
-	}
 }
 
 /** The part of a gateway client that is used here. discord.js's own fits. */
@@ -292,6 +272,7 @@ export class DiscordBot {
 		let userId: string;
 		let botName: string;
 		let botAvatar: string | null;
+
 		try {
 			// Fail fast at startup instead of silently on the first chat line.
 			const me = await newRest.get(Routes.user("@me")) as {id: string, username: string, avatar?: string | null};
@@ -309,8 +290,11 @@ export class DiscordBot {
 			return false;
 		}
 
-		this.botUserId = userId;
-		if (this.closed) { return false; }
+		this.botUserId = userId
+
+		if (this.closed) {
+			return false; 
+		}
 
 		this.rest = newRest;
 		this.token = token;
@@ -341,14 +325,21 @@ export class DiscordBot {
 	private async readIntentAgain(): Promise<boolean> {
 		const discord = this.rest;
 		const before = this.current;
-		if (!discord || this.closed || before.state !== "connected" || before.readsMessages !== false) { return false; }
+
+		if (!discord || this.closed || before.state !== "connected" || before.readsMessages !== false) {
+			return false;
+		}
 
 		const readsMessages = await hasMessageContentIntent(discord);
+
 		// Another token may have been stored while Discord was asked.
-		if (readsMessages !== true || this.rest !== discord || this.current !== before) { return false; }
+		if (readsMessages !== true || this.rest !== discord || this.current !== before) {
+			return false;
+		}
 
 		this.current = new BotStatus("connected", before.name, true, before.userId, before.avatar);
 		this.logger.info("[Chat Relay] The bot now has the Message Content intent.");
+
 		return true;
 	}
 
@@ -358,7 +349,10 @@ export class DiscordBot {
 	 */
 	async listen(wanted: boolean): Promise<boolean> {
 		this.wanted = wanted;
-		if (wanted) { return this.openGateway(); }
+
+		if (wanted) {
+			return this.openGateway();
+		}
 
 		await this.closeGateway();
 		return true;
@@ -382,15 +376,18 @@ export class DiscordBot {
 			try {
 				// discord.js REST handles rate limits (429) and retries for us.
 				const route = Routes.channelMessages(channelId);
+
 				if (achievement && access?.canEmbed && sent === 0) {
 					await postCard(discord, route, chunk, achievement, access);
 				} else {
 					await discord.post(route, {body: messageBody(chunk)});
 				}
+
 				sent += 1;
 			} catch (err) {
 				// Don't keep hammering a channel that just rejected us.
 				const reason = channelFailure(err);
+
 				return {sent, stopped: reason ? {kind: "refused", reason} : {kind: "failed", error: err}};
 			}
 		}
@@ -404,9 +401,13 @@ export class DiscordBot {
 	 */
 	inspector(): ((channelId: ChannelId) => Promise<ChannelAccess>) | null {
 		const discord = this.rest;
-		if (!discord || !this.botUserId || this.closed) { return null; }
+
+		if (!discord || !this.botUserId || this.closed) {
+			return null;
+		}
 
 		const inspector = new ChannelInspector(discord, this.botUserId);
+
 		return channelId => inspector.inspect(channelId);
 	}
 
@@ -423,7 +424,10 @@ export class DiscordBot {
 	/** The servers the bot is in. Null when Discord cannot be asked. */
 	async listServers(): Promise<ServerEntry[] | null> {
 		const discord = this.rest;
-		if (!discord || this.closed) { return null; }
+
+		if (!discord || this.closed) {
+			return null;
+		}
 
 		try {
 			return await listServers(discord);
@@ -436,13 +440,17 @@ export class DiscordBot {
 	/** The channels of one server that the bot can use. Null when Discord cannot be asked. */
 	async listChannels(server: string): Promise<ChannelEntry[] | null> {
 		const discord = this.rest;
+
 		// The ID becomes part of the address that is asked of Discord, so it has to be one.
-		if (!discord || !this.botUserId || this.closed || !isDiscordId(server)) { return null; }
+		if (!discord || !this.botUserId || this.closed || !isDiscordId(server)) {
+			return null;
+		}
 
 		try {
 			return await new ChannelInspector(discord, this.botUserId).usableChannels(server);
 		} catch (err) {
 			this.logger.warn(`[Chat Relay] Discord would not list the channels of server ${server}:\n${stackOf(err)}`);
+
 			return null;
 		}
 	}
@@ -484,13 +492,19 @@ export class DiscordBot {
 	 */
 	private async openGateway(): Promise<boolean> {
 		const token = this.token;
-		if (!token || !this.rest || this.client || this.opening) { return true; }
+
+		if (!token || !this.rest || this.client || this.opening) {
+			return true;
+		}
 
 		const newClient = this.discord.gateway();
 
 		newClient.on("messageCreate", (message) => {
 			// Ignore a late event from a gateway whose token was removed or replaced.
-			if (this.client !== newClient) { return; }
+			if (this.client !== newClient) {
+				return;
+			}
+
 			this.receive(message).catch((err) => {
 				this.logger.error(`[Chat Relay] Inbound handler failed:\n${stackOf(err)}`);
 			});
@@ -499,7 +513,9 @@ export class DiscordBot {
 		newClient.on("error", err => this.logger.error(`[Chat Relay] Discord gateway error:\n${stackOf(err)}`));
 		newClient.on("shardDisconnect", () => {
 			// Also said for a gateway that is closed here, which is no longer `client` by then.
-			if (this.client !== newClient) { return; }
+			if (this.client !== newClient) {
+				return;
+			}
 
 			this.client = null;
 			this.logger.warn("[Chat Relay] Discord gateway disconnected for good; inbound chat is down.");
@@ -514,6 +530,7 @@ export class DiscordBot {
 			// Outbound still works off `rest`; only inbound is down.
 			this.logger.error(`[Chat Relay] Discord gateway login failed (inbound down):\n${stackOf(err)}`);
 			await newClient.destroy().catch(() => {});
+
 			return false;
 		} finally {
 			this.opening = false;
@@ -532,7 +549,10 @@ export class DiscordBot {
 
 	private async receive(message: Message): Promise<void> {
 		const line = this.closed ? null : readMessage(message);
-		if (line) { await this.onMessage(line); }
+
+		if (line) {
+			await this.onMessage(line);
+		}
 	}
 }
 
@@ -582,28 +602,49 @@ export async function checkInvite(raw: unknown, read: InviteReader | null): Prom
 	const count = (value: unknown): number | null => (typeof value === "number" ? value : null);
 
 	const setting = parseInviteSetting(raw);
-	if (setting.kind === "unset") { return refused("invalid", "no invite code is entered"); }
-	if (setting.kind === "off") { return refused("invalid", '"off" prints no invite, so there is no code to check'); }
-	if (setting.kind === "invalid") { return refused("invalid", `the value ${setting.problem}`); }
-	if (!read) { return unchecked("the bot is not connected to Discord"); }
+
+	if (setting.kind === "unset") {
+		return refused("invalid", "no invite code is entered");
+	}
+
+	if (setting.kind === "off") {
+		return refused("invalid", '"off" prints no invite, so there is no code to check');
+	}
+
+	if (setting.kind === "invalid") {
+		return refused("invalid", `the value ${setting.problem}`);
+	}
+
+	if (!read) {
+		return unchecked("the bot is not connected to Discord"); 
+	}
 
 	let invite: Record<string, unknown>;
+
 	try {
 		invite = (await read(setting.code) ?? {}) as Record<string, unknown>;
 	} catch (err) {
 		const dead = DEAD_INVITES[Number((err as {code?: unknown} | null)?.code)];
-		if (dead) { return refused(dead.brief, dead.problem); }
+
+		if (dead) {
+			return refused(dead.brief, dead.problem);
+		}
 
 		const reason = err instanceof Error ? err.message : String(err);
+
 		return unchecked(`Discord could not be asked about it (${reason})`);
 	}
 
 	const guild = invite["guild"] as Record<string, unknown> | null | undefined;
 	const guildId = text(guild?.["id"]);
 	const guildName = text(guild?.["name"]);
-	if (!guildId || !guildName) { return refused("not a server", "it is not an invite to a server"); }
+
+	if (!guildId || !guildName) {
+		return refused("not a server", "it is not an invite to a server");
+	}
 
 	const channel = invite["channel"] as Record<string, unknown> | null | undefined;
+
 	return {
 		verdict: "ok",
 		brief: null,
@@ -722,7 +763,10 @@ const CHANNEL_FAILURES: Partial<Record<number, {readonly problem: string, readon
 };
 
 function errorCode(err: unknown): number | null {
-	if (typeof err !== "object" || err === null || !("code" in err)) { return null; }
+	if (typeof err !== "object" || err === null || !("code" in err)) {
+		return null;
+	}
+
 	return typeof err.code === "number" ? err.code : null;
 }
 
@@ -733,6 +777,7 @@ function errorMessage(err: unknown): string {
 /** Why Discord refused a channel, when the reason is the channel. Null for anything else. */
 export function channelFailure(err: unknown): string | null {
 	const code = errorCode(err);
+
 	return code === null ? null : CHANNEL_FAILURES[code]?.problem ?? null;
 }
 
@@ -747,14 +792,19 @@ export function effectivePermissions(
 	member: Member,
 	overwrites: readonly Overwrite[],
 ): bigint {
-	if (guild.owner_id === member.userId) { return EVERY_PERMISSION; }
+	if (guild.owner_id === member.userId) {
+		return EVERY_PERMISSION;
+	}
 
 	// The @everyone role has the ID of the server.
 	const held = new Set([guild.id, ...member.roleIds]);
 
 	let permissions = 0n;
+
 	for (const role of guild.roles) {
-		if (held.has(role.id)) { permissions |= BigInt(role.permissions); }
+		if (held.has(role.id)) {
+			permissions |= BigInt(role.permissions);
+		}
 	}
 
 	if (has(permissions, PermissionFlagsBits.Administrator)) { return EVERY_PERMISSION; }
@@ -772,6 +822,7 @@ export function effectivePermissions(
 	};
 
 	const roles = overwrites.filter(overwrite => overwrite.type === OverwriteType.Role);
+
 	apply(roles.filter(overwrite => overwrite.id === guild.id));
 	apply(roles.filter(overwrite => overwrite.id !== guild.id && held.has(overwrite.id)));
 	apply(overwrites.filter(overwrite => (
@@ -800,6 +851,7 @@ export class ChannelInspector {
 			// Discord's answer to a number that cannot be an ID of anything, such as one that is
 			// too large. It is about the ID, so asking again gives the same answer.
 			const status = (err as {status?: unknown} | null)?.status;
+
 			if (status === 400 || status === 404) {
 				return {
 					label: channelId,
@@ -939,9 +991,11 @@ export function usableChannels(
 	};
 	const compare = (a: ListedChannel, b: ListedChannel) => {
 		const [first, second] = [order(a), order(b)];
+
 		for (let index = 0; index < first.length; index++) {
 			if (first[index] !== second[index]) { return first[index] - second[index]; }
 		}
+
 		return a.id.localeCompare(b.id);
 	};
 
@@ -974,12 +1028,20 @@ export async function listServers(rest: RestReader): Promise<ServerEntry[]> {
 
 	for (let page = 0; page < SERVER_PAGES; page++) {
 		const query = new URLSearchParams({limit: String(SERVER_PAGE)});
-		if (after !== null) { query.set("after", after); }
+
+		if (after !== null) {
+			query.set("after", after); 
+		}
 
 		const batch = await rest.get(Routes.userGuilds(), {query}) as ListedServer[];
-		for (const {id, name, icon} of batch) { servers.push({id, name, icon: icon ?? null}); }
+		for (const {id, name, icon} of batch) {
+			servers.push({id, name, icon: icon ?? null});
+		}
 
-		if (batch.length < SERVER_PAGE) { break; }
+		if (batch.length < SERVER_PAGE) {
+			break;
+		}
+
 		after = batch[batch.length - 1].id;
 	}
 
@@ -1009,10 +1071,16 @@ export function describeAccess(channelId: ChannelId, access: ChannelAccess, used
 export async function hasMessageContentIntent(rest: RestReader): Promise<boolean | null> {
 	try {
 		const application = await rest.get("/applications/@me");
-		if (typeof application !== "object" || application === null || !("flags" in application)) { return null; }
+
+		if (typeof application !== "object" || application === null || !("flags" in application)) {
+			return null;
+		}
 
 		const {flags} = application;
-		if (typeof flags !== "number") { return null; }
+
+		if (typeof flags !== "number") {
+			return null;
+		}
 
 		const granted = ApplicationFlags.GatewayMessageContent | ApplicationFlags.GatewayMessageContentLimited;
 		return (flags & granted) !== 0;
@@ -1049,9 +1117,19 @@ export async function checkChannel(raw: unknown, probe: ChannelProbe | null): Pr
 	);
 
 	const setting = parseChannelSetting(raw);
-	if (setting.kind === "unset") { return invalid("no channel ID is entered"); }
-	if (setting.kind === "off") { return invalid('"off" relays nothing, so there is no channel to check'); }
-	if (setting.kind === "invalid") { return invalid(`the value ${setting.problem}`); }
+
+	if (setting.kind === "unset") {
+		return invalid("no channel ID is entered");
+	}
+
+	if (setting.kind === "off") {
+		return invalid('"off" relays nothing, so there is no channel to check');
+	}
+
+	if (setting.kind === "invalid") {
+		return invalid(`the value ${setting.problem}`);
+	}
+
 	if (!probe) {
 		return {
 			verdict: "unchecked", brief: null, label: null, place: null,
@@ -1062,9 +1140,14 @@ export async function checkChannel(raw: unknown, probe: ChannelProbe | null): Pr
 	const access = await probe.inspector.inspect(setting.id);
 	const label = access.label === setting.id ? null : access.label;
 	const place = access.place ?? null;
-	if (access.unasked) { return {verdict: "unchecked", brief: null, label, problems: access.problems, place}; }
+
+	if (access.unasked) {
+		return {verdict: "unchecked", brief: null, label, problems: access.problems, place};
+	}
+
 	if (access.problems.length > 0) {
 		return {verdict: "refused", brief: access.brief ?? "can't be used", label, problems: access.problems, place};
 	}
+
 	return {verdict: "ok", brief: null, label, problems: [], place};
 }

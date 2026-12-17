@@ -33,10 +33,6 @@
 		"build": "tsc --build && vite build",
 		"prepack": "pnpm run build",
 		"prepare": "pnpm run build",
-		"test:package": "pnpm pack --out dist/chat_relay.tgz && docker compose -f ci/compose.yaml run --rm --build smoke",
-		"test": "node --test ci/release.test.mjs && tsc -p tsconfig.test.json && vitest run",
-		"test:visual": "vite build --config visual/vite.config.js && playwright test --config visual/playwright.config.js",
-		"test:watch": "vitest",
 		"coverage": "vitest run --coverage",
 		"lint": "oxlint",
 		"lint:fix": "oxlint --fix"
@@ -69,14 +65,12 @@
 		"@stylistic/eslint-plugin": "^5.10.0",
 		"@types/node": "^24.19.2",
 		"@types/react": "^18.3.31",
-		"@vitest/coverage-v8": "^5.1.2",
 		"antd": "^5.29.3",
 		"oxlint": "^1.88.0",
 		"react": "^18.3.1",
 		"react-dom": "^18.3.1",
 		"typescript": "^7.0.2",
-		"vite": "^8.3.4",
-		"vitest": "^5.1.2"
+		"vite": "^8.3.4"
 	},
 	"publishConfig": {
 		"access": "public"

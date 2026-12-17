@@ -1,7 +1,7 @@
 import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controller";
 import type * as lib from "@clusterio/lib";
 import {ValidationError} from "@clusterio/lib";
-import {DiscordBot} from "./discord/index.js";
+import {DiscordBot} from "./lib/discord.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,

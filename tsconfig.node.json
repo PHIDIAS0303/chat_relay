@@ -9,6 +9,6 @@
 		"forceConsistentCasingInFileNames": true,
 		"outDir": "dist/node"
 	},
-	"include": ["*.ts", "lib/**/*.ts", "discord/**/*.ts"],
+	"include": ["*.ts", "lib/**/*.ts"],
 	"exclude": ["test/*", "./dist/*"]
 }

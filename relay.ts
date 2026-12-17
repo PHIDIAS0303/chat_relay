@@ -1,11 +1,11 @@
 import type * as lib from "@clusterio/lib";
 import {
 	describeAccess, type BotLogger, type ChannelAccess, type DiscordMessage, type SendOutcome,
-} from "./discord/index.js";
+} from "./lib/discord.js";
 import {NOTICE_KINDS, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
-import {stackOf, type Diagnostic} from "./lib/diagnostics.js";
+import {DiagnosticWriter, stackOf, type Diagnostic} from "./lib/diagnostics.js";
 import {parseInviteSetting} from "./lib/invites.js";
 import {MessageTemplate, type HostEvent} from "./lib/messages.js";
 
@@ -89,17 +89,6 @@ export class Serial {
 		return result;
 	}
 }
-
-/** One line for the controller log about how the relay is set up. */
-export interface Diagnostic {
-	readonly level: "info" | "warn";
-	readonly text: string;
-}
-
-export type DiagnosticWriter = (diagnostic: Diagnostic) => void;
-
-/** What went wrong, with where: the stack of an error, and anything else as text. */
-export const stackOf = (err: unknown): string => (err as {stack?: string} | null)?.stack ?? String(err);
 
 /**
  * Writes the state of something that is checked again and again. A line is written when

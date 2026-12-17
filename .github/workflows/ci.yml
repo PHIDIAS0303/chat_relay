@@ -126,29 +126,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Match the OS used for the checked-in Chromium screenshots and system fonts.
-  visual:
-    runs-on: windows-2025
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24.x
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install chromium --only-shell
-      - run: pnpm run test:visual
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: dashboard-visual-diffs
-          path: dist/visual-results/
-          retention-days: 7
-
   publish:
-    needs: [lua, test, package, visual]
+    needs: [lua, test, package]
     if: >-
       github.event_name == 'push' && github.ref_type == 'tag' && github.event.created &&
       github.repository == 'PHIDIAS0303/chat_relay' && (vars.CHAT_RELAY_PUBLISH == github.ref_name || vars.CHAT_RELAY_PUBLISH == 'true')

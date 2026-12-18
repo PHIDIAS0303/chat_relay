@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import {execFile, fork} from "node:child_process";
+import {mkdir, readFile, writeFile} from "node:fs/promises";
+import {setTimeout as wait} from "node:timers/promises";
+import {promisify} from "node:util";
+
+const url = "http://127.0.0.1:8080/";
+const directory = "/tmp/relay";
+const version = process.env.FACTORIO_VERSION ?? "2.1.25";
+const bin = app => `/consumer/node_modules/@clusterio/${app}/dist/node/${app}.js`;
+const children = [];
+const events = [];
+const games = [
+	{id: 1, name: "Alpha", channel: "111111111111111111"},
+	{id: 2, name: "Bravo", channel: "222222222222222222"},
+];
+
+async function command(app, ...args) {
+	const {stdout} = await promisify(execFile)(process.execPath, [bin(app), "--log-level", "error", ...args], {
+		cwd: directory, timeout: 60000,
+	});
+	return stdout;
+}
+const ctl = (...args) => command("ctl", ...args);
+const instance = (...args) => ctl("instance", ...args);
+
+async function until(label, check, seconds = 45) {
+	const deadline = Date.now() + seconds * 1000;
+	while (Date.now() < deadline) {
+		const stopped = children.find(child => child.exitCode !== null || child.signalCode);
+		if (stopped) { throw new Error(`Process exited during ${label}`); }
+		if (await check()) { return; }
+		await wait(250);
+	}
+	throw new Error(`Timed out waiting for ${label}`);
+}
+
+function launch(app, cwd, execArgv = []) {
+	const child = fork(bin(app), ["run"], {cwd, execArgv, silent: true});
+	children.push(child);
+	child.log = "";
+	for (const stream of [child.stdout, child.stderr]) {
+		stream.on("data", chunk => { child.log = (child.log + chunk).slice(-32000); });
+	}
+	return child;
+}
+
+async function setup(cwd) {
+	await mkdir(cwd);
+	await writeFile(`${cwd}/plugin-list.json`, JSON.stringify([
+		["chat_relay", "/consumer/node_modules/@phidias0303/chat_relay"],
+	]));
+}
+
+async function startGame(game, control) {
+	const cwd = `${directory}/${game.name}`;
+	await setup(cwd);
+	const response = await fetch(`${url}api/host-pairing`, {
+		method: "POST",
+		headers: {"Content-Type": "application/json", Authorization: `Bearer ${control["ctl.controller_token"]}`},
+		body: JSON.stringify({name: game.name}),
+	});
+	assert.equal(response.status, 200, "Host pairing failed");
+	const {hostId, token} = await response.json();
+	await writeFile(`${cwd}/config-host.json`, JSON.stringify({
+		"host.id": hostId, "host.name": game.name, "host.controller_url": url,
+		"host.controller_token": token, "host.factorio_directory": "/opt/factorio",
+	}), {mode: 0o600});
+	game.host = launch("host", cwd);
+	await until(`host ${game.name}`, () => game.host.log.includes("Started host"));
+	const id = String(game.id);
+	await instance("create", game.name, "--id", id);
+	const fields = {
+		"factorio.version": version,
+		"factorio.game_port": String(34190 + game.id),
+		"factorio.settings": JSON.stringify({
+			visibility: {public: false, lan: false}, require_user_verification: false,
+			autosave_interval: 0, auto_pause: false, allow_commands: "true",
+		}),
+		"chat_relay.channel_id": game.channel,
+	};
+	for (const [field, value] of Object.entries(fields)) {
+		await instance("config", "set", id, field, value);
+	}
+	await instance("assign", id, String(hostId));
+	await instance("save", "create", id);
+	await instance("start", id);
+	assert.match(await instance("send-rcon", id, "/players online"), /Online players/);
+	process.stdout.write(`${game.name} running\n`);
+}
+
+const log = game => ctl("log", "query", "--instance", String(game.id), "--output", "json");
+
+async function run() {
+	await setup(directory);
+	await command("controller", "--create-config", "bootstrap", "create-admin", "tester");
+	await command("controller", "bootstrap", "create-ctl-config", "tester");
+	const control = JSON.parse(await readFile(`${directory}/config-ctl.json`));
+	const controller = launch("controller", directory, ["--import", "/suite/discord.mjs"]);
+	controller.on("message", event => events.push(event));
+	await until("controller", () => controller.log.includes("Started controller"));
+	await ctl("controller", "config", "set", "chat_relay.notify_autosaves", "true");
+	await Promise.all(games.map(game => startGame(game, control)));
+	await until("gateway", () => events.some(event => event.listening));
+	for (const game of games) {
+		controller.send({channelId: game.channel, authorName: "Ada", content: `route-${game.name}`});
+		await until(`route to ${game.name}`, async () => (await log(game)).includes(`Ada: route-${game.name}`), 20);
+	}
+	const connections = () => events.filter(event => event.listening).length;
+	const before = connections();
+	controller.send("disconnect");
+	await until("gateway reconnect", () => connections() > before);
+	controller.send({channelId: games[1].channel, authorName: "Ada", content: "reconnected"});
+	await until("post-reconnect delivery", async () => (await log(games[1])).includes("Ada: reconnected"), 20);
+	process.stdout.write("Routing verified. Waiting for Alpha's autosave.\n");
+	await instance("send-rcon", "1", "/sc game.auto_save()");
+	const autosaves = () => events.filter(e => e.content?.includes("_autosave"));
+	await until("autosave notification", () => autosaves().length, 20);
+	const saves = autosaves();
+	assert.deepEqual(saves.map(e => e.channelId), [games[0].channel]);
+	assert.match(saves[0].content, /_autosave\d+\.zip/);
+	assert.doesNotMatch(await log(games[0]), /Ada: (route-Bravo|reconnected)/);
+	assert.doesNotMatch(await log(games[1]), /Ada: route-Alpha/);
+	process.stdout.write("Verified two-host routing, gateway recovery and autosave filename\n");
+}
+
+try {
+	await run();
+} catch (error) {
+	const safe = line => !/token|secret|password|authorization|eyJ/i.test(line);
+	process.stderr.write(`${error.message.split("\n").filter(safe).slice(0, 6).join("\n")}\n`);
+	for (const child of children) {
+		process.stderr.write(`${child.log.split("\n").filter(safe)
+			.filter(s => /error|warn|started|failed|relay/i.test(s))
+			.slice(-8).map(line => line.slice(0, 200)).join("\n")}\n`);
+	}
+	process.exitCode = 1;
+} finally {
+	for (const child of children.reverse()) { child.kill("SIGTERM"); }
+	setTimeout(() => process.exit(process.exitCode ?? 0), 5000).unref();
+}

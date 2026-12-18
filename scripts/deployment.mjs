@@ -1,0 +1,70 @@
+// CLI only. Serialize filesystem and process operations during the plugin swap.
+/* eslint-disable node/no-sync */
+import assert from "node:assert/strict";
+import {lstatSync, readFileSync, realpathSync, renameSync} from "node:fs";
+import {join, resolve} from "node:path";
+
+export function directory(path) {
+	assert(lstatSync(path).isDirectory() && realpathSync(path) === resolve(path),
+		`Unexpected directory or link ${path}`);
+	return path;
+}
+
+export function plugin(path) {
+	directory(path);
+	const read = file => JSON.parse(readFileSync(join(path, file), "utf8"));
+	const {name, version} = read("package.json");
+	assert.equal(name, "@phidias0303/chat_relay", "Unexpected plugin");
+	const {main} = read("dist/web/manifest.json");
+	assert.match(main, /^static\/chat_relay-[\w-]+\.js$/);
+	for (const file of [`dist/web/${main}`, "dist/node/instance.js", "dist/node/controller.js", "module/events.lua"]) {
+		assert(lstatSync(join(path, file)).isFile(), `Missing ${file}`);
+	}
+	return {main, version};
+}
+
+export function bindPath(source) {
+	return resolve(source.replace(/^\/(?:run\/desktop\/mnt\/host|host_mnt)\/([a-z])\//i, "$1:/")).toLowerCase();
+}
+
+export function checkGames(hosts, instances) {
+	const connected = hosts.filter(h => h.connected);
+	assert.equal(connected.length, 2, "Expected two connected hosts");
+	const games = instances.filter(i => !i.isTemplate);
+	assert.equal(games.length, 2, "Expected exactly two games");
+	for (const host of connected) {
+		assert(games.some(i => i.assignedHost === host.id && i.status === "running"),
+			"Expected a running game per host");
+	}
+	return games.sort((a, b) => a.id - b.id).map(({id, name, assignedHost}) => ({id, name, assignedHost}));
+}
+
+// Keep the rollback copy until the replacement has booted and passed all probes.
+export async function replace({live, candidate, backup, stop, start, verify}) {
+	plugin(live);
+	plugin(candidate);
+	let saved = false;
+	let installed = false;
+	try {
+		await stop();
+		renameSync(live, backup);
+		saved = true;
+		renameSync(candidate, live);
+		installed = true;
+		await start();
+		await verify();
+	} catch (error) {
+		try {
+			if (installed) {
+				await stop();
+				renameSync(live, candidate);
+			}
+			if (saved) { renameSync(backup, live); }
+			await start();
+			await verify();
+		} catch (recovery) {
+			throw new AggregateError([error, recovery], `Recovery failed. Inspect ${live} and ${backup}`);
+		}
+		throw new Error("Deployment failed. Previous installation verified.", {cause: error});
+	}
+}

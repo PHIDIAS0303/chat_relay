@@ -219,6 +219,7 @@ jobs:
             echo
             echo "    $(sha1sum release/chat_relay.tgz)"
             echo
-            echo "Once either maintainer approves on npm, GitHub checks for publication every 15 minutes."
+            echo "GitHub schedules checks every 15 minutes. Delays are possible."
+            echo "Check publication from the checkout with \`pnpm run release:status $GITHUB_REF_NAME\`."
             echo "For an immediate retry, run [Finalize npm release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/finalize.yml) on main with artifact ID **$ARTIFACT_ID**."
           } >> "$GITHUB_STEP_SUMMARY"

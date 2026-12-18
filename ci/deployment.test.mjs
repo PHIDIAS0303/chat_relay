@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import {mkdir, mkdtemp, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {test} from "node:test";
+import {bindPath, checkGames, plugin, replace} from "../scripts/deployment.mjs";
+
+async function fixture(t) {
+	const root = await mkdtemp(join(tmpdir(), "chat-relay-"));
+	t.after(() => rm(root, {recursive: true, force: true}));
+	async function make(version) {
+		const path = join(root, version);
+		const main = `static/chat_relay-${version}.js`;
+		for (const sub of ["dist/node", "dist/web/static", "module"]) {
+			await mkdir(join(path, sub), {recursive: true});
+		}
+		await writeFile(join(path, "package.json"), JSON.stringify({name: "@phidias0303/chat_relay", version}));
+		await writeFile(join(path, "dist/web/manifest.json"), JSON.stringify({main}));
+		const files = [`dist/web/${main}`, "dist/node/controller.js", "dist/node/instance.js", "module/events.lua"];
+		for (const file of files) {
+			await writeFile(join(path, file), version);
+		}
+		return path;
+	}
+	const calls = [];
+	return {
+		calls, live: await make("old"), candidate: await make("new"), backup: join(root, "backup"),
+		stop: () => calls.push("stop"), start: () => calls.push("start"), verify: () => calls.push("verify"),
+	};
+}
+
+test("install and roll back using the exact saved copy", async t => {
+	const op = await fixture(t);
+	await replace(op);
+	assert.equal(plugin(op.live).version, "new");
+	assert.equal(plugin(op.backup).version, "old");
+	assert.deepEqual(op.calls, ["stop", "start", "verify"]);
+	await replace({...op, backup: op.candidate, candidate: op.backup});
+	assert.equal(plugin(op.live).version, "old");
+	assert.equal(plugin(op.candidate).version, "new");
+});
+
+test("invalid candidate fails before any stop", async t => {
+	const op = await fixture(t);
+	await writeFile(join(op.candidate, "package.json"), "{}");
+	await assert.rejects(replace(op), /Unexpected plugin/);
+	assert.deepEqual(op.calls, []);
+});
+
+for (const step of ["stop", "start", "verify"]) {
+	test(`a failed ${step} restores and verifies the original`, async t => {
+		const op = await fixture(t);
+		let fail = true;
+		const run = () => {
+			op[step]();
+			if (fail) {
+				fail = false;
+				throw new Error(step);
+			}
+		};
+		await assert.rejects(replace({...op, [step]: run}), /Previous installation verified/);
+		assert.equal(plugin(op.live).version, "old");
+		assert.equal(plugin(op.candidate).version, "new");
+		assert.deepEqual(op.calls.slice(-2), ["start", "verify"]);
+	});
+}
+
+test("failed recovery reports both errors", async t => {
+	const op = await fixture(t);
+	await assert.rejects(replace({...op, verify() { throw new Error("health"); }}),
+		error => error instanceof AggregateError && error.errors.length === 2);
+	assert.equal(plugin(op.live).version, "old");
+});
+
+test("Docker Desktop path aliases identify the same plugin directory", () => {
+	assert.equal(bindPath("/run/desktop/mnt/host/c/repo"), bindPath("C:/repo"));
+	assert.notEqual(bindPath("/host_mnt/c/other"), bindPath("C:/repo"));
+});
+
+test("preflight requires one running game per connected host", () => {
+	const hosts = [1, 2].map(id => ({id, connected: true}));
+	const games = [1, 2].map(id => ({id, assignedHost: id, status: "running"}));
+	assert.equal(checkGames(hosts, games).length, 2);
+	assert.throws(() => checkGames(hosts.slice(1), games));
+	assert.throws(() => checkGames(hosts, [games[0], {...games[1], assignedHost: 1}]));
+	assert.throws(() => checkGames(hosts, [games[0], {...games[1], status: "stopped"}]));
+});

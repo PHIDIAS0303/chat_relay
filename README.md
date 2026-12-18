@@ -179,6 +179,11 @@ Run `pnpm run test:package` with Docker Compose to check the tarball in a clean 
 This requires neither Factorio nor Discord credentials. See [CI and releases](docs/ci.md) for the checks,
 release rehearsal and publishing setup.
 
+Run `pnpm run verify` for the full local Windows check, including the browser suite.
+The optional [two-host test](docs/ci.md#full-game-tests) runs two real games with a mock Discord
+connection and a reusable headless installation. See [local operations](docs/local.md) for
+preflight, deployment and recovery on a Surface Export development stack.
+
 ### Dashboard regression tests
 
 On Windows with Node 24, run `pnpm exec playwright install chromium --only-shell` and `pnpm run test:visual`.

@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import type {InstancePluginContext} from "@clusterio/host";
 
-import {ChatEvent, InviteNoticeEvent} from "../index.js";
+import {ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent} from "../index.js";
 import loadInstance, {inviteNoticeCommand} from "../instance.js";
 import {parseInviteSetting, type InviteCode} from "../lib/invites.js";
 
@@ -13,13 +13,13 @@ async function setup(modern = true, patched = false) {
 	const output = {attach: vi.fn()};
 	const connection = {attach: vi.fn()};
 	const instance = {
-		name: "Dev", sendTo, server, handle: vi.fn(), playersOnline: new Set(["Ada"]),
+		name: "Dev", sendTo, sendRcon: vi.fn(), server, handle: vi.fn(), playersOnline: new Set(["Ada"]),
 		config: {get: (field: string) => (field === "factorio.enable_save_patching" ? patched : 2)},
 		_playerAutosaveSlot: 3, _hadPlayersOnline: false,
 		hooks: {output, controllerConnectionEvent: connection, autosaveFinished: modern ? hook : undefined},
 	};
 	await loadInstance({
-		instance, plugin: {name: "chat_relay"}, host: {connector}, logger: {warn: vi.fn()},
+		instance, plugin: {name: "chat_relay"}, host: {connector}, logger: {warn: vi.fn(), info: vi.fn()},
 	} as unknown as InstancePluginContext);
 	const listener = modern ? hook.attach : server.on;
 	return {
@@ -31,6 +31,20 @@ async function setup(modern = true, patched = false) {
 		connection: connection.attach.mock.calls[0][1],
 	};
 }
+
+describe("Discord chat printed in Factorio", () => {
+	it.each([
+		["𝖓0𝖙49𝖆1𝖓", "n0t49a1n"],
+		["李明", "李明"],
+		["［color=red］Ada［/color］", "Ada"],
+		["ﬀ".repeat(21), `${"f".repeat(37)}...`],
+	])("prints the readable author for %s and preserves message typography", async (name, expected) => {
+		const {instance} = await setup();
+		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
+		await receive(new ChatFromDiscordEvent(name, "𝖍𝖎"));
+		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${expected}: 𝖍𝖎`));
+	});
+});
 
 describe("patched player events", () => {
 	it.each([true, false])("keeps the active presence source until restart (patched: %s)", async patched => {

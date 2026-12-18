@@ -113,7 +113,7 @@ jobs:
         id: release
         run: |
           node ci/release.mjs
-          npm publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run
+          npm stage publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run
 
       - uses: actions/upload-artifact@v7
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
@@ -147,7 +147,7 @@ jobs:
           path: dist/visual-results/
           retention-days: 7
 
-  publish:
+  stage:
     needs: [lua, test, package, visual]
     if: >-
       github.event_name == 'push' && github.ref_type == 'tag' && github.event.created &&
@@ -167,30 +167,17 @@ jobs:
           artifact-ids: ${{ needs.package.outputs.artifact-id }}
           merge-multiple: true
           path: release
-      - name: Publish the tested tarball to npm
+      - name: Stage the tested tarball for maintainer approval
         env:
           CHANNEL: ${{ needs.package.outputs.channel }}
-        run: npm publish ./release/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
-
-  # Re-run only this job if npm accepted the package and release creation failed.
-  github-release:
-    needs: [package, publish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.package.outputs.artifact-id }}
-          merge-multiple: true
-          path: release
-      - name: Attach the published tarball and changelog section
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ needs.package.outputs.channel }}
+          ARTIFACT_ID: ${{ needs.package.outputs.artifact-id }}
         run: |
-          flags=()
-          if [[ "$CHANNEL" != latest ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" release/chat_relay.tgz --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "$GITHUB_REF_NAME" --notes-file release/release-notes.md "${flags[@]}"
+          npm stage publish ./release/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
+          {
+            echo "### Awaiting npm approval for $GITHUB_REF_NAME ($CHANNEL)"
+            echo "Compare the SHASUM in npm's Staged Packages before approving with 2FA."
+            echo
+            echo "    $(sha1sum release/chat_relay.tgz)"
+            echo
+            echo "After approval, run [Finalize npm release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/finalize.yml) on main with artifact ID **$ARTIFACT_ID**."
+          } >> "$GITHUB_STEP_SUMMARY"

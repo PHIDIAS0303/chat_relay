@@ -1,0 +1,55 @@
+name: Finalize npm release
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Release artifact ID from the successful CI stage job summary
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: finalize-${{ inputs.artifact_id }}
+  cancel-in-progress: false
+
+jobs:
+  github-release:
+    if: github.repository == 'PHIDIAS0303/chat_relay' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Check the original CI run and tag
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: node ci/finalize.mjs
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run_id }}
+          artifact-ids: ${{ inputs.artifact_id }}
+          merge-multiple: true
+          path: release
+      - name: Verify the public npm package and attach the tested tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.source.outputs.tag }}
+          CHANNEL: ${{ steps.source.outputs.channel }}
+        run: |
+          node ci/finalize.mjs --verify-npm
+          flags=()
+          if [[ "$CHANNEL" != latest ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" release/chat_relay.tgz --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$TAG" --notes-file release/release-notes.md "${flags[@]}"

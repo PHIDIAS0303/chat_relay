@@ -1,16 +1,26 @@
 import {appendFile, readFile, writeFile} from "node:fs/promises";
 
+export const packageName = "@phidias0303/chat_relay";
+
 // Keep dist-tags explicit. In particular, never default an unknown prerelease to latest.
+export function parseReleaseTag(tag) {
+	const version = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|rc)\.(?:0|[1-9]\d*))?$/;
+	const number = tag.replace(/^v/, "");
+	const match = version.exec(number);
+	if (!match) {
+		throw new Error(`Invalid version in release tag ${tag}`);
+	}
+	return {version: number, channel: match[1] ?? "latest"};
+}
+
 export function releaseInfo(pkg, tag, changelog) {
-	if (pkg.name !== "@phidias0303/chat_relay" || pkg.private) {
+	if (pkg.name !== packageName || pkg.private) {
 		throw new Error("Expected the public upstream Chat Relay package");
 	}
-	const version = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|rc)\.(?:0|[1-9]\d*))?$/;
-	const match = version.exec(pkg.version);
-	if (!match || (tag !== pkg.version && tag !== `v${pkg.version}`)) {
-		throw new Error(`Invalid version or mismatched release tag ${tag} for ${pkg.version}`);
+	const {version, channel} = parseReleaseTag(tag);
+	if (version !== pkg.version) {
+		throw new Error(`Package version ${pkg.version} has a mismatched release tag ${tag}`);
 	}
-
 	const sections = changelog.replaceAll("\r\n", "\n").split(/^## /m).slice(1);
 	const heading = `v${pkg.version}\n`;
 	const entries = sections.filter(section => section.startsWith(heading));
@@ -18,7 +28,7 @@ export function releaseInfo(pkg, tag, changelog) {
 	if (entries.length !== 1 || !notes) {
 		throw new Error(`Expected one nonempty CHANGELOG.md section for v${pkg.version}`);
 	}
-	return {channel: match[1] ?? "latest", notes};
+	return {channel, notes};
 }
 
 if (import.meta.main) {

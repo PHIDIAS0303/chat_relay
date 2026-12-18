@@ -4,19 +4,19 @@ import {ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
-	AchievementPreviewRequest,
+	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
 } from "./index.js";
 import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
-import {previewPack, SAMPLE_ACHIEVEMENT_ID} from "./lib/iconPack.js";
+import {previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {secondsOf} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {sampleRoute} from "./lib/samples.js";
@@ -73,7 +73,7 @@ export default async function(context: ControllerPluginContext) {
 		},
 	}, logger);
 
-	const exportedIcon = exportedIconLookup();
+	const images = exportedIconLookup();
 	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
 	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
 
@@ -86,12 +86,16 @@ export default async function(context: ControllerPluginContext) {
 		// A line is stamped by the instance when it is said, and may arrive later. A stamp that
 		// names no moment is from an instance on an older version: the line is given the time now.
 		const seconds = secondsOf(request.datetime) ?? Math.floor(Date.now() / 1000);
-		let card = request.achievement;
-		if (request.kind === "ACHIEVEMENT" && card?.id) {
-			// An instance's modded achievement may differ from a namesake in another pack.
-			const pack = packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId());
-			const icon = await exportedIcon(pack, card.id);
+		// Never substitute another pack's artwork for a live modded prototype.
+		const pack = () => packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId());
+		let card: NotificationCard | undefined;
+		if (request.kind === "ACHIEVEMENT" && request.achievement) {
+			card = request.achievement;
+			const icon = card.id && await images.icon(pack(), "achievement", card.id);
 			if (icon) { card = {...card, icon}; }
+		} else if (request.kind === "RESEARCH" && request.technology && controller.config.get(RESEARCH_ICONS)) {
+			const researchIcon = await images.icon(pack(), "technology", request.technology);
+			if (researchIcon) { card = {researchIcon}; }
 		}
 		await relay.chat(viewOf(instance), seconds, request.message, request.kind, card);
 	});
@@ -109,9 +113,14 @@ export default async function(context: ControllerPluginContext) {
 		}
 		return hosts.values();
 	}, async instanceId => (await controller.sendTo({instanceId}, new AchievementPreviewRequest())) ?? {});
+	const samplePack = () => previewPack(packById(defaultPackId()), controller.modPacks.values());
+	controller.handle(ImageExportRequest, async () => {
+		const pack = samplePack();
+		return {...await images.preview(pack), pack: pack?.name};
+	});
 	const sampleIcon = async () => {
-		const pack = previewPack(packById(defaultPackId()), controller.modPacks.values());
-		return await exportedIcon(pack, SAMPLE_ACHIEVEMENT_ID) ?? installedIcon();
+		const icon = await images.icon(samplePack(), "achievement", SAMPLE_ACHIEVEMENT_ID);
+		return icon ?? installedIcon();
 	};
 	controller.handle(AchievementPreviewRequest, async () => ({icon: await sampleIcon()}));
 
@@ -127,7 +136,13 @@ export default async function(context: ControllerPluginContext) {
 			return viewOf(record);
 		};
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
-		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route, sampleIcon);
+		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route, async () => {
+			if (request.kind === "ACHIEVEMENT") { return sampleIcon(); }
+			if (request.researchIcons ?? controller.config.get(RESEARCH_ICONS)) {
+				return images.icon(samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
+			}
+			return undefined;
+		});
 		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
 	});
 

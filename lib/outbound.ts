@@ -5,6 +5,7 @@ export interface OutboundLine {
 	kind: ChatKind;
 	message: string;
 	achievement?: Achievement;
+	technology?: string;
 }
 
 /* What an instance sends to the controller: the lines of its game, and the queue they wait in. */
@@ -41,13 +42,13 @@ export function researchLine(technology: string, level?: number): OutboundLine {
 	const base = level === undefined ? technology : technology.replace(/-\d+$/, "");
 	const name = escapeMarkup(base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase()));
 	const suffix = level === undefined ? "" : ` at level ${level}`;
-	return {kind: "RESEARCH", message: `${name}${suffix} has been researched`};
+	return {kind: "RESEARCH", technology, message: `${name}${suffix} has been researched`};
 }
 
 export function presenceLine(
 	kind: "JOIN" | "LEAVE" | "KICK", player: string, action: string, online: number,
 ): OutboundLine {
-	return {kind, message: `${nameSpan(player)} ${escapeMarkup(action)} (${online})`};
+	return {kind, message: `${nameSpan(player)} ${escapeMarkup(action)} · ${online} online`};
 }
 
 /**

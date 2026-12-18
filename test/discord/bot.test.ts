@@ -342,6 +342,27 @@ describe("DiscordBot.send", () => {
 		return {bot, world};
 	}
 
+	it("attaches the research tile without repeating the templated content", async () => {
+		const {bot, world} = await withPermissions(true, true);
+		const research = "[Gleba] Mining productivity at level 6 has been researched";
+		expect(await bot.send(CHANNEL, research, {researchIcon: card.icon})).toEqual({sent: 1});
+		expect(world.files).toEqual(["research.png"]);
+		expect(world.posts[0].body).toMatchObject({
+			content: research, allowed_mentions: {parse: []},
+			embeds: [{author: {name: "Research finished", icon_url: "attachment://research.png"}}],
+		});
+	});
+
+	it.each([[false, true], [true, false], [true, true]])(
+		"keeps one plain research post when permissions are missing or revoked (%s, %s)", async (embed, attach) => {
+			const {bot, world} = await withPermissions(embed, attach);
+			world.rejectCard = true;
+			const research = "Automation has been researched -test";
+			expect(await bot.send(CHANNEL, research, {researchIcon: card.icon})).toEqual({sent: 1});
+			expect(world.posts.map(post => post.body)).toEqual([{content: research, allowed_mentions: {parse: []}}]);
+		}
+	);
+
 	it("posts an achievement with its local thumbnail and no mentions", async () => {
 		const {bot, world} = await withPermissions(true, true);
 		expect(await bot.send(CHANNEL, content, card)).toEqual({sent: 1});

@@ -4,7 +4,8 @@ import {Button, Checkbox, Space, Spin, Switch, Tooltip, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {CHECK_CHANNEL_PERMISSION, NOTICES} from "../index.js";
-import {GAME_PREFIX, INVITE, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN} from "../lib/settings.js";
+import {useImageExport} from "./ImageExport.js";
+import {GAME_PREFIX, INVITE, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN} from "../lib/settings.js";
 import {LookupContext} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
@@ -17,7 +18,7 @@ import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 
 const {Paragraph} = Typography;
 
-const notifications = Object.values(NOTICES);
+const notifications = Object.values(NOTICES).filter(item => item !== NOTICES.LEAVE);
 
 const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
 
@@ -58,6 +59,7 @@ export default function RelayPage() {
 		canReadController, canWriteController, canWriteInstances,
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
+	const {images, refreshImages} = useImageExport(canReadController);
 	const typedToken = text(null, TOKEN);
 	// Every edit is dropped, and the instance rows show the stored default again.
 	const discard = () => {
@@ -72,6 +74,7 @@ export default function RelayPage() {
 
 	const mayWrite = canWriteController || canWriteInstances;
 	const preview = {
+		images, researchIcons: settings.get(null, RESEARCH_ICONS) !== false,
 		rows: rows.filter(row => !row.unread),
 		savedOf: settings.savedOf,
 		connected: bot?.state === "connected",
@@ -81,7 +84,7 @@ export default function RelayPage() {
 	const botProps: BotRowProps = {
 		bot, answered, failed, rotating, token: typedToken,
 		mayWrite: canWriteController, onToken: token => set(null, TOKEN, token),
-		onRotate: setRotating, onRecheck: refresh,
+		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
 	const showBot = canReadController || canWriteController;
 	const manage = showBot && <BotActions {...botProps} />;
@@ -156,11 +159,26 @@ export default function RelayPage() {
 function Notifications({settings, separate, canWriteController}: {
 	settings: RelaySettings, separate: boolean, canWriteController: boolean,
 }) {
-	const {get, set} = settings;
-	const notice = ({field, maintenanceField, label, description}: typeof notifications[number]) => (
-		<div className="cr-notice" key={field}>
+	const {get, setMany} = settings;
+	const notice = (item: typeof notifications[number]) => {
+		const paired = item === NOTICES.JOIN;
+		const label = paired ? "Player joins and leaves" : item.label;
+		const description = paired ? "Post arrivals and departures with the online count. Mixed settings stay " +
+			"unchanged until you select a shared value." : item.description;
+		const choice = (key: "field" | "maintenanceField") => {
+			const fields = paired ? [item[key], NOTICES.LEAVE[key]] : [item[key]];
+			const checked = get(null, fields[0]) === true;
+			const mixed = fields.some(field => (get(null, field) === true) !== checked);
+			return {
+				checked: !mixed && checked, mixed,
+				update: (value: boolean) => setMany(null, Object.fromEntries(fields.map(field => [field, value]))),
+			};
+		};
+		const enabled = choice("field");
+		const route = choice("maintenanceField");
+		return <div className="cr-notice" key={item.field}>
 			<div className="cr-notice-label">
-				<label htmlFor={field}>{label}</label>
+				<label htmlFor={item.field}>{label}</label>
 				<Tooltip title={description} trigger={["hover", "focus", "click"]}>
 					<button type="button" className="cr-info" aria-label={`About ${label}`}>
 						<InfoCircleOutlined />
@@ -169,19 +187,23 @@ function Notifications({settings, separate, canWriteController}: {
 			</div>
 			{separate && <Checkbox
 				aria-label={`Maintenance Only for ${label}`}
-				checked={get(null, maintenanceField) === true}
+				checked={route.checked}
+				indeterminate={route.mixed}
 				disabled={!canWriteController}
-				onChange={event => set(null, maintenanceField, event.target.checked)}
+				onChange={event => route.update(event.target.checked)}
 			>Maintenance Only</Checkbox>}
-			<Switch
-				id={field}
+			{enabled.mixed ? <Checkbox id={item.field} aria-label={label} indeterminate
+				disabled={!canWriteController} onChange={event => enabled.update(event.target.checked)}>
+				Mixed
+			</Checkbox> : <Switch
+				id={item.field}
 				aria-label={label}
-				checked={get(null, field) === true}
+				checked={enabled.checked}
 				disabled={!canWriteController}
-				onChange={checked => set(null, field, checked)}
-			/>
-		</div>
-	);
+				onChange={enabled.update}
+			/>}
+		</div>;
+	};
 
 	return <section className="cr-panel">
 		<h3><BellOutlined />Notifications</h3>
@@ -189,6 +211,14 @@ function Notifications({settings, separate, canWriteController}: {
 			Select Maintenance Only to send alerts exclusively to the maintenance channel.
 			{" "}If it’s unavailable, the relay skips the alert.
 		</p>}
-		<div className="cr-notices">{notifications.map(notice)}</div>
+		<div className="cr-notices">
+			{notifications.map(notice)}
+			<div className="cr-notice">
+				<div className="cr-notice-label"><label htmlFor={RESEARCH_ICONS}>Show research icons</label></div>
+				<Switch id={RESEARCH_ICONS} aria-label="Show research icons"
+					checked={get(null, RESEARCH_ICONS) !== false} disabled={!canWriteController}
+					onChange={value => settings.set(null, RESEARCH_ICONS, value)} />
+			</div>
+		</div>
 	</section>;
 }

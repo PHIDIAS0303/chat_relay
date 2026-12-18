@@ -1,6 +1,8 @@
 import {fileURLToPath} from "node:url";
 import {test, expect} from "@playwright/test";
 
+// A single pixel keeps proprietary game graphics out of the repository.
+const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const labels = [
 	"Instance status", "Host connections", "Autosaves", "Player joins", "Player leaves", "Player kicks",
 	"Player deaths", "Achievements", "Rocket launched", "Research finished",
@@ -66,18 +68,69 @@ for (const [name, affected] of [["outpost", 1], ["operations", 3], ["chat", 2]])
 	});
 }
 
+test("reports partial exports independently of installed artwork and previews the research switch", async ({page}) => {
+	await openDashboard(page, "partial");
+	await page.getByRole("button", {name: "Partial image export"}).focus();
+	const tip = page.getByRole("tooltip");
+	await expect(tip).toContainText("Space");
+	await expect(tip).toContainText("Research icons · 303");
+	await expect(tip).toContainText("Achievement icons · 0");
+	await page.getByText("Extended preview").click();
+	const row = page.getByRole("row", {name: /Research finished/});
+	await expect(row.locator("img")).toHaveJSProperty("naturalWidth", 1);
+	await page.getByRole("switch", {name: "Show research icons"}).click();
+	await expect(row.locator("img")).toHaveCount(0);
+	await expect(row).toContainText("Mining productivity at level 6");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("row", {name: "Controller Show research icons On Off"})).toBeVisible();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.show_research_icons": "false",
+	});
+});
+
+test("keeps mixed join and leave settings until each shared control is changed", async ({page}) => {
+	await openDashboard(page, "mixed");
+	const label = "Player joins and leaves";
+	const both = page.getByRole("checkbox", {name: label, exact: true});
+	const route = page.getByRole("checkbox", {name: `Maintenance Only for ${label}`});
+	await expect(both).toHaveJSProperty("indeterminate", true);
+	await expect(route).toHaveJSProperty("indeterminate", true);
+	await expect(page.getByText("All changes saved")).toBeVisible();
+	await both.click();
+	await expect(page.getByRole("switch", {name: label})).toBeChecked();
+	await expect(route).toHaveJSProperty("indeterminate", true);
+	await route.click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.notify_player_leaves": "true", "chat_relay.maintenance_player_leaves": "true",
+	});
+});
+
 test("uses an exported achievement directly without requesting the host thumbnail", async ({page}) => {
 	await openDashboard(page, "exported");
 	await page.getByText("Extended preview").click();
-	const tile = page.locator(".cr-achievement .factorio-icon");
-	await expect(tile).toHaveAttribute("data-mod-pack", "7");
-	await expect(tile).toHaveAttribute("data-name", "getting-on-track");
+	await expect(page.getByText("Images available")).toBeVisible();
+	await expect(page.locator(".cr-achievement img")).toHaveJSProperty("naturalWidth", 1);
 	expect(await page.evaluate(() => window.previewRequests ?? 0)).toBe(0);
 });
 
+test("an open preview recovers installed artwork after host startup", async ({page}) => {
+	await openDashboard(page, "startup");
+	await page.getByText("Extended preview").click();
+	await expect.poll(() => page.evaluate(() => window.previewRequests)).toBe(1);
+	const image = page.locator(".cr-achievement img");
+	await expect(image).toHaveCount(0);
+	await page.evaluate(icon => {
+		window.previewIcon = icon;
+		window.dispatchEvent(new Event("game-started"));
+	}, png);
+	await expect(image).toHaveJSProperty("naturalWidth", 1);
+	await expect(page.getByText("All changes saved")).toBeVisible();
+});
+
 test("renders the game thumbnail when available and tolerates an older controller", async ({page}) => {
-	// A single pixel keeps proprietary game graphics out of the repository.
-	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 	await page.addInitScript(icon => { window.previewIcon = icon; }, png);
 	await openDashboard(page);
 	await page.getByText("Extended preview").click();
@@ -143,7 +196,8 @@ test("bot actions and notification guidance are available on demand", async ({pa
 
 test("every switch and maintenance checkbox has its own reviewed change", async ({page}) => {
 	await openDashboard(page);
-	for (const label of labels) {
+	const combined = labels.filter(label => !["Player joins", "Player leaves"].includes(label));
+	for (const label of [...combined, "Player joins and leaves"]) {
 		await page.getByRole("switch", {name: label, exact: true}).click();
 		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`, exact: true}).click();
 	}

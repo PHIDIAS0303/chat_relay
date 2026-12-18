@@ -2,7 +2,8 @@ import {
 	DeleteOutlined, DownOutlined, KeyOutlined, PlusOutlined, ReloadOutlined, RobotOutlined,
 } from "@ant-design/icons";
 import {Avatar, Button, Dropdown, Input, Space, Spin, Typography, type MenuProps} from "antd";
-import {botAvatarUrl, botView, cleanTokenInput, type BotStatus} from "../index.js";
+import {ImageStatus} from "./ImageExport.js";
+import {botAvatarUrl, botView, cleanTokenInput, type BotStatus, type ImageExport} from "../index.js";
 import {botInviteUrl} from "../lib/invites.js";
 
 const {Text} = Typography;
@@ -42,6 +43,7 @@ function BotWarning({bot, onRecheck}: {bot: BotStatus, onRecheck: () => void}) {
 }
 
 export interface BotRowProps {
+	images?: ImageExport | null;
 	bot: BotStatus | null;
 	/** Whether the controller has said how the bot stands, or the question is over without an answer. */
 	answered: boolean;
@@ -132,7 +134,10 @@ export function BotRow(props: BotRowProps) {
 			<Avatar size={40} src={botAvatarUrl(bot)} icon={<RobotOutlined />} alt="" />
 			<div>
 				<strong>{bot?.name}</strong>
-				<div className="cr-connected"><span />Connected</div>
+				<div className="cr-status">
+					<div className="cr-connected"><span />Connected</div>
+					<ImageStatus images={props.images} />
+				</div>
 			</div>
 		</div>}
 		{view === "nothing" && <Spin size="small" />}

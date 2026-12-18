@@ -1,8 +1,8 @@
-import {createContext} from "react";
+import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
-	CheckInviteRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
+	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
 
@@ -33,17 +33,24 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "mixed") {
+	config[NOTICES.LEAVE.field] = false;
+	config[NOTICES.JOIN.maintenanceField] = true;
+}
 const pack = {id: 7, exportManifest: {assets: {metadata: "metadata.json", spritesheet: "spritesheet.png"}}};
 export const useDefaultModPack = () => pack;
 export const useModPacks = () => [new Map([[pack.id, pack]])];
-export const useExportPrototypeMetadata = () => {
-	const entry = {name: "getting-on-track", base_type: "achievement", icon: {x: 32, y: 0, size: 32}};
-	const category = outage === "exported" ? "achievement" : "item";
-	return new Map([[category, new Map([[entry.name, entry]])]]);
-};
-export const FactorioIcon = ({prototype, modPackId}) => (
-	<span className="factorio-icon" data-mod-pack={modPackId} data-name={prototype.name} />
-);
+// A single pixel keeps game artwork out of the repository.
+const tile = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+function imageExport() {
+	if (outage === "artwork") { throw new Error("Older controller"); }
+	if (outage === "exported") {
+		return {pack: "Space", achievements: 20, research: 303, achievementIcon: tile, researchIcon: tile};
+	}
+	if (outage === "partial") { return {pack: "Space", achievements: 0, research: 303, researchIcon: tile}; }
+	return {achievements: 0, research: 0};
+}
+
 const checks = new Map();
 function channelCheck(id) {
 	const guild = remoteChannels.some(item => item.id === id) ? remote : server;
@@ -65,6 +72,7 @@ let bot = new BotStatus("connected", "FactoBot", true, server.id);
 let statusChecks = 0;
 export const ControlContext = createContext({
 	async send(request) {
+		if (request instanceof ImageExportRequest) { return imageExport(); }
 		if (request instanceof AchievementPreviewRequest) {
 			window.previewRequests = (window.previewRequests ?? 0) + 1;
 			if (outage === "artwork") { throw new Error("Older controller"); }
@@ -117,7 +125,16 @@ export const ControlContext = createContext({
 	},
 });
 export const useAccount = () => ({hasPermission: () => true});
-export const useInstances = () => [instances];
+export function useInstances() {
+	const [current, setCurrent] = useState(instances);
+	useEffect(() => {
+		if (outage !== "startup") { return; }
+		const started = () => setCurrent(new Map(instances).set(1, {...instances.get(1), status: "running"}));
+		window.addEventListener("game-started", started);
+		return () => window.removeEventListener("game-started", started);
+	}, []);
+	return [current];
+}
 export const notifyErrorHandler = () => error => { throw error; };
 export const PageLayout = ({children}) => <main>{children}</main>;
 export const PageHeader = ({title, extra}) => (

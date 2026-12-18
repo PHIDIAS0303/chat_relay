@@ -1,7 +1,7 @@
 import {
 	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type Message, type RawFile,
 } from "discord.js";
-import {BotStatus, type Achievement, type ChannelEntry, type InboundState, type ServerEntry} from "../index.js";
+import {BotStatus, type NotificationCard, type ChannelEntry, type InboundState, type ServerEntry} from "../index.js";
 import {escapeMarkup} from "../lib/markup.js";
 import {isDiscordId, type ChannelId} from "../lib/channels.js";
 import {stackOf} from "../lib/diagnostics.js";
@@ -170,7 +170,14 @@ export interface RestClient extends RestReader {
 	post(route: `/${string}`, options: {body: unknown, files?: RawFile[]}): Promise<unknown>;
 }
 
-function achievementPost(content: string, card: Achievement, attach: boolean) {
+function cardPost(content: string, card: NotificationCard, attach: boolean) {
+	if ("researchIcon" in card) {
+		const embed = new EmbedBuilder().setColor(0x59b8ec).setAuthor({
+			name: "Research finished", iconURL: "attachment://research.png",
+		});
+		const file = {name: "research.png", data: Buffer.from(card.researchIcon, "base64"), contentType: "image/png"};
+		return {body: {...messageBody(content), embeds: [embed.toJSON()]}, files: [file]};
+	}
 	const embed = new EmbedBuilder().setTitle(escapeMarkup(card.title).slice(0, 256)).setColor(0xf0b742);
 	if (card.description) { embed.setDescription(escapeMarkup(card.description)); }
 	const files: RawFile[] = [];
@@ -181,20 +188,21 @@ function achievementPost(content: string, card: Achievement, attach: boolean) {
 	return {body: {...messageBody(content), embeds: [embed.toJSON()]}, files};
 }
 
-function achievementText(content: string, card: Achievement) {
+function cardText(content: string, card: NotificationCard) {
+	if ("researchIcon" in card) { return content; }
 	const suffix = content.endsWith(" -test") ? " -test" : "";
 	return `${content.slice(0, content.length - suffix.length)} — ${escapeMarkup(card.title)}${suffix}`;
 }
 
 async function postCard(
-	discord: RestClient, route: `/${string}`, chunk: string, card: Achievement, access: ChannelAccess,
+	discord: RestClient, route: `/${string}`, chunk: string, card: NotificationCard, access: ChannelAccess,
 ) {
 	try {
-		await discord.post(route, achievementPost(chunk, card, Boolean(access.canAttach)));
+		await discord.post(route, cardPost(chunk, card, Boolean(access.canAttach)));
 	} catch (err) {
 		// Only retry a definite permission rejection. A timeout might have delivered the card.
 		if ((err as {code?: number})?.code !== RESTJSONErrorCodes.MissingPermissions) { throw err; }
-		await discord.post(route, {body: messageBody(achievementText(chunk, card))});
+		await discord.post(route, {body: messageBody(cardText(chunk, card))});
 	}
 }
 
@@ -360,16 +368,17 @@ export class DiscordBot {
 	}
 
 	/** Post one line to a channel. Nothing is sent while the bot is not connected. */
-	async send(channelId: ChannelId, message: string, achievement?: Achievement): Promise<SendOutcome> {
+	async send(channelId: ChannelId, message: string, card?: NotificationCard): Promise<SendOutcome> {
 		// Not configured, or the token was rejected. connect() already logged it.
 		const discord = this.rest;
 		if (this.closed || !discord) { return {sent: 0}; }
 
 		// trim() here also means an empty chat line produces zero chunks rather than
 		// a 50006 'cannot send an empty message' from Discord.
-		const access = achievement && await this.inspector()?.(channelId);
+		const access = card && await this.inspector()?.(channelId);
 		if (this.closed || this.rest !== discord) { return {sent: 0}; }
-		const text = achievement && !access?.canEmbed ? achievementText(message, achievement) : message;
+		const embed = card && access?.canEmbed && (!("researchIcon" in card) || access.canAttach);
+		const text = card && !embed ? cardText(message, card) : message;
 		const chunks = splitMessage(text.trim(), MAX_MESSAGE_LENGTH);
 		let sent = 0;
 
@@ -377,8 +386,8 @@ export class DiscordBot {
 			try {
 				// discord.js REST handles rate limits (429) and retries for us.
 				const route = Routes.channelMessages(channelId);
-				if (achievement && access?.canEmbed && sent === 0) {
-					await postCard(discord, route, chunk, achievement, access);
+				if (embed && sent === 0) {
+					await postCard(discord, route, chunk, card, access);
 				} else {
 					await discord.post(route, {body: messageBody(chunk)});
 				}

@@ -92,6 +92,31 @@ const AchievementSchema = Type.Object({
 });
 export type Achievement = Static<typeof AchievementSchema>;
 
+export type NotificationCard = Achievement | {researchIcon: string};
+
+const ImageExportSchema = Type.Object({
+	pack: Type.Optional(Type.String()),
+	research: Type.Integer({minimum: 0}),
+	achievements: Type.Integer({minimum: 0}),
+	researchIcon: AchievementSchema.properties.icon,
+	achievementIcon: AchievementSchema.properties.icon,
+});
+export type ImageExport = Static<typeof ImageExportSchema>;
+
+// Only expose the two fixed samples and counts from the preview pack.
+export class ImageExportRequest {
+	declare ["constructor"]: typeof ImageExportRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = "core.controller.get_config" as const;
+	static Response = {
+		jsonSchema: ImageExportSchema,
+		fromJSON: (result: ImageExport) => result,
+	};
+}
+
 // Only the fixed preview icon can be requested. Callers cannot supply a path or prototype.
 export class AchievementPreviewRequest {
 	declare ["constructor"]: typeof AchievementPreviewRequest;
@@ -131,6 +156,7 @@ export class ChatEvent {
 		public message: string,
 		public kind: ChatKind = legacyChatKind(message),
 		public achievement?: Achievement,
+		public technology?: string,
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -139,10 +165,11 @@ export class ChatEvent {
 		"message": Type.String(),
 		"kind": Type.Optional(ChatKindSchema),
 		"achievement": Type.Optional(AchievementSchema),
+		"technology": Type.Optional(Type.String({minLength: 1, maxLength: 200})),
 	});
 
 	static fromJSON(json: Static<typeof ChatEvent.jsonSchema>) {
-		return new this(json.instance_name, json.datetime, json.message, json.kind, json.achievement);
+		return new this(json.instance_name, json.datetime, json.message, json.kind, json.achievement, json.technology);
 	}
 }
 
@@ -622,6 +649,7 @@ export class TestNotificationRequest {
 		public maintenance: string | null,
 		public server: string,
 		public template: string,
+		public researchIcons?: boolean,
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -631,10 +659,12 @@ export class TestNotificationRequest {
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
 		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
+		researchIcons: Type.Optional(Type.Boolean()),
 	});
 
 	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {
-		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template);
+		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template,
+			json.researchIcons);
 	}
 }
 
@@ -646,6 +676,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.default_maintenance_channel_id": string | null;
 		"chat_relay.discord_invite": string | null;
 		"chat_relay.in_game_prefix": string | null;
+		"chat_relay.show_research_icons": boolean;
 		"chat_relay.message_template": string;
 	}
 
@@ -739,6 +770,13 @@ export const plugin: lib.PluginDeclaration = {
 			initialValue: DEFAULT_TEMPLATE,
 			hidden: true,
 		},
+		"chat_relay.show_research_icons": {
+			title: "Show research icons",
+			description: "Attach the technology icon from the instance’s mod pack when available.",
+			type: "boolean",
+			initialValue: true,
+			hidden: true,
+		},
 		...noticeFields(),
 	},
 	instanceConfigFields: {
@@ -761,6 +799,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 	},
 	messages: [
+		ImageExportRequest,
 		AchievementPreviewRequest,
 		BotStatusRequest,
 		ChatEvent,

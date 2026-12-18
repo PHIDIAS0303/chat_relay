@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {test} from "node:test";
+import {checkPublished, checkSource} from "./finalize.mjs";
 import {releaseInfo} from "./release.mjs";
 
 const pkg = {name: "@phidias0303/chat_relay", version: "2.0.0"};
@@ -33,4 +35,42 @@ test("reject a different package or missing, empty or repeated notes", () => {
 	for (const notes of ["## v2.0.0-rc.1\nTest", "## v2.0.0\n\n## v1.0.0\nOld", `${changelog}\n${changelog}`]) {
 		assert.throws(() => releaseInfo(pkg, "2.0.0", notes), /CHANGELOG/);
 	}
+});
+
+const run = {id: 42, event: "push", path: ".github/workflows/ci.yml", conclusion: "success", head_sha: "abc"};
+const artifact = {name: "release-1", expired: false, workflow_run: {id: 42, head_sha: "abc"}};
+const jobs = [{name: "stage", conclusion: "success"}];
+
+test("only finalize a successful staging run for the original tag", () => {
+	checkSource(artifact, run, jobs, "abc");
+	for (const change of [{event: "workflow_dispatch"}, {path: "other.yml"}, {conclusion: "failure"}]) {
+		assert.throws(() => checkSource(artifact, {...run, ...change}, jobs, "abc"), /stage job/);
+	}
+	for (const otherJobs of [[], [{name: "stage", conclusion: "skipped"}]]) {
+		assert.throws(() => checkSource(artifact, run, otherJobs, "abc"), /stage job/);
+	}
+	assert.throws(() => checkSource(artifact, run, jobs, "moved"), /commit/);
+	for (const change of [{name: "unit-coverage"}, {expired: true}, {workflow_run: {id: 43}}]) {
+		assert.throws(() => checkSource({...artifact, ...change}, run, jobs, "abc"), /artifact/);
+	}
+});
+
+const bytes = Buffer.from("tested tarball");
+const integrity = `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+function registry(version, channel) {
+	return {
+		versions: {[version]: {...pkg, version, dist: {integrity}}},
+		"dist-tags": {[channel]: version},
+	};
+}
+
+test("finalize only the approved version, channel and exact tarball", () => {
+	const metadata = registry("2.0.0", "latest");
+	checkPublished(metadata, "v2.0.0", bytes);
+	checkPublished(registry("2.0.0-rc.1", "rc"), "2.0.0-rc.1", bytes);
+	assert.throws(() => checkPublished(metadata, "2.1.0", bytes), /not public/);
+	assert.throws(() => checkPublished(registry("2.0.0", "rc"), "2.0.0", bytes), /channel/);
+	assert.throws(() => checkPublished(metadata, "2.0.0", Buffer.from("other")), /differs/);
+	metadata.versions["2.0.0"].name = "another-package";
+	assert.throws(() => checkPublished(metadata, "2.0.0", bytes), /not public/);
 });

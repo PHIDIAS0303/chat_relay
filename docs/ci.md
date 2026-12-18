@@ -41,9 +41,9 @@ artifacts. A fresh hosted runner cannot reuse a previous runner's local Docker v
 ## Rehearse a release
 
 Run **CI → Run workflow** in Actions. This runs all checks, validates the version and notes and uploads
-the tarball and `release-notes.md` together for 14 days. A manual run never publishes, even on a tag.
+the tarball and `release-notes.md` together for 14 days. A rehearsal never stages a package, even on a tag.
 For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` and inspect
-`dist/release-notes.md`. Use `npm publish ./dist/chat_relay.tgz --ignore-scripts --tag rehearsal --dry-run`
+`dist/release-notes.md`. Use `npm stage publish ./dist/chat_relay.tgz --ignore-scripts --tag rehearsal --dry-run`
 to preview the package without publishing it.
 
 ## Enable releases upstream
@@ -52,8 +52,9 @@ to preview the package without publishing it.
 2. The publish job targets the `npm-publish` GitHub environment. We recommend that the repository owner
    configure required reviewers and restrict release tags to maintainers.
 3. In [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), authorize GitHub Actions for
-   `PHIDIAS0303/chat_relay`, workflow `ci.yml`, environment `npm-publish`, with direct publishing enabled.
-   No stored npm token is needed.
+   `PHIDIAS0303/chat_relay`, workflow `ci.yml`, environment `npm-publish`. Leave direct publishing and
+   dist-tag management unchecked. Staging uses OIDC without a stored npm token. Use npm 11.15 or newer
+   on Node 24 and enable 2FA on the approving maintainer account.
 4. After a successful rehearsal, set the upstream Actions repository variable `CHAT_RELAY_PUBLISH` to the
    exact tag, for example `2.1.0`. Leave it unset for checks only. Setting it to `true` enables all
    supported new release tags. The workflow uses pnpm to build and pack and the npm CLI for OIDC publication.
@@ -62,7 +63,7 @@ to preview the package without publishing it.
 
 Merge the version bump and a matching, nonempty `## v2.0.0` section in `CHANGELOG.md` into main,
 substituting the release version. Create and push **one** matching tag on that commit. Both
-`v2.0.0` and the historical `2.0.0` spelling work. Only a newly created upstream tag can publish.
+`v2.0.0` and the historical `2.0.0` spelling work. Only a newly created upstream tag can stage a release.
 
 | Example tag | npm channel | GitHub release |
 | --- | --- | --- |
@@ -75,8 +76,17 @@ For example, install a candidate with `pnpm add @phidias0303/chat_relay@rc`.
 To promote it, release a new stable version without the suffix. Review the version and channel before
 approving the environment. A stable release moves `latest`.
 
-After all four CI jobs pass, the publish job sends the tested tarball to npm with provenance.
-The GitHub release job downloads the same artifact by ID and attaches it with the extracted notes.
-If that job fails after npm accepts the version, verify the registry version and use **Re-run failed jobs**.
+1. After all four checks pass, **CI → stage** submits the tested tarball to npm with provenance.
+   Save the artifact ID from the job summary. Green CI means the package is awaiting approval.
+2. In npm's [Staged Packages](https://docs.npmjs.com/staged-publishing/) tab, compare the package,
+   version, publisher, channel and SHASUM with the CI summary. Approve with 2FA to publish. Reject any
+   unexpected submission. No GitHub runner waits for your decision.
+3. After npm shows the public version, run **Actions → Finalize npm release → Run workflow** on
+   `main` with the artifact ID from step 1. Finish within the 14-day artifact retention period.
+   The workflow checks the successful staging run, tag commit, public npm version, channel and SHA-512
+   integrity before attaching the same tarball and notes to a GitHub release. It cannot publish to npm.
+
+If npm has not made the version visible yet, retry only **Finalize npm release** once it appears.
+If staging was interrupted, first check Staged Packages and the public registry for an existing submission.
 If a partial GitHub release already exists, inspect it and attach any missing asset from the original
 run. Never rebuild a published version or move its tag.

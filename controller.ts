@@ -16,7 +16,7 @@ import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {secondsOf} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	INVITE, NOTICE_FIELDS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {sampleRoute} from "./lib/samples.js";
@@ -68,7 +68,8 @@ export default async function(context: ControllerPluginContext) {
 			return instances;
 		},
 		print: async (instanceId, authorName, message) => {
-			await controller.sendTo({instanceId}, new ChatFromDiscordEvent(authorName, message));
+			const prefix = controller.config.get(GAME_PREFIX) ?? "";
+			await controller.sendTo({instanceId}, new ChatFromDiscordEvent(authorName, message, prefix));
 		},
 	}, logger);
 

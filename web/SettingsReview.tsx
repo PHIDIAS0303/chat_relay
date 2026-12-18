@@ -6,7 +6,7 @@ import {parseInviteSetting} from "../lib/invites.js";
 import {saveable} from "../lib/lookups.js";
 import {
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
-	TEMPLATE, TOKEN, describeValue, isChannelField, keyOf, type Edit, type Value,
+	GAME_PREFIX, TEMPLATE, TOKEN, describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
 } from "../lib/settings.js";
 import {ChangeReview, type Change} from "./ChangeReview.js";
 import type {Lookups} from "./DiscordLookupContext.js";
@@ -37,6 +37,7 @@ function isRefused(lookup: ReturnType<typeof lookupOf>): boolean {
 function reviewLabel(field: string) {
 	if (field === TOKEN) { return "Bot token"; }
 	if (field === INVITE) { return "Player invite"; }
+	if (field === GAME_PREFIX) { return "In-game prefix"; }
 	if (field === TEMPLATE) { return "Message template"; }
 	if (field === SEPARATE_MAINTENANCE) { return "Separate maintenance channel"; }
 	if (field === DEFAULT_CHANNEL || field === INSTANCE_CHANNEL) { return "Chat channel"; }
@@ -95,8 +96,8 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const edits = [...settings.edits.values()];
 	const incomplete = rows.filter(row => row.cells.selection.assignment === "incomplete");
 	const refused = edits.filter(edit => isRefused(lookupOf(edit, lookups)));
-	const template = settings.edits.get(keyOf(null, TEMPLATE));
-	let problem = template && validateTemplate(template.value).problem ? "Invalid message template" : undefined;
+	const invalid = edits.find(edit => messageSetting(edit.field, edit.value)?.problem);
+	let problem = invalid ? `Invalid ${reviewLabel(invalid.field).toLowerCase()}` : undefined;
 	if (refused.length) { problem = `Invalid settings (${refused.length})`; }
 	if (incomplete.length) { problem = `Choose a channel (${incomplete.length})`; }
 

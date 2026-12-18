@@ -7,6 +7,7 @@ Use the [settings table](../README.md) without the `chat_relay.` prefix. Hyphens
 
 ```sh
 clusterioctl chat-relay set notify-autosaves on --dry-run
+clusterioctl chat-relay set in-game-prefix '[Discord]'
 clusterioctl chat-relay set message-template '[{instance_name}] {utctime:T} UTC {content}'
 clusterioctl chat-relay set channel-id clear --instance "Dev One"
 clusterioctl chat-relay set maintenance-channel-id 123456789012345678 --instance "Dev Two"
@@ -14,6 +15,8 @@ clusterioctl chat-relay export relay.json
 clusterioctl chat-relay import relay.json --dry-run
 clusterioctl chat-relay import relay.json
 ```
+
+Use `set in-game-prefix clear` to hide the Discord label in Factorio, or `set in-game-prefix '[DC]'` to restore the default. In JSON, `null` hides the label. Omitting the key leaves the current setting alone.
 
 **Export** writes a new file or prints JSON to stdout if the file is omitted. Keep it private because it can include an invite. The bot token is excluded. To rotate it, use `clusterioctl chat-relay token --file /run/secrets/discord_token` or pass `--file -` to read stdin. Use `clusterioctl chat-relay token --clear` to disconnect.
 
@@ -24,6 +27,7 @@ clusterioctl chat-relay import relay.json
   "version": 1,
   "controller": {
     "default_channel_id": "123456789012345678",
+    "in_game_prefix": "[Discord]",
     "message_template": "{utctime} UTC - {datetime}\n[{instance_name}] {content}",
     "default_maintenance_channel_id": "234567890123456789",
     "separate_maintenance_channel": true,

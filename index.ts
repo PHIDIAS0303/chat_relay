@@ -8,6 +8,7 @@ import {Type, type Static} from "@sinclair/typebox";
 
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
 export const MAX_TEMPLATE_LENGTH = 200;
+export const DEFAULT_GAME_PREFIX = "[DC]";
 
 /** A line somebody wrote in Discord, sent to each instance that prints it. */
 export class ChatFromDiscordEvent {
@@ -21,15 +22,18 @@ export class ChatFromDiscordEvent {
 	constructor(
 		public author_name: string,
 		public message: string,
+		// Older controllers omit this field. An explicit empty string hides the label.
+		public prefix = DEFAULT_GAME_PREFIX,
 	) {}
 
 	static jsonSchema = Type.Object({
 		"author_name": Type.String(),
 		"message": Type.String(),
+		"prefix": Type.Optional(Type.String()),
 	});
 
 	static fromJSON(json: Static<typeof ChatFromDiscordEvent.jsonSchema>) {
-		return new this(json.author_name, json.message);
+		return new this(json.author_name, json.message, json.prefix);
 	}
 }
 
@@ -641,6 +645,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.separate_maintenance_channel": boolean;
 		"chat_relay.default_maintenance_channel_id": string | null;
 		"chat_relay.discord_invite": string | null;
+		"chat_relay.in_game_prefix": string | null;
 		"chat_relay.message_template": string;
 	}
 
@@ -711,6 +716,14 @@ export const plugin: lib.PluginDeclaration = {
 				" player who joins, on every instance. Empty for none.",
 			type: "string",
 			optional: true,
+			hidden: true,
+		},
+		"chat_relay.in_game_prefix": {
+			title: "In-game prefix",
+			description: "Plain text before the Discord author in Factorio. Clear to hide the prefix.",
+			type: "string",
+			optional: true,
+			initialValue: DEFAULT_GAME_PREFIX,
 			hidden: true,
 		},
 		"chat_relay.message_template": {

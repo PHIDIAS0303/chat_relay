@@ -40,6 +40,10 @@
 .cr-identity, .cr-token, .cr-notice { display: flex; align-items: center; gap: 12px; }
 .cr-identity { min-width: 0; line-height: 1.55; }
 .cr-identity .ant-avatar, .cr-server .ant-avatar { flex: none; }
+.cr-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
+.cr-images { font: inherit; padding: 0; border: none; background: none; cursor: help; }
+.cr-connected.cr-partial { color: #f7c561; }
+.cr-connected.cr-none { color: #b2bbce; }
 .cr-connected { color: #65d99d; font-size: 13px; display: flex; align-items: center; gap: 6px; }
 .cr-connected span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .cr-token .ant-input-affix-wrapper { min-width: 0; }
@@ -169,7 +173,7 @@
 .cr-message strong { font-weight: 700; color: #fff; }
 .cr-message .ant-typography code { font-size: 0.92em; background: #171b24; color: #fff; }
 .cr-message .cr-timestamp { background: #414b61; color: #fff; }
-.cr-achievement {
+.cr-achievement, .cr-research {
 	display: flex;
 	align-items: center;
 	gap: 16px;
@@ -185,8 +189,7 @@
 }
 .cr-achievement strong { display: block; font-size: 16px; margin-bottom: 2px; }
 .cr-achievement img { flex-shrink: 0; object-fit: contain; }
-.cr-achievement .cr-tile { flex: 0 0 54px; height: 54px; overflow: hidden; }
-.cr-achievement .factorio-icon { display: block; transform: scale(1.6875); transform-origin: top left; }
+.cr-research { border-color: #59b8ec; gap: 8px; font-weight: 600; padding: 8px 12px; }
 .cr-notices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 40px; }
 .cr-notice { justify-content: space-between; }
 .cr-dialog { display: grid; gap: 12px; margin-top: 16px; overflow-wrap: anywhere; }

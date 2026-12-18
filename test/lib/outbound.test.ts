@@ -58,11 +58,11 @@ describe("actionLine", () => {
 
 	it("counts the players after a join, a leave and a kick", () => {
 		expect(actionLine("JOIN", "Ada joined the game", online)?.message)
-			.toBe("**`Ada`** joined the game (3)");
+			.toBe("**`Ada`** joined the game · 3 online");
 		expect(actionLine("LEAVE", "Ada left the game", online)?.message)
-			.toBe("**`Ada`** left the game (2)");
+			.toBe("**`Ada`** left the game · 2 online");
 		expect(actionLine("KICK", "Ada was kicked by Bob. Reason: [x](https://example.com).", online)?.message)
-			.toBe("**`Ada`** was kicked by Bob. Reason: \\[x\\](https://example.com). (2)");
+			.toBe("**`Ada`** was kicked by Bob. Reason: \\[x\\](https://example.com). · 2 online");
 	});
 
 	it.each([
@@ -72,7 +72,7 @@ describe("actionLine", () => {
 	] as const)("counts %s once on either side of the roster update", (kind, text, count) => {
 		for (const roster of [new Set<string>(), new Set(["Ada"])]) {
 			expect(actionLine(kind, `Ada ${text}`, roster)).toEqual({
-				kind, message: `**\`Ada\`** ${text} (${count})`,
+				kind, message: `**\`Ada\`** ${text} · ${count} online`,
 			});
 		}
 	});

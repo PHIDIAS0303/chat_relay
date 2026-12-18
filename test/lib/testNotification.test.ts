@@ -33,6 +33,24 @@ function botWith(secondServer = server) {
 }
 
 describe("Dashboard test notifications", () => {
+	it("uses explicit online counts for arrivals, departures and kicks", () => {
+		const format = MessageTemplate.parse("{content}");
+		expect(exampleMessage("JOIN", undefined, format, 0)).toContain("joined the game · 3 online");
+		expect(exampleMessage("LEAVE", undefined, format, 0)).toContain("left the game · 2 online");
+		expect(exampleMessage("KICK", undefined, format, 0)).toContain("Reason: Spamming · 2 online");
+	});
+
+	it("adds the optional research tile to a test and keeps the same text without it", async () => {
+		const bot = botWith();
+		const test = request(null);
+		test.kind = "RESEARCH";
+		test.template = "{content}";
+		const line = "Mining productivity at level 6 has been researched -test";
+		await sendTestNotification(bot, test, "Dev One", live(false), async () => "tile");
+		await sendTestNotification(bot, test, "Dev One", live(false), async () => undefined);
+		expect(bot.send.mock.calls).toEqual([[chat, line, {researchIcon: "tile"}], [chat, line]]);
+	});
+
 	it("attaches the preview artwork to an achievement test and rechecks the route after lookup", async () => {
 		const bot = botWith();
 		const test = request(null);

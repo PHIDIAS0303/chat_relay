@@ -54,6 +54,7 @@ Controller config
 | `chat_relay.notify_player_deaths` | `true` | Report deaths and the cause when known. |
 | `chat_relay.notify_rocket_launched` | `true` | Report launches 1, 2, 5, 10, 20, 50, 100, 200 and each multiple of 500 per force. |
 | `chat_relay.notify_research_finished` | `true` | Report completed research, excluding completions triggered by scripts. |
+| `chat_relay.show_research_icons` | `true` | Include an exported technology icon with research notifications when available. |
 | `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
 
 ### Patched game events
@@ -66,6 +67,17 @@ and an instance restart to load the bundled Lua module. Chat, joins, leaves and 
 Achievements depend on Factorio raising [on_achievement_gained](https://lua-api.factorio.com/latest/events.html#on_achievement_gained).
 Clusterio's `factorio.enable_script_commands` can disable achievements for a save. A test card works
 independently of game eligibility.
+
+**Player joins and leaves** updates both event switches together. Its **Maintenance Only** checkbox
+works the same way for routing. If the individual CLI settings differ, the dashboard preserves those
+values until you change the corresponding control. Join, leave and kick messages show how many
+players are online on that instance after the event, for example **2 online**.
+
+Hover over the image status beside **Connected** to see the preview mod pack and counts of usable
+research and achievement icons. **Partial image export** means only one category is available.
+Installed artwork does not count toward exported images. Live research uses the originating
+instance’s mod pack. **Show research icons** also changes the preview and test message. Research
+stays readable as plain text without a matching icon or Discord’s Embed Links and Attach Files permissions.
 
 The host uses installed English achievement names and descriptions, falling back to a readable prototype
 name for missing or modded entries. When Clusterio exports achievement icons, live alerts use the

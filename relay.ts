@@ -2,7 +2,7 @@ import type * as lib from "@clusterio/lib";
 import {
 	describeAccess, type BotLogger, type ChannelAccess, type DiscordMessage, type SendOutcome,
 } from "./discord/index.js";
-import {NOTICE_KINDS, type Achievement, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
+import {NOTICE_KINDS, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
 import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
@@ -42,7 +42,7 @@ export interface RelayBot {
 	connect(token: string | undefined): Promise<boolean>;
 	refreshIntent(): Promise<boolean>;
 	listen(wanted: boolean): Promise<boolean>;
-	send(channelId: ChannelId, message: string, achievement?: Achievement): Promise<SendOutcome>;
+	send(channelId: ChannelId, message: string, card?: NotificationCard): Promise<SendOutcome>;
 	inspector(): ((channelId: ChannelId) => Promise<ChannelAccess>) | null;
 	close(): Promise<void>;
 }
@@ -61,7 +61,7 @@ export interface RelayConfig {
 }
 
 type LiveEvent =
-	| {kind: ChatKind, instance: InstanceView, message: string, seconds: number, achievement?: Achievement}
+	| {kind: ChatKind, instance: InstanceView, message: string, seconds: number, card?: NotificationCard}
 	| {kind: "INSTANCE", instance: InstanceView, previous: lib.InstanceStatus | undefined, status: lib.InstanceStatus}
 	| {kind: "HOST", hostName: string, event: HostEvent};
 
@@ -222,8 +222,8 @@ export class Relay {
 	// --------------------------------------------------------------- outbound
 
 	/** Post one line to a channel. `source` names where it came from in the logs. */
-	private async post(channelId: ChannelId, source: string, message: string, achievement?: Achievement) {
-		const outcome = await this.bot.send(channelId, message, achievement);
+	private async post(channelId: ChannelId, source: string, message: string, card?: NotificationCard) {
+		const outcome = await this.bot.send(channelId, message, card);
 		if (outcome.sent > 0) { this.refusedChannels.forget(channelId); }
 
 		const stopped = outcome.stopped;
@@ -245,8 +245,8 @@ export class Relay {
 	}
 
 	/** A line of an instance's game, said at `seconds` since 1970: post it where that instance's chat goes. */
-	chat(instance: InstanceView, seconds: number, message: string, kind: ChatKind = "CHAT", achievement?: Achievement) {
-		return this.dispatch({kind, instance, message, seconds, achievement});
+	chat(instance: InstanceView, seconds: number, message: string, kind: ChatKind = "CHAT", card?: NotificationCard) {
+		return this.dispatch({kind, instance, message, seconds, card});
 	}
 
 	// ---------------------------------------------------------------- notices
@@ -311,7 +311,7 @@ export class Relay {
 
 		const instance = event.kind === "HOST" ? undefined : event.instance;
 		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
-		const card = event.kind === "ACHIEVEMENT" ? event.achievement : undefined;
+		const card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
 		const directory = this.directory(config);
 		const route = directory.destination(instance, target === "maintenance");
 		if (target === "chat") {

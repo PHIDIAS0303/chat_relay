@@ -83,9 +83,9 @@ describe("patched player events", () => {
 		await output({type: "action", action: "LEAVE", message: "Ada left the game"});
 		await output({type: "action", action: "KICK", message: "Ada was kicked. Reason: spam"});
 		expect(sendTo.mock.calls.map(([, e]) => [e.kind, e.message])).toEqual([
-			["JOIN", "**`Ada`** joined the game (1)"],
-			["LEAVE", "**`Ada`** was afk (0)"],
-			["KICK", "**`Ada`** was kicked. Reason: spam (0)"],
+			["JOIN", "**`Ada`** joined the game · 1 online"],
+			["LEAVE", "**`Ada`** was afk · 0 online"],
+			["KICK", "**`Ada`** was kicked. Reason: spam · 0 online"],
 		]);
 	});
 
@@ -101,6 +101,8 @@ describe("patched player events", () => {
 			["RESEARCH", "Automation 2 has been researched"],
 			["RESEARCH", "Mining productivity at level 6 has been researched"],
 		]);
+		const event = ChatEvent.fromJSON(JSON.parse(JSON.stringify(sendTo.mock.calls[3][1])));
+		expect(event.technology).toBe("mining-productivity-4");
 	});
 
 	it("reports each death and falls back cleanly when the cause is gone", async () => {
@@ -207,7 +209,7 @@ describe("instance queue", () => {
 		await output({type: "action", action: "COMMAND", message: "Ada ran a command"});
 		expect(sendTo).toHaveBeenCalledTimes(2);
 		expect(sendTo.mock.calls[1]).toEqual(sendTo.mock.calls[0]);
-		expect(sendTo.mock.calls[1][1]).toMatchObject({kind: "LEAVE", message: "**`Ada`** left the game (0)"});
+		expect(sendTo.mock.calls[1][1]).toMatchObject({kind: "LEAVE", message: "**`Ada`** left the game · 0 online"});
 	});
 });
 

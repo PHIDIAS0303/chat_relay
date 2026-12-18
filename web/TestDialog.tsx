@@ -2,7 +2,7 @@ import {useContext, useState} from "react";
 import {ControlContext} from "@clusterio/web_ui";
 import {Button, Modal, Select, Typography, message} from "antd";
 import {SendOutlined} from "@ant-design/icons";
-import {TestNotificationRequest, type TestKind, type ChannelPlace} from "../index.js";
+import {TestNotificationRequest, type TestKind, type ChannelPlace, type ImageExport} from "../index.js";
 import {sameServer} from "../lib/channels.js";
 import {sampleRoute, testEvents, usesMaintenance} from "../lib/samples.js";
 import {INSTANCE_CHANNEL, INSTANCE_MAINTENANCE} from "../lib/settings.js";
@@ -12,6 +12,8 @@ import type {RelaySettings} from "./useRelaySettings.js";
 import type {Row} from "./useChannelRouting.js";
 
 export interface PreviewProps {
+	researchIcons: boolean;
+	images?: ImageExport | null;
 	rows: Row[];
 	savedOf: RelaySettings["savedOf"];
 	connected: boolean;
@@ -76,6 +78,7 @@ function TestForm(props: TestProps & {close: () => void}) {
 		try {
 			await control.send(new TestNotificationRequest(
 				kind, owner, route.chat, route.maintenance, place.guildId, template,
+				kind === "RESEARCH" ? props.researchIcons : undefined,
 			));
 			close();
 			message.success(`Test sent to ${place.guildName} / #${place.channelName}`);

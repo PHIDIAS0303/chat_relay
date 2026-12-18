@@ -2,7 +2,7 @@ import {join} from "node:path";
 import {PNG} from "pngjs";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
-import {previewPack, SAMPLE_ACHIEVEMENT_ID, type IconPack} from "../../lib/iconPack.js";
+import {previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "../../lib/iconPack.js";
 
 const files = new Map<string, Buffer | string>();
 vi.mock("node:fs/promises", async original => ({
@@ -42,25 +42,48 @@ describe("Clusterio icon exports", () => {
 		files.set(join("static", metadata), JSON.stringify({achievement: [entry], item}));
 		files.set(join("static", spritesheet), PNG.sync.write(sheet));
 		const lookup = exportedIconLookup();
-		const tile = PNG.sync.read(Buffer.from((await lookup(pack(1), id))!, "base64"));
+		const tile = PNG.sync.read(Buffer.from((await lookup.icon(pack(1), "achievement", id))!, "base64"));
 		expect([tile.width, tile.height]).toEqual([32, 32]);
 		expect([...tile.data.subarray(0, 4)]).toEqual([10, 20, 30, 255]);
 		const updated = `metadata.${"c".repeat(40)}.json`;
 		files.set(join("static", updated), JSON.stringify({item}));
-		expect(await lookup(pack(1, {metadata: updated, spritesheet}), id)).toBeUndefined();
+		expect(await lookup.icon(pack(1, {metadata: updated, spritesheet}), "achievement", id)).toBeUndefined();
+	});
+
+	it("counts only usable tiles and keeps technology and achievement names separate", async () => {
+		const lookup = exportedIconLookup();
+		const sheet = new PNG({width: 64, height: 32, fill: true});
+		sheet.data.set([255, 0, 0, 255], 0);
+		const entry = {name: SAMPLE_TECHNOLOGY_ID, icon: {x: 0, y: 0, size: 32}};
+		const invalid = {name: "outside", icon: {x: 64, y: 0, size: 32}};
+		const technology = [entry, invalid, {name: "no-icon"}];
+		files.set(join("static", metadata), JSON.stringify({technology}));
+		expect(await lookup.preview(pack(1))).toMatchObject({research: 0, achievements: 0});
+		files.set(join("static", spritesheet), PNG.sync.write(sheet));
+		const preview = await lookup.preview(pack(1));
+		expect(preview).toMatchObject({research: 1, achievements: 0, researchIcon: expect.any(String)});
+		expect(await lookup.icon(pack(1), "technology", entry.name)).toBe(preview.researchIcon);
+		expect(await lookup.icon(pack(1), "achievement", entry.name)).toBeUndefined();
+		const updated = `metadata.${"c".repeat(40)}.json`;
+		const achievement = [{...entry, icon: {...entry.icon, x: 32}}];
+		files.set(join("static", updated), JSON.stringify({technology, achievement}));
+		const next = pack(2, {metadata: updated, spritesheet});
+		expect(await lookup.preview(next)).toMatchObject({research: 1, achievements: 1});
+		expect(await lookup.icon(next, "achievement", entry.name)).not.toBe(preview.researchIcon);
 	});
 
 	it("falls back on missing, unsafe or corrupt exports and ignores out-of-bounds coordinates", async () => {
 		const lookup = exportedIconLookup();
-		expect(await lookup(undefined, id)).toBeUndefined();
-		expect(await lookup(pack(1, {metadata: "../metadata.json", spritesheet}), id)).toBeUndefined();
-		expect(await lookup(pack(1), id)).toBeUndefined();
+		expect(await lookup.icon(undefined, "achievement", id)).toBeUndefined();
+		const unsafe = pack(1, {metadata: "../metadata.json", spritesheet});
+		expect(await lookup.icon(unsafe, "achievement", id)).toBeUndefined();
+		expect(await lookup.icon(pack(1), "achievement", id)).toBeUndefined();
 		files.set(join("static", metadata), "invalid");
-		expect(await lookup(pack(1), id)).toBeUndefined();
+		expect(await lookup.icon(pack(1), "achievement", id)).toBeUndefined();
 		files.set(join("static", metadata), JSON.stringify({
 			achievement: [{name: id, icon: {x: 32, y: 0, size: 32}}],
 		}));
 		files.set(join("static", spritesheet), PNG.sync.write(new PNG({width: 32, height: 32, fill: true})));
-		expect(await lookup(pack(1), id)).toBeUndefined();
+		expect(await lookup.icon(pack(1), "achievement", id)).toBeUndefined();
 	});
 });

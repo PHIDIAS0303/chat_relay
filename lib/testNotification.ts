@@ -1,14 +1,28 @@
 import {ValidationError} from "@clusterio/lib";
 import {MAX_MESSAGE_LENGTH, type DiscordBot} from "../discord/bot.js";
-import type {TestNotificationRequest} from "../index.js";
+import type {NotificationCard, TestNotificationRequest, TestKind} from "../index.js";
 import {isDiscordId, parseChannelSetting, sameServer} from "./channels.js";
 import {MessageTemplate} from "./messages.js";
 import {exampleMessage, sampleAchievement, type sampleRoute} from "./samples.js";
 
+type SampleIcon = () => Promise<string | undefined>;
+
+async function sampleCard(kind: TestKind, load?: SampleIcon): Promise<NotificationCard | undefined> {
+	if (kind === "ACHIEVEMENT") {
+		const icon = await load?.();
+		return icon ? {...sampleAchievement, icon} : sampleAchievement;
+	}
+	if (kind === "RESEARCH") {
+		const researchIcon = await load?.();
+		if (researchIcon) { return {researchIcon}; }
+	}
+	return undefined;
+}
+
 export async function sendTestNotification(
 	bot: Pick<DiscordBot, "checkChannel" | "send">, request: TestNotificationRequest, name: string,
 	savedRoute: () => ReturnType<typeof sampleRoute>,
-	sampleIcon?: () => Promise<string | undefined>,
+	sampleIcon?: SampleIcon,
 ) {
 	const {chat, maintenance, server, kind, template} = request;
 	if (kind === "HOST" && request.instanceId !== null) {
@@ -39,12 +53,10 @@ export async function sendTestNotification(
 	if (line.length > MAX_MESSAGE_LENGTH) {
 		throw new ValidationError("The sample is too long. Shorten the template.");
 	}
-	const icon = kind === "ACHIEVEMENT" ? await sampleIcon?.() : undefined;
+	const card = await sampleCard(kind, sampleIcon);
 	// The route can change while waiting for Discord or the optional thumbnail.
 	verifyRoute();
-	const result = kind === "ACHIEVEMENT"
-		? await bot.send(target.id, line, icon ? {...sampleAchievement, icon} : sampleAchievement)
-		: await bot.send(target.id, line);
+	const result = card ? await bot.send(target.id, line, card) : await bot.send(target.id, line);
 	if (result.sent !== 1 || result.stopped) {
 		throw new ValidationError("Discord did not confirm the test. Check the channel before retrying.");
 	}

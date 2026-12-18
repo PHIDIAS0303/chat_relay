@@ -1,4 +1,5 @@
 import {NOTICE_KINDS, NOTICES, type TestKind} from "../index.js";
+import {SAMPLE_TECHNOLOGY_ID} from "./iconPack.js";
 import {ChannelDirectory, type InstanceView} from "./channels.js";
 import type {MessageTemplate} from "./messages.js";
 import {DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
@@ -17,14 +18,14 @@ const examples: Record<ExampleKind, Example> = {
 	CHAT: {name: "Nauvis Hub", message: "Ada: anyone have spare iron?"},
 	JOIN: {name: "Nauvis Hub", message: "Ada joined the game"},
 	LEAVE: {name: "Fulgora", message: "Ada left the game"},
-	KICK: {name: "Gleba", message: "Ada was kicked. Reason: Sample event"},
+	KICK: {name: "Gleba", message: "Ada was kicked. Reason: Spamming"},
 	ROCKET: {
 		name: "Nauvis Hub",
 		render: (format, name, seconds) => format.render(name, rocketLine(100).message, seconds),
 	},
 	RESEARCH: {
 		name: "Nauvis Hub",
-		render: (format, name, seconds) => format.render(name, researchLine("mining-productivity", 6).message, seconds),
+		render: (format, name, seconds) => format.render(name, researchLine(SAMPLE_TECHNOLOGY_ID, 6).message, seconds),
 	},
 	DEATH: {
 		name: "Nauvis Hub",

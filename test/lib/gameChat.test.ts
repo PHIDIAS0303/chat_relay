@@ -22,7 +22,12 @@ describe("Discord messages in Factorio", () => {
 		expect(controller.in_game_prefix).toBeNull();
 		expect(parseSeed({version: 1, controller: {in_game_prefix: null}}, [])).toEqual(edits);
 		expect(JSON.parse(auditChange("Controller", GAME_PREFIX, null, "[DC]")!))
-			.toMatchObject({before: "[DC]", after: "No prefix"});
+			.toMatchObject({before: '"[DC]"', after: "No prefix"});
+	});
+
+	it("distinguishes a literal label from clearing the prefix in the review and log", () => {
+		expect(JSON.parse(auditChange("Controller", GAME_PREFIX, "No prefix", null)!))
+			.toMatchObject({before: "No prefix", after: '"No prefix"'});
 	});
 
 	it("uses the same spacing in a preview and a saved prefix", () => {

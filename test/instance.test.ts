@@ -37,12 +37,25 @@ describe("Discord chat printed in Factorio", () => {
 		["𝖓0𝖙49𝖆1𝖓", "n0t49a1n"],
 		["李明", "李明"],
 		["［color=red］Ada［/color］", "Ada"],
+		["［color=red］", "Discord user"],
 		["ﬀ".repeat(21), `${"f".repeat(37)}...`],
 	])("prints the readable author for %s and preserves message typography", async (name, expected) => {
 		const {instance} = await setup();
 		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
 		await receive(new ChatFromDiscordEvent(name, "𝖍𝖎"));
 		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${expected}: 𝖍𝖎`));
+	});
+
+	it("keeps the name, prefix and message separate when printing to the game", async () => {
+		const {instance} = await setup();
+		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
+		await receive(new ChatFromDiscordEvent("𝖓0𝖙49𝖆1𝖓", "hi", "[Team]"));
+		await receive(new ChatFromDiscordEvent("［color=red", "] hi", ""));
+		await receive(new ChatFromDiscordEvent("Ada", "[item=iron-plate]", "[Team]"));
+		expect(instance.sendRcon.mock.calls).toEqual([
+			['/sc game.print("[Team] n0t49a1n: hi")'],
+			['/sc game.print("Discord user: ] hi")'],
+		]);
 	});
 });
 

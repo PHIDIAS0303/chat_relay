@@ -135,14 +135,8 @@ export default async function(context: InstancePluginContext) {
 	});
 
 	instance.handle(ChatFromDiscordEvent, async (event: ChatFromDiscordEvent) => {
-		// Sanitised here, and nowhere before: any producer can publish this event, and this is
-		// the process that actually calls game.print.
-		// Fold styled letters before filtering: NFKC can also turn fullwidth brackets into rich text.
-		const author = sanitiseForFactorio(event.author_name.normalize("NFKC"), 40);
-		const message = sanitiseForFactorio(event.message);
-		if (!message) { return; }
-
-		const line = gameChatLine(event.prefix, author, message);
+		const line = gameChatLine(event.prefix, event.author_name, event.message);
+		if (!line) { return; }
 
 		try {
 			// game.print reaches every player and does NOT fire on_console_chat,

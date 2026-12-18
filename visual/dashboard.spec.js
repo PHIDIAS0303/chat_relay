@@ -108,7 +108,7 @@ test("previews the in-game prefix, reviews a clear and saves only on confirmatio
 	await expect(preview).toHaveText("Ada: Anyone have spare iron?");
 	await save.click();
 	const review = page.getByRole("dialog", {name: "Review 1 change"});
-	await expect(review.getByRole("cell")).toHaveText(["[DC]", "No prefix"]);
+	await expect(review.getByRole("cell")).toHaveText(['"[DC]"', "No prefix"]);
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	await review.getByText("Confirm save").click();
 	await expect(page.getByText("All changes saved")).toBeVisible();

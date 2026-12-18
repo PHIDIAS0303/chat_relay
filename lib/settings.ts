@@ -67,7 +67,10 @@ export function batches(edits: Iterable<Edit>) {
 /** Values for the review and controller log. Never include a credential or an invite. */
 export function describeValue(field: string, value: unknown): string {
 	if (field === TOKEN || field === INVITE) { return value ? "Configured" : "Empty"; }
-	if (field === GAME_PREFIX) { return validateGamePrefix(value).effective || "No prefix"; }
+	if (field === GAME_PREFIX) {
+		const {effective} = validateGamePrefix(value);
+		return effective ? JSON.stringify(effective) : "No prefix";
+	}
 	if (value === true) { return "On"; }
 	if (value === false) { return "Off"; }
 	if (value === null || value === undefined || value === "") {

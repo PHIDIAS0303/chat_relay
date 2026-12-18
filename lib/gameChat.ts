@@ -15,9 +15,14 @@ export function validateGamePrefix(raw: unknown = DEFAULT_GAME_PREFIX) {
 	return {effective: problem ? DEFAULT_GAME_PREFIX : text, problem};
 }
 
-/** The preview and the game use the same spacing, including when the label is hidden. */
+/** Shared by the preview and the instance. Sanitize at the point of printing, regardless of the sender. */
 export function gameChatLine(prefix: string | null, author: string, message: string) {
+	const body = sanitiseForFactorio(message);
+	if (!body) { return null; }
+
+	// NFKC can expose tag syntax. An unfinished tag must not consume text from the message.
+	const name = sanitiseForFactorio(author.normalize("NFKC"), 40).replace(/\[[^\]]*=[^\]]*$/, "").trimEnd();
 	const {effective} = validateGamePrefix(prefix);
-	const line = `${author}: ${message}`;
+	const line = `${name || "Discord user"}: ${body}`;
 	return effective ? `${effective} ${line}` : line;
 }

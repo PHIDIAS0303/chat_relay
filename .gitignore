@@ -12,6 +12,7 @@ coverage/
 # Each developer's own editor and system files.
 .vscode/
 .idea/
+.codex-attachments/
 .DS_Store
 Thumbs.db
 

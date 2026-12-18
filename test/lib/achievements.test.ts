@@ -44,6 +44,16 @@ describe("achievement preview artwork", () => {
 		expect(request).toHaveBeenCalledTimes(4);
 	});
 
+	it("rechecks a cached miss when a game with artwork comes online", async () => {
+		const running: number[] = [];
+		const request = vi.fn().mockResolvedValue({icon: png});
+		const lookup = previewIconLookup(() => running, request);
+		expect(await lookup()).toBeUndefined();
+		running.push(7);
+		expect(await lookup()).toBe(png);
+		expect(request).toHaveBeenCalledExactlyOnceWith(7);
+	});
+
 	it("falls back when a host stalls and retries after the cache expires", async () => {
 		vi.useFakeTimers();
 		const request = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue({icon: png});

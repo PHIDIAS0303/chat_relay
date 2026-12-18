@@ -1,4 +1,4 @@
-import {createContext} from "react";
+import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
@@ -125,7 +125,16 @@ export const ControlContext = createContext({
 	},
 });
 export const useAccount = () => ({hasPermission: () => true});
-export const useInstances = () => [instances];
+export function useInstances() {
+	const [current, setCurrent] = useState(instances);
+	useEffect(() => {
+		if (outage !== "startup") { return; }
+		const started = () => setCurrent(new Map(instances).set(1, {...instances.get(1), status: "running"}));
+		window.addEventListener("game-started", started);
+		return () => window.removeEventListener("game-started", started);
+	}, []);
+	return [current];
+}
 export const notifyErrorHandler = () => error => { throw error; };
 export const PageLayout = ({children}) => <main>{children}</main>;
 export const PageHeader = ({title, extra}) => (

@@ -30,10 +30,10 @@ export function previewIcon(dataPath?: DataPath) {
 
 /** Share the fixed thumbnail between previews and test deliveries. Retry misses as hosts come online. */
 export function previewIconLookup(hosts: () => Iterable<number>, request: (id: number) => Promise<{icon?: string}>) {
-	async function load() {
+	async function load(ids: number[]) {
 		const local = await previewIcon();
 		if (local) { return local; }
-		const sources = Array.from(hosts(), async id => {
+		const sources = ids.map(async id => {
 			const {icon} = await request(id);
 			if (!icon?.startsWith("iVBORw0KGgo") || icon.length > 131072) { throw new Error("No icon"); }
 			return icon;
@@ -41,11 +41,15 @@ export function previewIconLookup(hosts: () => Iterable<number>, request: (id: n
 		return timeout(Promise.any(sources).catch(() => undefined), 1500, undefined);
 	}
 	let pending: ReturnType<typeof load> | undefined;
+	let sources = "";
 	let expires = 0;
 	return () => {
-		if (!pending || Date.now() >= expires) {
+		const ids = [...hosts()].sort((a, b) => a - b);
+		const key = ids.join(",");
+		if (!pending || key !== sources || Date.now() >= expires) {
+			sources = key;
 			expires = Date.now() + 60_000;
-			pending = load();
+			pending = load(ids);
 		}
 		return pending;
 	};

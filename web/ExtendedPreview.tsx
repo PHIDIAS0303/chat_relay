@@ -1,6 +1,6 @@
 import {useContext, useEffect, useState} from "react";
 import {ClockCircleOutlined} from "@ant-design/icons";
-import {ControlContext} from "@clusterio/web_ui";
+import {ControlContext, useInstances} from "@clusterio/web_ui";
 import {AchievementPreviewRequest} from "../index.js";
 import {MessageTemplate} from "../lib/messages.js";
 import {exampleMessage, previewEvents, sampleAchievement} from "../lib/samples.js";
@@ -10,6 +10,10 @@ import {TestDialog, type TestProps} from "./TestDialog.js";
 function InstalledThumbnail() {
 	const control = useContext(ControlContext);
 	const [icon, setIcon] = useState<string>();
+	// A newly started game may be the first host with installed artwork.
+	const [instances] = useInstances();
+	const running = [...instances.values()].filter(i => i.status === "running")
+		.map(i => i.id).sort((a, b) => a - b).join(",");
 	useEffect(() => {
 		let active = true;
 		control.send(new AchievementPreviewRequest()).then(result => {
@@ -18,7 +22,7 @@ function InstalledThumbnail() {
 			// Older controllers can still show the text-only preview.
 		});
 		return () => { active = false; };
-	}, [control]);
+	}, [control, running]);
 	return icon ? <img src={`data:image/png;base64,${icon}`} width={54} height={54} alt=""
 		onError={() => setIcon(undefined)} /> : null;
 }

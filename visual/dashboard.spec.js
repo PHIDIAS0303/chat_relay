@@ -1,6 +1,8 @@
 import {fileURLToPath} from "node:url";
 import {test, expect} from "@playwright/test";
 
+// A single pixel keeps proprietary game graphics out of the repository.
+const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const labels = [
 	"Instance status", "Host connections", "Autosaves", "Player joins", "Player leaves", "Player kicks",
 	"Player deaths", "Achievements", "Rocket launched", "Research finished",
@@ -114,9 +116,21 @@ test("uses an exported achievement directly without requesting the host thumbnai
 	expect(await page.evaluate(() => window.previewRequests ?? 0)).toBe(0);
 });
 
+test("an open preview recovers installed artwork after host startup", async ({page}) => {
+	await openDashboard(page, "startup");
+	await page.getByText("Extended preview").click();
+	await expect.poll(() => page.evaluate(() => window.previewRequests)).toBe(1);
+	const image = page.locator(".cr-achievement img");
+	await expect(image).toHaveCount(0);
+	await page.evaluate(icon => {
+		window.previewIcon = icon;
+		window.dispatchEvent(new Event("game-started"));
+	}, png);
+	await expect(image).toHaveJSProperty("naturalWidth", 1);
+	await expect(page.getByText("All changes saved")).toBeVisible();
+});
+
 test("renders the game thumbnail when available and tolerates an older controller", async ({page}) => {
-	// A single pixel keeps proprietary game graphics out of the repository.
-	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 	await page.addInitScript(icon => { window.previewIcon = icon; }, png);
 	await openDashboard(page);
 	await page.getByText("Extended preview").click();

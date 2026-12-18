@@ -88,6 +88,10 @@ export const ControlContext = createContext({
 			bot = new BotStatus("connected", "ReplacementBot", true, "100000000000000005");
 			return undefined;
 		}
+		if (request instanceof ControllerConfigSetRequest) {
+			window.controllerWrites = request.fields;
+			return undefined;
+		}
 		if (request instanceof CheckInviteRequest) {
 			if (request.invite === "expired") {
 				return new InviteCheckResult("refused", "Expired", ["Expired"], null, null, null, null);

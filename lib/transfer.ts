@@ -1,9 +1,8 @@
 import {CommandError} from "@clusterio/lib";
 import {parseChannelSetting} from "./channels.js";
 import {parseInviteSetting} from "./invites.js";
-import {validateTemplate} from "./messages.js";
 import {
-	INSTANCE_CHANNEL, INVITE, TEMPLATE, isChannelField,
+	INSTANCE_CHANNEL, INVITE, isChannelField, messageSetting,
 	fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
 
@@ -24,8 +23,9 @@ export function exportSettings(owner: Owner, config: unknown): Settings {
 	for (const field of fieldsOf(owner)) {
 		const value = values.get(keyOf(owner, field));
 		if (value === undefined) { throw new CommandError(`Cannot read ${field}`); }
-		// Older controllers can hold invalid drafts. Export the template that actually runs.
-		settings[short(field)] = field === TEMPLATE ? validateTemplate(value).effective : value;
+		// Export what actually runs, even when the raw config contains invalid text.
+		const setting = messageSetting(field, value);
+		settings[short(field)] = setting ? setting.effective || null : value;
 	}
 	return settings;
 }
@@ -53,10 +53,10 @@ function settingValue(field: string, raw: unknown, cli: boolean): Value {
 		if (invite.kind === "invalid") { throw new CommandError("Invalid Discord invite"); }
 		return invite.kind === "invite" ? invite.code : null;
 	}
-	if (field === TEMPLATE) {
-		const {effective, problem} = validateTemplate(raw);
-		if (problem) { throw new CommandError(problem); }
-		return effective;
+	const setting = messageSetting(field, raw);
+	if (setting) {
+		if (setting.problem) { throw new CommandError(setting.problem); }
+		return setting.effective || null;
 	}
 	if (typeof raw === "boolean") { return raw; }
 	if (cli && (raw === "on" || raw === "true")) { return true; }

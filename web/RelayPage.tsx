@@ -4,13 +4,14 @@ import {Button, Checkbox, Space, Spin, Switch, Tooltip, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {CHECK_CHANNEL_PERMISSION, NOTICES} from "../index.js";
-import {INVITE, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN} from "../lib/settings.js";
+import {GAME_PREFIX, INVITE, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN} from "../lib/settings.js";
 import {LookupContext} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
 import {SettingsReview} from "./SettingsReview.js";
 import {useDiscord} from "./useDiscord.js";
 import {InviteField} from "./InviteInput.js";
+import {GamePrefixField} from "./GamePrefixField.js";
 import {TemplateField} from "./TemplateInput.js";
 import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 
@@ -131,6 +132,11 @@ export default function RelayPage() {
 
 				{canReadController && <>
 					<section className="cr-panel">
+						<GamePrefixField
+							value={text(null, GAME_PREFIX) ?? ""}
+							onChange={value => set(null, GAME_PREFIX, value || null)}
+							disabled={!canWriteController}
+						/>
 						<h3><MessageOutlined /><label htmlFor="cr-template">Message template</label></h3>
 						<TemplateField
 							id="cr-template"

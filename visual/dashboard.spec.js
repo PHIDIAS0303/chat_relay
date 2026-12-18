@@ -91,6 +91,33 @@ test("renders the game thumbnail when available and tolerates an older controlle
 	await expect(image).toHaveCount(0);
 });
 
+test("previews the in-game prefix, reviews a clear and saves only on confirmation", async ({page}) => {
+	await openDashboard(page);
+	const field = page.getByLabel("In-game prefix", {exact: true});
+	const preview = page.getByLabel("Factorio preview");
+	const save = page.getByRole("button", {name: "Save changes"});
+	await expect(preview).toHaveText("[DC] Ada: Anyone have spare iron?");
+	await field.fill("[Discord]");
+	await expect(preview).toHaveText("[Discord] Ada: Anyone have spare iron?");
+	await page.getByRole("button", {name: "Reset in-game prefix"}).click();
+	await expect(save).toBeDisabled();
+	await field.fill("[color=red]");
+	await expect(page.getByRole("alert")).toContainText("plain text");
+	await expect(save).toBeDisabled();
+	await field.clear();
+	await expect(preview).toHaveText("Ada: Anyone have spare iron?");
+	await save.click();
+	const review = page.getByRole("dialog", {name: "Review 1 change"});
+	await expect(review.getByRole("cell")).toHaveText(["[DC]", "No prefix"]);
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await review.getByText("Confirm save").click();
+	await expect(page.getByText("All changes saved")).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites)).toEqual({"chat_relay.in_game_prefix": ""});
+	await field.fill("[Team]");
+	await page.getByRole("button", {name: "Discard changes"}).click();
+	await expect(field).toHaveValue("");
+});
+
 test("clock selection updates every row and only edits the draft", async ({page}) => {
 	await openDashboard(page);
 	await page.getByText("Extended preview").click();

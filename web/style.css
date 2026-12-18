@@ -83,6 +83,25 @@
 .cr-server-icon-inherited { opacity: 0.7; }
 .cr-inline-link.ant-btn { padding: 0; }
 
+.cr-game {
+	display: grid;
+	grid-template-columns: minmax(190px, 28%) minmax(0, 1fr);
+	gap: 8px 20px;
+	padding-bottom: 16px;
+	border-bottom: 1px solid var(--cr-line);
+}
+.cr-game [role="alert"] { grid-column: 1 / -1; }
+.cr-game-line {
+	background: #272624;
+	border: 1px solid #45423d;
+	border-radius: 5px;
+	padding: 4px 12px;
+	font-size: 16px;
+	line-height: 22px;
+	color: white;
+	text-shadow: 1px 1px 1px #000, 0 0 3px #000;
+}
+.cr-dashboard .cr-game + h3 { margin-top: 16px; }
 .cr-template .ant-input, .cr-template .ant-btn-sm { font-family: Consolas, monospace; }
 .cr-template textarea.ant-input { resize: vertical; min-height: 56px; }
 .cr-template .cr-reset.ant-btn { margin-inline-start: auto; font-family: inherit; }
@@ -200,7 +219,7 @@
 }
 
 @container (max-width: 660px) {
-	.cr-connections { grid-template-columns: minmax(0, 1fr); }
+	.cr-connections, .cr-game { grid-template-columns: minmax(0, 1fr); }
 	.cr-panel, .cr-routing-heading { padding: 14px; }
 	.cr-routing thead { display: none; }
 	.cr-routing table, .cr-routing tbody { display: block; }

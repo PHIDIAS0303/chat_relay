@@ -2,7 +2,7 @@ import {useCallback, useContext, useEffect, useState} from "react";
 import * as lib from "@clusterio/lib";
 import {ControlContext, notifyErrorHandler} from "@clusterio/web_ui";
 import {
-	TEMPLATE, TOKEN, batches, keyOf, valuesOf, withEdit, withoutStored, type Edit, type Owner, type Value,
+	TOKEN, batches, keyOf, valuesOf, withEdit, withoutStored, type Edit, type Owner, type Value,
 } from "../lib/settings.js";
 
 /** What a save is told by the page that asks for it. */
@@ -129,7 +129,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 					if (field === TOKEN) {
 						onTokenStored();
 					} else {
-						stored.set(key, field === TEMPLATE ? value : edit.value);
+						stored.set(key, typeof edit.value === "boolean" ? edit.value : value || null);
 					}
 				}
 			}

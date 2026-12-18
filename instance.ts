@@ -4,6 +4,7 @@ import {
 	AchievementPreviewRequest, ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio,
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
+import {gameChatLine} from "./lib/gameChat.js";
 import {
 	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, presenceLine, researchLine, rocketLine,
 	type OutboundLine,
@@ -140,7 +141,7 @@ export default async function(context: InstancePluginContext) {
 		const message = sanitiseForFactorio(event.message);
 		if (!message) { return; }
 
-		const line = `[DC] ${author}: ${message}`;
+		const line = gameChatLine(event.prefix, author, message);
 
 		try {
 			// game.print reaches every player and does NOT fire on_console_chat,

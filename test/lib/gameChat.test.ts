@@ -1,0 +1,42 @@
+import {describe, expect, it} from "vitest";
+import {ChatFromDiscordEvent} from "../../index.js";
+import {gameChatLine} from "../../lib/gameChat.js";
+import {auditChange, batches, GAME_PREFIX, wireOf} from "../../lib/settings.js";
+import {exportSettings, parseSeed, parseSettings} from "../../lib/transfer.js";
+
+describe("Discord messages in Factorio", () => {
+	it.each([
+		[undefined, "[DC] Ada: hello"],
+		["[Discord]", "[Discord] Ada: hello"],
+		["", "Ada: hello"],
+		["[color=red]", "[DC] Ada: hello"],
+	] as const)("prints an incoming event with prefix %j", (prefix, expected) => {
+		const event = ChatFromDiscordEvent.fromJSON({author_name: "Ada", message: "hello", prefix});
+		expect(gameChatLine(event.prefix, event.author_name, event.message)).toBe(expected);
+	});
+
+	it("distinguishes a missing setting from an explicit clear across CLI, seed and audit", () => {
+		expect(exportSettings(null, {}).in_game_prefix).toBe("[DC]");
+		const edits = parseSettings(null, {"in-game-prefix": "clear"}, true);
+		const controller = exportSettings(null, batches(edits).get(null));
+		expect(controller.in_game_prefix).toBeNull();
+		expect(parseSeed({version: 1, controller: {in_game_prefix: null}}, [])).toEqual(edits);
+		expect(JSON.parse(auditChange("Controller", GAME_PREFIX, null, "[DC]")!))
+			.toMatchObject({before: "[DC]", after: "No prefix"});
+	});
+
+	it("uses the same spacing in a preview and a saved prefix", () => {
+		const raw = "  [Our  Discord] ";
+		const saved = batches(parseSettings(null, {"in-game-prefix": raw}, true)).get(null)!;
+		expect(saved[GAME_PREFIX]).toBe("[Our Discord]");
+		expect(gameChatLine(raw, "Ada", "hi")).toBe("[Our Discord] Ada: hi");
+		expect(exportSettings(null, saved).in_game_prefix).toBe("[Our Discord]");
+	});
+
+	it.each(["line\nbreak", "[color=red]", "[gps=1,2]", "[item=", "x".repeat(25), false])(
+		"rejects %j in both the dashboard and seed before writing", value => {
+			expect(() => wireOf({field: GAME_PREFIX, value, owner: null})).toThrow();
+			expect(() => parseSeed({version: 1, controller: {in_game_prefix: value}}, [])).toThrow();
+		},
+	);
+});

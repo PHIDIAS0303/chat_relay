@@ -14,6 +14,8 @@ import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
 	INVITE, NOTICE_FIELDS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
+import {sampleRoute} from "./lib/samples.js";
+import {sendTestNotification} from "./lib/testNotification.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {Relay} from "./relay.js";
 
@@ -91,7 +93,7 @@ export default async function(context: ControllerPluginContext) {
 			throw new ValidationError("Wait a few seconds before testing again.");
 		}
 
-		() => {
+		const instance = () => {
 			if (request.instanceId === null) {
 				return undefined;
 			}
@@ -104,6 +106,8 @@ export default async function(context: ControllerPluginContext) {
 			return viewOf(record);
 		};
 
+		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
+		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route);
 		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
 	});
 

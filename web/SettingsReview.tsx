@@ -41,7 +41,7 @@ function isRefused(lookup: ReturnType<typeof lookupOf>): boolean {
 
 function reviewLabel(field: string) {
 	if (field === TOKEN) {
-		return "Bot token"
+		return "Bot token";
 	}
 
 	if (field === INVITE) {
@@ -80,7 +80,7 @@ function reviewLabel(field: string) {
 function reviewValue(field: string, value: Value, channels: Lookups["channels"]) {
 	if (isChannelField(field) && value) {
 		const lookup = channels.get(String(value));
-		const place = lookup?.state === "answered" && lookup.result.place
+		const place = lookup?.state === "answered" && lookup.result.place;
 
 		if (place) {
 			return `${place.guildName} / #${place.channelName}`;
@@ -141,7 +141,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 	let problem = template && validateTemplate(template.value).problem ? "Invalid message template" : undefined;
 
 	if (refused.length) {
-		problem = `Invalid settings (${refused.length})`
+		problem = `Invalid settings (${refused.length})`;
 	}
 
 	if (incomplete.length) {

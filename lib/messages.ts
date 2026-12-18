@@ -85,7 +85,7 @@ export function validateTemplate(raw: unknown) {
 // Keep code spans and escaped player text intact when the template bolds the entire line.
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
 function boldContent(content: string) {
-	const unwrapped = content.replace(/^\*\*(`[^`]*`|[^*]+?)\*\*/, "$1");
+	const unwrapped = content.replace(/^(:skull: )?\*\*(`[^`]*`|[^*]+?)\*\*/, "$1$2");
 
 	return `**${unwrapped}**`;
 }

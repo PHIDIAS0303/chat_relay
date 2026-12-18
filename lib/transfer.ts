@@ -146,7 +146,7 @@ export function resolveOwner(instances: InstanceRef[], name: unknown, id?: unkno
 	}
 
 	if (matches.length === 1) {
-		return matches[0].id; 
+		return matches[0].id;
 	}
 
 	throw new CommandError(`Missing or ambiguous instance: ${name ?? id}`);

@@ -1,24 +1,55 @@
 name: Finalize npm release
 
 on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       artifact_id:
-        description: Release artifact ID from the successful CI stage job summary
-        required: true
+        description: Optional release artifact ID from CI. Leave blank to check all pending releases.
+        required: false
         type: string
 
 permissions:
   actions: read
-  contents: write
+  contents: read
 
 concurrency:
-  group: finalize-${{ inputs.artifact_id }}
+  group: finalize-npm
   cancel-in-progress: false
 
 jobs:
-  github-release:
+  discover:
     if: github.repository == 'PHIDIAS0303/chat_relay' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      artifacts: ${{ steps.pending.outputs.artifacts }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Find approved packages without a GitHub release
+        id: pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: node ci/finalize.mjs --discover
+
+  github-release:
+    needs: discover
+    if: needs.discover.outputs.artifacts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        artifact: ${{ fromJSON(needs.discover.outputs.artifacts) }}
+    permissions:
+      actions: read
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -33,23 +64,32 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          ARTIFACT_ID: ${{ matrix.artifact }}
         run: node ci/finalize.mjs
       - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.source.outputs.run_id }}
-          artifact-ids: ${{ inputs.artifact_id }}
+          artifact-ids: ${{ matrix.artifact }}
           merge-multiple: true
           path: release
-      - name: Verify the public npm package and attach the tested tarball
+      - name: Verify the public npm package against the tested tarball
+        id: verified
+        env:
+          TAG: ${{ steps.source.outputs.tag }}
+        run: node ci/finalize.mjs --verify-npm
+      - name: Attach the tested tarball and notes
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.source.outputs.tag }}
           CHANNEL: ${{ steps.source.outputs.channel }}
+          SUPERSEDED: ${{ steps.verified.outputs.superseded }}
         run: |
-          node ci/finalize.mjs --verify-npm
           flags=()
-          if [[ "$CHANNEL" != latest ]]; then flags+=(--prerelease); fi
+          if [[ "$CHANNEL" != latest ]]; then
+            flags+=(--prerelease)
+          elif [[ "$SUPERSEDED" == true ]]; then
+            flags+=(--latest=false)
+          fi
           gh release create "$TAG" release/chat_relay.tgz --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "$TAG" --notes-file release/release-notes.md "${flags[@]}"

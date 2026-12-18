@@ -3,14 +3,19 @@ import {appendFile, readFile, writeFile} from "node:fs/promises";
 export const packageName = "@phidias0303/chat_relay";
 
 // Keep dist-tags explicit. In particular, never default an unknown prerelease to latest.
-export function parseReleaseTag(tag) {
+export function tryReleaseTag(tag) {
 	const version = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|rc)\.(?:0|[1-9]\d*))?$/;
 	const number = tag.replace(/^v/, "");
 	const match = version.exec(number);
-	if (!match) {
+	return match && {version: number, channel: match[1] ?? "latest"};
+}
+
+export function parseReleaseTag(tag) {
+	const release = tryReleaseTag(tag);
+	if (!release) {
 		throw new Error(`Invalid version in release tag ${tag}`);
 	}
-	return {version: number, channel: match[1] ?? "latest"};
+	return release;
 }
 
 export function releaseInfo(pkg, tag, changelog) {

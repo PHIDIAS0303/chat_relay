@@ -39,6 +39,21 @@ export function checkGames(hosts, instances) {
 	return games.sort((a, b) => a.id - b.id).map(({id, name, assignedHost}) => ({id, name, assignedHost}));
 }
 
+// A bad replacement can exit nonzero. Restore the previous files only after
+// Docker confirms every process has stopped, even during recovery.
+export function stopStack(docker, [controller, ...hosts], {recovering = false} = {}) {
+	const inspect = name => docker("inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", name);
+	const running = name => inspect(name).startsWith("running ");
+	const active = hosts.filter(running);
+	if (active.length) { docker("stop", "--time", "120", ...active); }
+	if (running(controller)) { docker("stop", "--time", "90", controller); }
+	for (const name of [controller, ...hosts]) {
+		const [status, code] = inspect(name).split(" ");
+		assert.equal(status, "exited", `Cannot swap files while ${name} is ${status}`);
+		if (!recovering) { assert.equal(code, "0", `Unclean stop ${name}`); }
+	}
+}
+
 // Keep the rollback copy until the replacement has booted and passed all probes.
 export async function replace({live, candidate, backup, stop, start, verify}) {
 	plugin(live);
@@ -56,7 +71,7 @@ export async function replace({live, candidate, backup, stop, start, verify}) {
 	} catch (error) {
 		try {
 			if (installed) {
-				await stop();
+				await stop({recovering: true});
 				renameSync(live, candidate);
 			}
 			if (saved) { renameSync(backup, live); }

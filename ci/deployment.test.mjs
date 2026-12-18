@@ -3,7 +3,7 @@ import {mkdir, mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
-import {bindPath, checkGames, plugin, replace} from "../scripts/deployment.mjs";
+import {bindPath, checkGames, plugin, replace, stopStack} from "../scripts/deployment.mjs";
 
 async function fixture(t) {
 	const root = await mkdtemp(join(tmpdir(), "chat-relay-"));
@@ -70,6 +70,31 @@ test("failed recovery reports both errors", async t => {
 	await assert.rejects(replace({...op, verify() { throw new Error("health"); }}),
 		error => error instanceof AggregateError && error.errors.length === 2);
 	assert.equal(plugin(op.live).version, "old");
+});
+
+test("rollback restores the original even if stopping the failed build returns a nonzero exit code", async t => {
+	const op = await fixture(t);
+	const names = ["controller", "one", "two"];
+	const states = new Map(names.map(name => [name, "running 0"]));
+	function docker(command, ...args) {
+		if (command === "inspect") { return states.get(args.at(-1)); }
+		assert.equal(command, "stop");
+		for (const name of args.slice(2)) {
+			states.set(name, plugin(op.live).version === "new" ? "exited 1" : "exited 0");
+		}
+	}
+	await assert.rejects(replace({
+		...op,
+		stop: options => stopStack(docker, names, options),
+		start() { for (const name of names) { states.set(name, "running 0"); } },
+		verify() { assert.equal(plugin(op.live).version, "old"); },
+	}), /Previous installation verified/);
+	assert.equal(plugin(op.live).version, "old");
+});
+
+test("an unclean initial stop or a restarting container blocks file swaps", () => {
+	assert.throws(() => stopStack(() => "exited 1", ["controller"]), /Unclean stop/);
+	assert.throws(() => stopStack(() => "restarting 1", ["controller"], {recovering: true}), /Cannot swap/);
 });
 
 test("Docker Desktop path aliases identify the same plugin directory", () => {

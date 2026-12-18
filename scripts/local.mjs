@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import {basename, join, resolve} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
-import {bindPath, checkGames, directory, plugin, replace} from "./deployment.mjs";
+import {bindPath, checkGames, directory, plugin, replace, stopStack} from "./deployment.mjs";
 
 const root = directory(resolve(process.env.SURFACE_EXPORT_ROOT ?? "../../FactorioSurfaceExport"));
 const plugins = directory(join(root, "docker/seed-data/external_plugins"));
@@ -69,15 +69,7 @@ async function verify(expected) {
 	return games;
 }
 
-function stop() {
-	const running = names.filter(name => state(name).startsWith("running "));
-	const hosts = running.filter(name => name !== controller);
-	if (hosts.length) { docker("stop", "--time", "120", ...hosts); }
-	if (running.includes(controller)) { docker("stop", "--time", "90", controller); }
-	for (const name of running) {
-		assert.equal(docker("inspect", "--format", "{{.State.ExitCode}}", name), "0", `Unclean stop ${name}`);
-	}
-}
+const stop = options => stopStack(docker, names, options);
 
 async function start() {
 	for (const name of names) {

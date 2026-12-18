@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {test} from "node:test";
-import {checkPublished, checkSource} from "./finalize.mjs";
+import {checkPublished, checkSource, discover} from "./finalize.mjs";
 import {releaseInfo} from "./release.mjs";
 
 const pkg = {name: "@phidias0303/chat_relay", version: "2.0.0"};
@@ -73,4 +73,60 @@ test("finalize only the approved version, channel and exact tarball", () => {
 	assert.throws(() => checkPublished(metadata, "2.0.0", Buffer.from("other")), /differs/);
 	metadata.versions["2.0.0"].name = "another-package";
 	assert.throws(() => checkPublished(metadata, "2.0.0", bytes), /not public/);
+});
+
+function upload(id, tag, runId = id) {
+	return {
+		...artifact,
+		id,
+		workflow_run: {id: runId, repository_id: 3, head_repository_id: 3, head_branch: tag},
+	};
+}
+
+function fixture(artifacts, releases = []) {
+	return {
+		get: () => artifacts[0],
+		list: path => (path === "releases" ? releases : artifacts),
+		metadata: () => registry("2.0.0", "latest"),
+		source: item => ({run: {...run, id: item.workflow_run.id, head_branch: item.workflow_run.head_branch}, jobs}),
+	};
+}
+
+test("a scheduled scan ignores unpublished versions, existing releases, forks and unrelated artifacts", async () => {
+	const fork = upload(4, "2.0.0");
+	fork.workflow_run.head_repository_id = 99;
+	const inputs = fixture([
+		upload(1, "main"), upload(2, "v2.1.0"), {...upload(3, "2.0.0"), expired: true}, fork,
+		{...upload(5, "2.0.0"), name: "unit-coverage"},
+	]);
+	assert.deepEqual(await discover("", inputs), []);
+	const existing = fixture([upload(6, "v2.0.0")], [{tag_name: "2.0.0"}]);
+	assert.deepEqual(await discover("", existing), []);
+	assert.deepEqual(await discover("6", existing), []);
+});
+
+test("require a successful upstream stage and select only the newest package from a retry", async () => {
+	const inputs = fixture([upload(8, "v2.0.0", 42), upload(7, "v2.0.0", 42)]);
+	assert.deepEqual(await discover("", inputs), ["8"]);
+	assert.deepEqual(await discover("8", inputs), ["8"]);
+	await assert.rejects(discover("1,2", inputs), /numeric/);
+	inputs.source = () => ({run: {...run, head_branch: "v2.0.0"}, jobs: [{name: "stage", conclusion: "skipped"}]});
+	assert.deepEqual(await discover("", inputs), []);
+	inputs.source = () => ({run: {...run, head_branch: "v2.0.0", event: "pull_request"}, jobs});
+	assert.deepEqual(await discover("", inputs), []);
+});
+
+test("batch approval keeps an earlier stable release from replacing latest", async () => {
+	const metadata = registry("2.1.0", "latest");
+	Object.assign(metadata.versions, registry("2.0.0", "latest").versions);
+	const inputs = fixture([upload(10, "2.0.0"), upload(11, "v2.1.0")]);
+	inputs.metadata = () => metadata;
+	assert.deepEqual(await discover("", inputs), ["10", "11"]);
+	assert.throws(() => checkPublished(metadata, "2.0.0", bytes), /channel/);
+	metadata.time = {"2.0.0": "2026-01-01T00:00:00Z", "2.1.0": "2026-01-01T00:01:00Z"};
+	assert.deepEqual(checkPublished(metadata, "2.0.0", bytes), {superseded: true});
+	assert.deepEqual(checkPublished(metadata, "v2.1.0", bytes), {superseded: false});
+	assert.throws(() => checkPublished(metadata, "2.0.0", Buffer.from("other")), /differs/);
+	metadata["dist-tags"].latest = "2.0.0";
+	assert.throws(() => checkPublished(metadata, "2.1.0", bytes), /channel/);
 });

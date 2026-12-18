@@ -14,6 +14,11 @@ on:
     tags: ['v[0-9]*', '[0-9]*.[0-9]*.[0-9]*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      check_publisher:
+        type: boolean
+        default: false
+        description: Check npm trusted publishing from upstream main without staging
 
 permissions:
   contents: read
@@ -113,7 +118,10 @@ jobs:
         id: release
         run: |
           node ci/release.mjs
-          npm stage publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run
+          # Allow a rehearsal on main when its version is already public.
+          flags=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then flags+=(--force); fi
+          npm stage publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run "${flags[@]}"
 
       - uses: actions/upload-artifact@v7
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
@@ -147,6 +155,38 @@ jobs:
           path: dist/visual-results/
           retention-days: 7
 
+  check-publisher:
+    needs: [lua, test, package, visual]
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.check_publisher &&
+      github.repository == 'PHIDIAS0303/chat_relay' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+          path: release
+      - name: Confirm npm accepts this workflow's identity
+        shell: bash
+        run: |
+          # npm exits successfully on an anonymous dry run. Require a positive
+          # exchange result and keep all verbose output out of the job log.
+          if ! npm stage publish ./release/chat_relay.tgz --dry-run --force --ignore-scripts \
+            --access public --tag rehearsal --loglevel verbose 2>&1 | grep -F 'oidc Successfully retrieved and set token' >/dev/null; then
+            echo "::error::Could not confirm npm OIDC. Check the trusted publisher for ci.yml and npm-publish."
+            exit 1
+          fi
+          echo "npm accepted the workflow identity. No package was staged."
+
   stage:
     needs: [lua, test, package, visual]
     if: >-
@@ -179,5 +219,6 @@ jobs:
             echo
             echo "    $(sha1sum release/chat_relay.tgz)"
             echo
-            echo "After approval, run [Finalize npm release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/finalize.yml) on main with artifact ID **$ARTIFACT_ID**."
+            echo "Once either maintainer approves on npm, GitHub checks for publication every 15 minutes."
+            echo "For an immediate retry, run [Finalize npm release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/finalize.yml) on main with artifact ID **$ARTIFACT_ID**."
           } >> "$GITHUB_STEP_SUMMARY"

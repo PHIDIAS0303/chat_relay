@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {test} from "node:test";
-import {checkPublished, checkSource, discover} from "./finalize.mjs";
+import {checkPublished, checkSource, discover, status} from "./finalize.mjs";
 import {releaseInfo} from "./release.mjs";
 
 const pkg = {name: "@phidias0303/chat_relay", version: "2.0.0"};
@@ -91,6 +91,14 @@ function fixture(artifacts, releases = []) {
 		source: item => ({run: {...run, id: item.workflow_run.id, head_branch: item.workflow_run.head_branch}, jobs}),
 	};
 }
+
+test("submission, public npm versions and GitHub drafts are independent", async () => {
+	const pending = await status("v2.1.0", fixture([upload(1, "2.1.0")]));
+	assert.match(pending.join("\n"), /Stage job passed.*\nNot public/);
+	const published = await status("2.0.0", fixture([], [{tag_name: "v2.0.0", draft: true, html_url: "draft-url"}]));
+	assert.ok(published.includes("Public on npm"));
+	assert.ok(published.includes("GitHub draft draft-url"));
+});
 
 test("a scheduled scan ignores unpublished versions, existing releases, forks and unrelated artifacts", async () => {
 	const fork = upload(4, "2.0.0");

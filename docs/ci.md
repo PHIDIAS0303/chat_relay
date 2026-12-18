@@ -32,11 +32,29 @@ artifact and open `index.html` for details. The dashboard has [separate browser 
 
 ### Full game tests
 
-The [planned two-host suite](https://github.com/PHIDIAS0303/chat_relay/issues/7) belongs on a separate
-manual or scheduled run. On a persistent Docker builder, populate a private volume per Factorio version
-and platform once, before either host starts. Give the hosts separate writable game data, discard saves
-and credentials between runs and skip the graphical client. Keep the headless installation out of release
-artifacts. A fresh hosted runner cannot reuse a previous runner's local Docker volumes.
+Run `pnpm run test:game` with Linux x86-64 containers. This is the optional integration test for
+[#7](https://github.com/PHIDIAS0303/chat_relay/issues/7). It packs the checkout and uses the same
+Dockerfile as the smoke test. The container runs as an unprivileged user with no external network,
+no published ports, a read-only filesystem and disposable state in `/tmp`. It starts one Clusterio
+controller, two host processes and two real headless games. A controller-only Discord stub lets the
+test check per-channel delivery, gateway recovery and the autosave filename without credentials.
+
+On first use the cache helper downloads headless Factorio 2.1.25 from factorio.com into a named
+Docker volume. Repeated runs on the same Docker engine reuse that installation read-only. To use an
+existing volume, set `CHAT_RELAY_GAME_CACHE` to its name. The test expects
+`2.1.25/bin/x64/factorio` at the volume root and never populates a supplied volume.
+For example, in PowerShell with Surface Export's prepared cache, run
+
+```powershell
+$env:CHAT_RELAY_GAME_CACHE = "sx-rig-factorio-headless"
+pnpm run test:game
+```
+
+For a manual CI run, select **Actions → Two-host game test → Run workflow** on main.
+Hosted runners start with an empty cache. Ordinary PR jobs skip this download. Game binaries,
+saves and temporary credentials stay outside the package and workflow artifacts.
+
+See [local operations](local.md) for deployment, verification and recovery.
 
 ## Rehearse a release
 
@@ -65,6 +83,10 @@ For an already published version, manual rehearsals add `--force` only alongside
    submissions. Changing this setting leaves previously staged packages available for approval.
 
 ## Ship a version
+
+To check a version without publishing anything, run `pnpm run release:status 2.1.0` with an authenticated
+GitHub CLI. It reports staging evidence, npm publication, the channel and the GitHub release separately.
+Only npm can confirm an unpublished submission is still awaiting approval. Scheduled checks can be delayed.
 
 Merge the version bump and a matching, nonempty `## v2.0.0` section in `CHANGELOG.md` into main,
 substituting the release version. Create and push **one** matching tag on that commit. Both

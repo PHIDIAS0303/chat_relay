@@ -68,6 +68,34 @@ async function sourceFor(artifact) {
 	return {run, jobs};
 }
 
+// A successful stage job proves submission, never the current state of an npm approval.
+export async function status(tag, {list = listPages, metadata = registry, source = sourceFor} = {}) {
+	const {version, channel} = parseReleaseTag(tag);
+	const [npm, releases, artifacts] = await Promise.all([
+		metadata(), list("releases"), list("actions/artifacts", "artifacts"),
+	]);
+	const published = npm.versions[version]?.name === packageName;
+	const release = releases.find(r => tryReleaseTag(r.tag_name)?.version === version);
+	let submission = "No staging evidence in available CI artifacts";
+	for (const artifact of artifacts) {
+		const ref = artifact.workflow_run;
+		if (!releaseArtifact.test(artifact.name) || !ref?.repository_id || ref.head_repository_id !== ref.repository_id
+			|| tryReleaseTag(ref.head_branch ?? "")?.version !== version) { continue; }
+		const {run, jobs} = await source(artifact);
+		if (staged(run, jobs) && run.head_branch === ref.head_branch) {
+			submission = `Stage job passed. Artifact ${artifact.id}${artifact.expired ? " (expired)" : ""}`;
+			break;
+		}
+	}
+	return [
+		`${packageName}@${version}`,
+		submission,
+		published ? "Public on npm" : "Not public. Check Staged Packages on npm before retrying.",
+		`npm ${channel} points to ${npm["dist-tags"][channel] ?? "no version"}`,
+		release ? `GitHub ${release.draft ? "draft" : "release"} ${release.html_url}` : "No GitHub release found",
+	];
+}
+
 export async function discover(id, {list = listPages, metadata = registry, source = sourceFor, get = api} = {}) {
 	if (id && !/^[1-9]\d*$/.test(id)) {
 		throw new Error("Expected a numeric artifact ID");
@@ -136,7 +164,11 @@ async function selectArtifact(id) {
 }
 
 if (import.meta.main) {
-	if (process.argv[2] === "--discover") {
+	if (process.argv[2] === "--status") {
+		if (!process.argv[3]) { throw new Error("Supply the version or release tag"); }
+		process.env.GITHUB_REPOSITORY = "PHIDIAS0303/chat_relay";
+		process.stdout.write(`${(await status(process.argv[3])).join("\n")}\n`);
+	} else if (process.argv[2] === "--discover") {
 		const ids = await discover(process.env.ARTIFACT_ID);
 		process.stdout.write(`Ready for GitHub release: ${ids.length}\n`);
 		await appendFile(process.env.GITHUB_OUTPUT, `artifacts=${JSON.stringify(ids)}\n`);

@@ -1,20 +1,14 @@
 import {
-	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type Message, type RawFile,
-	ApplicationFlags, ChannelType, OverwriteType, PermissionFlagsBits, type APIGuild, type APIGuildMember
+	Client, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type Message,
+	ApplicationFlags, ChannelType, OverwriteType, PermissionFlagsBits, type APIGuild, type APIGuildMember,
 } from "discord.js";
 import {
-	BotStatus, type Achievement, ChannelEntry, ChannelKind, ChannelPlace,
-	type InboundState, ServerEntry, CheckVerdict
+	BotStatus, ChannelEntry, ChannelKind, ChannelPlace,
+	type InboundState, ServerEntry, CheckVerdict,
 } from "../index.js";
-import {escapeMarkup} from "./markup.js";
 import {isDiscordId, parseChannelSetting, type ChannelId} from "./channels.js";
 import {Diagnostic, stackOf} from "./diagnostics.js";
-import {
-	ChannelInspector, channelFailure, checkChannel, hasMessageContentIntent, listServers,
-	type ChannelAccess, type ChannelCheck, type RestReader,
-} from "./access.js";
-import {} from "../lib/invites.js";
-import {checkInvite, type InviteCheck, parseInviteSetting, type InviteCode} from "./invites.js";
+import {parseInviteSetting, type InviteCode} from "./invites.js";
 
 // The plugin's connection to Discord, and the only place that holds one.
 //
@@ -180,7 +174,7 @@ export interface SendOutcome {
 
 /** The part of the REST client that is used here. discord.js's own fits. */
 export interface RestClient extends RestReader {
-	post(route: `/${string}`, options: {body: unknown, files?: RawFile[]}): Promise<unknown>;
+	post(route: `/${string}`, options: {body: unknown}): Promise<unknown>;
 }
 
 /** The part of a gateway client that is used here. discord.js's own fits. */
@@ -290,10 +284,10 @@ export class DiscordBot {
 			return false;
 		}
 
-		this.botUserId = userId
+		this.botUserId = userId;
 
 		if (this.closed) {
-			return false; 
+			return false;
 		}
 
 		this.rest = newRest;
@@ -359,17 +353,14 @@ export class DiscordBot {
 	}
 
 	/** Post one line to a channel. Nothing is sent while the bot is not connected. */
-	async send(channelId: ChannelId, message: string, achievement?: Achievement): Promise<SendOutcome> {
+	async send(channelId: ChannelId, message: string): Promise<SendOutcome> {
 		// Not configured, or the token was rejected. connect() already logged it.
 		const discord = this.rest;
 		if (this.closed || !discord) { return {sent: 0}; }
 
 		// trim() here also means an empty chat line produces zero chunks rather than
 		// a 50006 'cannot send an empty message' from Discord.
-		const access = achievement && await this.inspector()?.(channelId);
-		if (this.closed || this.rest !== discord) { return {sent: 0}; }
-		const text = achievement && !access?.canEmbed ? achievementText(message, achievement) : message;
-		const chunks = splitMessage(text.trim(), MAX_MESSAGE_LENGTH);
+		const chunks = splitMessage(message.trim(), MAX_MESSAGE_LENGTH);
 		let sent = 0;
 
 		for (const chunk of chunks) {
@@ -377,12 +368,7 @@ export class DiscordBot {
 				// discord.js REST handles rate limits (429) and retries for us.
 				const route = Routes.channelMessages(channelId);
 
-				if (achievement && access?.canEmbed && sent === 0) {
-					await postCard(discord, route, chunk, achievement, access);
-				} else {
-					await discord.post(route, {body: messageBody(chunk)});
-				}
-
+				await discord.post(route, {body: messageBody(chunk)});
 				sent += 1;
 			} catch (err) {
 				// Don't keep hammering a channel that just rejected us.
@@ -616,7 +602,7 @@ export async function checkInvite(raw: unknown, read: InviteReader | null): Prom
 	}
 
 	if (!read) {
-		return unchecked("the bot is not connected to Discord"); 
+		return unchecked("the bot is not connected to Discord");
 	}
 
 	let invite: Record<string, unknown>;
@@ -1030,7 +1016,7 @@ export async function listServers(rest: RestReader): Promise<ServerEntry[]> {
 		const query = new URLSearchParams({limit: String(SERVER_PAGE)});
 
 		if (after !== null) {
-			query.set("after", after); 
+			query.set("after", after);
 		}
 
 		const batch = await rest.get(Routes.userGuilds(), {query}) as ListedServer[];

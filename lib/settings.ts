@@ -70,7 +70,7 @@ export function describeValue(field: string, value: unknown): string {
 		return value ? "Configured" : "Empty";
 	}
 
-	if (value === true) 
+	if (value === true) {
 		return "On";
 	}
 

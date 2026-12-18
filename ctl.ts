@@ -56,7 +56,7 @@ commands.add(new lib.Command({
 		}
 
 		const data = `${JSON.stringify(seed, null, 2)}\n`;
-	
+
 		if (file && file !== "-") {
 			await writeFile(file, data, {flag: "wx", mode: 0o600});
 			ctl.output.result({file, instances: seed.instances.length});

@@ -105,7 +105,7 @@ export function inviteServerName(lookup: (code: InviteCode) => Promise<string | 
 		const now = Date.now();
 
 		if (cached?.code === code && now < cached.until) {
-			return cached.result; 
+			return cached.result;
 		}
 
 		const result = lookup(code).catch(() => undefined);
@@ -115,7 +115,7 @@ export function inviteServerName(lookup: (code: InviteCode) => Promise<string | 
 				cached.until = now + 15 * 60_000;
 			}
 		});
-	
+
 		return result;
 	};
 }

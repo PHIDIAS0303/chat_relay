@@ -76,7 +76,7 @@ export function sanitiseForFactorio(text: string, limit = MAX_INBOUND_LENGTH): s
 
 const ChatKindSchema = Type.Union([
 	Type.Literal("CHAT"), Type.Literal("AUTOSAVE"),
-	Type.Literal("JOIN"), Type.Literal("LEAVE"), Type.Literal("KICK"), 
+	Type.Literal("JOIN"), Type.Literal("LEAVE"), Type.Literal("KICK"),
 	Type.Literal("DEATH"), Type.Literal("ROCKET"), Type.Literal("RESEARCH"),
 ]);
 export type ChatKind = Static<typeof ChatKindSchema>;
@@ -561,6 +561,7 @@ export const NOTICES = {
 		{enabled: false, maintenance: true}),
 	JOIN: notice("player_joins", "Player joins", "Post who joined and the online count."),
 	LEAVE: notice("player_leaves", "Player leaves", "Post who left and the online count."),
+	KICK: notice("player_kicks", "Player kicks", "Post who was kicked and the reason given."),
 	DEATH: notice("player_deaths", "Player deaths", "Show who died and the cause when known."),
 	ROCKET: notice("rocket_launched", "Rocket launched", "Post rocket launch milestones."),
 	RESEARCH: notice("research_finished", "Research finished", "Post completed research."),

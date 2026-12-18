@@ -81,6 +81,8 @@ end
 
 --- @param event EventData.on_player_left_game
 local function on_player_left_game(event)
+	-- The log already supplies the kick and its reason.
+	if event.reason == ddr.kicked or event.reason == ddr.kicked_and_deleted then return end
     local player = assert(game.get_player(event.player_index))
 	api_json(
 		"LEAVE",
@@ -88,7 +90,7 @@ local function on_player_left_game(event)
 			line = format_string(
 				"**`%s`** %s (%d)",
 				player.name,
-				disconnect_reason[event.reason],
+				disconnect_reason[event.reason] or "left the game",
 				#game.connected_players
 			),
 		}
@@ -99,6 +101,11 @@ end
 local function on_pre_player_died(event)
     local player = assert(game.get_player(event.player_index))
     local cause = event.cause
+	local source = "unknown reason"
+	if cause and cause.valid then
+		local killer = cause.type == "character" and cause.player
+		source = killer and killer.valid and killer.name or cause.name
+	end
 
 	api_json(
 		"DEATH",
@@ -106,13 +113,7 @@ local function on_pre_player_died(event)
 			line = format_string(
 				":skull: **`%s`** died because of `%s`",
 				player.name,
-				cause
-				and (
-					cause.type == "character"
-					and assert(cause.player).name
-					or cause.name
-				)
-				or "unknown reason"
+				source
 			),
 		}
 	)
@@ -150,12 +151,12 @@ local function on_research_finished(event)
 			line = event.research.research_unit_count_formula
 			and format_string(
 				"%s at level %d has been researched",
-				event.research.prototype.localised_name,
+				event.research.name,
 				event.research.level - 1
 			)
 			or format_string(
 				"%s has been researched",
-				event.research.prototype.localised_name
+				event.research.name
 			),
 		}
 	)

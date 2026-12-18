@@ -153,7 +153,7 @@ export interface RelayBot {
 	connect(token: string | undefined): Promise<boolean>;
 	refreshIntent(): Promise<boolean>;
 	listen(wanted: boolean): Promise<boolean>;
-	send(channelId: ChannelId, message: string, achievement?: Achievement): Promise<SendOutcome>;
+	send(channelId: ChannelId, message: string): Promise<SendOutcome>;
 	inspector(): ((channelId: ChannelId) => Promise<ChannelAccess>) | null;
 	close(): Promise<void>;
 }
@@ -172,7 +172,7 @@ export interface RelayConfig {
 }
 
 type LiveEvent =
-	| {kind: ChatKind, instance: InstanceView, message: string, seconds: number, achievement?: Achievement}
+	| {kind: ChatKind, instance: InstanceView, message: string, seconds: number}
 	| {kind: "INSTANCE", instance: InstanceView, previous: lib.InstanceStatus | undefined, status: lib.InstanceStatus}
 	| {kind: "HOST", hostName: string, event: HostEvent};
 
@@ -353,8 +353,8 @@ export class Relay {
 	// --------------------------------------------------------------- outbound
 
 	/** Post one line to a channel. `source` names where it came from in the logs. */
-	private async post(channelId: ChannelId, source: string, message: string, achievement?: Achievement) {
-		const outcome = await this.bot.send(channelId, message, achievement);
+	private async post(channelId: ChannelId, source: string, message: string) {
+		const outcome = await this.bot.send(channelId, message);
 
 		if (outcome.sent > 0) {
 			this.refusedChannels.forget(channelId);
@@ -382,8 +382,8 @@ export class Relay {
 	}
 
 	/** A line of an instance's game, said at `seconds` since 1970: post it where that instance's chat goes. */
-	chat(instance: InstanceView, seconds: number, message: string, kind: ChatKind = "CHAT", achievement?: Achievement) {
-		return this.dispatch({kind, instance, message, seconds, achievement});
+	chat(instance: InstanceView, seconds: number, message: string, kind: ChatKind = "CHAT") {
+		return this.dispatch({kind, instance, message, seconds});
 	}
 
 	// ---------------------------------------------------------------- notices
@@ -478,12 +478,11 @@ export class Relay {
 
 		const instance = event.kind === "HOST" ? undefined : event.instance;
 		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
-		const card = event.kind === "ACHIEVEMENT" ? event.achievement : undefined;
 		const directory = this.directory(config);
 		const route = directory.destination(instance, target === "maintenance");
 
 		if (target === "chat") {
-			if (route) { await this.post(route.chat, source, message, card); }
+			if (route) { await this.post(route.chat, source, message); }
 			return;
 		}
 
@@ -497,7 +496,7 @@ export class Relay {
 			}
 			if (verified) {
 				this.skippedMaintenance.forget(key);
-				await this.post(route.maintenance, source, message, card);
+				await this.post(route.maintenance, source, message);
 
 				return;
 			}

@@ -113,7 +113,6 @@ export default async function(context: InstancePluginContext) {
 
 	attachAutosaveFinished(context, name => enqueue({kind: "AUTOSAVE", message: autosaveLine(name)}));
 
-	const dataPath = (...parts: string[]) => instance.server.dataPath(...parts);
 	instance.server.handle<unknown>("chat_relay", async event => {
 		if (!check(playerEvent, event)) {
 			return;

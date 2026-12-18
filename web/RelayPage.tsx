@@ -5,7 +5,9 @@ import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {CHECK_CHANNEL_PERMISSION, NOTICES} from "../index.js";
 import {useImageExport} from "./ImageExport.js";
-import {GAME_PREFIX, INVITE, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN} from "../lib/settings.js";
+import {
+	GAME_PREFIX, INVITE, PING_COORDINATES, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+} from "../lib/settings.js";
 import {LookupContext} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
@@ -74,7 +76,8 @@ export default function RelayPage() {
 
 	const mayWrite = canWriteController || canWriteInstances;
 	const preview = {
-		images, researchIcons: settings.get(null, RESEARCH_ICONS) !== false,
+		images, pingCoordinates: settings.get(null, PING_COORDINATES) !== false,
+		researchIcons: settings.get(null, RESEARCH_ICONS) !== false,
 		rows: rows.filter(row => !row.unread),
 		savedOf: settings.savedOf,
 		connected: bot?.state === "connected",
@@ -146,6 +149,7 @@ export default function RelayPage() {
 							value={text(null, TEMPLATE) ?? ""}
 							onChange={value => set(null, TEMPLATE, value === "" ? null : value)}
 							disabled={!canWriteController}
+							onPingChange={value => set(null, PING_COORDINATES, value)}
 							preview={preview}
 						/>
 					</section>

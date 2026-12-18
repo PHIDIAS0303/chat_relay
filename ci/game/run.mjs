@@ -72,6 +72,7 @@ async function startGame(game, control) {
 	await instance("create", game.name, "--id", id);
 	const fields = {
 		"factorio.version": version,
+		"factorio.enable_save_patching": String(game.id === 1),
 		"factorio.game_port": String(34190 + game.id),
 		"factorio.settings": JSON.stringify({
 			visibility: {public: false, lan: false}, require_user_verification: false,
@@ -91,6 +92,31 @@ async function startGame(game, control) {
 
 const log = game => ctl("log", "query", "--instance", String(game.id), "--output", "json");
 
+// RCON enters the game's normal CHAT and SHOUT log paths. Alpha uses a patched save, Bravo does not.
+async function checkPings() {
+	const posts = () => events.filter(event => event.content?.includes("ping-test"));
+	const expected = [];
+	for (const game of games) {
+		for (const prefix of ["", "/shout "]) {
+			const sender = prefix ? "<server> (shout)" : "<server>";
+			const text = "ping-test [gps=-23.5,18,nauvis] to [gps=1,2]";
+			await instance("send-rcon", String(game.id), prefix + text);
+			expected.push({
+				channelId: game.channel,
+				content: `[${game.name}] **\`${sender}\`**: ping-test 📍 Nauvis (-23.5, 18) to 📍 (1, 2)`,
+			});
+			await until(`GPS chat for ${game.name}`, () => posts().length >= expected.length, 10);
+			assert.deepEqual(posts(), expected);
+		}
+	}
+	await ctl("controller", "config", "set", "chat_relay.ping_coordinates", "false");
+	await instance("send-rcon", "1", "ping-test [gps=1,2]");
+	await until("as-typed GPS", () => posts().length > expected.length, 10);
+	expected.push({channelId: games[0].channel, content: "[Alpha] **`<server>`**: ping-test \\[gps=1,2\\]"});
+	assert.deepEqual(posts(), expected);
+	process.stdout.write("Verified GPS formatting, routing and As typed on two headless games\n");
+}
+
 async function run() {
 	await setup(directory);
 	await command("controller", "--create-config", "bootstrap", "create-admin", "tester");
@@ -106,6 +132,7 @@ async function run() {
 		controller.send({channelId: game.channel, authorName: "Ada", content: `route-${game.name}`});
 		await until(`route to ${game.name}`, async () => (await log(game)).includes(`Ada: route-${game.name}`), 20);
 	}
+	await checkPings();
 	const connections = () => events.filter(event => event.listening).length;
 	const before = connections();
 	controller.send("disconnect");

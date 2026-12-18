@@ -16,6 +16,7 @@ export const INSTANCE_MAINTENANCE = "chat_relay.maintenance_channel_id";
 // One invite for the cluster: an instance has none of its own.
 export const INVITE = "chat_relay.discord_invite";
 export const GAME_PREFIX = "chat_relay.in_game_prefix";
+export const PING_COORDINATES = "chat_relay.ping_coordinates";
 export const RESEARCH_ICONS = "chat_relay.show_research_icons";
 export const TEMPLATE = "chat_relay.message_template";
 export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;
@@ -31,7 +32,8 @@ export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(i
 
 // The token is not among them: the controller never sends it out.
 export const CONTROLLER_FIELDS: readonly string[] = [
-	DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, RESEARCH_ICONS, SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
+	DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PING_COORDINATES, RESEARCH_ICONS,
+	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
 	...NOTICE_FIELDS,
 ];
 export const INSTANCE_FIELDS: readonly string[] = [INSTANCE_CHANNEL, INSTANCE_MAINTENANCE];
@@ -72,6 +74,7 @@ export function describeValue(field: string, value: unknown): string {
 		const {effective} = validateGamePrefix(value);
 		return effective ? JSON.stringify(effective) : "No prefix";
 	}
+	if (field === PING_COORDINATES) { return value === false ? "As typed" : "Coordinates"; }
 	if (value === true) { return "On"; }
 	if (value === false) { return "Off"; }
 	if (value === null || value === undefined || value === "") {
@@ -99,7 +102,9 @@ export function valueOf(raw: unknown): Value {
 export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 	const fields = typeof config === "object" && config !== null ? config as Record<string, unknown> : {};
 	return fieldsOf(owner).map(field => {
-		if (field === RESEARCH_ICONS && fields[field] === undefined) { return [keyOf(owner, field), true]; }
+		if ((field === PING_COORDINATES || field === RESEARCH_ICONS) && fields[field] === undefined) {
+			return [keyOf(owner, field), true];
+		}
 		if (field === GAME_PREFIX && fields[field] === undefined) { return [keyOf(owner, field), DEFAULT_GAME_PREFIX]; }
 		const value = valueOf(fields[field]);
 		// Legacy defaults of "off" and a cleared default have the same effect.

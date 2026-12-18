@@ -25,7 +25,7 @@ export function timestampText(seconds: number, format: TimestampStyle): string {
 
 function show(nodes: readonly Markup[]): ReactNode[] {
 	return nodes.map((node, index) => {
-		if (typeof node === "string") { return node; }
+		if (typeof node === "string") { return node.replaceAll("\\[", "[").replaceAll("\\]", "]"); }
 		if (node.style === "code") { return <Text code key={index}>{node.text}</Text>; }
 		if (node.style === "timestamp") {
 			return <span key={index} className="cr-timestamp" title={timestampText(node.seconds, "F")}>

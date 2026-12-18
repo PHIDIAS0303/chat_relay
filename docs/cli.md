@@ -8,6 +8,7 @@ Use the [settings table](../README.md) without the `chat_relay.` prefix. Hyphens
 ```sh
 clusterioctl chat-relay set notify-autosaves on --dry-run
 clusterioctl chat-relay set in-game-prefix '[Discord]'
+clusterioctl chat-relay set ping-coordinates off
 clusterioctl chat-relay set message-template '[{instance_name}] {utctime:T} UTC {content}'
 clusterioctl chat-relay set channel-id clear --instance "Dev One"
 clusterioctl chat-relay set maintenance-channel-id 123456789012345678 --instance "Dev Two"
@@ -28,6 +29,7 @@ Use `set in-game-prefix clear` to hide the Discord label in Factorio, or `set in
   "controller": {
     "default_channel_id": "123456789012345678",
     "in_game_prefix": "[Discord]",
+    "ping_coordinates": true,
     "message_template": "{utctime} UTC - {datetime}\n[{instance_name}] {content}",
     "default_maintenance_channel_id": "234567890123456789",
     "separate_maintenance_channel": true,

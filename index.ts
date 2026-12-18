@@ -676,6 +676,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.default_maintenance_channel_id": string | null;
 		"chat_relay.discord_invite": string | null;
 		"chat_relay.in_game_prefix": string | null;
+		"chat_relay.ping_coordinates": boolean;
 		"chat_relay.show_research_icons": boolean;
 		"chat_relay.message_template": string;
 	}
@@ -768,6 +769,13 @@ export const plugin: lib.PluginDeclaration = {
 				" A template without {content} is ignored.",
 			type: "string",
 			initialValue: DEFAULT_TEMPLATE,
+			hidden: true,
+		},
+		"chat_relay.ping_coordinates": {
+			title: "Ping coordinates",
+			description: "Show readable coordinates for Factorio GPS tags in Discord chat.",
+			type: "boolean",
+			initialValue: true,
 			hidden: true,
 		},
 		"chat_relay.show_research_icons": {

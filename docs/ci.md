@@ -38,6 +38,8 @@ Dockerfile as the smoke test. The container runs as an unprivileged user with no
 no published ports, a read-only filesystem and disposable state in `/tmp`. It starts one Clusterio
 controller, two host processes and two real headless games. A controller-only Discord stub lets the
 test check per-channel delivery, gateway recovery and the autosave filename without credentials.
+RCON sends GPS tags through chat and `/shout` on patched and unpatched saves. The test checks
+the resulting Discord messages and switches to **As typed** to verify the original tags.
 
 On first use the cache helper downloads headless Factorio 2.1.25 from factorio.com into a named
 Docker volume. Repeated runs on the same Docker engine reuse that installation read-only. To use an

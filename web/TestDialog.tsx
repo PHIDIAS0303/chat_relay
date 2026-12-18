@@ -12,6 +12,7 @@ import type {RelaySettings} from "./useRelaySettings.js";
 import type {Row} from "./useChannelRouting.js";
 
 export interface PreviewProps {
+	pingCoordinates: boolean;
 	researchIcons: boolean;
 	images?: ImageExport | null;
 	rows: Row[];

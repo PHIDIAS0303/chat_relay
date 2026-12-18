@@ -28,7 +28,8 @@ Channels
 Chat lines
 ------------------------
 
-- What a player types is shown in Discord as typed. Formatting, masked links and mentions in it do nothing, and nobody is pinged. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
+- Player chat cannot apply Discord formatting, mask links or ping anyone. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
+- In **Message template → Pings**, **Coordinates** displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18) in chat and `/shout`. A tag without a surface shows only the coordinates. Malformed tags stay readable. Choose **As typed** to keep the original tags. Both modes share the location with the channel. Neither requires a map provider or save patching.
 - While an instance cannot reach the controller it keeps its last 200 lines, and sends them when it can.
 - When Discord closes the connection its messages arrive over, the bot asks for it again at once. When Discord will not open it, the bot asks again after 30 seconds, then twice as long each time, up to 15 minutes. A bot without the Message Content intent does not ask again until the Chat Relay page finds the intent turned on.
 
@@ -44,6 +45,7 @@ Controller config
 | `chat_relay.maintenance_*` | Status, hosts, and autosaves | One choice per notification. Replace `notify_` in any field below with `maintenance_` to select its maintenance destination. |
 | `chat_relay.discord_invite` | empty | Invite code shown to each player who joins. See [Invite link](#invite-link). |
 | `chat_relay.in_game_prefix` | `[DC]` | Label before the Discord author in Factorio on every instance. Use up to 24 plain-text characters or clear it for no label. |
+| `chat_relay.ping_coordinates` | `true` | Display readable map pings in Discord. Set to `false` to keep GPS tags as typed. |
 | `chat_relay.message_template` | `[{instance_name}] {content}` | Chat lines sent to Discord. See [Message template](docs/message-template.md). |
 | `chat_relay.notify_instance_status` | `true` | Post a line when an instance starts, stops or fails to start. |
 | `chat_relay.notify_host_connections` | `true` | Post a line when a host connects or disconnects. |

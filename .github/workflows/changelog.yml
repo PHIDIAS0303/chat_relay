@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts
+          sparse-checkout: ci
       - uses: actions/setup-node@v7
         with:
           node-version: 24.x

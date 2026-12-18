@@ -59,6 +59,7 @@ export default async function(context: ControllerPluginContext) {
 				if (instance.status === "deleted" || instance.config.get("instance.is_template")) {
 					continue;
 				}
+
 				instances.push(viewOf(instance));
 			}
 			return instances;
@@ -84,14 +85,19 @@ export default async function(context: ControllerPluginContext) {
 	controller.handle(BotStatusRequest, async () => relay.botStatus());
 
 	const tests = new TokenBuckets(4, 0.5, () => {});
+
 	controller.handle(TestNotificationRequest, async (request: TestNotificationRequest, src: lib.Address) => {
 		if (!tests.take(String(src.id))) {
 			throw new ValidationError("Wait a few seconds before testing again.");
 		}
 
-		const instance = () => {
-			if (request.instanceId === null) { return undefined; }
+		() => {
+			if (request.instanceId === null) {
+				return undefined;
+			}
+
 			const record = controller.instances.get(request.instanceId);
+
 			if (!record || record.status === "deleted" || record.config.get("instance.is_template")) {
 				throw new ValidationError("Choose an available instance.");
 			}
@@ -104,18 +110,21 @@ export default async function(context: ControllerPluginContext) {
 	// The dashboard's channel fields: the server and channel of what is typed there.
 	controller.handle(CheckChannelRequest, async (request: CheckChannelRequest) => {
 		const check = await bot.checkChannel(request.channel);
+
 		return new ChannelCheckResult(check.verdict, check.brief, check.label, [...check.problems], check.place);
 	});
 
 	// The dashboard's server dropdowns: the servers the bot is in.
 	controller.handle(ListServersRequest, async () => {
 		const servers = await bot.listServers();
+
 		return new ServerListResult(servers !== null, servers ?? []);
 	});
 
 	// The dashboard's channel dropdowns: the channels of one server that the bot can use.
 	controller.handle(ListChannelsRequest, async (request: ListChannelsRequest) => {
 		const channels = await bot.listChannels(request.server);
+
 		return new ChannelListResult(channels !== null, channels ?? []);
 	});
 
@@ -172,8 +181,7 @@ export default async function(context: ControllerPluginContext) {
 		if (field === TOKEN) {
 			relay.tokenChanged();
 		} else if (field === DEFAULT_CHANNEL
-			|| field === DEFAULT_MAINTENANCE
-			|| field === SEPARATE_MAINTENANCE) {
+			|| field === DEFAULT_MAINTENANCE || field === SEPARATE_MAINTENANCE) {
 			relay.channelsChanged();
 		} else if (NOTICE_FIELDS.includes(field)) {
 			relay.noticesChanged();

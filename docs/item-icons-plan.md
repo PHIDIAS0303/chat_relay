@@ -2,7 +2,7 @@
 
 **Design proposal for [#26](https://github.com/PHIDIAS0303/chat_relay/issues/26)**
 
-A Factorio item link should read naturally inside the player's sentence. Put one item icon before its name. Show explicit quality in parentheses as plain text, even when the registry knows the quality artwork. Keep names visible for accessibility. Preserve the player, instance and configured template. Drop the repeated item cards and code styling around item names. Discord can wrap a long sentence normally.
+A Factorio item link reads naturally inside the player's sentence. Put one item icon before its name. Show explicit quality in parentheses with an optional badge. Keep names visible for accessibility. Preserve the player, instance and configured template.
 
 | Available assets | Example after the author |
 | --- | --- |
@@ -25,7 +25,7 @@ The [narrow layout](item-icons-narrow.png) shows the same controls on a smaller 
 
 1. Open **Chat Relay → Manage bot → Item icons**. Show the bot identity, active instance and effective mod pack, export freshness, and application quota. Keep the main page unchanged. Distinguish exported artwork from emojis installed in Discord.
 2. Select **Text only** or **Inline icons** for display. Start with text for an unconfigured bot. Switching to inline uses already verified mappings. Saving settings, connecting a bot, replaying seeds, joining a server and chatting must never trigger an upload.
-3. Choose a pack from an instance. Resolve its explicit pack or the controller default. Never silently substitute a different export. If assets are missing, explain how to export the pack and offer Refresh. Show searchable items and quality tiers with thumbnails and a text fallback preview. The pilot selects Iron plate and Processing unit. Quality rows are read-only and never selected for inline chat.
+3. Choose a pack from an instance. Resolve its explicit pack or the controller default. Never silently substitute a different export. The pilot selects Iron plate and Processing unit. Filter to a category for separate bulk selection, or check individual rows across categories.
 4. **Review upload** shows the exact bot, pack, selected entries, creates, reuse, conflicts, unavailable tiles and remaining slots. Explain that the upload persists on the application. Flag modded artwork for operator review before sharing. A preview makes no Discord changes.
 5. **Upload N icons** applies that reviewed selection only. Show progress and separate results for created, reused, skipped and failed entries. Allow stopping before the next upload. Retry reconciles current state first. Never automatically delete unused emojis.
 6. Verify by refreshing the inventory and rendering the sample using the actual mappings. Sending or editing a demo is a separate explicit action. The pilot should edit only the existing FactoBot demo after verifying its author, channel and unchanged content.
@@ -44,7 +44,11 @@ Shared images count once against the application quota. Check the upload and reu
 before proceeding. Only **Confirm sync** can create persistent emojis.
 The dialog distinguishes proposed local artwork from the verified mappings used in live chat.
 **Text only** previews the fallback. The catalog shows the Discord thumbnail beside a verified
-mapping. Quality artwork is searchable but stays out of the upload selection.
+mapping. **Planets & locations** ([#45](https://github.com/PHIDIAS0303/chat_relay/issues/45))
+uses the pack’s `space-location` tiles. Named pings and explicit location links use verified mappings.
+**Quality badges** ([#46](https://github.com/PHIDIAS0303/chat_relay/issues/46)) are shared across items.
+After syncing those tiles, enable **Show quality badges** in Notifications and save the change.
+Neither the setting nor the review creates emojis on its own.
 Closing the dialog leaves a job running. Reopen it to check progress or stop after the current
 upload. After cancellation or a restart, review the same selection again. Already confirmed
 creates are reused. A response lost after Discord accepted an upload requires manual inspection.
@@ -124,9 +128,8 @@ and approved apply are separate operations. No chat, startup or settings code ca
    instance and pack from trusted context. Providers supply a category and prototype ID,
    without managing credentials, mappings, channels, URLs, files or uploads.
 
-Keep the registry independent of category-specific display rules. Only item and quality lookups
-are enabled in the pilot. Future sources can cover fluids, entities, recipes, technologies,
-achievements and planets when their exports and permissions are supported.
+Keep the registry independent of category-specific display rules. Future sources can cover
+fluids, entities, recipes, technologies and achievements.
 
 ## Message path
 

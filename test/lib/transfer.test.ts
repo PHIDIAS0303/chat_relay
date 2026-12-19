@@ -9,6 +9,13 @@ const id = "1234567890123456789";
 const instances = [{id: 2, name: "Dev One"}];
 
 describe("Chat Relay settings transfer", () => {
+	it("defaults old configurations to text and round trips the quality badge switch", () => {
+		expect(exportSettings(null, {}).show_quality_badges).toBe(false);
+		const changes = parseSettings(null, {"show-quality-badges": "on"}, true);
+		expect(parseSeed({version: 1, controller: {show_quality_badges: true}}, [])).toEqual(changes);
+		expect(batches(changes).get(null)).toEqual({"chat_relay.show_quality_badges": "true"});
+	});
+
 	it("keeps player deaths and achievements independent across CLI and JSON settings", () => {
 		const edits = parseSettings(null, {"notify-player-deaths": "off", "maintenance-achievements": "on"}, true);
 		expect(batches(edits).get(null)).toEqual({

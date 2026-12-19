@@ -9,9 +9,10 @@ import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
 import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
 import {parseInviteSetting} from "./lib/invites.js";
-import {formatItems, type ItemAssets} from "./lib/items.js";
+import {emojiText, formatItems, type EmojiLookup, type ItemAssets} from "./lib/items.js";
+import type {IconCategory} from "./lib/iconReport.js";
 import {MessageTemplate, type HostEvent} from "./lib/messages.js";
-import {discordContent, type PingMode} from "./lib/pings.js";
+import {formatPings, type PingMode} from "./lib/pings.js";
 import {RetrySchedule} from "./lib/retry.js";
 import {Serial} from "./lib/serial.js";
 
@@ -55,6 +56,7 @@ export interface RelayBot {
 export interface RelayConfig {
 	readonly token: string | undefined;
 	readonly pingMode: PingMode;
+	readonly qualityBadges: boolean;
 	readonly defaultChannel: unknown;
 	readonly maintenance: {
 		readonly defaultChannel: unknown;
@@ -84,7 +86,7 @@ function routeForKind(config: RelayConfig, kind: LiveEvent["kind"]) {
 export interface Cluster {
 	config(): RelayConfig;
 	itemNames(instanceId: number): Promise<ItemAssets["names"]>;
-	itemEmoji(instanceId: number, prototype: string): ApplicationEmoji | undefined;
+	emoji(instanceId: number, category: IconCategory, prototype: string): ApplicationEmoji | undefined;
 	/** Every instance that can relay: deleted ones and templates are left out. */
 	instances(): InstanceView[];
 	/** Have an instance print a line that was written in Discord. */
@@ -310,7 +312,8 @@ export class Relay {
 		return live?.running === true && this.directory().destination(live, false)?.chat === channel;
 	}
 
-	private render(event: LiveEvent, template: unknown, pingMode: PingMode) {
+	private render(event: LiveEvent, config: RelayConfig, names?: ItemAssets["names"]) {
+		const {template, pingMode} = config;
 		const format = MessageTemplate.parse(template);
 		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
 		switch (event.kind) {
@@ -319,8 +322,17 @@ export class Relay {
 			case "INSTANCE":
 				return format.instanceNotice(event.instance.name, event.previous, event.status, seconds);
 			default: {
-				const text = discordContent(event, pingMode);
-				return text === null ? null : format.render(event.instance.name, text, seconds);
+				const options = {qualityBadges: config.qualityBadges, locationsOnly: event.kind !== "CHAT"};
+				const render = (lookup?: EmojiLookup) => {
+					const location = (id: string) => emojiText(lookup?.("space-location", id));
+					const {content} = formatPings(event, pingMode, location);
+					if (content === null) { return null; }
+					const text = names ? formatItems(content, names, lookup, options) : content;
+					return format.render(event.instance.name, text, seconds);
+				};
+				const text = render((category, id) => this.cluster.emoji(event.instance.id, category, id));
+				// Count the whole template, including repeated content, before Discord splits the message.
+				return text && text.length > MAX_MESSAGE_LENGTH ? render() : text;
 			}
 		}
 	}
@@ -328,7 +340,7 @@ export class Relay {
 	private async postChat(event: Extract<LiveEvent, {kind: ChatKind}>, channel: ChannelId, config: RelayConfig) {
 		const {token, pingMode} = config;
 		const current = () => this.stillRoutesChat(event.instance.id, channel, token);
-		let latest = pingMode;
+		let latest = config;
 		let card: NotificationCard | undefined;
 		const {message} = event;
 		if (event.map && event.instance.running) {
@@ -337,25 +349,22 @@ export class Relay {
 				return Boolean(access?.canAttach && !access.problems.length && current());
 			});
 			if (!current()) { return; }
-			latest = this.cluster.config().pingMode;
-			if (jpeg && latest === pingMode) { card = {mapJpeg: jpeg}; }
+			latest = this.cluster.config();
+			if (jpeg && latest.pingMode === pingMode) { card = {mapJpeg: jpeg}; }
 		}
-		const linked = message.includes("\\[item=");
-		const names = linked && await this.cluster.itemNames(event.instance.id);
+		const linked = /\\\[(?:item|planet|space-location)=/.test(message);
+		const names = linked ? await this.cluster.itemNames(event.instance.id) : undefined;
 		if (linked) {
 			if (!current()) { return; }
-			latest = this.cluster.config().pingMode;
-			if (latest !== pingMode) { card = undefined; }
+			latest = this.cluster.config();
+			if (latest.pingMode !== pingMode) { card = undefined; }
 		}
-		const render = (content: string) => this.render({...event, message: content}, config.template, latest);
-		const emoji = (id: string) => this.cluster.itemEmoji(event.instance.id, id);
-		let text = render(names ? formatItems(message, names, emoji) : message);
-		// Never split an emoji token across messages. Count the final template, including repeated content.
-		if (names && text && text.length > MAX_MESSAGE_LENGTH) { text = render(formatItems(message, names)); }
+		const text = this.render(event, latest, names);
 		if (!text) { return; }
 		// Discord may still be checking permissions when a route or GPS visibility changes.
 		const hasPing = message.includes("\\[gps=");
-		const canDeliver = () => current() && (!hasPing || this.cluster.config().pingMode === latest);
+		const renderedMode = latest.pingMode;
+		const canDeliver = () => current() && (!hasPing || this.cluster.config().pingMode === renderedMode);
 		await this.post(channel, event.instance.name, text, card, card || linked ? canDeliver : undefined);
 	}
 
@@ -372,7 +381,8 @@ export class Relay {
 			return;
 		}
 		const card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
-		const message = this.render(event, config.template, config.pingMode);
+		const location = "message" in event && /\\\[(?:planet|space-location)=/.test(event.message);
+		const message = this.render(event, config, location ? new Map() : undefined);
 		if (!message) { return; }
 
 		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;

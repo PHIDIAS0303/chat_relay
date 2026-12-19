@@ -13,10 +13,25 @@ function chat(text: string) {
 }
 
 describe("Factorio item links in Discord chat", () => {
+	it("keeps explicit tiers readable with missing artwork and never invents a tier", () => {
+		const line = chat("[item=gear][item=gear,quality=normal][item=gear,quality=rare]");
+		const badge = {name: "cr_normal", id: "123456789012345678"};
+		const shown = formatItems(line, names, (category, id) => (
+			category === "quality" && id === "normal" ? badge : undefined
+		), {qualityBadges: true});
+		expect(shown).toBe("**`Ada`**: Gear Gear (<:cr_normal:123456789012345678> Normal) Gear (Rare)");
+	});
+
+	it("renders both location aliases, preserving literal tags and escaping translated names", () => {
+		const line = chat("[planet=mod_base][space-location=gleba] [[planet=gleba] [planet=foo,quality=rare]");
+		const locale = new Map([["space-location-name.mod_base", "**Base**"]]);
+		expect(formatItems(line, locale)).toBe("**`Ada`**: \\*\\*Base\\*\\* Gleba " +
+			"\\[\\[planet=gleba\\] \\[planet=foo,quality=rare\\]");
+	});
 	it("keeps the whole sentence, including explicit quality and adjacent links", () => {
 		const message = chat("Bring [item=iron-plate][item=processing-unit,quality=legendary] please!");
 		const ids: string[] = [];
-		const result = formatItems(message, names, id => {
+		const result = formatItems(message, names, (_category, id) => {
 			ids.push(id);
 			return id === "iron-plate" ? {id: "123456789012345678", name: "cr_fe"} : undefined;
 		});

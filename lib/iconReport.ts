@@ -2,6 +2,8 @@ import {Type, type Static} from "@sinclair/typebox";
 import type {IUser} from "@clusterio/lib";
 
 export const ICON_CAPACITY = 2000;
+export const IconCategory = Type.Union([Type.Literal("item"), Type.Literal("quality"), Type.Literal("space-location")]);
+export type IconCategory = Static<typeof IconCategory>;
 export const ICON_STATES = ["new", "changed", "unchanged", "missing", "unused", "unavailable", "unknown"] as const;
 export type IconState = typeof ICON_STATES[number];
 const count = Type.Integer({minimum: 0});
@@ -29,7 +31,7 @@ export const IconReportSchema = Type.Object({
 	sheet: nullableText,
 	revision: nullableText,
 	rows: Type.Array(Type.Object({
-		category: Type.Union([Type.Literal("item"), Type.Literal("quality")]),
+		category: IconCategory,
 		id: Type.String(), label: Type.String(),
 		state: Type.Union(ICON_STATES.map(state => Type.Literal(state))),
 		conflict: Type.Boolean(),

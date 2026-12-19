@@ -9,6 +9,7 @@ Use the [settings table](../README.md) without the `chat_relay.` prefix. Hyphens
 clusterioctl chat-relay set notify-autosaves on --dry-run
 clusterioctl chat-relay set in-game-prefix '[Discord]'
 clusterioctl chat-relay set ping-coordinates off
+clusterioctl chat-relay set show-quality-badges on
 clusterioctl chat-relay set message-template '[{instance_name}] {utctime:T} UTC {content}'
 clusterioctl chat-relay set channel-id clear --instance "Dev One"
 clusterioctl chat-relay set maintenance-channel-id 123456789012345678 --instance "Dev Two"

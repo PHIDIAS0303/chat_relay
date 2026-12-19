@@ -90,6 +90,7 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 		config: {
 			token: "token-one",
 			pingMode: "map-preview",
+			qualityBadges: false,
 			defaultChannel: DEFAULT,
 			maintenance: null,
 			template: "[{instance_name}] {content}",
@@ -103,7 +104,7 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 	const cluster: Cluster = {
 		config: () => world.config,
 		itemNames: async () => new Map(),
-		itemEmoji: () => undefined,
+		emoji: () => undefined,
 		instances: () => world.instances,
 		print: async (instanceId, authorName, message) => {
 			if (world.printError) { throw world.printError; }
@@ -124,6 +125,41 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("Relay: game to Discord", () => {
+	it("shows verified planet, item and explicit quality together without changing the map attachment", async () => {
+		const {relay, bot, cluster} = setup(undefined, {qualityBadges: true});
+		const lookup = vi.spyOn(cluster, "emoji").mockImplementation((_instance, category) => ({
+			id: DEFAULT, name: category === "space-location" ? "planet" : category,
+		}));
+		const send = vi.spyOn(bot, "send");
+		const map = Buffer.from("jpeg");
+		const message = "Bring \\[item=processing-unit,quality=legendary\\] to \\[gps=12,34,nauvis\\]";
+		await relay.chat(instance(1, "Dev"), 100, message, "CHAT", undefined, async () => map);
+		expect(lookup.mock.calls).toContainEqual([1, "space-location", "nauvis"]);
+		expect(lookup.mock.calls).toContainEqual([1, "quality", "legendary"]);
+		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT,
+			`[Dev] Bring <:item:${DEFAULT}> Processing unit (<:quality:${DEFAULT}> Legendary) to ` +
+			`<:planet:${DEFAULT}> Nauvis (12, 34)`, {mapJpeg: map}, expect.any(Function));
+	});
+
+	it("removes all emoji tokens before splitting long mixed messages, including GPS-only links", async () => {
+		const {relay, bot, cluster} = setup(undefined, {qualityBadges: true});
+		vi.spyOn(cluster, "emoji").mockReturnValue({id: DEFAULT, name: "cr_123456789012345678901234"});
+		const long = "a".repeat(1910);
+		await relay.chat(instance(1, "Dev"), 100, `${long}\\[gps=1,2,nauvis\\]`);
+		await relay.chat(instance(1, "Dev"), 100, `${long}\\[item=gear,quality=rare\\] \\[planet=nauvis\\]`);
+		expect(bot.sent.map(line => line.message)).toEqual([
+			`[Dev] ${long}📍 Nauvis (1, 2)`, `[Dev] ${long}Gear (Rare) Nauvis`,
+		]);
+	});
+
+	it("uses explicit location links in notices without inferring a location from the instance name", async () => {
+		const {relay, bot, cluster} = setup();
+		vi.spyOn(cluster, "emoji").mockReturnValue({id: DEFAULT, name: "cr_f"});
+		const line = "Launch from \\[space-location=gleba\\] \\[item=gear\\]";
+		await relay.chat(instance(1, "Nauvis"), 100, line, "ROCKET");
+		expect(bot.sent[0].message).toBe(`[Nauvis] Launch from <:cr_f:${DEFAULT}> Gleba \\[item=gear\\]`);
+	});
+
 	it.each([false, true])("keeps linked items in chat with a GPS ping (map available %s)", async available => {
 		const {relay, bot, cluster} = setup();
 		const send = vi.spyOn(bot, "send");
@@ -138,10 +174,10 @@ describe("Relay: game to Discord", () => {
 
 	it("uses only verified inline emoji IDs and falls back before splitting templated content", async () => {
 		const {relay, bot, cluster} = setup();
-		const lookup = vi.spyOn(cluster, "itemEmoji").mockReturnValue({id: DEFAULT, name: "cr_a1"});
+		const lookup = vi.spyOn(cluster, "emoji").mockReturnValue({id: DEFAULT, name: "cr_a1"});
 		const link = "\\[item=iron-plate,quality=rare\\]";
 		await relay.chat(instance(1, "Nauvis"), 100, link, "CHAT");
-		expect(lookup).toHaveBeenCalledExactlyOnceWith(1, "iron-plate");
+		expect(lookup).toHaveBeenCalledExactlyOnceWith(1, "item", "iron-plate");
 		expect(bot.sent[0].message).toBe(`[Nauvis] <:cr_a1:${DEFAULT}> Iron plate (Rare)`);
 		const long = "a".repeat(1910);
 		await relay.chat(instance(1, "Nauvis"), 100, long + link, "CHAT");

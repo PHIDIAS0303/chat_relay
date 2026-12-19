@@ -8,7 +8,7 @@ import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./iconPack.js";
 
-const categories = ["achievement", "technology", "item", "quality"] as const;
+const categories = ["achievement", "technology", "item", "quality", "space-location"] as const;
 type Category = typeof categories[number];
 export type CatalogTile = {ref: IconRef; label: string; x?: number; y?: number; digest?: string};
 
@@ -19,6 +19,7 @@ function emptyTiles() {
 		technology: new Map<string, () => string>(),
 		item: new Map<string, () => string>(),
 		quality: new Map<string, () => string>(),
+		"space-location": new Map<string, () => string>(),
 	};
 }
 
@@ -26,7 +27,9 @@ function emptyTiles() {
 async function readTiles(directory: string, metadata: string, spritesheet: string) {
 	const data: ExportMetadata = JSON.parse(await readFile(join(directory, metadata), "utf8"));
 	const tiles = emptyTiles();
-	if (!categories.some(category => data[category]?.length)) { return tiles; }
+	// Clusterio exports planets and other destinations together. Older packs may use planet.
+	const entries = (category: Category) => data[category] ?? (category === "space-location" ? data.planet : undefined);
+	if (!categories.some(category => entries(category)?.length)) { return tiles; }
 
 	const bytes = await readFile(join(directory, spritesheet));
 	// Bound the decoded image before pngjs allocates its RGBA buffer.
@@ -38,10 +41,11 @@ async function readTiles(directory: string, metadata: string, spritesheet: strin
 		});
 	});
 	for (const category of categories) {
-		for (const {name, icon} of data[category] ?? []) {
+		for (const {name, icon} of entries(category) ?? []) {
 			if (typeof name !== "string" || !name || name.length > 200) { continue; }
-			const entry: Omit<CatalogTile, "label"> | undefined = category === "item" || category === "quality"
-				? {ref: {category, id: name}} : undefined;
+			const entry: Omit<CatalogTile, "label"> | undefined =
+				category !== "achievement" && category !== "technology"
+					? {ref: {category, id: name}} : undefined;
 			if (entry) { tiles.entries.set(`${category}:${name}`, entry); }
 			if (!icon) { continue; }
 			const {x, y, size} = icon;

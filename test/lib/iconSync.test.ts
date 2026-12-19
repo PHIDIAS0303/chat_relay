@@ -71,6 +71,27 @@ function setup() {
 }
 
 describe("Application emoji registry and synchronization", () => {
+	it.each(["space-location", "planet"])("persists %s tiles separately and reuses a tier across items", async key => {
+		const {engine, restart, create} = setup();
+		const metadata = JSON.parse(await readFile(join(directory, assets.metadata), "utf8"));
+		metadata[key] = [{name: plate.id, icon: {x: 32, y: 0, size: 32}}];
+		await writeFile(join(directory, assets.metadata), JSON.stringify(metadata));
+		const location: IconRef = {category: "space-location", id: plate.id};
+		const plan = await engine.plan(admin, 1, [plate, unit, location, tier, tier]);
+		expect(plan.rows.map(row => row.action)).toEqual(["create", "create", "reuse", "create"]);
+		expect(create).not.toHaveBeenCalled();
+		await engine.apply(admin, plan.id);
+		const next = restart();
+		const report = await next.doctor(1);
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		expect(report.counts?.unchanged).toBe(4);
+		expect(next.lookup(1, location)).toEqual(next.lookup(1, unit));
+		expect(next.lookup(1, location)).not.toEqual(next.lookup(1, plate));
+		expect(next.lookup(1, tier)).toBeDefined();
+		expect(next.lookup(2, location)).toBeUndefined();
+		expect(create).toHaveBeenCalledTimes(3);
+	});
+
 	it("reviews a full pack by item, charges only distinct new images and preserves the pilot", async () => {
 		const {engine, create, restart} = setup();
 		const aliases = Array.from({length: 398}, (_, i) => ({

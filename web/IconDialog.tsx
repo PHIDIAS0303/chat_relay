@@ -80,8 +80,9 @@ function useInventory(id: number, mayManage: boolean) {
 	return {report, job, result, manage, cancel, reload, starting};
 }
 
-export function IconDialog({instances, mayManage, close}: {
+export function IconDialog({instances, mayManage, qualityBadges, close}: {
 	instances: {id: number; name: string}[]; mayManage: boolean; close(): void;
+	qualityBadges: boolean;
 }) {
 	const [id, setId] = useState(instances[0].id);
 	const {report, job, result, manage, cancel, reload, starting} = useInventory(id, mayManage);
@@ -112,6 +113,6 @@ export function IconDialog({instances, mayManage, close}: {
 		</div>}
 		{!job && report === undefined && <Spin />}
 		{report === null && <p role="alert">Couldn’t read the registry. Check permissions and refresh.</p>}
-		{report && <IconRegistry report={report} sheetUrl={sheetUrl} manage={manage} />}
+		{report && <IconRegistry report={report} sheetUrl={sheetUrl} manage={manage} qualityBadges={qualityBadges} />}
 	</Modal>;
 }

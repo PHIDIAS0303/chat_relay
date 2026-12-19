@@ -23,7 +23,8 @@ import {formatPings} from "./lib/pings.js";
 import {secondsOf} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, QUALITY_BADGES, RESEARCH_ICONS,
+	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {sampleRoute} from "./lib/samples.js";
@@ -65,10 +66,11 @@ export default async function(context: ControllerPluginContext) {
 			const instance = controller.instances.get(id);
 			return await images.itemNames(instance && instancePack(instance)) ?? new Map();
 		},
-		itemEmoji: (id, prototype) => icons.lookup(id, {category: "item", id: prototype}),
+		emoji: (id, category, prototype) => icons.lookup(id, {category, id: prototype}),
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),
+			qualityBadges: controller.config.get(QUALITY_BADGES),
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
 			maintenance: controller.config.get(SEPARATE_MAINTENANCE) ? {
 				defaultChannel: controller.config.get(DEFAULT_MAINTENANCE),

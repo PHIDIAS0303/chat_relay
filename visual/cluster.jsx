@@ -77,21 +77,23 @@ function iconResponse(request) {
 	if (request instanceof IconDoctorRequest) {
 		const rows = [
 			["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"], ["legendary", "Legendary"],
+			["nauvis", "Nauvis"],
 		];
+		const category = id => ({nauvis: "space-location", legendary: "quality"}[id] ?? "item");
 		if (outage === "mixed-icons") {
 			rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
 				["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
 				["removed", "Removed", "unused"], ["foreign", "Foreign", "new", true]);
 		}
 		if (outage === "synced") {
-			for (const row of rows) { if (row[0] !== "legendary") { row[2] = "unchanged"; } }
+			for (const row of rows) { if (category(row[0]) === "item") { row[2] = "unchanged"; } }
 		}
 		return {
 			instanceId: request.instanceId, applicationId: server.id, packName: `Pack ${request.instanceId}`,
 			packId: request.instanceId, revision: "export", checkedAt: Date.now(), steps: [],
 			usable: rows.length, unique: rows.length, remaining: 2000, counts: {unchanged: 0},
 			rows: rows.map(([id, label, state = "new", conflict = false]) => ({
-				id, label, category: id === "legendary" ? "quality" : "item", state, conflict, x: 0, y: 0,
+				id, label, category: category(id), state, conflict, x: 0, y: 0,
 			})),
 		};
 	}

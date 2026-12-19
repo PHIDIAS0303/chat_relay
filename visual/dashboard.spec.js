@@ -269,7 +269,7 @@ for (const width of [1040, 390]) {
 		await dialog.getByRole("searchbox").clear();
 		await dialog.getByText("Select pilot").press("Enter");
 		await expect(dialog.getByText("2 selected")).toBeVisible();
-		await expect(dialog.getByRole("checkbox", {name: "Legendary"})).toBeDisabled();
+		await expect(dialog.getByRole("checkbox", {name: "Legendary"})).not.toBeChecked();
 		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(2);
 		await expect(dialog.locator(".ir-example")).toContainText("Processing unit (Legendary)");
 		await dialog.getByLabel("Text only").check();
@@ -294,7 +294,7 @@ for (const width of [1040, 390]) {
 		const dialog = await openIcons(page, "mixed-icons");
 		await dialog.getByRole("searchbox").fill("wire");
 		await dialog.getByText("Select all items").press("Enter");
-		await expect(dialog.getByText("4 selected of 4 eligible")).toBeVisible();
+		await expect(dialog.getByText("4 selected · 4 eligible in Items")).toBeVisible();
 		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 		expect(await page.evaluate(() => window.review)).toBeUndefined();
 		await dialog.getByLabel("Filter icons").selectOption("selected");
@@ -315,11 +315,50 @@ for (const width of [1040, 390]) {
 	});
 }
 
-test("select all is disabled when only quality remains unsynced", async ({page}) => {
+test("select all items ignores unsynced locations and quality", async ({page}) => {
 	const dialog = await openIcons(page, "synced");
 	await expect(dialog.getByText("Select all items")).toBeDisabled();
 	await expect(dialog.getByText("Review selection")).toBeDisabled();
 });
+
+test("quality badges default off and save through settings review without syncing", async ({page}) => {
+	await openDashboard(page);
+	const toggle = page.getByRole("switch", {name: "Show quality badges"});
+	await expect(toggle).not.toBeChecked();
+	await toggle.click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("row", {name: "Controller Show quality badges Off On"})).toBeVisible();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.show_quality_badges": "true",
+	});
+	expect(await page.evaluate(() => window.applied)).toBeUndefined();
+});
+
+for (const width of [1040, 390]) {
+	test(`locations and quality have independent selection and a mixed review at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 850});
+		const dialog = await openIcons(page, "synced");
+		const filter = dialog.getByLabel("Filter icons");
+		await filter.selectOption("quality");
+		await dialog.getByText("Select all quality badges").click();
+		await expect(dialog.getByText("Enable Show quality badges in Notifications.")).toBeVisible();
+		await filter.selectOption("space-location");
+		await dialog.getByText("Select all planets & locations").click();
+		await expect(dialog.getByText(/1 selected/)).toBeVisible();
+		await filter.selectOption("quality");
+		await dialog.getByLabel("Legendary", {exact: true}).check();
+		await expect(dialog.locator(".ir-example")).toContainText("Nauvis (12, 34)");
+		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(4);
+		await dialog.getByText("Review selection").click();
+		await expect(dialog.getByText(/2 uploads · 0 reused/)).toBeVisible();
+		expect(await page.evaluate(() => window.review)).toEqual([
+			{category: "quality", id: "legendary"}, {category: "space-location", id: "nauvis"},
+		]);
+		expect(await page.evaluate(() => window.applied)).toBeUndefined();
+		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+	});
+}
 
 test("a bulk review exceeding available slots cannot be confirmed", async ({page}) => {
 	const dialog = await openIcons(page, "capacity");

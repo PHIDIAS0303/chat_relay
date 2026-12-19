@@ -1,4 +1,4 @@
-import {IconDoctorRequest} from "./lib/iconReport.js";
+import {IconCategory, IconDoctorRequest} from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
@@ -107,7 +107,7 @@ const ImageExportSchema = Type.Object({
 export type ImageExport = Static<typeof ImageExportSchema>;
 
 export const IconRefSchema = Type.Object({
-	category: Type.Union([Type.Literal("item"), Type.Literal("quality")]),
+	category: IconCategory,
 	id: Type.String({minLength: 1, maxLength: 200}),
 }, {additionalProperties: false});
 
@@ -776,6 +776,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.in_game_prefix": string | null;
 		"chat_relay.ping_coordinates": PingMode;
 		"chat_relay.show_research_icons": boolean;
+		"chat_relay.show_quality_badges": boolean;
 		"chat_relay.message_template": string;
 	}
 
@@ -877,6 +878,13 @@ export const plugin: lib.PluginDeclaration = {
 			type: "string",
 			enum: [...PING_MODES],
 			initialValue: DEFAULT_PING_MODE,
+			hidden: true,
+		},
+		"chat_relay.show_quality_badges": {
+			title: "Show quality badges",
+			description: "Show a synced quality emoji beside the tier name on explicit item links.",
+			type: "boolean",
+			initialValue: false,
 			hidden: true,
 		},
 		"chat_relay.show_research_icons": {

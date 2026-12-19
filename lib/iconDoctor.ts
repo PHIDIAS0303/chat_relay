@@ -58,7 +58,7 @@ export function inspectIcons(instanceId: number, pack: IconPack | undefined, til
 	const {steps} = report;
 	const {data, remote} = inventory;
 	if (!tiles || !pack) {
-		steps.push("Check the instance and export its effective mod pack with item and quality images.");
+		steps.push("Check the instance and export its effective mod pack with item, quality or location images.");
 		return report;
 	}
 	const usable = tiles.filter(tile => tile.digest);

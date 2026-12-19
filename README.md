@@ -28,7 +28,11 @@ Channels
 Chat lines
 ------------------------
 
-- What a player types is shown in Discord as typed. Formatting, masked links and mentions in it do nothing, and nobody is pinged. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
+- Player chat cannot apply Discord formatting, mask links or ping anyone. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
+- **Message template → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. No map provider or save patching is required.
+  - **Off** removes valid pings and sends the rest of the message. A line containing only pings sends nothing. Malformed tags and literal text stay visible.
+  - **As typed** keeps the original GPS tags.
+  - **Coordinates** (default) displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18). A tag without a surface shows only the coordinates.
 - While an instance cannot reach the controller it keeps its last 200 lines, and sends them when it can.
 - When Discord closes the connection its messages arrive over, the bot asks for it again at once. When Discord will not open it, the bot asks again after 30 seconds, then twice as long each time, up to 15 minutes. A bot without the Message Content intent does not ask again until the Chat Relay page finds the intent turned on.
 
@@ -44,6 +48,7 @@ Controller config
 | `chat_relay.maintenance_*` | Status, hosts, and autosaves | One choice per notification. Replace `notify_` in any field below with `maintenance_` to select its maintenance destination. |
 | `chat_relay.discord_invite` | empty | Invite code shown to each player who joins. See [Invite link](#invite-link). |
 | `chat_relay.in_game_prefix` | `[DC]` | Label before the Discord author in Factorio on every instance. Use up to 24 plain-text characters or clear it for no label. |
+| `chat_relay.ping_coordinates` | `coordinates` | Choose `off`, `as-typed` or `coordinates` for outgoing map pings. |
 | `chat_relay.message_template` | `[{instance_name}] {content}` | Chat lines sent to Discord. See [Message template](docs/message-template.md). |
 | `chat_relay.notify_instance_status` | `true` | Post a line when an instance starts, stops or fails to start. |
 | `chat_relay.notify_host_connections` | `true` | Post a line when a host connects or disconnects. |

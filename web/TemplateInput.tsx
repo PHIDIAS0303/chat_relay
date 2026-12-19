@@ -1,6 +1,7 @@
 import {UndoOutlined} from "@ant-design/icons";
-import {Button, Flex, Input, Typography} from "antd";
+import {Button, Flex, Input, Radio, Typography} from "antd";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
+import {PING_LABELS, PING_MODES, type PingMode} from "../lib/pings.js";
 import {FIELDS} from "../lib/templateEditor.js";
 import {ExtendedPreview} from "./ExtendedPreview.js";
 import type {PreviewProps} from "./TestDialog.js";
@@ -16,11 +17,12 @@ export interface TemplateFieldProps {
 	onChange: (value: string) => void;
 	disabled?: boolean;
 	preview: PreviewProps;
+	onPingChange: (mode: PingMode) => void;
 }
 
 /** Preview chat and notifications as the template changes. */
 export function TemplateField({
-	id, value, onChange, disabled, preview,
+	id, value, onChange, disabled, preview, onPingChange,
 }: TemplateFieldProps) {
 	const editor = useTemplateEditor(value, onChange);
 	const {text, problem, clocks, repeated, unknown, hint} = editor;
@@ -46,6 +48,15 @@ export function TemplateField({
 				>{word}</Button>)}
 				<TimestampGuide disabled={disabled} insert={editor.insert}
 					mode={clocks.custom ? null : clocks.mode} change={editor.changeClock} />
+				<div className="cr-clock">
+					<span className="cr-clock-label">Pings</span>
+					<Radio.Group aria-label="Ping coordinates" size="small" disabled={disabled}
+						value={preview.pingMode} onChange={event => onPingChange(event.target.value)}>
+						{PING_MODES.map(mode => <Radio.Button key={mode} value={mode}>
+							{PING_LABELS[mode]}
+						</Radio.Button>)}
+					</Radio.Group>
+				</div>
 				{!disabled && <Button size="small" className="cr-reset" icon={<UndoOutlined />}
 					disabled={text === DEFAULT_TEMPLATE} onClick={editor.reset}
 				>Reset template</Button>}

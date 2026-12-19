@@ -13,10 +13,11 @@ import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
 import {previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
+import {discordContent} from "./lib/pings.js";
 import {secondsOf} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {sampleRoute} from "./lib/samples.js";
@@ -97,7 +98,9 @@ export default async function(context: ControllerPluginContext) {
 			const researchIcon = await images.icon(pack(), "technology", request.technology);
 			if (researchIcon) { card = {researchIcon}; }
 		}
-		await relay.chat(viewOf(instance), seconds, request.message, request.kind, card);
+		const message = discordContent(request, controller.config.get(PING_COORDINATES));
+		if (message === null) { return; }
+		await relay.chat(viewOf(instance), seconds, message, request.kind, card);
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.

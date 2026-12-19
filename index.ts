@@ -1,3 +1,4 @@
+import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
 
@@ -676,6 +677,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.default_maintenance_channel_id": string | null;
 		"chat_relay.discord_invite": string | null;
 		"chat_relay.in_game_prefix": string | null;
+		"chat_relay.ping_coordinates": PingMode;
 		"chat_relay.show_research_icons": boolean;
 		"chat_relay.message_template": string;
 	}
@@ -698,6 +700,7 @@ export const plugin: lib.PluginDeclaration = {
 	title: "Chat Relay",
 	description: "Bidirectional chat relay between Factorio and Discord.",
 	instanceEntrypoint: "dist/node/instance.js",
+	migrationEntrypoint: "dist/node/migration.js",
 	controllerEntrypoint: "dist/node/controller.js",
 	ctlEntrypoint: "dist/node/ctl.js",
 	webEntrypoint: "./web",
@@ -768,6 +771,14 @@ export const plugin: lib.PluginDeclaration = {
 				" A template without {content} is ignored.",
 			type: "string",
 			initialValue: DEFAULT_TEMPLATE,
+			hidden: true,
+		},
+		"chat_relay.ping_coordinates": {
+			title: "Ping coordinates",
+			description: "Hide Factorio pings, keep their GPS tags or show readable coordinates in Discord.",
+			type: "string",
+			enum: [...PING_MODES],
+			initialValue: DEFAULT_PING_MODE,
 			hidden: true,
 		},
 		"chat_relay.show_research_icons": {

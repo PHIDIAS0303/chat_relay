@@ -1,6 +1,7 @@
 import {NOTICE_KINDS, NOTICES, type TestKind} from "../index.js";
 import {SAMPLE_TECHNOLOGY_ID} from "./iconPack.js";
 import {ChannelDirectory, type InstanceView} from "./channels.js";
+import {DEFAULT_PING_MODE, discordContent, type PingMode} from "./pings.js";
 import type {MessageTemplate} from "./messages.js";
 import {DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
 import {achievementLine, actionLine, autosaveLine, deathLine, researchLine, rocketLine} from "./outbound.js";
@@ -15,7 +16,7 @@ type Example = {name: string} & (
 const samplePlayers = new Set(["Ada", "Bob", "Charlie"]);
 export const sampleAchievement = {title: "Getting on track", description: "Build a locomotive."};
 const examples: Record<ExampleKind, Example> = {
-	CHAT: {name: "Nauvis Hub", message: "Ada: anyone have spare iron?"},
+	CHAT: {name: "Nauvis Hub", message: "Ada: Copper is running low [gps=-23.5,18,nauvis]"},
 	JOIN: {name: "Nauvis Hub", message: "Ada joined the game"},
 	LEAVE: {name: "Fulgora", message: "Ada left the game"},
 	KICK: {name: "Gleba", message: "Ada was kicked. Reason: Spamming"},
@@ -54,13 +55,15 @@ export const previewEvents = [{value: "CHAT" as const, label: "Chat"}, ...testEv
 
 export function exampleMessage(
 	kind: ExampleKind, instance: string | undefined, format: MessageTemplate, seconds: number,
+	pingMode: PingMode = DEFAULT_PING_MODE,
 ): string {
 	const sample = examples[kind];
 	const name = kind === "HOST" ? sample.name : instance ?? sample.name;
 	let result: string | null;
 	if ("message" in sample) {
 		const line = actionLine(kind, sample.message, samplePlayers);
-		result = line && format.render(name, line.message, seconds);
+		const content = line && discordContent(line, pingMode);
+		result = content && format.render(name, content, seconds);
 	} else {
 		result = sample.render(format, name, seconds);
 	}

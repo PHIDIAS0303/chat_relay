@@ -68,6 +68,48 @@ for (const [name, affected] of [["outpost", 1], ["operations", 3], ["chat", 2]])
 	});
 }
 
+test("ping display updates the Chat preview and saves only after review", async ({page}) => {
+	await openDashboard(page);
+	await page.getByText("Extended preview").click();
+	const preview = page.getByRole("table", {name: "Discord preview"});
+	const chat = preview.getByRole("row", {name: /^Chat /});
+	const raw = page.getByRole("radio", {name: "As typed"});
+	const readable = page.getByRole("radio", {name: "Coordinates", exact: true});
+	await expect(readable).toBeChecked();
+	await expect(chat).toContainText("Copper is running low 📍 Nauvis (-23.5, 18)");
+	await page.getByText("As typed", {exact: true}).click();
+	await expect(chat).toContainText("Copper is running low [gps=-23.5,18,nauvis]");
+	await expect(preview).not.toContainText("📍");
+	await page.getByRole("button", {name: "Discard changes"}).click();
+	await expect(readable).toBeChecked();
+	await page.getByText("As typed", {exact: true}).click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("row", {name: "Controller Ping coordinates Coordinates As typed"})).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.ping_coordinates": "as-typed",
+	});
+	await expect(raw).toBeChecked();
+});
+
+test("Pings Off keeps the chat text and leaves the timestamp choice alone", async ({page}) => {
+	await openDashboard(page);
+	await page.getByText("Extended preview").click();
+	await page.getByText("UTC", {exact: true}).click();
+	const pings = page.getByLabel("Ping coordinates", {exact: true});
+	await pings.getByText("Off", {exact: true}).click();
+	const chat = page.getByRole("row", {name: /^Chat /});
+	await expect(chat).toContainText("08:05 - [Nauvis Hub]");
+	await expect(chat).toContainText("Copper is running low");
+	await expect(chat).not.toContainText(/📍|gps=|-23\.5/);
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("row", {name: "Controller Ping coordinates Coordinates Off"})).toBeVisible();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.ping_coordinates"])).toBe("off");
+	await expect(pings.getByRole("radio", {name: "Off"})).toBeChecked();
+});
+
 test("reports partial exports independently of installed artwork and previews the research switch", async ({page}) => {
 	await openDashboard(page, "partial");
 	await page.getByRole("button", {name: "Partial image export"}).focus();
@@ -176,7 +218,7 @@ test("clock selection updates every row and only edits the draft", async ({page}
 	await page.getByText("Extended preview").click();
 	const messages = page.locator(".cr-message");
 	for (const [mode, prefix] of [["Discord", "3:05 AM - "], ["UTC", "08:05 - "], ["Off", "["]]) {
-		await page.getByText(mode, {exact: true}).click();
+		await page.getByLabel("Timestamp format", {exact: true}).getByText(mode, {exact: true}).click();
 		await expect(messages).toHaveCount(previewCount);
 		expect((await messages.allTextContents()).every(line => line.startsWith(prefix))).toBe(true);
 	}

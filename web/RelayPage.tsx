@@ -3,7 +3,8 @@ import {BellOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined} from "@
 import {Button, Checkbox, Space, Spin, Switch, Tooltip, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
-import {CHECK_CHANNEL_PERMISSION, NOTICES} from "../index.js";
+import {CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, NOTICES} from "../index.js";
+import {IconDialog} from "./IconDialog.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
@@ -91,7 +92,8 @@ export default function RelayPage() {
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
 	const showBot = canReadController || canWriteController;
-	const manage = showBot && <BotActions {...botProps} />;
+	const manage = showBot && <ManageBot botProps={botProps} instances={relaying}
+		read={canAskBot && canReadController} write={Boolean(account.hasPermission(MANAGE_ICONS_PERMISSION))} />;
 	const actions = mayWrite ? <SettingsReview
 		extra={manage}
 		settings={settings}
@@ -226,4 +228,16 @@ function Notifications({settings, separate, canWriteController}: {
 			</div>
 		</div>
 	</section>;
+}
+
+function ManageBot({botProps, instances, read, write}: {
+	botProps: BotRowProps; instances: {id: number; name: string}[]; read: boolean; write: boolean;
+}) {
+	const [open, setOpen] = useState(false);
+	const canRead = read && instances.length > 0;
+	return <>
+		<BotActions {...botProps} onIcons={canRead ? () => setOpen(true) : undefined} />
+		{open && canRead && <IconDialog instances={instances} close={() => setOpen(false)}
+			mayManage={write && botProps.mayWrite && botProps.token === null} />}
+	</>;
 }

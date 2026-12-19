@@ -1,10 +1,12 @@
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
+	PlanIconSyncRequest, ApplyIconSyncRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
+import {IconDoctorRequest} from "../lib/iconReport";
 
 const server = {id: "100000000000000001", name: "Solar", icon: null};
 const chat = {id: "100000000000000002", name: "chat", category: null};
@@ -70,9 +72,40 @@ let failChannels = outage === "lists";
 let pendingStatus;
 let bot = new BotStatus("connected", "FactoBot", true, server.id);
 let statusChecks = 0;
+function iconResponse(request) {
+	if (request instanceof ImageExportRequest) { return imageExport(); }
+	if (request instanceof IconDoctorRequest) {
+		const rows = [
+			["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"], ["legendary", "Legendary"],
+		];
+		return {
+			instanceId: request.instanceId, applicationId: server.id, packName: `Pack ${request.instanceId}`,
+			packId: request.instanceId, revision: "export", checkedAt: Date.now(), steps: [],
+			usable: 3, unique: 3, remaining: 2000, counts: {unchanged: 0},
+			rows: rows.map(([id, label]) => ({
+				id, label, category: id === "legendary" ? "quality" : "item", state: "new", x: 0, y: 0,
+			})),
+		};
+	}
+	if (request instanceof PlanIconSyncRequest) {
+		window.review = request.selection;
+		return {
+			id: "review", applicationId: server.id, packId: request.instanceId,
+			revision: outage === "stale" ? "replacement" : "export",
+			creates: request.selection.length, remaining: 2000,
+			rows: request.selection.map(row => ({...row, action: "create"})),
+		};
+	}
+	if (request instanceof ApplyIconSyncRequest) {
+		window.applied = request.reviewId;
+		return {created: window.review.length};
+	}
+}
+
 export const ControlContext = createContext({
 	async send(request) {
-		if (request instanceof ImageExportRequest) { return imageExport(); }
+		const icon = iconResponse(request);
+		if (icon) { return icon; }
 		if (request instanceof AchievementPreviewRequest) {
 			window.previewRequests = (window.previewRequests ?? 0) + 1;
 			if (outage === "artwork") { throw new Error("Older controller"); }
@@ -124,7 +157,9 @@ export const ControlContext = createContext({
 		throw new Error("Unexpected request in dashboard fixture");
 	},
 });
-export const useAccount = () => ({hasPermission: () => true});
+export const useAccount = () => ({
+	hasPermission: permission => outage !== "reader" || permission !== "chat_relay.icons.manage",
+});
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {

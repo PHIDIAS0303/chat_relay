@@ -241,12 +241,69 @@ test("clock selection updates every row and only edits the draft", async ({page}
 test("bot actions and notification guidance are available on demand", async ({page}) => {
 	await openDashboard(page);
 	await page.locator("header").getByText("Manage bot").click();
-	await expect(page.getByRole("menuitem")).toHaveCount(4);
+	await expect(page.getByRole("menuitem")).toHaveCount(5);
 	await page.getByText("Remove token").click();
 	await page.getByText("Undo removal").click();
 	await expect(page.getByText("All changes saved")).toBeVisible();
 	await page.getByRole("button", {name: "About Autosaves"}).focus();
 	await expect(page.getByRole("tooltip")).toContainText("filename");
+});
+
+async function openIcons(page, outage) {
+	await openDashboard(page, outage);
+	await page.getByText("Manage bot").click();
+	await page.getByRole("menuitem", {name: "Item icons"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByText("Pack 1")).toBeVisible();
+	return dialog;
+}
+
+for (const width of [1040, 390]) {
+	test(`reviewing item icons needs explicit approval at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 850});
+		const dialog = await openIcons(page);
+		await dialog.getByRole("combobox", {name: "Instance"}).selectOption("2");
+		await expect(dialog.getByText("Pack 2")).toBeVisible();
+		await dialog.getByRole("searchbox").fill("processing-unit");
+		await expect(dialog.getByRole("checkbox", {name: "Processing unit"})).toBeVisible();
+		await dialog.getByRole("searchbox").clear();
+		await dialog.getByText("Select pilot").press("Enter");
+		await expect(dialog.getByText("2 selected")).toBeVisible();
+		await expect(dialog.getByRole("checkbox", {name: "Legendary"})).toBeDisabled();
+		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(2);
+		await expect(dialog.locator(".ir-example")).toContainText("Processing unit (Legendary)");
+		await dialog.getByLabel("Text only").check();
+		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(0);
+		await expect(dialog.locator(".ir-example")).toContainText("Processing unit (Legendary)");
+		await dialog.getByText("Review selection").click();
+		await expect(dialog.getByText(/2 uploads · 0 reused/)).toBeVisible();
+		expect(await page.evaluate(() => window.review)).toEqual([
+			{category: "item", id: "iron-plate"}, {category: "item", id: "processing-unit"},
+		]);
+		expect(await page.evaluate(() => window.applied)).toBeUndefined();
+		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+		await dialog.getByText("Confirm sync", {exact: false}).click();
+		await expect(dialog.getByText(/Created 2 icons/)).toBeVisible();
+		expect(await page.evaluate(() => window.applied)).toBe("review");
+	});
+}
+
+test("read-only operators can inspect icons without starting a review", async ({page}) => {
+	const dialog = await openIcons(page, "reader");
+	await expect(dialog.getByText("Read only")).toBeVisible();
+	await expect(dialog.getByText("Select pilot")).toHaveCount(0);
+	await dialog.getByLabel("Filter icons").selectOption("quality");
+	const list = dialog.getByRole("group", {name: "Exported icons"});
+	await expect(list).toContainText("Legendary");
+	await expect(list).not.toContainText("Iron plate");
+});
+
+test("a changed export blocks approval", async ({page}) => {
+	const dialog = await openIcons(page, "stale");
+	await dialog.getByText("Select pilot").click();
+	await dialog.getByText("Review selection").click();
+	await expect(dialog.getByRole("alert")).toContainText("Refresh and review");
+	await expect(dialog.getByText(/Confirm sync/)).toHaveCount(0);
 });
 
 test("every switch and maintenance checkbox has its own reviewed change", async ({page}) => {

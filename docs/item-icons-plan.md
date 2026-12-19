@@ -2,11 +2,10 @@
 
 **Design proposal for [#26](https://github.com/PHIDIAS0303/chat_relay/issues/26)**
 
-A Factorio item link should read naturally inside the player's sentence. Put the item icon before its name and an optional quality icon inside the quality label. Keep names visible for accessibility. Preserve the player, instance and configured template. Drop the repeated item cards and code styling around item names. Discord can wrap a long sentence normally.
+A Factorio item link should read naturally inside the player's sentence. Put one item icon before its name. Show explicit quality in parentheses as plain text, even when the registry knows the quality artwork. Keep names visible for accessibility. Preserve the player, instance and configured template. Drop the repeated item cards and code styling around item names. Discord can wrap a long sentence normally.
 
 | Available assets | Example after the author |
 | --- | --- |
-| Both icons | Bring *[item icon]* Processing unit (*[quality icon]* Legendary) |
 | Item icon only | Bring *[item icon]* Processing unit (Legendary) |
 | No icons | Bring Processing unit (Legendary) |
 
@@ -22,7 +21,7 @@ At design time FactoBot had zero application emojis. Dev One's active export con
 
 1. Open **Chat Relay → Manage bot → Item icons**. Show the bot identity, active instance and effective mod pack, export freshness, and application quota. Keep the main page unchanged. Distinguish exported artwork from emojis installed in Discord.
 2. Select **Text only** or **Inline icons** for display. Start with text for an unconfigured bot. Switching to inline uses already verified mappings. Saving settings, connecting a bot, replaying seeds, joining a server and chatting must never trigger an upload.
-3. Choose a pack from an instance. Resolve its explicit pack or the controller default. Never silently substitute a different export. If assets are missing, explain how to export the pack and offer Refresh. Show searchable items and quality tiers with thumbnails and a text fallback preview. A pilot preset selects Iron plate, Processing unit and Legendary.
+3. Choose a pack from an instance. Resolve its explicit pack or the controller default. Never silently substitute a different export. If assets are missing, explain how to export the pack and offer Refresh. Show searchable items and quality tiers with thumbnails and a text fallback preview. The pilot selects Iron plate and Processing unit. Quality rows are read-only and never selected for inline chat.
 4. **Review upload** shows the exact bot, pack, selected entries, creates, reuse, conflicts, unavailable tiles and remaining slots. Explain that the upload persists on the application. Flag modded artwork for operator review before sharing. A preview makes no Discord changes.
 5. **Upload N icons** applies that reviewed selection only. Show progress and separate results for created, reused, skipped and failed entries. Allow stopping before the next upload. Retry reconciles current state first. Never automatically delete unused emojis.
 6. Verify by refreshing the inventory and rendering the sample using the actual mappings. Sending or editing a demo is a separate explicit action. The pilot should edit only the existing FactoBot demo after verifying its author, channel and unchanged content.
@@ -31,16 +30,24 @@ At design time FactoBot had zero application emojis. Dev One's active export con
 
 ### Current implementation
 
-The first increment implements two controller requests. These are internal interfaces.
-The CLI, browser, background jobs, automatic refresh and inline Discord rendering remain future work.
-Existing item chat formatting is unchanged.
+Use [icons doctor](cli.md#check-the-item-icon-registry) or **Manage bot → Item icons** for the
+same read-only inventory check. Search by label or prototype, compare **Text only** with a
+selection, then choose **Review selection**. Only **Confirm sync** can create persistent emojis.
+The dialog previews the proposed inline format. Live chat still uses the existing item cards.
+Background upload jobs, progress and user cancellation remain future work.
+
+The controller coalesces export and pack changes and checks active packs every four minutes
+while connected. A pass reads one inventory across packs. Equal pixels share a digest even
+after re-export. New and unused bindings require no automatic action. A renamed or missing
+emoji cannot verify a binding. Refresh never uploads, adopts, renames or removes emojis.
 
 | Request | Contract |
 | --- | --- |
+| `IconDoctorRequest(instanceId)` | Returns the active pack, export and check times, application, capacity, pending operations, prototype states and diagnostic guidance. Requires config read and channel check permissions. |
 | `PlanIconSyncRequest(instanceId, selection)` | A selection contains only `{category, id}` references. Returns the application, pack, current free slots, planned create count, per-reference actions, review ID and expiry. Reads the inventory without writing to Discord. |
 | `ApplyIconSyncRequest(reviewId)` | Applies a reviewed selection synchronously. Returns the actual number created and the review rows. An interrupted request can have partial results. Always plan again before retrying. |
 
-Both require `core.controller.update_config` and `chat_relay.icons.manage`. The latter is
+Plan and apply require `core.controller.update_config` and `chat_relay.icons.manage`. The latter is
 not granted by default. Each operator has one pending review, valid for five minutes on one
 authenticated bot connection. Applying consumes that review. Changing the pack assets, bot,
 registry or inventory requires a new review. Only a definite rate limit permits bounded
@@ -59,9 +66,8 @@ Build one controller service behind both `web/Bot.tsx` and `ctl.ts`. Reuse the e
 
 | Proposed CLI using `clusterioctl chat-relay icons` | Controller behavior |
 | --- | --- |
-| `doctor --instance <id> [--json]` | Diagnose bot access, export coverage, registry drift, ambiguous uploads and remaining capacity without changing anything. |
 | `status --instance <id>` | Return active pack, mapped entries, current quota and last verified inventory time. |
-| `plan --instance <id> --item iron-plate --item processing-unit --quality legendary` | Read exports and inventory. Return a short-lived review ID and a machine-readable change list. |
+| `plan --instance <id> --item iron-plate --item processing-unit` | Read exports and inventory. Return a short-lived review ID and a machine-readable change list. |
 | `apply <review-id>` | Recheck permissions and inputs. Enqueue exactly the approved changes. Return job ID. |
 | `status --job <id>` | Show per-item results and recovery guidance. |
 | `refresh` | Reconcile existing IDs against the bot inventory without uploading. |
@@ -118,6 +124,6 @@ Share this formatting model with Extended preview. Mark unsynced local thumbnail
 
 1. **Read-only inventory and text rendering.** Characterize the screenshot, adjacent links, explicit and missing qualities, unknown mods, disabled exports, markup, blueprints and mixed GPS messages. Verify zero Discord writes during discovery and preview.
 2. **Provisioning pilot.** Implement the registry, plan and apply operations, CLI and fake Discord integration. Test denied permissions, stale plans, shared tiles, exhausted capacity, token rotation, rate limits, ambiguous creates, restart recovery and a second no-op run.
-3. **Dashboard and end-to-end test.** Add the Manage bot dialog and desktop and narrow visual tests. Exercise the three-icon pilot against simulated Discord first. On approval, upload only those three to FactoBot, verify the IDs, edit the existing demo once and inspect the actual Discord client. Confirm a refresh and restart create zero duplicates. Review before any bulk rollout.
+3. **Dashboard and end-to-end test.** Add the Manage bot dialog and desktop and narrow visual tests. Exercise the two-icon pilot against simulated Discord first. On approval, upload only those two to FactoBot, verify the IDs, edit the existing demo once and inspect the actual Discord client. Confirm a refresh and restart create zero duplicates. Review before any bulk rollout.
 
 **Rollback** switches display to Text only immediately, stops pending work and leaves existing emojis intact. Keep any cleanup action separate and explicitly reviewed. Existing messages can reference old IDs. No bulk sync, automatic pruning, server emoji provisioning or third-party plugin upload API is included in the pilot.

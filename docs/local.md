@@ -14,7 +14,7 @@ Set `SURFACE_EXPORT_ROOT` to the absolute Surface Export checkout path if it dif
 | --- | --- |
 | `pnpm run doctor` | Check mount paths, container health, the loaded plugin, served assets, host assignments and player counts. Requires empty games. |
 | `pnpm run verify` | Run lint, tests, package smoke and the Windows browser suite without touching the local cluster. |
-| `pnpm run test:game` | Run the [optional isolated two-host test](ci.md#full-game-tests). |
+| `pnpm run test:game` | Run the [optional isolated two-host test](testing-and-releases.md#full-game-tests). |
 | `pnpm run deploy:local` | Run preflight and verification, stage the packed plugin and replace the running copy. **Interrupts both games.** |
 | `pnpm run deploy:verify` | Check the running installation, allowing online players. |
 | `pnpm run deploy:rollback run-XXXXXX` | Restore a saved copy by operation ID, retaining the displaced copy under a new ID. **Interrupts both games.** |

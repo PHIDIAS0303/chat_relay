@@ -6,9 +6,28 @@ and captured the results in Discord Web. The crops show only the bot messages.
 The replay checks client rendering. It does not exercise a new game event or
 make a new Atlas request.
 
+## Compare a change in Discord Web
+
+Use an isolated Discord server and channel for development, such as
+**Chat Relay E2E → #visual-review**. Keep the live cluster routes unchanged.
+CI checks the payloads and the dashboard with test doubles. Only Discord
+Web shows how the client renders those payloads.
+
+1. Use a test instance routed to the review channel. Verify the destination
+   before sending. Use the same bot, exported pack, settings and test input
+   for both builds. For a map comparison, keep the save and coordinates fixed.
+2. Send the same line from the test instance before and after the change.
+   Check the two messages in Discord Web at the same zoom, theme and width.
+   Compare inline spacing, wrapping, image size and the position of the pin.
+3. When comparing a replay, preserve the original attachment and message
+   text. Label it as a replay and verify routing separately with a game event.
+
+Keep the Discord account session in the browser. Automated tests need no
+personal login or live Discord channel.
+
 ## Inline icons
 
-![Discord Web showing a processing unit, a Legendary badge and Nauvis inline in one message](discord-inline.jpg)
+![Discord Web showing a processing unit, a Legendary badge and Nauvis inline in one message](images/discord-inline.jpg)
 
 Try `Bring [item=processing-unit,quality=legendary] to [planet=nauvis]` in a test game.
 Chat Relay looks up the instance's exported mod pack and the bot's verified
@@ -18,7 +37,7 @@ An explicit planet link needs no map service and triggers no map request.
 
 ## Optional GPS map
 
-![Discord Web showing Nauvis coordinates and an Atlas map centered on a rail junction](discord-atlas.jpg)
+![Discord Web showing Nauvis coordinates and an Atlas map centered on a rail junction](images/discord-atlas.jpg)
 
 Try `[gps=66,-24,nauvis]` only if that point is inside an approved test area.
 Otherwise use coordinates in your own approved area. The pictured save is a demo.

@@ -13,7 +13,7 @@ check that you can share the artwork, especially for modded packs.
 
 Open **Chat Relay → Manage bot → Item icons** and choose an instance.
 Check the application ID, mod pack, export date and free slots. You can also
-run [icons doctor](cli.md#check-the-item-icon-registry) for a read-only report.
+run [icons doctor](cli.md#icons-doctor) for a read-only report.
 
 Viewing the inventory requires `core.controller.get_config`,
 `core.instance.get_config` and `chat_relay.channel.check`. To review and

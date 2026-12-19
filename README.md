@@ -13,7 +13,7 @@ Overview
 ------------------------
 
 <p align="center">
-  <img src="./docs/images/dashboard.png" alt="Chat Relay dashboard showing Discord channel routing, message templates and notification settings">
+  <img src="./docs/images/web-dashboard.png" alt="Chat Relay dashboard showing Discord channel routing, message templates and notification settings">
 </p>
 
 Channels
@@ -39,7 +39,7 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
   **Notifications → Show quality badges** for a synced tier emoji beside the quality name.
   Missing artwork or an unavailable mapping leaves the name intact. The relay also drops
   icons if the formatted line would exceed its message limit. Map previews can accompany item links.
-  Open **Manage bot → Item icons** or run [icons doctor](docs/cli.md#check-the-item-icon-registry)
+  Open **Manage bot → Item icons** or run [icons doctor](docs/cli.md#icons-doctor)
   to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md)
   creates persistent application emojis after approval. Closing the dialog leaves the job running.
   Reopen it to check progress or stop before the next upload.
@@ -173,7 +173,7 @@ Every setting is on the **Chat Relay** page in the sidebar of the Clusterio web 
 
 **Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
 
-Use [clusterioctl and Docker seeds](docs/cli.md) to configure, export and import the same settings from the command line.
+See the [CLI reference](docs/cli.md) and [Docker seeding examples](docs/seeding.md) to configure, export and import the same settings from the command line.
 
 A channel or invite that Discord refuses is marked red and cannot be saved.
 
@@ -214,12 +214,17 @@ pnpm test
 pnpm run lint
 ```
 
+Run `pnpm run docs` after editing CLI definitions or GitHub workflows. It regenerates the
+[CLI](docs/cli.md) and [CI](docs/ci.md) references. Commit the results alongside the change.
+`pnpm run docs:check` checks both pages without rewriting them. Save documentation images in
+`docs/images/<source-directory>-<image-name>.<extension>`, for example `web-dashboard.png`.
+
 Run `pnpm run test:package` with Docker Compose to check the tarball in a clean Clusterio installation.
-This requires neither Factorio nor Discord credentials. See [CI and releases](docs/ci.md) for the checks,
-release rehearsal and publishing setup.
+This requires neither Factorio nor Discord credentials. See [testing and releases](docs/testing-and-releases.md)
+for release rehearsal and publishing setup.
 
 Run `pnpm run verify` for the full local Windows check, including the browser suite.
-The optional [two-host test](docs/ci.md#full-game-tests) runs two real games with a mock Discord
+The optional [two-host test](docs/testing-and-releases.md#full-game-tests) runs two real games with a mock Discord
 connection and a reusable headless installation. See [local operations](docs/local.md) for
 preflight, deployment and recovery on a Surface Export development stack.
 

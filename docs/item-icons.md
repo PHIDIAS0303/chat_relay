@@ -1,0 +1,59 @@
+# Sync Factorio icons to Discord
+
+Chat Relay can display items, planets and quality tiers as inline emojis.
+For example, `[item=processing-unit,quality=legendary]` stays readable as
+“Processing unit (Legendary)” even if neither icon is available.
+See [examples in Discord Web](discord-visual-review.md#inline-icons).
+
+Uploads persist on the Discord application. All servers and clusters using
+that bot share its capacity. Choose one controller to manage uploads and
+check that you can share the artwork, especially for modded packs.
+
+## Check the export
+
+Open **Chat Relay → Manage bot → Item icons** and choose an instance.
+Check the application ID, mod pack, export date and free slots. You can also
+run [icons doctor](cli.md#check-the-item-icon-registry) for a read-only report.
+
+Viewing the inventory requires `core.controller.get_config`,
+`core.instance.get_config` and `chat_relay.channel.check`. To review and
+sync icons, grant the operator `core.controller.update_config` and
+`chat_relay.icons.manage`. The latter is disabled by default.
+
+## Review and sync
+
+1. Select individual icons or use **Select pilot** to try Iron plate and
+   Processing unit when available. **Text only** previews the fallback
+   without changing live messages.
+2. For a larger batch, choose a category and use **Select all**. This
+   replaces your selection with every eligible entry in that category,
+   including rows hidden by search. Review up to 2,000 entries at a time.
+3. Choose **Review selection**. Check the application, pack, uploads,
+   reused images and remaining slots. Identical images share one slot.
+   Go back and remove blocked entries or reduce the batch if it exceeds capacity.
+4. Choose **Confirm sync** to start the uploads. A review expires after five
+   minutes. If the bot, pack, registry or inventory changes, review again.
+5. Choose **Refresh** to verify the mappings. Synced items and locations
+   appear automatically. For **Quality badges**, also enable **Notifications →
+   Show quality badges** and save. Each tier uses one badge across all items.
+
+## Recovery
+
+Closing the dialog leaves the job running. Reopen it to check progress or
+choose **Stop after current icon**. After a stop or restart, review the same
+selection again. Chat Relay reuses verified uploads.
+
+| Symptom | What to do |
+| --- | --- |
+| An icon disappears from chat | Check the active pack and refresh the inventory. Review changed artwork or missing emojis again. |
+| An upload result is uncertain | Check the Discord application inventory before retrying. A pending upload with no matching name can be reviewed as `retry`. |
+| A row shows `conflict` | Inspect the existing emoji and registry. A matching name alone cannot establish ownership. |
+
+Keep `chat-relay-icons-<applicationId>.json` in the controller database
+directory on persistent storage. It contains the verified mappings and upload
+journal. Stop the controller before backing up or restoring the file. After
+restoring it, refresh against the same Discord application.
+
+The controller checks active packs on Discord connection, after export or
+pack changes, and every four minutes while connected. These checks never
+upload, adopt, rename or delete emojis.

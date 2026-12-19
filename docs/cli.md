@@ -42,7 +42,7 @@ The JSON report includes prototype rows and sprite coordinates, without tokens o
 | 2 | No usable export, disconnected bot, unreadable registry or inaccessible inventory. | Check the instance ID, export, connection and access, then retry. |
 
 These codes apply when the controller returns a diagnostic report. Clusterio can also fail before
-a report is available. See [item icons](item-icons-plan.md) for review and recovery instructions.
+a report is available. See [item icons](item-icons.md) for review and recovery instructions.
 
 **Export** writes a new file or prints JSON to stdout if the file is omitted. Keep it private because it can include an invite. The bot token is excluded. To rotate it, use `clusterioctl chat-relay token --file /run/secrets/discord_token` or pass `--file -` to read stdin. Use `clusterioctl chat-relay token --clear` to disconnect.
 

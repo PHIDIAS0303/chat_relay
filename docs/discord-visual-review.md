@@ -12,7 +12,7 @@ make a new Atlas request.
 
 Try `Bring [item=processing-unit,quality=legendary] to [planet=nauvis]` in a test game.
 Chat Relay looks up the instance's exported mod pack and the bot's verified
-[application emoji mappings](item-icons-plan.md). With **Show quality badges** on,
+[application emoji mappings](item-icons.md). With **Show quality badges** on,
 the example uses three icons. With it off, the tier name stays visible.
 An explicit planet link needs no map service and triggers no map request.
 

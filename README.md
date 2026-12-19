@@ -12,7 +12,9 @@ Update the controller and all hosts together. Replace `chat_relay.discord_channe
 Overview
 ------------------------
 
-<p align="center"><img src="https://github.com/PHIDIAS0303/chat_relay/blob/main/visual/dashboard.spec.js-snapshots/dashboard-1040-win32.png" alt="translation status"></p>
+<p align="center">
+  <img src="./docs/images/dashboard.png" alt="Chat Relay dashboard showing Discord channel routing, message templates and notification settings">
+</p>
 
 Channels
 ------------------------
@@ -38,7 +40,7 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
   Missing artwork or an unavailable mapping leaves the name intact. The relay also drops
   icons if the formatted line would exceed its message limit. Map previews can accompany item links.
   Open **Manage bot → Item icons** or run [icons doctor](docs/cli.md#check-the-item-icon-registry)
-  to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons-plan.md)
+  to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md)
   creates persistent application emojis after approval. Closing the dialog leaves the job running.
   Reopen it to check progress or stop before the next upload.
 - In **Item icons**, filter by **Planets & locations** or **Quality badges** to review those

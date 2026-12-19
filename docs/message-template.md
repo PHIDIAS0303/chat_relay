@@ -34,7 +34,7 @@ Timestamp styles
 
 **Extended preview** shows chat and every notification type with mock data. The examples use your draft template, including line breaks. The achievement card uses the game's **Getting on track** image when available. Open **Send test** to choose a real saved route for one notification.
 
-[Desktop preview](preview-1040.png) · [Mobile preview](preview-390.png)
+[Desktop preview](images/web-preview-1040.png) · [Mobile preview](images/web-preview-390.png)
 
 Hover over or focus the info icon beside **Time** to see both sets of formats. If your template has custom timestamp placement, edit the text directly or select a placeholder to replace it. The preset buttons are disabled to preserve custom formatting. Click a time button to add a prefix like `{datetime:T} - [{instance_name}] {content}`. Choosing another format replaces that prefix. With two clocks, selecting a relative format updates the Discord clock and keeps UTC absolute. Other formats update their own clock. Select text first to replace it instead. Older templates using `{servertime}` now use UTC.
 

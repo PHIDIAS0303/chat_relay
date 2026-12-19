@@ -1,3 +1,4 @@
+import {IconCategory, IconDoctorRequest} from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
@@ -8,6 +9,7 @@ import {Type, type Static} from "@sinclair/typebox";
 //
 
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
+export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
 export const MAX_TEMPLATE_LENGTH = 200;
 export const DEFAULT_GAME_PREFIX = "[DC]";
 
@@ -103,6 +105,97 @@ const ImageExportSchema = Type.Object({
 	achievementIcon: AchievementSchema.properties.icon,
 });
 export type ImageExport = Static<typeof ImageExportSchema>;
+
+export const IconRefSchema = Type.Object({
+	category: IconCategory,
+	quality: Type.Optional(Type.String({pattern: "^[A-Za-z0-9_.-]{1,128}$"})),
+	id: Type.String({minLength: 1, maxLength: 200}),
+}, {additionalProperties: false});
+
+const IconRows = Type.Array(Type.Object({
+	...IconRefSchema.properties,
+	action: Type.Union(["create", "retry", "reuse", "conflict", "unavailable"].map(action => Type.Literal(action))),
+}));
+
+const IconPlan = Type.Object({
+	revision: Type.String(),
+	id: Type.String(), expires: Type.Integer(), applicationId: Type.String(), packId: Type.Integer(),
+	rows: IconRows, creates: Type.Integer(), remaining: Type.Integer(),
+});
+export type IconReview = Static<typeof IconPlan>;
+const IconResult = Type.Object({
+	id: Type.String(), instanceId: Type.Integer(), created: Type.Integer(), total: Type.Integer(),
+	state: Type.Union(["running", "stopping", "cancelled", "complete", "failed"].map(s => Type.Literal(s))),
+});
+export type IconJob = Static<typeof IconResult>;
+
+export function checkIconManager(user: lib.IUser) {
+	user.checkPermission("core.controller.update_config");
+	user.checkPermission(MANAGE_ICONS_PERMISSION);
+}
+
+/** Only prototype references cross the control link. The controller selects the export and bot. */
+export class PlanIconSyncRequest {
+	declare ["constructor"]: typeof PlanIconSyncRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = checkIconManager;
+	static Response = {jsonSchema: IconPlan, fromJSON: (result: Static<typeof IconPlan>) => result};
+	static jsonSchema = Type.Object({
+		instanceId: Type.Integer(), selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: 2000}),
+	}, {additionalProperties: false});
+
+	constructor(public instanceId: number, public selection: Static<typeof IconRefSchema>[]) {}
+
+	static fromJSON(json: Static<typeof PlanIconSyncRequest.jsonSchema>) {
+		return new this(json.instanceId, json.selection);
+	}
+}
+
+export class ApplyIconSyncRequest {
+	declare ["constructor"]: typeof ApplyIconSyncRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = checkIconManager;
+	static Response = {jsonSchema: IconResult, fromJSON: (result: Static<typeof IconResult>) => result};
+	static jsonSchema = Type.Object({
+		reviewId: Type.String({pattern: "^[a-f0-9-]{36}$"}),
+	}, {additionalProperties: false});
+
+	constructor(public reviewId: string) {}
+
+	static fromJSON(json: Static<typeof ApplyIconSyncRequest.jsonSchema>) {
+		return new this(json.reviewId);
+	}
+}
+
+/** Inspect the signed-in operator's last job or stop that exact job between uploads. */
+export class IconJobRequest {
+	declare ["constructor"]: typeof IconJobRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = checkIconManager;
+	static Response = {
+		jsonSchema: Type.Object({job: Type.Optional(IconResult)}),
+		fromJSON: (result: {job?: IconJob}) => result,
+	};
+
+	static jsonSchema = Type.Object({
+		cancelId: Type.Optional(ApplyIconSyncRequest.jsonSchema.properties.reviewId),
+	}, {additionalProperties: false});
+
+	constructor(public cancelId?: string) {}
+
+	static fromJSON(json: Static<typeof IconJobRequest.jsonSchema>) {
+		return new this(json.cancelId);
+	}
+}
 
 // Only expose the two fixed samples and counts from the preview pack.
 export class ImageExportRequest {
@@ -684,6 +777,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.in_game_prefix": string | null;
 		"chat_relay.ping_coordinates": PingMode;
 		"chat_relay.show_research_icons": boolean;
+		"chat_relay.show_quality_badges": boolean;
 		"chat_relay.message_template": string;
 	}
 
@@ -694,6 +788,7 @@ declare module "@clusterio/lib" {
 
 	interface Permissions {
 		"chat_relay.channel.check": never;
+		"chat_relay.icons.manage": never;
 	}
 }
 
@@ -786,6 +881,13 @@ export const plugin: lib.PluginDeclaration = {
 			initialValue: DEFAULT_PING_MODE,
 			hidden: true,
 		},
+		"chat_relay.show_quality_badges": {
+			title: "Show quality badges",
+			description: "Use a synced item icon with the quality badge in its corner when available.",
+			type: "boolean",
+			initialValue: false,
+			hidden: true,
+		},
 		"chat_relay.show_research_icons": {
 			title: "Show research icons",
 			description: "Attach the technology icon from the instance’s mod pack when available.",
@@ -815,6 +917,10 @@ export const plugin: lib.PluginDeclaration = {
 		},
 	},
 	messages: [
+		IconDoctorRequest,
+		PlanIconSyncRequest,
+		ApplyIconSyncRequest,
+		IconJobRequest,
 		ImageExportRequest,
 		AchievementPreviewRequest,
 		BotStatusRequest,
@@ -828,6 +934,12 @@ export const plugin: lib.PluginDeclaration = {
 		TestNotificationRequest,
 	],
 	permissions: [
+		{
+			name: MANAGE_ICONS_PERMISSION,
+			title: "Manage Discord application icons",
+			description: "Review and upload selected game icons to the bot application with controller edit access.",
+			grantByDefault: false,
+		},
 		{
 			name: CHECK_CHANNEL_PERMISSION,
 			title: "Check Discord channels and invites",

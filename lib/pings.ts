@@ -39,7 +39,7 @@ function locationOf(body: string | undefined) {
 	const label = planets.has(surface) ? surface[0].toUpperCase() + surface.slice(1) : surface;
 	const location = `(${x}, ${y})`;
 	const point: MapPoint = {x: Number(x), y: Number(y), surface: surface.replace(/\\(.)/g, "$1") || null};
-	return {point, text: label ? `📍 ${label} ${location}` : `📍 ${location}`};
+	return {point, text: label ? `${label} ${location}` : location};
 }
 
 /** Join only at a removed pin. Leave spacing elsewhere in the player's message alone. */
@@ -53,6 +53,7 @@ function joinText(left: string, right: string) {
 /** Suppressed lines have null content. Only Map preview exposes a point for the renderer. */
 export function formatPings(
 	{kind, message}: {kind: ChatKind; message: string}, mode: PingMode,
+	locationIcon?: (surface: string) => string,
 ): {content: string | null; point?: MapPoint} {
 	let point: MapPoint | undefined;
 	if (mode === "as-typed" || kind !== "CHAT" || !message.includes("\\[gps=")) { return {content: message}; }
@@ -68,7 +69,9 @@ export function formatPings(
 		if (mode !== "off") {
 			if (mode === "map-preview") { point ??= location.point; }
 			if (end > 0 && end === match.index) { parts.push(" "); }
-			parts.push(location.text);
+			const {surface} = location.point;
+			const icon = surface && locationIcon?.(surface);
+			parts.push(`${icon || "📍"} ${location.text}`);
 		}
 		end = match.index + match[0].length;
 	}

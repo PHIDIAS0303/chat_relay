@@ -358,6 +358,33 @@ describe("DiscordBot.send", () => {
 		expect(world.posts.map(post => post.body)).toEqual([{content: "(1, 2)", allowed_mentions: {parse: []}}]);
 	});
 
+	const chat = "@everyone <:cr_a1:123456789012345678> Iron plate";
+	it("drops a pending card when the route changes during Discord permission checks", async () => {
+		const {bot, world} = await withPermissions(true, true);
+		let routed = true;
+		vi.mocked(bot.inspector).mockReturnValue(async () => {
+			routed = false;
+			return {label: "old", problems: [], canAttach: true, canEmbed: true};
+		});
+		expect(await bot.send(CHANNEL, chat, {researchIcon: card.icon}, () => routed)).toEqual({sent: 0});
+		expect(world.posts).toEqual([]);
+	});
+
+	it("does not retry the text in a channel that was disabled after the attachment was refused", async () => {
+		const {bot, world} = await withPermissions(true, true);
+		world.rejectCard = true;
+		const current = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+		expect(await bot.send(CHANNEL, chat, {researchIcon: card.icon}, current)).toEqual({sent: 0});
+		expect(world.posts).toEqual([]);
+	});
+
+	it("sends item emojis inline without embeds, files, mentions or attachment permissions", async () => {
+		const {bot, world} = await withPermissions(false, false);
+		expect(await bot.send(CHANNEL, chat)).toEqual({sent: 1});
+		expect(world.files).toEqual([]);
+		expect(world.posts[0].body).toEqual({content: chat, allowed_mentions: {parse: []}});
+	});
+
 	it("attaches the research tile without repeating the templated content", async () => {
 		const {bot, world} = await withPermissions(true, true);
 		const research = "[Gleba] Mining productivity at level 6 has been researched";

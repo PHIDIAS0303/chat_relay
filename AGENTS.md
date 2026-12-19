@@ -4,7 +4,7 @@ Keep small fixes lightweight. For a review, report findings in priority order wi
 
 ## Start with the target
 
-- Read the relevant parts of README.md and docs/ci.md. Check the branch, remotes, pending edits, issue and PR head before working. Preserve unrelated edits, attachments and credentials.
+- Read the relevant parts of README.md, docs/ci.md and docs/testing-and-releases.md. Check the branch, remotes, pending edits, issue and PR head before working. Preserve unrelated edits, attachments and credentials.
 - Verify the current base on PHIDIAS0303/chat_relay. With write access, use upstream feature branches and PRs. When contributing from a fork, compare against the upstream base.
 - For multi-step work, state the intended outcome, how to verify it and how to undo any live change. Reuse prior authorization within its scope. Keep local deployment, PR creation, merging, tagging and npm publication distinct.
 - Keep each fix and its tests on the branch that will ship it. If a combined deployment exposes a bug, carry the fix back to its owning branch and retest the combined result.
@@ -26,6 +26,6 @@ Keep small fixes lightweight. For a review, report findings in priority order wi
 ## Hand off and release
 
 - Link the issue, follow the PR changelog template and check CI for the exact revision under review. Record any difference between the PR and the deployed build.
-- Follow docs/ci.md for release gates. After an uncertain submission, inspect the workflow, npm staged package, public registry and GitHub release before retrying. Identify the specific approval needed and provide the package, version, channel and checksum once available.
+- Follow docs/testing-and-releases.md for release gates. After an uncertain submission, inspect the workflow, npm staged package, public registry and GitHub release before retrying. Identify the specific approval needed and provide the package, version, channel and checksum once available.
 - Verify the published artifact and release against the tested package. Use the documented manual finalizer if the schedule lags. Preserve the original tag and artifact.
 - Close with the relevant issue, branch and SHA, PR and checks, deployment and release status, remaining risks and next action. For lengthy work, keep this summary with the issue or PR when authorized.

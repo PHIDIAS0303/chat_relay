@@ -1,6 +1,7 @@
 import type * as lib from "@clusterio/lib";
 import {
-	describeAccess, type BotLogger, type ChannelAccess, type DiscordMessage, type SendOutcome,
+	describeAccess, MAX_MESSAGE_LENGTH, type ApplicationEmoji, type BotLogger, type ChannelAccess,
+	type DiscordMessage, type SendOutcome,
 } from "./discord/index.js";
 import {NOTICE_KINDS, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
 import type {MapLoader} from "./lib/atlas.js";
@@ -8,8 +9,10 @@ import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
 import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
 import {parseInviteSetting} from "./lib/invites.js";
+import {emojiText, formatItems, type EmojiLookup, type ItemAssets} from "./lib/items.js";
+import type {IconCategory} from "./lib/iconReport.js";
 import {MessageTemplate, type HostEvent} from "./lib/messages.js";
-import {discordContent, type PingMode} from "./lib/pings.js";
+import {formatPings, type PingMode} from "./lib/pings.js";
 import {RetrySchedule} from "./lib/retry.js";
 import {Serial} from "./lib/serial.js";
 
@@ -44,7 +47,7 @@ export interface RelayBot {
 	connect(token: string | undefined): Promise<boolean>;
 	refreshIntent(): Promise<boolean>;
 	listen(wanted: boolean): Promise<boolean>;
-	send(channelId: ChannelId, message: string, card?: NotificationCard): Promise<SendOutcome>;
+	send(channelId: ChannelId, message: string, card?: NotificationCard, current?: () => boolean): Promise<SendOutcome>;
 	inspector(): ((channelId: ChannelId) => Promise<ChannelAccess>) | null;
 	close(): Promise<void>;
 }
@@ -53,6 +56,7 @@ export interface RelayBot {
 export interface RelayConfig {
 	readonly token: string | undefined;
 	readonly pingMode: PingMode;
+	readonly qualityBadges: boolean;
 	readonly defaultChannel: unknown;
 	readonly maintenance: {
 		readonly defaultChannel: unknown;
@@ -81,6 +85,9 @@ function routeForKind(config: RelayConfig, kind: LiveEvent["kind"]) {
 /** What the relay needs of the cluster. Read each time, so it is what the cluster is right now. */
 export interface Cluster {
 	config(): RelayConfig;
+	refreshIcons(): void;
+	itemNames(instanceId: number): Promise<ItemAssets["names"]>;
+	emoji(instanceId: number, category: IconCategory, id: string, quality?: string): ApplicationEmoji | undefined;
 	/** Every instance that can relay: deleted ones and templates are left out. */
 	instances(): InstanceView[];
 	/** Have an instance print a line that was written in Discord. */
@@ -228,8 +235,10 @@ export class Relay {
 	// --------------------------------------------------------------- outbound
 
 	/** Post one line to a channel. `source` names where it came from in the logs. */
-	private async post(channelId: ChannelId, source: string, message: string, card?: NotificationCard) {
-		const outcome = await this.bot.send(channelId, message, card);
+	private async post(
+		channelId: ChannelId, source: string, message: string, card?: NotificationCard, current?: () => boolean,
+	) {
+		const outcome = await this.bot.send(channelId, message, card, current);
 		if (outcome.sent > 0) { this.refusedChannels.forget(channelId); }
 
 		const stopped = outcome.stopped;
@@ -301,10 +310,11 @@ export class Relay {
 	private stillRoutesChat(id: number, channel: ChannelId, token: string | undefined) {
 		if (this.shuttingDown || this.cluster.config().token !== token) { return false; }
 		const live = this.cluster.instances().find(item => item.id === id);
-		return live?.running && this.directory().destination(live, false)?.chat === channel;
+		return live?.running === true && this.directory().destination(live, false)?.chat === channel;
 	}
 
-	private render(event: LiveEvent, template: unknown, pingMode: PingMode) {
+	private render(event: LiveEvent, config: RelayConfig, names?: ItemAssets["names"]) {
+		const {template, pingMode} = config;
 		const format = MessageTemplate.parse(template);
 		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
 		switch (event.kind) {
@@ -313,10 +323,50 @@ export class Relay {
 			case "INSTANCE":
 				return format.instanceNotice(event.instance.name, event.previous, event.status, seconds);
 			default: {
-				const text = discordContent(event, pingMode);
-				return text === null ? null : format.render(event.instance.name, text, seconds);
+				const options = {qualityBadges: config.qualityBadges, locationsOnly: event.kind !== "CHAT"};
+				const render = (lookup?: EmojiLookup) => {
+					const location = (id: string) => emojiText(lookup?.("space-location", id));
+					const {content} = formatPings(event, pingMode, location);
+					if (content === null) { return null; }
+					const text = names ? formatItems(content, names, lookup, options) : content;
+					return format.render(event.instance.name, text, seconds);
+				};
+				const text = render((category, id, tier) => this.cluster.emoji(event.instance.id, category, id, tier));
+				// Count the whole template, including repeated content, before Discord splits the message.
+				return text && text.length > MAX_MESSAGE_LENGTH ? render() : text;
 			}
 		}
+	}
+
+	private async postChat(event: Extract<LiveEvent, {kind: ChatKind}>, channel: ChannelId, config: RelayConfig) {
+		const {token, pingMode} = config;
+		const current = () => this.stillRoutesChat(event.instance.id, channel, token);
+		let latest = config;
+		let card: NotificationCard | undefined;
+		const {message} = event;
+		if (event.map && event.instance.running) {
+			const jpeg = await event.map(channel, async () => {
+				const access = await this.bot.inspector()?.(channel);
+				return Boolean(access?.canAttach && !access.problems.length && current());
+			});
+			if (!current()) { return; }
+			latest = this.cluster.config();
+			if (jpeg && latest.pingMode === pingMode) { card = {mapJpeg: jpeg}; }
+		}
+		const linked = /\\\[(?:item|planet|space-location)=/.test(message);
+		const names = linked ? await this.cluster.itemNames(event.instance.id) : undefined;
+		if (linked) {
+			if (!current()) { return; }
+			latest = this.cluster.config();
+			if (latest.pingMode !== pingMode) { card = undefined; }
+		}
+		const text = this.render(event, latest, names);
+		if (!text) { return; }
+		// Discord may still be checking permissions when a route or GPS visibility changes.
+		const hasPing = message.includes("\\[gps=");
+		const renderedMode = latest.pingMode;
+		const canDeliver = () => current() && (!hasPing || this.cluster.config().pingMode === renderedMode);
+		await this.post(channel, event.instance.name, text, card, card || linked ? canDeliver : undefined);
 	}
 
 	private async dispatch(event: LiveEvent): Promise<void> {
@@ -327,23 +377,13 @@ export class Relay {
 		const instance = event.kind === "HOST" ? undefined : event.instance;
 		const directory = this.directory(config);
 		const route = directory.destination(instance, target === "maintenance");
-		let card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
-		let {pingMode} = config;
-		if (event.kind === "CHAT" && route && event.map && event.instance.running) {
-			const {token} = config;
-			const current = () => this.stillRoutesChat(event.instance.id, route.chat, token);
-			const jpeg = await event.map(route.chat, async () => {
-				const access = await this.bot.inspector()?.(route.chat);
-				return Boolean(access?.canAttach && !access.problems.length && current());
-			});
-			if (!current()) { return; }
-			// Off must suppress coordinates even when the setting changes during a render.
-			const latest = this.cluster.config().pingMode;
-			if (jpeg && latest === pingMode) { card = {mapJpeg: jpeg}; }
-			pingMode = latest;
+		if (event.kind === "CHAT") {
+			if (route) { await this.postChat(event, route.chat, config); }
+			return;
 		}
-
-		const message = this.render(event, config.template, pingMode);
+		const card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
+		const location = "message" in event && /\\\[(?:planet|space-location)=/.test(event.message);
+		const message = this.render(event, config, location ? new Map() : undefined);
 		if (!message) { return; }
 
 		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
@@ -455,6 +495,9 @@ export class Relay {
 		}
 
 		this.reconnect.reset();
+		// Application emojis need the authenticated REST session, even without a gateway.
+		if (this.shuttingDown) { return; }
+		this.cluster.refreshIcons();
 		await this.syncGateway();
 
 		// A new token can be a different bot, so say again what it may do in each channel.

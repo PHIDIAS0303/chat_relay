@@ -17,8 +17,8 @@ import register from "../../ctl.js";
 
 const plate: IconRef = {category: "item", id: "iron-plate"};
 const unit: IconRef = {category: "item", id: "processing-unit"};
-const tier: IconRef = {category: "quality", id: "legendary"};
-const pilot = [plate, unit, tier];
+const planet: IconRef = {category: "space-location", id: "nauvis"};
+const pilot = [plate, unit, planet];
 const app = "123456789012345678";
 const admin = "operator";
 const assets = {metadata: `metadata.${"a".repeat(40)}.json`, spritesheet: `spritesheet.${"b".repeat(40)}.png`};
@@ -34,7 +34,8 @@ beforeEach(async () => {
 	const tile = (name: string, x: number) => ({name, icon: {x, y: 0, size: 32}});
 	await writeFile(join(directory, assets.metadata), JSON.stringify({
 		item: [tile(plate.id, 0), tile(unit.id, 32), tile("copy", 0)],
-		quality: [tile(tier.id, 64), tile("copy", 0)],
+		"space-location": [tile(planet.id, 64), tile("copy", 0)],
+		quality: [tile("legendary", 64), tile("normal", 0)],
 	}));
 	await writeFile(join(directory, assets.spritesheet), PNG.sync.write(sheet));
 });
@@ -71,13 +72,59 @@ function setup() {
 }
 
 describe("Application emoji registry and synchronization", () => {
-	it.each(["space-location", "planet"])("persists %s tiles separately and reuses a tier across items", async key => {
+	it("reviews only selected composites, then rechecks both source tiles after restart", async () => {
+		const {engine, create, restart, registry, state} = setup();
+		const variant = {...unit, quality: "legendary"};
+		const before = await engine.doctor(1);
+		expect(before.qualities.map(q => q.id)).toEqual(["legendary"]);
+		expect(before.rows.every(row => !row.quality && row.category !== "quality")).toBe(true);
+		const plan = await engine.plan(admin, 1, [unit, variant, variant]);
+		expect(plan.creates).toBe(2);
+		expect(create).not.toHaveBeenCalled();
+		await engine.apply(admin, plan.id);
+		const png = PNG.sync.read(create.mock.calls[1][1]);
+		expect(png.data.readUInt32BE(0)).toBe(0x3355ffff);
+		expect(png.data.readUInt32BE(64 * 128 * 4)).toBe(0xffaa0040);
+		const next = restart();
+		const after = await next.doctor(1);
+		expect(after.counts?.unchanged).toBe(2);
+		expect(next.lookup(1, variant)).toBeDefined();
+		expect(next.lookup(1, variant)).not.toEqual(next.lookup(1, unit));
+		expect(next.lookup(1, {...plate, quality: "legendary"})).toBeUndefined();
+		const old = await registry.read();
+		old.bindings.push({...old.bindings[0], category: "quality", id: "legendary"});
+		await registry.write(old);
+		const metadata = `metadata.${"c".repeat(40)}.json`;
+		const data = JSON.parse(await readFile(join(directory, assets.metadata), "utf8"));
+		data.quality[0].icon.x = 0;
+		await writeFile(join(directory, metadata), JSON.stringify(data));
+		state.pack.exportManifest = {assets: {...assets, metadata}};
+		expect((await next.doctor(1)).counts).toMatchObject({changed: 1, unchanged: 1, unused: 0});
+		expect(next.lookup(1, variant)).toBeUndefined();
+		expect(next.lookup(1, unit)).toBeDefined();
+		expect(await registry.read()).toEqual(old);
+		expect(create).toHaveBeenCalledTimes(2);
+	});
+
+	it("blocks standalone badges and refuses to upload a base tile for a missing quality", async () => {
+		const {engine, create} = setup();
+		expect(() => engine.plan(admin, 1, [{category: "quality", id: "legendary"}])).toThrow();
+		expect(() => engine.plan(admin, 1, [{...planet, quality: "rare"}])).toThrow();
+		expect(() => engine.plan(admin, 1, [{...unit, quality: "normal"}])).toThrow();
+		const plan = await engine.plan(admin, 1, [{...unit, quality: "missing"}]);
+		expect(plan.rows[0].action).toBe("unavailable");
+		expect(create).not.toHaveBeenCalled();
+	});
+
+	it.each(["space-location", "planet"])("reuses duplicate %s images across categories", async key => {
 		const {engine, restart, create} = setup();
 		const metadata = JSON.parse(await readFile(join(directory, assets.metadata), "utf8"));
-		metadata[key] = [{name: plate.id, icon: {x: 32, y: 0, size: 32}}];
+		const locations = metadata["space-location"];
+		delete metadata["space-location"];
+		metadata[key] = [...locations, {name: plate.id, icon: {x: 32, y: 0, size: 32}}];
 		await writeFile(join(directory, assets.metadata), JSON.stringify(metadata));
 		const location: IconRef = {category: "space-location", id: plate.id};
-		const plan = await engine.plan(admin, 1, [plate, unit, location, tier, tier]);
+		const plan = await engine.plan(admin, 1, [plate, unit, location, planet, planet]);
 		expect(plan.rows.map(row => row.action)).toEqual(["create", "create", "reuse", "create"]);
 		expect(create).not.toHaveBeenCalled();
 		await engine.apply(admin, plan.id);
@@ -87,7 +134,7 @@ describe("Application emoji registry and synchronization", () => {
 		expect(report.counts?.unchanged).toBe(4);
 		expect(next.lookup(1, location)).toEqual(next.lookup(1, unit));
 		expect(next.lookup(1, location)).not.toEqual(next.lookup(1, plate));
-		expect(next.lookup(1, tier)).toBeDefined();
+		expect(next.lookup(1, planet)).toBeDefined();
 		expect(next.lookup(2, location)).toBeUndefined();
 		expect(create).toHaveBeenCalledTimes(3);
 	});
@@ -114,7 +161,7 @@ describe("Application emoji registry and synchronization", () => {
 		const after = await next.doctor(1);
 		expect(after.counts).toMatchObject({unchanged: 400, new: 2});
 		expect(next.lookup(1, plate)).toEqual(engine.lookup(1, plate));
-		expect(next.lookup(1, tier)).toBeUndefined();
+		expect(next.lookup(1, planet)).toBeUndefined();
 		expect((await next.plan(admin, 1, refs)).creates).toBe(0);
 		expect(create).toHaveBeenCalledTimes(2);
 	});
@@ -193,7 +240,7 @@ describe("Application emoji registry and synchronization", () => {
 		const {engine, inventory, create} = setup();
 		await engine.apply(admin, (await engine.plan(admin, 1, [plate, unit])).id);
 		create.mockRejectedValueOnce(new Error("interrupted"));
-		await expect(engine.apply(admin, (await engine.plan(admin, 1, [tier])).id)).rejects.toThrow();
+		await expect(engine.apply(admin, (await engine.plan(admin, 1, [planet])).id)).rejects.toThrow();
 		inventory.pop();
 		inventory[0].name = "manual";
 		const write = vi.spyOn(IconRegistry.prototype, "write");
@@ -320,7 +367,7 @@ describe("Application emoji registry and synchronization", () => {
 		await next.refresh();
 		const reads = list.mock.calls.length;
 		expect(next.lookup(1, plate)?.id).toBe(saved.icons[0].emojiId);
-		expect(next.lookup(1, tier)?.id).toBe(saved.icons[2].emojiId);
+		expect(next.lookup(1, planet)?.id).toBe(saved.icons[2].emojiId);
 		expect(list).toHaveBeenCalledTimes(reads);
 		const again = await next.plan(admin, 1, pilot);
 		expect(again.creates).toBe(0);
@@ -332,7 +379,7 @@ describe("Application emoji registry and synchronization", () => {
 
 	it("shares pixels across prototypes and packs, keeps both mappings and ignores unavailable tiles", async () => {
 		const {engine, create, state} = setup();
-		const alias: IconRef = {category: "quality", id: "copy"};
+		const alias: IconRef = {category: "space-location", id: "copy"};
 		const plan = await engine.plan(admin, 1, [plate, alias, {category: "item", id: "no-icon"}]);
 		expect(plan.rows.map(row => row.action)).toEqual(["create", "reuse", "unavailable"]);
 		await engine.apply(admin, plan.id);
@@ -479,7 +526,7 @@ describe("Application emoji registry and synchronization", () => {
 
 	it("does not start a create when recording its intent fails", async () => {
 		const {engine, create} = setup();
-		const plan = await engine.plan(admin, 1, [tier]);
+		const plan = await engine.plan(admin, 1, [planet]);
 		vi.spyOn(IconRegistry.prototype, "write").mockRejectedValueOnce(new Error("disk full"));
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow("disk full");
 		expect(create).not.toHaveBeenCalled();

@@ -64,7 +64,7 @@ function useInventory(id: number, mayManage: boolean) {
 
 	const manage = mayManage && report?.counts ? {
 		plan: (rows: ReportRow[]) => control.send(new PlanIconSyncRequest(id,
-			rows.map(({category, id: prototype}) => ({category, id: prototype})))),
+			rows.map(({category, id: prototype, quality}) => ({category, id: prototype, quality})))),
 		apply: async (review: IconReview) => {
 			tracking.current = review.id;
 			setStarting(true);

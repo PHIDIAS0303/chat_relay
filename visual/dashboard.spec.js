@@ -269,12 +269,12 @@ for (const width of [1040, 390]) {
 		await dialog.getByRole("searchbox").clear();
 		await dialog.getByText("Select pilot").press("Enter");
 		await expect(dialog.getByText("2 selected")).toBeVisible();
-		await expect(dialog.getByRole("checkbox", {name: "Legendary"})).not.toBeChecked();
+		await expect(dialog.getByLabel("Item quality")).toBeDisabled();
 		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(2);
-		await expect(dialog.locator(".ir-example")).toContainText("Processing unit (Legendary)");
+		await expect(dialog.locator(".ir-example")).not.toContainText("Legendary");
 		await dialog.getByLabel("Text only").check();
 		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(0);
-		await expect(dialog.locator(".ir-example")).toContainText("Processing unit (Legendary)");
+		await expect(dialog.locator(".ir-example")).not.toContainText("Legendary");
 		await dialog.getByText("Review selection").click();
 		await expect(dialog.getByText(/2 uploads · 0 reused/)).toBeVisible();
 		expect(await page.evaluate(() => window.review)).toEqual([
@@ -340,20 +340,21 @@ for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 850});
 		const dialog = await openIcons(page, "synced");
 		const filter = dialog.getByLabel("Filter icons");
-		await filter.selectOption("quality");
-		await dialog.getByText("Select all quality badges").click();
-		await expect(dialog.getByText("Enable Show quality badges in Notifications.")).toBeVisible();
+		await dialog.getByLabel("Item quality").selectOption("legendary");
 		await filter.selectOption("space-location");
 		await dialog.getByText("Select all planets & locations").click();
 		await expect(dialog.getByText(/1 selected/)).toBeVisible();
-		await filter.selectOption("quality");
-		await dialog.getByLabel("Legendary", {exact: true}).check();
+		await filter.selectOption("item");
+		await dialog.getByLabel("Processing unit", {exact: true}).check();
+		await expect(dialog.getByText("Enable Show quality badges in Notifications.")).toBeVisible();
 		await expect(dialog.locator(".ir-example")).toContainText("Nauvis (12, 34)");
-		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(4);
+		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(2);
+		await expect(dialog.locator(".ir-example .ir-badge")).toHaveCount(1);
+		await expect(dialog.locator(".ir-example")).not.toContainText("Legendary");
 		await dialog.getByText("Review selection").click();
 		await expect(dialog.getByText(/2 uploads · 0 reused/)).toBeVisible();
 		expect(await page.evaluate(() => window.review)).toEqual([
-			{category: "quality", id: "legendary"}, {category: "space-location", id: "nauvis"},
+			{category: "item", id: "processing-unit", quality: "legendary"}, {category: "space-location", id: "nauvis"},
 		]);
 		expect(await page.evaluate(() => window.applied)).toBeUndefined();
 		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -382,10 +383,10 @@ test("read-only operators can inspect icons without starting a review", async ({
 	await expect(dialog.getByText("Read only")).toBeVisible();
 	await expect(dialog.getByText("Select pilot")).toHaveCount(0);
 	await expect(dialog.getByText("Select all items")).toHaveCount(0);
-	await dialog.getByLabel("Filter icons").selectOption("quality");
+	await dialog.getByLabel("Item quality").selectOption("legendary");
 	const list = dialog.getByRole("group", {name: "Exported icons"});
 	await expect(list).toContainText("Legendary");
-	await expect(list).not.toContainText("Iron plate");
+	await expect(list).toContainText("Iron plate");
 });
 
 test("a sync can be re-opened and stopped between uploads", async ({page}) => {

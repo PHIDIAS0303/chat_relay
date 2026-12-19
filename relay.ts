@@ -87,7 +87,7 @@ export interface Cluster {
 	config(): RelayConfig;
 	refreshIcons(): void;
 	itemNames(instanceId: number): Promise<ItemAssets["names"]>;
-	emoji(instanceId: number, category: IconCategory, prototype: string): ApplicationEmoji | undefined;
+	emoji(instanceId: number, category: IconCategory, id: string, quality?: string): ApplicationEmoji | undefined;
 	/** Every instance that can relay: deleted ones and templates are left out. */
 	instances(): InstanceView[];
 	/** Have an instance print a line that was written in Discord. */
@@ -331,7 +331,7 @@ export class Relay {
 					const text = names ? formatItems(content, names, lookup, options) : content;
 					return format.render(event.instance.name, text, seconds);
 				};
-				const text = render((category, id) => this.cluster.emoji(event.instance.id, category, id));
+				const text = render((category, id, tier) => this.cluster.emoji(event.instance.id, category, id, tier));
 				// Count the whole template, including repeated content, before Discord splits the message.
 				return text && text.length > MAX_MESSAGE_LENGTH ? render() : text;
 			}

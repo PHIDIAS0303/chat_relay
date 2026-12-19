@@ -25,11 +25,14 @@ const schema = Type.Object({
 export type Registry = Static<typeof schema>;
 
 export function bindingKey(packId: number, ref: IconRef) {
-	return JSON.stringify([packId, ref.category, ref.id]);
+	return JSON.stringify([packId, ref.category, ref.id, ref.quality]);
 }
 
 export function validateRef(ref: IconRef) {
-	if (!matches(IconRefSchema, ref)) { throw new Error("Invalid icon reference"); }
+	if (!matches(IconRefSchema, ref) || ref.category === "quality"
+		|| (ref.quality && (ref.category !== "item" || ref.quality === "normal"))) {
+		throw new Error("Invalid icon reference");
+	}
 }
 
 function validate(data: unknown, applicationId: string): asserts data is Registry {

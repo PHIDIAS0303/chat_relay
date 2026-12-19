@@ -136,10 +136,10 @@ describe("Relay: game to Discord", () => {
 		const map = Buffer.from("jpeg");
 		const message = "Bring \\[item=processing-unit,quality=legendary\\] to \\[gps=12,34,nauvis\\]";
 		await relay.chat(instance(1, "Dev"), 100, message, "CHAT", undefined, async () => map);
-		expect(lookup.mock.calls).toContainEqual([1, "space-location", "nauvis"]);
-		expect(lookup.mock.calls).toContainEqual([1, "quality", "legendary"]);
+		expect(lookup.mock.calls).toContainEqual([1, "space-location", "nauvis", undefined]);
+		expect(lookup.mock.calls).toContainEqual([1, "item", "processing-unit", "legendary"]);
 		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT,
-			`[Dev] Bring <:item:${DEFAULT}> Processing unit (<:quality:${DEFAULT}> Legendary) to ` +
+			`[Dev] Bring <:item:${DEFAULT}> Processing unit to ` +
 			`<:planet:${DEFAULT}> Nauvis (12, 34)`, {mapJpeg: map}, expect.any(Function));
 	});
 
@@ -150,7 +150,7 @@ describe("Relay: game to Discord", () => {
 		await relay.chat(instance(1, "Dev"), 100, `${long}\\[gps=1,2,nauvis\\]`);
 		await relay.chat(instance(1, "Dev"), 100, `${long}\\[item=gear,quality=rare\\] \\[planet=nauvis\\]`);
 		expect(bot.sent.map(line => line.message)).toEqual([
-			`[Dev] ${long}📍 Nauvis (1, 2)`, `[Dev] ${long}Gear (Rare) Nauvis`,
+			`[Dev] ${long}📍 Nauvis (1, 2)`, `[Dev] ${long}Gear Nauvis`,
 		]);
 	});
 
@@ -170,7 +170,7 @@ describe("Relay: game to Discord", () => {
 		await relay.chat(instance(1, "Nauvis"), 100, "\\[item=iron-plate,quality=rare\\] \\[gps=2,3\\]", "CHAT",
 			undefined, async () => (available ? map : undefined));
 		expect(assets).toHaveBeenCalledExactlyOnceWith(1);
-		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] Iron plate (Rare) 📍 (2, 3)",
+		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] Iron plate 📍 (2, 3)",
 			available ? {mapJpeg: map} : undefined, expect.any(Function));
 	});
 
@@ -179,11 +179,11 @@ describe("Relay: game to Discord", () => {
 		const lookup = vi.spyOn(cluster, "emoji").mockReturnValue({id: DEFAULT, name: "cr_a1"});
 		const link = "\\[item=iron-plate,quality=rare\\]";
 		await relay.chat(instance(1, "Nauvis"), 100, link, "CHAT");
-		expect(lookup).toHaveBeenCalledExactlyOnceWith(1, "item", "iron-plate");
-		expect(bot.sent[0].message).toBe(`[Nauvis] <:cr_a1:${DEFAULT}> Iron plate (Rare)`);
+		expect(lookup).toHaveBeenCalledExactlyOnceWith(1, "item", "iron-plate", undefined);
+		expect(bot.sent[0].message).toBe(`[Nauvis] <:cr_a1:${DEFAULT}> Iron plate`);
 		const long = "a".repeat(1910);
 		await relay.chat(instance(1, "Nauvis"), 100, long + link, "CHAT");
-		expect(bot.sent[1].message).toBe(`[Nauvis] ${long}Iron plate (Rare)`);
+		expect(bot.sent[1].message).toBe(`[Nauvis] ${long}Iron plate`);
 	});
 
 	it("skips lookups for ordinary chat and drops links rerouted while reading the export", async () => {

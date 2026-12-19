@@ -67,7 +67,7 @@ export default async function(context: ControllerPluginContext) {
 			const instance = controller.instances.get(id);
 			return await images.itemNames(instance && instancePack(instance)) ?? new Map();
 		},
-		emoji: (id, category, prototype) => icons.lookup(id, {category, id: prototype}),
+		emoji: (id, category, prototype, quality) => icons.lookup(id, {category, id: prototype, quality}),
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),

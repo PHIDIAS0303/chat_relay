@@ -8,7 +8,7 @@ export interface ItemAssets {
 	icon(category: IconCategory, id: string): string | undefined;
 }
 
-export type EmojiLookup = (category: IconCategory, id: string) => ApplicationEmoji | undefined;
+export type EmojiLookup = (category: IconCategory, id: string, quality?: string) => ApplicationEmoji | undefined;
 
 export function emojiText(emoji?: ApplicationEmoji) {
 	return emoji ? `<:${emoji.name}:${emoji.id}>` : "";
@@ -31,7 +31,7 @@ export function itemLabel(names: ItemAssets["names"], category: IconCategory, id
 	return id[0].toUpperCase() + id.slice(1).replace(/[-_]/g, " ");
 }
 
-/** Only verified icons supply markup. Keep the tier name even when the badge is available. */
+/** Only verified icons supply markup. A missing variant falls back to the base item, then plain text. */
 export function formatItems(
 	message: string, names: ItemAssets["names"], lookup?: EmojiLookup,
 	options: {qualityBadges?: boolean; locationsOnly?: boolean} = {},
@@ -45,13 +45,12 @@ export function formatItems(
 		const id = rawId.replaceAll("\\_", "_");
 		const tier = rawTier?.replaceAll("\\_", "_");
 		const name = escapeMarkup(itemLabel(names, category, id));
-		const emoji = emojiText(lookup?.(category, id));
-		const badge = tier && options.qualityBadges && emojiText(lookup?.("quality", tier));
+		const variant = tier && tier !== "normal" && options.qualityBadges
+			? lookup?.("item", id, tier) : undefined;
+		const emoji = emojiText(variant ?? lookup?.(category, id));
 		const space = end === start ? " " : "";
 		end = start + tag.length;
-		const quality = tier && escapeMarkup(itemLabel(names, "quality", tier));
-		const suffix = quality ? ` (${badge ? `${badge} ` : ""}${quality})` : "";
-		return space + (emoji ? `${emoji} ` : "") + name + suffix;
+		return space + (emoji ? `${emoji} ` : "") + name;
 	});
 	return author + text;
 }

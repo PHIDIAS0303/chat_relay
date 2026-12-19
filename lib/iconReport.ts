@@ -30,7 +30,9 @@ export const IconReportSchema = Type.Object({
 	exitCode: Type.Union([Type.Literal(0), Type.Literal(1), Type.Literal(2)]),
 	sheet: nullableText,
 	revision: nullableText,
+	qualities: Type.Array(Type.Object({id: Type.String(), label: Type.String(), x: count, y: count})),
 	rows: Type.Array(Type.Object({
+		quality: Type.Optional(Type.String()),
 		category: IconCategory,
 		id: Type.String(), label: Type.String(),
 		state: Type.Union(ICON_STATES.map(state => Type.Literal(state))),

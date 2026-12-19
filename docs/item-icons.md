@@ -1,8 +1,9 @@
 # Sync Factorio icons to Discord
 
-Chat Relay can display items, planets and quality tiers as inline emojis.
-For example, `[item=processing-unit,quality=legendary]` stays readable as
-“Processing unit (Legendary)” even if neither icon is available.
+Chat Relay shows at most one icon per item or planet. For example,
+`[item=processing-unit,quality=legendary]` reads “Processing unit” with a
+small badge in the lower left of the item icon when that variant is enabled
+and verified. Otherwise the base icon or plain name appears.
 See [examples in Discord Web](discord-visual-review.md#inline-icons).
 
 Uploads persist on the Discord application. All servers and clusters using
@@ -34,8 +35,19 @@ sync icons, grant the operator `core.controller.update_config` and
 4. Choose **Confirm sync** to start the uploads. A review expires after five
    minutes. If the bot, pack, registry or inventory changes, review again.
 5. Choose **Refresh** to verify the mappings. Synced items and locations
-   appear automatically. For **Quality badges**, also enable **Notifications →
-   Show quality badges** and save. Each tier uses one badge across all items.
+   appear automatically.
+
+## Optional quality variants
+
+Choose **Item quality** before selecting items. Pick a tier, then select just
+the items you need. Each distinct combined image takes one application slot.
+**Select all items** covers only the current tier. It can use hundreds of slots.
+Locations are unaffected. Review the combined images and confirm the upload.
+
+Enable **Notifications → Show quality badges** and save to use synced variants
+in chat. Omitted and normal qualities always use the base item. A tier is
+never printed separately. Changing the switch makes no uploads. Standalone
+badges from earlier builds remain on the application and are ignored.
 
 ## Recovery
 

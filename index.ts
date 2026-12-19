@@ -108,6 +108,7 @@ export type ImageExport = Static<typeof ImageExportSchema>;
 
 export const IconRefSchema = Type.Object({
 	category: IconCategory,
+	quality: Type.Optional(Type.String({pattern: "^[A-Za-z0-9_.-]{1,128}$"})),
 	id: Type.String({minLength: 1, maxLength: 200}),
 }, {additionalProperties: false});
 
@@ -882,7 +883,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 		"chat_relay.show_quality_badges": {
 			title: "Show quality badges",
-			description: "Show a synced quality emoji beside the tier name on explicit item links.",
+			description: "Use a synced item icon with the quality badge in its corner when available.",
 			type: "boolean",
 			initialValue: false,
 			hidden: true,

@@ -1,7 +1,10 @@
 import {useEffect, useState, type CSSProperties} from "react";
 import type {IconReview} from "../index.js";
-import {ICON_CAPACITY, type IconReport, type IconState, type ReportRow} from "../lib/iconReport.js";
+import {ICON_CAPACITY, type IconReport, type IconState, type ReportRow as IconRow} from "../lib/iconReport.js";
 import "./IconRegistry.css";
+
+type Badge = IconReport["qualities"][number];
+type ReportRow = IconRow & {badge?: Badge};
 
 const states: Record<IconState, string> = {
 	new: "New", unchanged: "Synced", changed: "Changed", missing: "Missing",
@@ -10,7 +13,7 @@ const states: Record<IconState, string> = {
 const pilot = ["item:iron-plate", "item:processing-unit"];
 const keyOf = (row: ReportRow) => `${row.category}:${row.id}`;
 const selectable = (row: ReportRow) => !row.conflict && ["new", "changed", "missing"].includes(row.state);
-const categories = {item: "Items", "space-location": "Planets & locations", quality: "Quality badges"};
+const categories = {item: "Items", "space-location": "Planets & locations"};
 const number = (value?: number | null) => value?.toLocaleString() ?? "Unknown";
 
 interface Props {
@@ -26,7 +29,10 @@ interface Props {
 
 function Sprite({row}: {row: ReportRow}) {
 	if (row.x === undefined || row.y === undefined) { return null; }
-	return <span aria-hidden className="ir-sprite" style={{backgroundPosition: `-${row.x}px -${row.y}px`}} />;
+	return <span aria-hidden className="ir-sprite" style={{backgroundPosition: `-${row.x}px -${row.y}px`}}>
+		{row.badge && <span className="ir-badge"
+			style={{backgroundPosition: `-${row.badge.x}px -${row.badge.y}px`}} />}
+	</span>;
 }
 
 function Catalog({rows, selected, choose, filter, setFilter}: {
@@ -68,7 +74,7 @@ function Catalog({rows, selected, choose, filter, setFilter}: {
 					disabled={!selectable(row)} onChange={() => toggle(keyOf(row))} />}
 				<Sprite row={row} />
 				<span>{row.label}
-					<small>{row.category} / {row.id}</small>
+					<small>{row.category} / {row.id}{row.badge && ` · ${row.badge.label}`}</small>
 				</span>
 				<span className={`ir-state ir-${row.state}`}>
 					{row.emojiId && <img loading="lazy" width="24" height="24" referrerPolicy="no-referrer"
@@ -82,7 +88,8 @@ function Catalog({rows, selected, choose, filter, setFilter}: {
 	</section>;
 }
 
-function Preview({rows, selected, qualityBadges}: {
+function Preview({rows, selected, qualityBadges, bases}: {
+	bases: Map<string, ReportRow>;
 	rows: ReportRow[]; selected: Set<string>; qualityBadges?: boolean;
 }) {
 	const [text, setText] = useState(false);
@@ -91,25 +98,25 @@ function Preview({rows, selected, qualityBadges}: {
 	if (!examples.length) { examples.push(...items.filter(row => pilot.includes(keyOf(row)))); }
 	if (!examples.length) { examples.push(...items.slice(0, 2)); }
 	const picked = (row: ReportRow) => selected.has(keyOf(row));
-	const qualities = rows.filter(row => row.category === "quality" && row.state !== "unused");
-	const proposed = qualities.find(picked);
-	const quality = proposed ?? qualities.find(row => qualityBadges && row.state === "unchanged")
-		?? qualities.find(row => row.id === "legendary");
+	const proposed = examples.some(row => row.badge && picked(row));
 	const locations = rows.filter(row => row.category === "space-location");
 	const location = locations.find(picked) ?? locations.find(row => row.state === "unchanged");
-	const withTier = examples.find(row => row.id === "processing-unit") ?? examples[0];
-	const sprite = (row: ReportRow) => !text && (row.state === "unchanged" || picked(row)) && <Sprite row={row} />;
+	function sprite(row: ReportRow) {
+		if (text) { return null; }
+		if (picked(row) || (row.state === "unchanged" && (!row.quality || qualityBadges))) {
+			return <Sprite row={row} />;
+		}
+		const base = row.quality && bases.get(row.id);
+		return base && base.state === "unchanged" && <Sprite row={base} />;
+	}
 	const caption = selected.size ? "Proposed with selection" : "Currently verified";
 	return <div className="ir-example">
 		<div className="ir-line"><strong>Chat preview</strong>
 			<label><input type="checkbox" checked={text} onChange={e => setText(e.target.checked)} /> Text only</label>
 		</div>
 		{location && <p>{text ? "📍 " : sprite(location)}{location.label} (12, 34)</p>}
-		{!examples.length && quality && <p>{(qualityBadges || proposed) && sprite(quality)}{quality.label}</p>}
 		{examples.length > 0 && <p>{examples.map((row, index) => <span key={keyOf(row)}>{index > 0 && ", "}
-			<span className="ir-word">{sprite(row)}{row.label}
-				{row === withTier && quality && <> ({(qualityBadges || proposed) && sprite(quality)}{quality.label})</>}
-			</span>
+			<span className="ir-word">{sprite(row)}{row.label}</span>
 		</span>)}</p>}
 		<small>{text ? "Text fallback" : caption}</small>
 		{!qualityBadges && proposed && !text && <small>Enable Show quality badges in Notifications.</small>}
@@ -133,7 +140,8 @@ function Approval({review, rows, busy, back, confirm, demo}: {
 		<p>Application {review.applicationId} · Pack {review.packId}</p>
 		<div className="ir-list">
 			{rows.map((row, i) => <div key={keyOf(row)}>
-				<Sprite row={row} /><span>{row.label}<small>{row.category} / {row.id}</small></span>
+				<Sprite row={row} /><span>{row.label}
+					<small>{row.category} / {row.id}{row.badge && ` · ${row.badge.label}`}</small></span>
 				<span className="ir-state">{review.rows[i].action}</span>
 			</div>)}
 		</div>
@@ -150,18 +158,39 @@ function Approval({review, rows, busy, back, confirm, demo}: {
 	</section>;
 }
 
+/** Only materialize the tier being reviewed. Previously uploaded variants keep their own state. */
+function visibleIcons(report: IconReport, badge?: Badge): ReportRow[] {
+	const base = report.rows.filter(row => !row.quality);
+	if (!badge) { return base; }
+	const synced = new Map(report.rows.filter(row => row.quality === badge.id).map(row => [row.id, row]));
+	return base.map(row => {
+		if (row.category !== "item" || row.state === "unused") { return row; }
+		const existing = synced.get(row.id);
+		if (existing) { return {...existing, badge}; }
+		const initial = report.counts ? "new" : "unknown";
+		const available = row.x !== undefined && row.y !== undefined;
+		return {
+			category: row.category, id: row.id, label: row.label, quality: badge.id, badge,
+			x: row.x, y: row.y, state: available ? initial : "unavailable", conflict: false,
+		};
+	});
+}
+
 function Selection({report, manage, demo, qualityBadges}: Props) {
 	const [filter, setFilter] = useState("all");
 	const [selected, choose] = useState(new Set<string>());
 	const [review, setReview] = useState<IconReview>();
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
-	const rows = [...report.rows].sort((a, b) => {
+	const [tier, setTier] = useState("");
+	const badge = report.qualities.find(q => q.id === tier);
+	const bases = new Map(report.rows.filter(r => r.category === "item" && !r.quality).map(r => [r.id, r]));
+	const rows = visibleIcons(report, badge).sort((a, b) => {
 		const priority = (r: ReportRow) => (pilot.indexOf(keyOf(r)) + 1) || 4;
 		return priority(a) - priority(b) || a.label.localeCompare(b.label);
 	});
 	const picks = rows.filter(row => selected.has(keyOf(row)));
-	const category = filter === "quality" || filter === "space-location" ? filter : "item";
+	const category = filter === "space-location" ? filter : "item";
 	const eligible = rows.filter(selectable);
 	const group = eligible.filter(row => row.category === category).map(keyOf);
 	const preset = eligible.map(keyOf).filter(key => pilot.includes(key));
@@ -177,7 +206,8 @@ function Selection({report, manage, demo, qualityBadges}: Props) {
 				const plan = await manage.plan(picks);
 				if (report.revision !== plan.revision || report.applicationId !== plan.applicationId
 					|| report.packId !== plan.packId || plan.rows.length !== picks.length
-					|| plan.rows.some((row, i) => row.category !== picks[i].category || row.id !== picks[i].id)) {
+					|| plan.rows.some((row, i) => row.category !== picks[i].category || row.id !== picks[i].id
+						|| row.quality !== picks[i].quality)) {
 					throw new Error("Export, bot or selection changed");
 				}
 				setReview(plan);
@@ -187,37 +217,49 @@ function Selection({report, manage, demo, qualityBadges}: Props) {
 			setError("Couldn’t complete this request. Refresh and review again before retrying.");
 		} finally { setBusy(false); }
 	}
-	return <div className="ir-body">
-		{review && manage ? <Approval review={review} rows={picks} busy={busy} demo={demo}
-			back={() => setReview(undefined)} confirm={submit} />
-			: <Catalog rows={rows} selected={selected} filter={filter} setFilter={setFilter}
-				choose={manage && !busy ? choose : undefined} />}
-		<aside>
-			<Preview rows={rows} selected={selected} qualityBadges={qualityBadges} />
-			{manage && !review && <>
-				<div className="ir-line">
-					<button disabled={!preset.length || busy} title="Iron plate and Processing unit"
-						onClick={() => choose(new Set(preset))}>Select pilot</button>
-					<button disabled={!group.length || busy}
-						onClick={() => choose(new Set(group))}>Select all {categories[category].toLowerCase()}</button>
-				</div>
-				<small>Select all replaces your selection with the whole category, including hidden matches.</small>
-				<strong aria-live="polite">
-					{number(selected.size)} selected · {number(group.length)} eligible in {categories[category]}
-				</strong>
-				{tooMany && <p role="alert">Review up to {number(ICON_CAPACITY)} entries at a time.
-					{" "}Deselect some items to continue.</p>}
-				<div className="ir-line">
-					<button disabled={!selected.size || busy} onClick={() => choose(new Set())}>Clear</button>
-					<button className="ir-primary" disabled={!selected.size || busy || tooMany}
-						onClick={submit}>Review selection</button>
-				</div>
-			</>}
-			{!manage && <small>Read only</small>}
-			{busy && <p role="status">{review ? "Syncing icons…" : "Checking inventory…"}</p>}
-			{error && <p role="alert">{error}</p>}
-		</aside>
-	</div>;
+	return <>
+		{!review && report.qualities.length > 0 && <div className="ir-bar">
+			<label>Item quality<select value={tier} disabled={busy || selected.size > 0}
+				onChange={e => setTier(e.target.value)}>
+				<option value="">Base icons</option>
+				{report.qualities.map(q => <option key={q.id} value={q.id}>{q.label}</option>)}
+			</select></label>
+			<small>{selected.size ? "Clear to change quality." : "One slot per unique image."}</small>
+		</div>}
+		<div className="ir-body">
+			{review && manage ? <Approval review={review} rows={picks} busy={busy} demo={demo}
+				back={() => setReview(undefined)} confirm={submit} />
+				: <Catalog rows={rows} selected={selected} filter={filter} setFilter={setFilter}
+					choose={manage && !busy ? choose : undefined} />}
+			<aside>
+				<Preview bases={bases} rows={rows} selected={selected} qualityBadges={qualityBadges} />
+				{manage && !review && <>
+					<div className="ir-line">
+						<button disabled={!preset.length || busy} title="Iron plate and Processing unit"
+							onClick={() => choose(new Set(preset))}>Select pilot</button>
+						<button disabled={!group.length || busy}
+							onClick={() => choose(new Set(group))}>
+							Select all {categories[category].toLowerCase()}
+						</button>
+					</div>
+					<small>Select all replaces your selection with the whole category, including hidden matches.</small>
+					<strong aria-live="polite">
+						{number(selected.size)} selected · {number(group.length)} eligible in {categories[category]}
+					</strong>
+					{tooMany && <p role="alert">Review up to {number(ICON_CAPACITY)} entries at a time.
+						{" "}Deselect some items to continue.</p>}
+					<div className="ir-line">
+						<button disabled={!selected.size || busy} onClick={() => choose(new Set())}>Clear</button>
+						<button className="ir-primary" disabled={!selected.size || busy || tooMany}
+							onClick={submit}>Review selection</button>
+					</div>
+				</>}
+				{!manage && <small>Read only</small>}
+				{busy && <p role="status">{review ? "Syncing icons…" : "Checking inventory…"}</p>}
+				{error && <p role="alert">{error}</p>}
+			</aside>
+		</div>
+	</>;
 }
 
 export function IconRegistry(props: Props) {

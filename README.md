@@ -33,18 +33,17 @@ Chat lines
 See [Discord Web examples and the integration checklist](docs/discord-visual-review.md) for inline emojis and optional Atlas maps.
 
 - Player chat cannot apply Discord formatting, mask links or ping anyone. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
-- Item links in chat and `/shout` show the item name and any explicit quality. For example,
-  `[item=processing-unit,quality=legendary]` becomes `Processing unit (Legendary)`.
-  A verified Discord application emoji appears immediately before the item name. Enable
-  **Notifications → Show quality badges** for a synced tier emoji beside the quality name.
+- Item links in chat and `/shout` show one inline icon and the item name. For example,
+  `[item=processing-unit,quality=legendary]` reads **Processing unit**. With a synced
+  variant and **Notifications → Show quality badges** enabled, the Legendary badge
+  appears on the item itself. Otherwise Chat Relay uses the base icon.
   Missing artwork or an unavailable mapping leaves the name intact. The relay also drops
   icons if the formatted line would exceed its message limit. Map previews can accompany item links.
   Open **Manage bot → Item icons** or run [icons doctor](docs/cli.md#icons-doctor)
   to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md)
   creates persistent application emojis after approval. Closing the dialog leaves the job running.
   Reopen it to check progress or stop before the next upload.
-- In **Item icons**, filter by **Planets & locations** or **Quality badges** to review those
-  categories separately. A verified location replaces the pin for a named GPS surface and
+- In **Item icons**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
   appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
   Unknown surfaces keep the pin. The relay never infers a planet from the instance name.
 - **Message template → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
@@ -79,7 +78,7 @@ Controller config
 | `chat_relay.notify_rocket_launched` | `true` | Report launches 1, 2, 5, 10, 20, 50, 100, 200 and each multiple of 500 per force. |
 | `chat_relay.notify_research_finished` | `true` | Report completed research, excluding completions triggered by scripts. |
 | `chat_relay.show_research_icons` | `true` | Include an exported technology icon with research notifications when available. |
-| `chat_relay.show_quality_badges` | `false` | Show a verified emoji next to an explicit quality name. Changing this setting never uploads images. |
+| `chat_relay.show_quality_badges` | `false` | Use the combined item and quality icon when synced. Changing this setting never uploads images. |
 | `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
 
 ### Patched game events

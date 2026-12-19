@@ -40,7 +40,7 @@ function baseReport(instanceId: number, pack: IconPack | undefined, inventory: I
 		used: remote?.length ?? null, remaining: remote ? Math.max(0, ICON_CAPACITY - remote.length) : null,
 		pending: data?.icons.filter(icon => icon.emojiId === null).length ?? null,
 		usable: null, unique: null, creates: null, counts: null, steps, exitCode: 2,
-		sheet: null, revision: null, rows: [],
+		sheet: null, revision: null, qualities: [], rows: [],
 	};
 }
 
@@ -52,15 +52,27 @@ function classify(digest: string | undefined, bound: string | undefined, verifie
 	return verified.has(digest) ? "unchanged" : "missing";
 }
 
+function addQualities(report: IconReport, tiles: CatalogTile[]) {
+	// Tier sprites are inputs to the compositor. Legacy standalone uploads remain untouched.
+	for (const {ref, label, x, y} of tiles) {
+		if (ref.category === "quality" && ref.id !== "normal" && /^[A-Za-z0-9_.-]{1,128}$/.test(ref.id)
+			&& x !== undefined && y !== undefined) {
+			report.qualities.push({id: ref.id, label, x, y});
+		}
+	}
+}
+
 export function inspectIcons(instanceId: number, pack: IconPack | undefined, tiles: CatalogTile[] | undefined,
 	inventory: Inventory): IconReport {
 	const report = baseReport(instanceId, pack, inventory);
 	const {steps} = report;
 	const {data, remote} = inventory;
 	if (!tiles || !pack) {
-		steps.push("Check the instance and export its effective mod pack with item, quality or location images.");
+		steps.push("Check the instance and export its effective mod pack with item or location images.");
 		return report;
 	}
+	addQualities(report, tiles);
+	tiles = tiles.filter(tile => tile.ref.category !== "quality");
 	const usable = tiles.filter(tile => tile.digest);
 	report.sheet = pack.exportManifest?.assets.spritesheet ?? null;
 	report.revision = exportKey(pack) ?? null;
@@ -80,8 +92,10 @@ export function inspectIcons(instanceId: number, pack: IconPack | undefined, til
 		report.rows.push({...ref, label, x, y, state, emojiId, conflict: diff?.rows[i].action === "conflict"});
 	}
 	if (!diff || !usable.length) { return report; }
-	for (const {category, id} of bindings.values()) {
-		report.rows.push({category, id, label: itemLabel(new Map(), category, id), state: "unused", conflict: false});
+	for (const {category, id, quality} of bindings.values()) {
+		if (category === "quality") { continue; }
+		report.rows.push({category, id, quality,
+			label: itemLabel(new Map(), category, id), state: "unused", conflict: false});
 		counts.unused += 1;
 	}
 	report.counts = counts;

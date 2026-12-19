@@ -87,7 +87,8 @@ export class IconSync {
 				if (seen.has(pack?.id)) { continue; }
 				seen.add(pack?.id);
 				const revision = exportKey(pack);
-				const tiles = await this.images.catalog(pack);
+				const tiles = await this.images.catalog(pack,
+					inventory.data?.bindings.filter(b => b.packId === pack?.id && b.quality));
 				if (revision !== exportKey(this.context.pack(id))) { throw new Error("Export changed during check"); }
 				const report = inspectIcons(id, pack, tiles, inventory);
 				reports.push(report);
@@ -138,7 +139,8 @@ export class IconSync {
 			registry.read(), session.list(), this.images.itemAssets(pack),
 		]);
 		check();
-		const tiles = selection.map(ref => readTile(ref, assets.icon(ref.category, ref.id)));
+		const tiles = selection.map(ref => readTile(ref, assets.icon(ref.category, ref.id),
+			ref.quality && assets.icon("quality", ref.quality)));
 		const diff = compare(tiles, data, inventory);
 		const remote = inventory.map(({id, name}) => [id, name]).sort();
 		const fingerprint = createHash("sha256").update(JSON.stringify([

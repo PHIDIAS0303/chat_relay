@@ -3,7 +3,7 @@ import {join} from "node:path";
 import {PNG} from "pngjs";
 import type {ExportLocale, ExportMetadata} from "@clusterio/lib";
 import {itemLabel, type ItemAssets} from "./items.js";
-import {pixelDigest} from "./iconTiles.js";
+import {pixelDigest, overlayQuality} from "./iconTiles.js";
 import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./iconPack.js";
@@ -14,6 +14,7 @@ export type CatalogTile = {ref: IconRef; label: string; x?: number; y?: number; 
 
 function emptyTiles() {
 	return {
+		crops: new Map<string, () => PNG>(),
 		entries: new Map<string, Omit<CatalogTile, "label">>(),
 		achievement: new Map<string, () => string>(),
 		technology: new Map<string, () => string>(),
@@ -57,6 +58,7 @@ async function readTiles(directory: string, metadata: string, spritesheet: strin
 				return tile;
 			};
 			if (entry) {
+				tiles.crops.set(`${category}:${name}`, crop);
 				entry.x = x;
 				entry.y = y;
 				entry.digest = pixelDigest(crop());
@@ -109,10 +111,21 @@ export function exportedIconLookup(directory = "static") {
 	}
 	return {
 		itemNames,
-		async catalog(pack: IconPack | undefined): Promise<CatalogTile[] | undefined> {
+		async catalog(pack: IconPack | undefined, variants: IconRef[] = []): Promise<CatalogTile[] | undefined> {
 			const [tiles, {names}] = await Promise.all([load(pack), this.itemAssets(pack)]);
 			if (!tiles?.entries.size) { return undefined; }
-			return [...tiles.entries.values()].map(tile => ({
+			const entries = [...tiles.entries.values()];
+			// Recheck only registered combinations, never the entire item by quality matrix.
+			for (const {category, id, quality} of variants) {
+				if (category !== "item" || !quality) { continue; }
+				const base = tiles.entries.get(`item:${id}`);
+				const image = tiles.crops.get(`item:${id}`)?.();
+				const badge = tiles.crops.get(`quality:${quality}`)?.();
+				if (!base || !image || !badge) { continue; }
+				overlayQuality(image, badge);
+				entries.push({...base, ref: {category, id, quality}, digest: pixelDigest(image)});
+			}
+			return entries.map(tile => ({
 				...tile, label: itemLabel(names, tile.ref.category, tile.ref.id),
 			}));
 		},

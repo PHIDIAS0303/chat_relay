@@ -19,6 +19,10 @@ At design time FactoBot had zero application emojis. Dev One's active export con
 
 ## Operator experience
 
+See the [pilot selection](item-icons-pilot.png), [upload review](item-icons-review.png)
+and [verified mappings](item-icons-synced.png) from a local Space Age installation.
+The [narrow layout](item-icons-narrow.png) shows the same controls on a smaller screen.
+
 1. Open **Chat Relay → Manage bot → Item icons**. Show the bot identity, active instance and effective mod pack, export freshness, and application quota. Keep the main page unchanged. Distinguish exported artwork from emojis installed in Discord.
 2. Select **Text only** or **Inline icons** for display. Start with text for an unconfigured bot. Switching to inline uses already verified mappings. Saving settings, connecting a bot, replaying seeds, joining a server and chatting must never trigger an upload.
 3. Choose a pack from an instance. Resolve its explicit pack or the controller default. Never silently substitute a different export. If assets are missing, explain how to export the pack and offer Refresh. Show searchable items and quality tiers with thumbnails and a text fallback preview. The pilot selects Iron plate and Processing unit. Quality rows are read-only and never selected for inline chat.

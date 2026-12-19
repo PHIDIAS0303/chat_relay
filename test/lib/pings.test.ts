@@ -24,12 +24,15 @@ describe("Factorio GPS in outbound Discord chat", () => {
 		["[gps= .5, -0.25, 海上 Base 2 ]", "📍 海上 Base 2 (.5, -0.25)"],
 		["[gps=4,2,mod_base]", "📍 mod\\_base (4, 2)"],
 		["[gps=0,0,**hub** <@123>]", "📍 \\*\\*hub\\*\\* \\<@123\\> (0, 0)"],
-		["[gps=1,2][gps=3,4]", "📍 (1, 2)📍 (3, 4)"],
+		["[gps=1,2][gps=3,4,gleba]!", "📍 (1, 2) 📍 Gleba (3, 4)!"],
+		["[[[gps=1,2]", "\\[\\[📍 (1, 2)"],
+		["[gps=1,2][gps=oops][gps=3,4]", "📍 (1, 2)\\[gps=oops\\]📍 (3, 4)"],
 	])("keeps precision and escaped names for %s", (input, expected) => {
 		expect(discordContent(chat(input), true)).toBe(ada + expected);
 	});
 
 	it.each([
+		"[[gps=1,2]", "[[gps=3,4,nauvis]]",
 		"[gps=,]", "[gps=1,]", "[gps=1,2, ]", "[gps=1,2,3,4]", "[gps=1e5,2]", "[gps=NaN,3]",
 		"[gps=1]", "[gps=.,2]", "[gps=--2,3]", "[gps=-99999999999,2]", "[gps=1,2", "[item=iron-plate]",
 	])("leaves %s as typed without hiding a subsequent valid ping", input => {

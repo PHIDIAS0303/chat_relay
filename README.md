@@ -28,6 +28,8 @@ Channels
 Chat lines
 ------------------------
 
+See [Discord Web examples and the integration checklist](docs/discord-visual-review.md) for inline emojis and optional Atlas maps.
+
 - Player chat cannot apply Discord formatting, mask links or ping anyone. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
 - Item links in chat and `/shout` show the item name and any explicit quality. For example,
   `[item=processing-unit,quality=legendary]` becomes `Processing unit (Legendary)`.

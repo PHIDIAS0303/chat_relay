@@ -36,18 +36,6 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 		return {kind: "CHAT", message: `${nameSpan(name)}: ${content}`};
 	}
 
-	if (action === "JOIN" || action === "LEAVE" || action === "KICK") {
-		const space = text.indexOf(" ");
-		const name = space === -1 ? text : text.slice(0, space);
-		const did = space === -1 ? "" : text.slice(space + 1).trim();
-		// The host can update the roster before or after the log line. Count everyone
-		// else, then include this player only if they are joining.
-		const others = playersOnline.size - (playersOnline.has(name) ? 1 : 0);
-		const count = action === "JOIN" ? others + 1 : others;
-
-		return {kind: action, message: `${nameSpan(name)} ${escapeMarkup(did)} (${count})`};
-	}
-
 	return null;
 }
 

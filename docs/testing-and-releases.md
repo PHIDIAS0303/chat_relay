@@ -30,6 +30,32 @@ CLI, save module, dashboard route and manifest bundle. It does not start game se
 Unit coverage covers the root TypeScript files, `lib/` and `discord/`. Download the `unit-coverage`
 artifact and open `index.html` for details. The dashboard has [separate browser tests](../README.md#dashboard-regression-tests).
 
+### Optional Graphics contract
+
+`pnpm test` replays [synthetic icons](../test/fixtures/chat-relay-v1.json) from the Graphics
+exporter and checks ordinary exports with Graphics absent. The fixture is a text file
+of generated shapes, sample locale entries and PNG data. Public CI needs no Graphics
+checkout, game files, network connection to Discord or credentials.
+
+To check both repositories, prepare the Graphics workspace with its frozen install
+and plugin build. From Chat Relay, point `GRAPHICS_CHECKOUT` at that trusted checkout
+and run the following commands in PowerShell.
+
+```powershell
+$env:GRAPHICS_CHECKOUT = (Resolve-Path ../clusterio-graphics).Path
+pnpm run test:graphics
+```
+
+This builds Chat Relay, compares both fixture files byte for byte with a fresh
+export and runs the same assertions through the real reader. It then loads both
+controller plugins with Clusterio and checks enumeration, quality previews and pack
+removal over a virtual control link. All emoji writes in the tests use a fake bot.
+
+Graphics owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
+intentional contract change, regenerate the JSON there, review it and copy the
+same file to `test/fixtures/` here. Rerun the cross-repository check. Keep game
+artwork out of the fixture.
+
 ### Full game tests
 
 Run `pnpm run test:game` with Linux x86-64 containers. This is the optional integration test for

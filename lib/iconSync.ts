@@ -1,10 +1,11 @@
 import {createHash, randomUUID} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
+import {ValidationError} from "@clusterio/lib";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
 import {exportedIconLookup} from "./exportedIcons.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from "./iconRegistry.js";
-import {emojiName, exportKey, readTile, uploadPng} from "./iconTiles.js";
+import {emojiName, uploadPng} from "./iconTiles.js";
 import {Serial} from "./serial.js";
 import {ICON_CAPACITY as CAPACITY} from "./iconReport.js";
 import {compare} from "./iconDiff.js";
@@ -49,7 +50,7 @@ export class IconSync {
 		if (!pack || this.generation !== this.context.session()?.generation
 			|| Date.now() >= this.verifiedUntil) { return undefined; }
 		const found = this.verified.get(bindingKey(pack.id, ref));
-		return found && found.revision === exportKey(pack) ? {...found.emoji} : undefined;
+		return found && found.revision === this.images.revision(pack) ? {...found.emoji} : undefined;
 	}
 
 	private publish(session: EmojiSession, data: Registry, verified: Map<string, ApplicationEmoji>,
@@ -74,6 +75,14 @@ export class IconSync {
 		return report;
 	}
 
+	async thumbnails(instanceId: number, selection: IconRef[], revision: string) {
+		const result = await this.images.thumbnails(this.context.pack(instanceId), selection, revision);
+		if (revision !== this.images.revision(this.context.pack(instanceId))) {
+			throw new ValidationError("Export changed");
+		}
+		return result;
+	}
+
 	/** Read the inventory once per pass, even when many instances share a pack. */
 	scan(instanceIds: number[]) {
 		return this.serial.run(async () => {
@@ -86,11 +95,14 @@ export class IconSync {
 				const pack = this.context.pack(id);
 				if (seen.has(pack?.id)) { continue; }
 				seen.add(pack?.id);
-				const revision = exportKey(pack);
-				const tiles = await this.images.catalog(pack,
+				const catalog = await this.images.catalog(pack,
 					inventory.data?.bindings.filter(b => b.packId === pack?.id && b.quality));
-				if (revision !== exportKey(this.context.pack(id))) { throw new Error("Export changed during check"); }
-				const report = inspectIcons(id, pack, tiles, inventory);
+				const current = this.context.pack(id);
+				const revision = this.images.revision(current);
+				if (pack?.id !== current?.id || (catalog && catalog.revision !== revision)) {
+					throw new ValidationError("Export changed during check");
+				}
+				const report = inspectIcons(id, pack, catalog?.entries, inventory, revision);
 				reports.push(report);
 				if (pack && revision) {
 					for (const row of report.rows) {
@@ -123,24 +135,22 @@ export class IconSync {
 
 	private check(operator: string, session: EmojiSession, instanceId: number, revision: string) {
 		if (!this.context.mayManage(operator)) { throw new Error("Icon management denied"); }
-		if (this.context.session() !== session || exportKey(this.context.pack(instanceId)) !== revision) {
+		if (this.context.session() !== session || this.images.revision(this.context.pack(instanceId)) !== revision) {
 			throw new Error("Bot or export changed");
 		}
 	}
 
 	private async snapshot(operator: string, session: EmojiSession, instanceId: number, selection: IconRef[]) {
 		const pack = this.context.pack(instanceId);
-		const revision = exportKey(pack);
+		const revision = this.images.revision(pack);
 		if (!pack || !revision) { throw new Error("Missing icon export"); }
 		const check = () => this.check(operator, session, instanceId, revision);
 		check();
 		const registry = new IconRegistry(this.context.directory, session.applicationId);
-		const [data, inventory, assets] = await Promise.all([
-			registry.read(), session.list(), this.images.itemAssets(pack),
+		const [data, inventory, tiles] = await Promise.all([
+			registry.read(), session.list(), this.images.selection(pack, selection, revision),
 		]);
 		check();
-		const tiles = selection.map(ref => readTile(ref, assets.icon(ref.category, ref.id),
-			ref.quality && assets.icon("quality", ref.quality)));
 		const diff = compare(tiles, data, inventory);
 		const remote = inventory.map(({id, name}) => [id, name]).sort();
 		const fingerprint = createHash("sha256").update(JSON.stringify([

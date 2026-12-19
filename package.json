@@ -39,6 +39,7 @@
 		"deploy:verify": "node scripts/local.mjs verify",
 		"deploy:rollback": "node scripts/local.mjs rollback",
 		"test:game": "pnpm pack --out dist/chat_relay.tgz && node ci/game/test.mjs",
+		"test:graphics": "pnpm run build && vitest run test/lib/graphicsContract.test.ts && node --test ci/graphics.test.mjs",
 		"build": "tsc --build && vite build",
 		"prepack": "pnpm run build",
 		"prepare": "pnpm run build",

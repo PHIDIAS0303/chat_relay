@@ -1,12 +1,13 @@
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest,
+	PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
 import {IconDoctorRequest} from "../lib/iconReport";
+import fixture from "../test/fixtures/chat-relay-v1.json";
 
 const server = {id: "100000000000000001", name: "Solar", icon: null};
 const chat = {id: "100000000000000002", name: "chat", category: null};
@@ -72,8 +73,17 @@ let failChannels = outage === "lists";
 let pendingStatus;
 let bot = new BotStatus("connected", "FactoBot", true, server.id);
 let statusChecks = 0;
+const graphics = outage === "graphics" || outage === "expired-graphics";
+const revision = graphics ? `graphics:${fixture.fingerprint}` : "export";
 function iconResponse(request) {
 	if (request instanceof ImageExportRequest) { return imageExport(); }
+	if (request instanceof IconThumbnailsRequest) {
+		(window.thumbnails ??= []).push(request);
+		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }
+		return request.selection.map(({id, quality}) => (
+			fixture.icons.find(icon => icon.name === (quality ?? id)) ?? fixture.icons[0]
+		).png);
+	}
 	if (request instanceof IconDoctorRequest) {
 		const rows = [
 			["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"],
@@ -88,13 +98,18 @@ function iconResponse(request) {
 		if (outage === "synced") {
 			for (const row of rows) { if (category(row[0]) === "item") { row[2] = "unchanged"; } }
 		}
+		if (graphics) {
+			rows[1] = ["plate-alias", "Plate alias"];
+			for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
+		}
+		const coord = graphics ? {} : {x: 0, y: 0};
 		return {
 			instanceId: request.instanceId, applicationId: server.id, packName: `Pack ${request.instanceId}`,
-			packId: request.instanceId, revision: "export", checkedAt: Date.now(), steps: [],
-			qualities: [{id: "legendary", label: "Legendary", x: 0, y: 0}],
+			packId: request.instanceId, revision, checkedAt: Date.now(), steps: [],
+			qualities: [{id: "legendary", label: "Legendary", ...coord}],
 			usable: rows.length, unique: rows.length, remaining: 2000, counts: {unchanged: 0},
 			rows: rows.map(([id, label, state = "new", conflict = false]) => ({
-				id, label, category: category(id), state, conflict, x: 0, y: 0,
+				id, label, category: category(id), state, conflict, ...coord,
 			})),
 		};
 	}
@@ -103,7 +118,7 @@ function iconResponse(request) {
 		window.review = request.selection;
 		return {
 			id: "review", applicationId: server.id, packId: request.instanceId, expires: Date.now() + 300000,
-			revision: outage === "stale" ? "replacement" : "export",
+			revision: outage === "stale" ? "replacement" : revision,
 			creates: request.selection.length, remaining: outage === "capacity" ? 1 : 2000,
 			rows: (outage === "mismatch" ? [] : request.selection).map(row => ({...row, action: "create"})),
 		};

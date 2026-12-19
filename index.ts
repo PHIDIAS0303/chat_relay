@@ -1,4 +1,4 @@
-import {IconCategory, IconDoctorRequest} from "./lib/iconReport.js";
+import {GRAPHICS_REVISION, IconCategory, IconDoctorRequest} from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
@@ -111,6 +111,30 @@ export const IconRefSchema = Type.Object({
 	quality: Type.Optional(Type.String({pattern: "^[A-Za-z0-9_.-]{1,128}$"})),
 	id: Type.String({minLength: 1, maxLength: 200}),
 }, {additionalProperties: false});
+
+export const THUMBNAIL_BATCH = 16;
+const Thumbnails = Type.Array(Type.Union([Type.String({maxLength: 8192}), Type.Null()]), {maxItems: THUMBNAIL_BATCH});
+
+/** Read-only previews from one reviewed inventory. No client-supplied path or image data. */
+export class IconThumbnailsRequest {
+	declare ["constructor"]: typeof IconThumbnailsRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = IconDoctorRequest.permission;
+	static Response = {jsonSchema: Thumbnails, fromJSON: (result: Static<typeof Thumbnails>) => result};
+	static jsonSchema = Type.Object({
+		instanceId: Type.Integer(), revision: Type.String({pattern: GRAPHICS_REVISION.source}),
+		selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: THUMBNAIL_BATCH}),
+	}, {additionalProperties: false});
+
+	constructor(public instanceId: number, public revision: string, public selection: Static<typeof IconRefSchema>[]) {}
+
+	static fromJSON(json: Static<typeof IconThumbnailsRequest.jsonSchema>) {
+		return new this(json.instanceId, json.revision, json.selection);
+	}
+}
 
 const IconRows = Type.Array(Type.Object({
 	...IconRefSchema.properties,
@@ -918,6 +942,7 @@ export const plugin: lib.PluginDeclaration = {
 	},
 	messages: [
 		IconDoctorRequest,
+		IconThumbnailsRequest,
 		PlanIconSyncRequest,
 		ApplyIconSyncRequest,
 		IconJobRequest,

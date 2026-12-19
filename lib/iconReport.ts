@@ -2,6 +2,7 @@ import {Type, type Static} from "@sinclair/typebox";
 import type {IUser} from "@clusterio/lib";
 
 export const ICON_CAPACITY = 2000;
+export const GRAPHICS_REVISION = /^graphics:[a-f0-9]{64}$/;
 export const IconCategory = Type.Union([Type.Literal("item"), Type.Literal("quality"), Type.Literal("space-location")]);
 export type IconCategory = Static<typeof IconCategory>;
 export const ICON_STATES = ["new", "changed", "unchanged", "missing", "unused", "unavailable", "unknown"] as const;
@@ -30,7 +31,9 @@ export const IconReportSchema = Type.Object({
 	exitCode: Type.Union([Type.Literal(0), Type.Literal(1), Type.Literal(2)]),
 	sheet: nullableText,
 	revision: nullableText,
-	qualities: Type.Array(Type.Object({id: Type.String(), label: Type.String(), x: count, y: count})),
+	qualities: Type.Array(Type.Object({
+		id: Type.String(), label: Type.String(), x: Type.Optional(count), y: Type.Optional(count),
+	})),
 	rows: Type.Array(Type.Object({
 		quality: Type.Optional(Type.String()),
 		category: IconCategory,
@@ -67,13 +70,21 @@ export class IconDoctorRequest {
 	}
 }
 
+/** Only Clusterio's ordinary export carries a timestamp. A Graphics rebuild can happen later. */
+export function iconSource({revision, exportedAt}: IconReport, date = exportedAt) {
+	if (revision && GRAPHICS_REVISION.test(revision)) {
+		return date ? `Graphics · Clusterio export ${date}` : "Graphics";
+	}
+	return `Exported ${date ?? "unknown"}`;
+}
+
 export function formatDoctor(report: IconReport) {
-	const {counts, applicationId, packId, packName, exportedAt, checkedAt, unique, usable, pending, remaining} = report;
+	const {counts, applicationId, packId, packName, checkedAt, unique, usable, pending, remaining} = report;
 	const status = ["Healthy", "Needs attention", "Incomplete"][report.exitCode];
 	const lines = [
 		`Icon registry • ${status} • ${new Date(checkedAt).toISOString()}`,
 		`Instance ${report.instanceId} • ${packName ?? "Unknown pack"} (${packId ?? "unknown"})`,
-		`Exported ${exportedAt ?? "unknown"} • Usable ${usable ?? "unknown"} • Unique ${unique ?? "unknown"}`,
+		`${iconSource(report)} • Usable ${usable ?? "unknown"} • Unique ${unique ?? "unknown"}`,
 		`Application ${applicationId ?? "unknown"} • Free slots ${remaining ?? "unknown"} of ${ICON_CAPACITY}`,
 		`Pending creates ${pending ?? "unknown"} • Uploads for full coverage ${report.creates ?? "unknown"}`,
 		counts ? `Verified ${counts.unchanged} • New ${counts.new} • Changed ${counts.changed}` +

@@ -1,6 +1,9 @@
-import {useEffect, useState, type CSSProperties} from "react";
+import {useContext, useEffect, useState, type CSSProperties} from "react";
+import {GraphicsSprite, ThumbnailContext} from "./GraphicsThumbnails.js";
 import type {IconReview} from "../index.js";
-import {ICON_CAPACITY, type IconReport, type IconState, type ReportRow as IconRow} from "../lib/iconReport.js";
+import {
+	iconSource, ICON_CAPACITY, type IconReport, type IconState, type ReportRow as IconRow,
+} from "../lib/iconReport.js";
 import "./IconRegistry.css";
 
 type Badge = IconReport["qualities"][number];
@@ -28,6 +31,10 @@ interface Props {
 }
 
 function Sprite({row}: {row: ReportRow}) {
+	const observe = useContext(ThumbnailContext);
+	if (observe && row.state !== "unused" && row.state !== "unavailable") {
+		return <GraphicsSprite key={row.quality ?? ""} row={row} observe={observe} />;
+	}
 	if (row.x === undefined || row.y === undefined) { return null; }
 	return <span aria-hidden className="ir-sprite" style={{backgroundPosition: `-${row.x}px -${row.y}px`}}>
 		{row.badge && <span className="ir-badge"
@@ -168,7 +175,7 @@ function visibleIcons(report: IconReport, badge?: Badge): ReportRow[] {
 		const existing = synced.get(row.id);
 		if (existing) { return {...existing, badge}; }
 		const initial = report.counts ? "new" : "unknown";
-		const available = row.x !== undefined && row.y !== undefined;
+		const available = row.state !== "unavailable";
 		return {
 			category: row.category, id: row.id, label: row.label, quality: badge.id, badge,
 			x: row.x, y: row.y, state: available ? initial : "unavailable", conflict: false,
@@ -267,7 +274,7 @@ export function IconRegistry(props: Props) {
 	return <div className="ir" style={{"--ir-sheet": sheetUrl ? `url("${sheetUrl}")` : "none"} as CSSProperties}>
 		<div className="ir-line">
 			<strong>{r.packName ?? "Unknown pack"}</strong>
-			<small>Exported {r.exportedAt ? new Date(r.exportedAt).toLocaleDateString() : "unknown"}</small>
+			<small>{iconSource(r, r.exportedAt && new Date(r.exportedAt).toLocaleDateString())}</small>
 		</div>
 		<div className="ir-stats">
 			<div>{number(r.usable)}<small>Usable entries</small></div>

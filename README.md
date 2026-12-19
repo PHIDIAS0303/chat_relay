@@ -43,6 +43,8 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
   to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md)
   creates persistent application emojis after approval. Closing the dialog leaves the job running.
   Reopen it to check progress or stop before the next upload.
+  [Optional Clusterio Graphics](docs/item-icons.md#optional-clusterio-graphics) supplies higher-resolution
+  artwork for icons and notifications when a matching catalog is available.
 - In **Item icons**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
   appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
   Unknown surfaces keep the pin. The relay never infers a planet from the instance name.

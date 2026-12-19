@@ -21,6 +21,32 @@ Viewing the inventory requires `core.controller.get_config`,
 sync icons, grant the operator `core.controller.update_config` and
 `chat_relay.icons.manage`. The latter is disabled by default.
 
+## Optional Clusterio Graphics
+
+Chat Relay works with the ordinary Clusterio export alone. If you also enable the
+`graphics` plugin on the controller and configure its export host, Chat Relay
+automatically uses the catalog for each instance’s effective mod pack. Look for
+**Graphics** next to the pack in **Item icons** or in `icons doctor` output.
+Chat Relay needs no additional package or configuration.
+
+Graphics builds its own catalog when a pack changes. Opening the dashboard,
+reading chat and reviewing emojis never start a build. Chat Relay reads item,
+quality, location, achievement and technology art by name. It keeps Clusterio’s
+localized names. While a catalog is unavailable, or if an icon is missing, it
+uses the same pack’s ordinary tile when available. Messages still work as text.
+
+The dashboard requests 32 px previews of visible entries. Discord uploads use
+the original tile up to 128 px, with a lower-left badge for a selected quality.
+For example, a 128 px planet can use its full detail and a 56 px item scales
+to fit. The controller keeps the catalog files private.
+
+**Review changes before uploading.** Enabling Graphics can change the artwork
+and the number of emoji slots needed. Changed mappings show text until an
+operator approves the new icons. An identical image can reuse a verified emoji
+even if the sheets were repacked. Publication refreshes the inventory without
+uploading or deleting anything. If the catalog changes during a review, choose
+**Refresh** and review the new selection.
+
 ## Review and sync
 
 1. Select individual icons or use **Select pilot** to try Iron plate and

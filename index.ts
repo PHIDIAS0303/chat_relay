@@ -93,7 +93,7 @@ const AchievementSchema = Type.Object({
 });
 export type Achievement = Static<typeof AchievementSchema>;
 
-export type NotificationCard = Achievement | {researchIcon: string};
+export type NotificationCard = Achievement | {researchIcon: string} | {mapJpeg: Uint8Array};
 
 const ImageExportSchema = Type.Object({
 	pack: Type.Optional(Type.String()),
@@ -158,6 +158,7 @@ export class ChatEvent {
 		public kind: ChatKind = legacyChatKind(message),
 		public achievement?: Achievement,
 		public technology?: string,
+		public atlasWorld?: string,
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -167,10 +168,14 @@ export class ChatEvent {
 		"kind": Type.Optional(ChatKindSchema),
 		"achievement": Type.Optional(AchievementSchema),
 		"technology": Type.Optional(Type.String({minLength: 1, maxLength: 200})),
+		"atlasWorld": Type.Optional(Type.String({maxLength: 36})),
 	});
 
 	static fromJSON(json: Static<typeof ChatEvent.jsonSchema>) {
-		return new this(json.instance_name, json.datetime, json.message, json.kind, json.achievement, json.technology);
+		return new this(
+			json.instance_name, json.datetime, json.message, json.kind,
+			json.achievement, json.technology, json.atlasWorld,
+		);
 	}
 }
 
@@ -775,7 +780,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 		"chat_relay.ping_coordinates": {
 			title: "Ping coordinates",
-			description: "Hide Factorio pings, keep their GPS tags or show readable coordinates in Discord.",
+			description: "Hide GPS tags, keep them, show coordinates or add an Atlas map in Discord.",
 			type: "string",
 			enum: [...PING_MODES],
 			initialValue: DEFAULT_PING_MODE,

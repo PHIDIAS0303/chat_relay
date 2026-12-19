@@ -89,6 +89,7 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 		instances,
 		config: {
 			token: "token-one",
+			pingMode: "map-preview",
 			defaultChannel: DEFAULT,
 			maintenance: null,
 			template: "[{instance_name}] {content}",
@@ -121,6 +122,56 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("Relay: game to Discord", () => {
+	it.each(["", "Meet here "])("honors Off during a pending map with prefix %j", async prefix => {
+		const {relay, bot, world} = setup();
+		const send = vi.spyOn(bot, "send");
+		const load = async () => {
+			world.config = {...world.config, pingMode: "off"};
+			return Buffer.from("old map");
+		};
+		await relay.chat(instance(1, "Nauvis"), 100, `${prefix}\\[gps=1,2\\]`, "CHAT", undefined, load);
+		if (prefix) {
+			expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] Meet here", undefined);
+		} else {
+			expect(send).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not deliver a pending map through a replacement bot", async () => {
+		const {relay, bot, world} = setup();
+		await relay.chat(instance(1, "Nauvis"), 100, "\\[gps=1,2\\]", "CHAT", undefined, async () => {
+			world.config = {...world.config, token: "replacement"};
+			return Buffer.from("old map");
+		});
+		expect(bot.sent).toHaveLength(0);
+	});
+
+	it("never contacts Atlas for an opted-out instance", async () => {
+		const game = instance(1, "Nauvis", "off");
+		const {relay, bot} = setup([game]);
+		const load = vi.fn(async () => undefined);
+		await relay.chat(game, 100, "(1, 2)", "CHAT", undefined, load);
+		expect(load).not.toHaveBeenCalled();
+		expect(bot.sent).toHaveLength(0);
+	});
+
+	it("uses the routed channel, checks Attach Files and drops an in-flight map on a reroute", async () => {
+		const {relay, bot, world} = setup();
+		const load = vi.fn(async (channel: string, allowed: () => Promise<boolean>) => {
+			expect(channel).toBe(DEFAULT);
+			if (!await allowed()) { return undefined; }
+			world.config.defaultChannel = OTHER;
+			relay.channelsChanged();
+			return Buffer.from("image");
+		});
+		const chat = (route = "") => relay.chat(instance(1, "Nauvis", route), 100, "(1, 2)", "CHAT", undefined, load);
+		await chat();
+		expect(bot.sent).toHaveLength(1);
+		bot.access = {...bot.access, canAttach: true};
+		await chat();
+		expect(bot.sent).toHaveLength(1);
+	});
+
 	it("posts a line of an instance to the default channel, written with the template", async () => {
 		const {bot, relay} = setup();
 

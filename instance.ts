@@ -30,6 +30,7 @@ const playerEvent = Type.Union([
 ]);
 
 interface ChatMessage extends OutboundLine {
+	atlasWorld?: string;
 	/** When the line was said, as `Date.prototype.toISOString` writes it. */
 	datetime: string;
 }
@@ -71,8 +72,8 @@ export default async function(context: InstancePluginContext) {
 	const patched = instance.config.get("factorio.enable_save_patching");
 	const queue = new OutboundQueue<ChatMessage>(
 		QUEUE_LIMIT,
-		({datetime, message, kind, achievement, technology}) => instance.sendTo(
-			"controller", new ChatEvent(instance.name, datetime, message, kind, achievement, technology),
+		({datetime, message, kind, achievement, technology, atlasWorld}) => instance.sendTo(
+			"controller", new ChatEvent(instance.name, datetime, message, kind, achievement, technology, atlasWorld),
 		),
 		() => host.connector.connected,
 		{
@@ -92,7 +93,14 @@ export default async function(context: InstancePluginContext) {
 	const warnedPrintFail = new Set<string>();
 
 	const enqueue = (line: OutboundLine | null, datetime = new Date().toISOString()) => {
-		if (line) { queue.push({...line, datetime}); }
+		if (line) {
+			// Snapshot the Atlas plugin's verified save identity before this line can be queued.
+			const world = line.kind === "CHAT" && line.message.includes("\\[gps=")
+				? Reflect.get(instance, Symbol.for("clusterio_atlas.worldId")) : undefined;
+			// A broken optional provider must not make the entire ChatEvent fail schema validation.
+			const atlasWorld = typeof world === "string" && world.length <= 36 ? world : undefined;
+			queue.push({...line, datetime, atlasWorld});
+		}
 		// Even an ignored action gives a previously failed send another chance.
 		return queue.flush();
 	};

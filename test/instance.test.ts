@@ -32,6 +32,25 @@ async function setup(modern = true, patched = false) {
 	};
 }
 
+it("still relays a ping if the optional world stamp exceeds the wire limit", async () => {
+	const {instance, output, sendTo} = await setup();
+	Reflect.set(instance, Symbol.for("clusterio_atlas.worldId"), "x".repeat(37));
+	await output({type: "action", action: "SHOUT", message: "Ada: [gps=1,2]"});
+	expect(sendTo.mock.calls[0][1]).toMatchObject({kind: "CHAT", atlasWorld: undefined});
+});
+
+it("stamps queued pings with the game world at enqueue time", async () => {
+	const {instance, connector, sendTo, output, connection} = await setup();
+	connector.connected = false;
+	const key = Symbol.for("clusterio_atlas.worldId");
+	Reflect.set(instance, key, "first");
+	await output({type: "action", action: "CHAT", message: "Ada: [gps=-2,5,nauvis]"});
+	Reflect.set(instance, key, "second");
+	connector.connected = true;
+	await connection("resume");
+	expect(ChatEvent.fromJSON(sendTo.mock.calls[0][1]).atlasWorld).toBe("first");
+});
+
 describe("Discord chat printed in Factorio", () => {
 	it.each([
 		["𝖓0𝖙49𝖆1𝖓", "n0t49a1n"],

@@ -342,6 +342,22 @@ describe("DiscordBot.send", () => {
 		return {bot, world};
 	}
 
+	it("sends one map on the first chunk and suppresses mentions in all chunks", async () => {
+		const {bot, world} = await withPermissions(false, true);
+		const message = `@everyone ${"abc ".repeat(600)}`;
+		await bot.send(CHANNEL, message, {mapJpeg: Buffer.from("image")});
+		expect(world.posts.length).toBeGreaterThan(1);
+		expect(world.files).toEqual(["ping.jpg"]);
+		for (const post of world.posts) { expect(post.body).toMatchObject({allowed_mentions: {parse: []}}); }
+	});
+
+	it("retries a refused map once as coordinates without an attachment", async () => {
+		const {bot, world} = await withPermissions(false, true);
+		world.rejectCard = true;
+		await bot.send(CHANNEL, "(1, 2)", {mapJpeg: Buffer.from("image")});
+		expect(world.posts.map(post => post.body)).toEqual([{content: "(1, 2)", allowed_mentions: {parse: []}}]);
+	});
+
 	it("attaches the research tile without repeating the templated content", async () => {
 		const {bot, world} = await withPermissions(true, true);
 		const research = "[Gleba] Mining productivity at level 6 has been researched";

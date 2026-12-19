@@ -13,7 +13,8 @@ import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
 import {previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
-import {discordContent} from "./lib/pings.js";
+import {AtlasClient} from "./lib/atlas.js";
+import {formatPings} from "./lib/pings.js";
 import {secondsOf} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
@@ -50,6 +51,7 @@ export default async function(context: ControllerPluginContext) {
 	const relay = new Relay(bot, {
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
+			pingMode: controller.config.get(PING_COORDINATES),
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
 			maintenance: controller.config.get(SEPARATE_MAINTENANCE) ? {
 				defaultChannel: controller.config.get(DEFAULT_MAINTENANCE),
@@ -74,6 +76,7 @@ export default async function(context: ControllerPluginContext) {
 		},
 	}, logger);
 
+	const atlas = new AtlasClient(process.env, text => logger.warn(text));
 	const images = exportedIconLookup();
 	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
 	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
@@ -98,9 +101,12 @@ export default async function(context: ControllerPluginContext) {
 			const researchIcon = await images.icon(pack(), "technology", request.technology);
 			if (researchIcon) { card = {researchIcon}; }
 		}
-		const message = discordContent(request, controller.config.get(PING_COORDINATES));
-		if (message === null) { return; }
-		await relay.chat(viewOf(instance), seconds, message, request.kind, card);
+		const previewsEnabled = () => controller.config.get(PING_COORDINATES) === "map-preview";
+		const point = request.atlasWorld && previewsEnabled() && formatPings(request, "map-preview").point;
+		const map = point && request.atlasWorld ? atlas.forPing({
+			point, instanceId: src.id, worldId: request.atlasWorld, sentAt: Date.parse(request.datetime),
+		}, previewsEnabled) : undefined;
+		await relay.chat(viewOf(instance), seconds, request.message, request.kind, card, map);
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.

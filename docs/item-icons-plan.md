@@ -53,8 +53,9 @@ Closing the dialog leaves a job running. Reopen it to check progress or stop aft
 upload. After cancellation or a restart, review the same selection again. Already confirmed
 creates are reused. A response lost after Discord accepted an upload requires manual inspection.
 
-The controller coalesces export and pack changes and checks active packs every four minutes
-while connected. A pass reads one inventory across packs. Equal pixels share a digest even
+The controller checks active packs when Discord authentication succeeds and every four minutes
+while connected. It groups export and pack changes within two seconds into one check.
+A pass reads one inventory across packs. Equal pixels share a digest even
 after re-export. New and unused bindings require no automatic action. A renamed or missing
 emoji cannot verify a binding. Refresh never uploads, adopts, renames or removes emojis.
 

@@ -3,6 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import type {ChannelAccess, SendOutcome} from "../discord/index.js";
 import {BotStatus, mapNotices} from "../index.js";
 import type {ChannelId, InstanceView} from "../lib/channels.js";
+import {watchIcons} from "../lib/iconWatcher.js";
 import {Relay, type Cluster, type RelayBot, type RelayConfig} from "../relay.js";
 
 const DEFAULT = "111111111111111111";
@@ -103,6 +104,7 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 	};
 	const cluster: Cluster = {
 		config: () => world.config,
+		refreshIcons: vi.fn(),
 		itemNames: async () => new Map(),
 		emoji: () => undefined,
 		instances: () => world.instances,
@@ -659,6 +661,48 @@ describe("Relay: Discord to game", () => {
 });
 
 describe("Relay: the connection", () => {
+	it("scans icons as soon as slow authentication finishes, without waiting for the gateway", async () => {
+		const {bot, cluster, relay} = setup();
+		const scan = vi.fn(async () => {});
+		const stop = new AbortController();
+		const watcher = watchIcons(scan, vi.fn(), stop.signal);
+		cluster.refreshIcons = watcher.connected;
+		const auth = Promise.withResolvers<boolean>();
+		const gateway = Promise.withResolvers<boolean>();
+		vi.spyOn(bot, "connect").mockReturnValueOnce(auth.promise);
+		vi.spyOn(bot, "listen").mockReturnValueOnce(gateway.promise);
+		const started = relay.start();
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(scan).not.toHaveBeenCalled();
+		watcher.changed();
+		auth.resolve(true);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(scan).toHaveBeenCalledOnce();
+		gateway.resolve(true);
+		await started;
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(scan).toHaveBeenCalledOnce();
+		stop.abort();
+	});
+
+	it("refreshes on successful retries and token rotation, not failed logins or gateway-only retries", async () => {
+		const {bot, cluster, relay, world} = setup();
+		bot.status = UNREACHABLE;
+		bot.connects = [false, true];
+		await relay.start();
+		expect(cluster.refreshIcons).not.toHaveBeenCalled();
+		bot.status = CONNECTED;
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(cluster.refreshIcons).toHaveBeenCalledOnce();
+		relay.gatewayLost();
+		await settle();
+		expect(cluster.refreshIcons).toHaveBeenCalledOnce();
+		world.config = {...world.config, token: "token-two"};
+		relay.tokenChanged();
+		await settle();
+		expect(cluster.refreshIcons).toHaveBeenCalledTimes(2);
+	});
+
 	it("connects with the stored token, opens the gateway and checks every channel in use", async () => {
 		const {bot, relay, logged} = setup([instance(1, "Nauvis"), instance(2, "Vulcanus", OTHER)]);
 

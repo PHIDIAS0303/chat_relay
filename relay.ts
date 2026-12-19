@@ -85,6 +85,7 @@ function routeForKind(config: RelayConfig, kind: LiveEvent["kind"]) {
 /** What the relay needs of the cluster. Read each time, so it is what the cluster is right now. */
 export interface Cluster {
 	config(): RelayConfig;
+	refreshIcons(): void;
 	itemNames(instanceId: number): Promise<ItemAssets["names"]>;
 	emoji(instanceId: number, category: IconCategory, prototype: string): ApplicationEmoji | undefined;
 	/** Every instance that can relay: deleted ones and templates are left out. */
@@ -494,6 +495,9 @@ export class Relay {
 		}
 
 		this.reconnect.reset();
+		// Application emojis need the authenticated REST session, even without a gateway.
+		if (this.shuttingDown) { return; }
+		this.cluster.refreshIcons();
 		await this.syncGateway();
 
 		// A new token can be a different bot, so say again what it may do in each channel.

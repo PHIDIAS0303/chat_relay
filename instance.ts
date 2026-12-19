@@ -97,7 +97,9 @@ export default async function(context: InstancePluginContext) {
 			// Snapshot the Atlas plugin's verified save identity before this line can be queued.
 			const world = line.kind === "CHAT" && line.message.includes("\\[gps=")
 				? Reflect.get(instance, Symbol.for("clusterio_atlas.worldId")) : undefined;
-			queue.push({...line, datetime, atlasWorld: typeof world === "string" ? world : undefined});
+			// A broken optional provider must not make the entire ChatEvent fail schema validation.
+			const atlasWorld = typeof world === "string" && world.length <= 36 ? world : undefined;
+			queue.push({...line, datetime, atlasWorld});
 		}
 		// Even an ignored action gives a previously failed send another chance.
 		return queue.flush();

@@ -9,6 +9,7 @@ import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from ".
 import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
 import {parseInviteSetting} from "./lib/invites.js";
 import {MessageTemplate, type HostEvent} from "./lib/messages.js";
+import {discordContent, type PingMode} from "./lib/pings.js";
 import {RetrySchedule} from "./lib/retry.js";
 import {Serial} from "./lib/serial.js";
 
@@ -51,6 +52,7 @@ export interface RelayBot {
 /** The settings of the controller that the relay reads, as they are stored. */
 export interface RelayConfig {
 	readonly token: string | undefined;
+	readonly pingMode: PingMode;
 	readonly defaultChannel: unknown;
 	readonly maintenance: {
 		readonly defaultChannel: unknown;
@@ -296,47 +298,57 @@ export class Relay {
 		return now?.chat === route.chat && now.maintenance === route.maintenance;
 	}
 
+	private stillRoutesChat(id: number, channel: ChannelId, token: string | undefined) {
+		if (this.shuttingDown || this.cluster.config().token !== token) { return false; }
+		const live = this.cluster.instances().find(item => item.id === id);
+		return live?.running && this.directory().destination(live, false)?.chat === channel;
+	}
+
+	private render(event: LiveEvent, template: unknown, pingMode: PingMode) {
+		const format = MessageTemplate.parse(template);
+		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
+		switch (event.kind) {
+			case "HOST":
+				return format.hostNotice(event.hostName, event.event, seconds);
+			case "INSTANCE":
+				return format.instanceNotice(event.instance.name, event.previous, event.status, seconds);
+			default: {
+				const text = discordContent(event, pingMode);
+				return text === null ? null : format.render(event.instance.name, text, seconds);
+			}
+		}
+	}
+
 	private async dispatch(event: LiveEvent): Promise<void> {
 		const config = this.cluster.config();
 		const target = routeForKind(config, event.kind);
 		if (!target) { return; }
 
-		const format = MessageTemplate.parse(config.template);
-		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
-		let message: string | null;
-		switch (event.kind) {
-			case "HOST":
-				message = format.hostNotice(event.hostName, event.event, seconds);
-				break;
-			case "INSTANCE":
-				message = format.instanceNotice(event.instance.name, event.previous, event.status, seconds);
-				break;
-			default:
-				message = format.render(event.instance.name, event.message, seconds);
-		}
-		if (!message) { return; }
-
 		const instance = event.kind === "HOST" ? undefined : event.instance;
-		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
-		const card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
 		const directory = this.directory(config);
 		const route = directory.destination(instance, target === "maintenance");
+		let card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
+		let {pingMode} = config;
+		if (event.kind === "CHAT" && route && event.map && event.instance.running) {
+			const {token} = config;
+			const current = () => this.stillRoutesChat(event.instance.id, route.chat, token);
+			const jpeg = await event.map(route.chat, async () => {
+				const access = await this.bot.inspector()?.(route.chat);
+				return Boolean(access?.canAttach && !access.problems.length && current());
+			});
+			if (!current()) { return; }
+			// Off must suppress coordinates even when the setting changes during a render.
+			const latest = this.cluster.config().pingMode;
+			if (jpeg && latest === pingMode) { card = {mapJpeg: jpeg}; }
+			pingMode = latest;
+		}
+
+		const message = this.render(event, config.template, pingMode);
+		if (!message) { return; }
+
+		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
 		if (target === "chat") {
-			if (!route) { return; }
-			if (event.kind === "CHAT" && event.map && event.instance.running) {
-				const current = () => {
-					const live = this.cluster.instances().find(item => item.id === event.instance.id);
-					return live?.running && this.directory().destination(live, false)?.chat === route.chat;
-				};
-				const jpeg = await event.map(route.chat, async () => {
-					const access = await this.bot.inspector()?.(route.chat);
-					return Boolean(access?.canAttach && !access.problems.length && current());
-				});
-				if (!current()) { return; }
-				await this.post(route.chat, source, message, jpeg ? {mapJpeg: jpeg} : undefined);
-				return;
-			}
-			await this.post(route.chat, source, message, card);
+			if (route) { await this.post(route.chat, source, message, card); }
 			return;
 		}
 		const key = String(instance?.id ?? "host");

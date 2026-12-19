@@ -51,6 +51,7 @@ export default async function(context: ControllerPluginContext) {
 	const relay = new Relay(bot, {
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
+			pingMode: controller.config.get(PING_COORDINATES),
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
 			maintenance: controller.config.get(SEPARATE_MAINTENANCE) ? {
 				defaultChannel: controller.config.get(DEFAULT_MAINTENANCE),
@@ -100,12 +101,12 @@ export default async function(context: ControllerPluginContext) {
 			const researchIcon = await images.icon(pack(), "technology", request.technology);
 			if (researchIcon) { card = {researchIcon}; }
 		}
-		const {content: message, point} = formatPings(request, controller.config.get(PING_COORDINATES));
-		if (message === null) { return; }
+		const previewsEnabled = () => controller.config.get(PING_COORDINATES) === "map-preview";
+		const point = request.atlasWorld && previewsEnabled() && formatPings(request, "map-preview").point;
 		const map = point && request.atlasWorld ? atlas.forPing({
 			point, instanceId: src.id, worldId: request.atlasWorld, sentAt: Date.parse(request.datetime),
-		}, () => controller.config.get(PING_COORDINATES) === "map-preview") : undefined;
-		await relay.chat(viewOf(instance), seconds, message, request.kind, card, map);
+		}, previewsEnabled) : undefined;
+		await relay.chat(viewOf(instance), seconds, request.message, request.kind, card, map);
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.

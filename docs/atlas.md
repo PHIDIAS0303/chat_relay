@@ -6,7 +6,7 @@ A chat line or shout can contain several locations. Discord gets all the coordin
 
 ## Setup for one co-op area
 
-1. Run the Atlas plugin with the active-world heartbeat and the [private ping service](https://github.com/solarcloud7/clustorio-atlas) on the same save. Atlas and Chat Relay must share a compatible Clusterio instance process. The Atlas plugin publishes the save UUID on that instance. Chat Relay stamps pings before queueing them. Older hosts send coordinates only.
+1. Run the Atlas plugin with the active-world heartbeat and the [private ping service](https://github.com/solarcloud7/clusterio-atlas) on the same save. Atlas and Chat Relay must share a compatible Clusterio instance process. The Atlas plugin publishes the save UUID on that instance. Chat Relay stamps pings before queueing them. Older hosts send coordinates only.
 2. Give the bot **Attach Files** on the regular chat channel. The map uses the existing chat route, never the maintenance channel.
 3. Set these controller environment variables and restart the controller. Keep the token in the deployment's secret store. Never put it in the URL, chat template, browser, seed file or exported settings.
 

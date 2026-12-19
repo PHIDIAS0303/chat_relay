@@ -76,13 +76,23 @@ describe("private Atlas ping requests", () => {
 		expect(await load(channel, async () => true)).toBeUndefined();
 	});
 
+	it("leaves time to render after a slow Discord permission check", async () => {
+		vi.useFakeTimers();
+		const {load, request} = setup();
+		const response = await request();
+		request.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(response), 350)));
+		const result = load(channel, () => new Promise(resolve => setTimeout(() => resolve(true), 930)));
+		await vi.advanceTimersByTimeAsync(1280);
+		expect(await result).toEqual(jpeg);
+	});
+
 	it("limits bursts, releases stalled permission checks and ignores late approvals", async () => {
 		vi.useFakeTimers();
 		const {load, request} = setup();
 		const gate = Promise.withResolvers<boolean>();
 		const jobs = [load(channel, () => gate.promise), load(channel, () => gate.promise)];
 		expect(await load(channel, async () => true)).toBeUndefined();
-		await vi.advanceTimersByTimeAsync(1001);
+		await vi.advanceTimersByTimeAsync(2001);
 		expect(await Promise.all(jobs)).toEqual([undefined, undefined]);
 		gate.resolve(true);
 		expect(request).not.toHaveBeenCalled();

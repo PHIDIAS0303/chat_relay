@@ -19,6 +19,6 @@ A chat line or shout can contain several locations. Discord gets all the coordin
 | `CHAT_RELAY_ATLAS_WORLD` | Exact save UUID from Atlas |
 | `CHAT_RELAY_ATLAS_CHANNEL` | Discord chat channel ID as a decimal string |
 
-Only this route can request a map. The client waits up to one second including the attachment permission check. It allows two outstanding requests and a burst of two per channel, refilling one every two seconds. Missing data, a stale or denied request, or an unavailable service leaves the normal coordinates intact. A channel change during rendering cancels the old delivery.
+Only this route can request a map. The client waits up to two seconds including the attachment permission check. It allows two outstanding requests and a burst of two per channel, refilling one every two seconds. Missing data, a stale or denied request, or an unavailable service leaves the normal coordinates intact. A channel change or bot rotation during rendering cancels the old delivery. Switching to Off strips the coordinates and keeps the accompanying chat.
 
 Return to **Coordinates** to stop new requests. To revoke the share independently, stop the private service and rotate its secret. Already delivered Discord attachments remain visible.

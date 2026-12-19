@@ -11,7 +11,8 @@ interface Source {
 export type MapLoader = (channelId: string, allowed: () => Promise<boolean>) => Promise<Buffer | undefined>;
 
 const LIMIT = 1024 * 1024;
-const BUDGET = 1000;
+// Discord's channel and role lookups can consume almost a second before rendering begins.
+const BUDGET_MS = 2000;
 
 /** Only the operator supplies network destinations and credentials. One explicit share per controller. */
 export class AtlasClient {
@@ -46,7 +47,7 @@ export class AtlasClient {
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			try {
 				const timeout = new Promise<false>(resolve => {
-					timer = setTimeout(() => { abort.abort(); resolve(false); }, BUDGET);
+					timer = setTimeout(() => { abort.abort(); resolve(false); }, BUDGET_MS);
 				});
 				if (!await Promise.race([allowed(), timeout]) || !current()) { return; }
 				const {instanceId, worldId, sentAt, point} = source;

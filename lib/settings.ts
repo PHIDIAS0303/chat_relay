@@ -19,6 +19,7 @@ export const INVITE = "chat_relay.discord_invite";
 export const GAME_PREFIX = "chat_relay.in_game_prefix";
 export const PING_COORDINATES = "chat_relay.ping_coordinates";
 export const RESEARCH_ICONS = "chat_relay.show_research_icons";
+export const QUALITY_BADGES = "chat_relay.show_quality_badges";
 export const TEMPLATE = "chat_relay.message_template";
 export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;
 export const HOST_NOTICES = NOTICES.HOST.field;
@@ -33,7 +34,7 @@ export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(i
 
 // The token is not among them: the controller never sends it out.
 export const CONTROLLER_FIELDS: readonly string[] = [
-	DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PING_COORDINATES, RESEARCH_ICONS,
+	DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PING_COORDINATES, RESEARCH_ICONS, QUALITY_BADGES,
 	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
 	...NOTICE_FIELDS,
 ];
@@ -109,6 +110,7 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 		if (field === RESEARCH_ICONS && fields[field] === undefined) {
 			return [keyOf(owner, field), true];
 		}
+		if (field === QUALITY_BADGES) { return [keyOf(owner, field), fields[field] === true]; }
 		if (field === GAME_PREFIX && fields[field] === undefined) { return [keyOf(owner, field), DEFAULT_GAME_PREFIX]; }
 		const value = valueOf(fields[field]);
 		// Legacy defaults of "off" and a cleared default have the same effect.

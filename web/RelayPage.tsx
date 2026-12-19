@@ -3,11 +3,12 @@ import {BellOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined} from "@
 import {Button, Checkbox, Space, Spin, Switch, Tooltip, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
-import {CHECK_CHANNEL_PERMISSION, NOTICES} from "../index.js";
+import {CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, NOTICES} from "../index.js";
+import {IconDialog} from "./IconDialog.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	GAME_PREFIX, INVITE, PING_COORDINATES, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	GAME_PREFIX, INVITE, PING_COORDINATES, QUALITY_BADGES, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {LookupContext} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
@@ -22,6 +23,7 @@ import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 const {Paragraph} = Typography;
 
 const notifications = Object.values(NOTICES).filter(item => item !== NOTICES.LEAVE);
+const iconOptions = [[RESEARCH_ICONS, "Show research icons"], [QUALITY_BADGES, "Show quality badges"]];
 
 const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
 
@@ -91,7 +93,9 @@ export default function RelayPage() {
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
 	const showBot = canReadController || canWriteController;
-	const manage = showBot && <BotActions {...botProps} />;
+	const manage = showBot && <ManageBot botProps={botProps} instances={relaying}
+		qualityBadges={settings.get(null, QUALITY_BADGES) === true}
+		read={canAskBot && canReadController} write={Boolean(account.hasPermission(MANAGE_ICONS_PERMISSION))} />;
 	const actions = mayWrite ? <SettingsReview
 		extra={manage}
 		settings={settings}
@@ -218,12 +222,26 @@ function Notifications({settings, separate, canWriteController}: {
 		</p>}
 		<div className="cr-notices">
 			{notifications.map(notice)}
-			<div className="cr-notice">
-				<div className="cr-notice-label"><label htmlFor={RESEARCH_ICONS}>Show research icons</label></div>
-				<Switch id={RESEARCH_ICONS} aria-label="Show research icons"
-					checked={get(null, RESEARCH_ICONS) !== false} disabled={!canWriteController}
-					onChange={value => settings.set(null, RESEARCH_ICONS, value)} />
-			</div>
+			{iconOptions.map(([field, label]) => (
+				<div className="cr-notice" key={field}>
+					<div className="cr-notice-label"><label htmlFor={field}>{label}</label></div>
+					<Switch id={field} aria-label={label} checked={get(null, field) === true}
+						disabled={!canWriteController} onChange={value => settings.set(null, field, value)} />
+				</div>
+			))}
 		</div>
 	</section>;
+}
+
+function ManageBot({botProps, instances, read, write, qualityBadges}: {
+	botProps: BotRowProps; instances: {id: number; name: string}[]; read: boolean; write: boolean;
+	qualityBadges: boolean;
+}) {
+	const [open, setOpen] = useState(false);
+	const canRead = read && instances.length > 0;
+	return <>
+		<BotActions {...botProps} onIcons={canRead ? () => setOpen(true) : undefined} />
+		{open && canRead && <IconDialog instances={instances} close={() => setOpen(false)} qualityBadges={qualityBadges}
+			mayManage={write && botProps.mayWrite && botProps.token === null} />}
+	</>;
 }

@@ -1,10 +1,12 @@
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
+	PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
+import {IconDoctorRequest} from "../lib/iconReport";
 
 const server = {id: "100000000000000001", name: "Solar", icon: null};
 const chat = {id: "100000000000000002", name: "chat", category: null};
@@ -70,9 +72,61 @@ let failChannels = outage === "lists";
 let pendingStatus;
 let bot = new BotStatus("connected", "FactoBot", true, server.id);
 let statusChecks = 0;
+function iconResponse(request) {
+	if (request instanceof ImageExportRequest) { return imageExport(); }
+	if (request instanceof IconDoctorRequest) {
+		const rows = [
+			["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"],
+			["nauvis", "Nauvis"],
+		];
+		const category = id => ({nauvis: "space-location"}[id] ?? "item");
+		if (outage === "mixed-icons") {
+			rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
+				["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
+				["removed", "Removed", "unused"], ["foreign", "Foreign", "new", true]);
+		}
+		if (outage === "synced") {
+			for (const row of rows) { if (category(row[0]) === "item") { row[2] = "unchanged"; } }
+		}
+		return {
+			instanceId: request.instanceId, applicationId: server.id, packName: `Pack ${request.instanceId}`,
+			packId: request.instanceId, revision: "export", checkedAt: Date.now(), steps: [],
+			qualities: [{id: "legendary", label: "Legendary", x: 0, y: 0}],
+			usable: rows.length, unique: rows.length, remaining: 2000, counts: {unchanged: 0},
+			rows: rows.map(([id, label, state = "new", conflict = false]) => ({
+				id, label, category: category(id), state, conflict, x: 0, y: 0,
+			})),
+		};
+	}
+	if (request instanceof PlanIconSyncRequest) {
+		window.iconInstance = request.instanceId;
+		window.review = request.selection;
+		return {
+			id: "review", applicationId: server.id, packId: request.instanceId, expires: Date.now() + 300000,
+			revision: outage === "stale" ? "replacement" : "export",
+			creates: request.selection.length, remaining: outage === "capacity" ? 1 : 2000,
+			rows: (outage === "mismatch" ? [] : request.selection).map(row => ({...row, action: "create"})),
+		};
+	}
+	if (request instanceof ApplyIconSyncRequest) {
+		window.applied = request.reviewId;
+		const running = outage === "progress";
+		window.job = {
+			id: request.reviewId, instanceId: window.iconInstance, total: window.review.length,
+			created: running ? 1 : window.review.length, state: running ? "running" : "complete",
+		};
+		return window.job;
+	}
+	if (request instanceof IconJobRequest) {
+		if (request.cancelId && request.cancelId === window.job?.id) { window.job.state = "cancelled"; }
+		return {job: window.job};
+	}
+}
+
 export const ControlContext = createContext({
 	async send(request) {
-		if (request instanceof ImageExportRequest) { return imageExport(); }
+		const icon = iconResponse(request);
+		if (icon) { return icon; }
 		if (request instanceof AchievementPreviewRequest) {
 			window.previewRequests = (window.previewRequests ?? 0) + 1;
 			if (outage === "artwork") { throw new Error("Older controller"); }
@@ -124,7 +178,9 @@ export const ControlContext = createContext({
 		throw new Error("Unexpected request in dashboard fixture");
 	},
 });
-export const useAccount = () => ({hasPermission: () => true});
+export const useAccount = () => ({
+	hasPermission: permission => outage !== "reader" || permission !== "chat_relay.icons.manage",
+});
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {

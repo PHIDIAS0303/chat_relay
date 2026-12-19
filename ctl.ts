@@ -3,10 +3,29 @@ import {text} from "node:stream/consumers";
 import * as lib from "@clusterio/lib";
 import type {Ctl, CtlPluginContext} from "@clusterio/ctl";
 import {MAX_TOKEN_LENGTH, cleanTokenInput} from "./index.js";
+import {formatDoctor, IconDoctorRequest} from "./lib/iconReport.js";
 import {TOKEN, batches, keyOf, valuesOf, type Edit, type Owner} from "./lib/settings.js";
 import {exportSettings, parseSeed, parseSettings, resolveOwner, type Seed} from "./lib/transfer.js";
 
-const commands = new lib.CommandTree({name: "chat-relay", alias: ["chat_relay"], description: "Chat Relay settings"});
+export const commands = new lib.CommandTree({
+	name: "chat-relay", alias: ["chat_relay"], description: "Chat Relay settings",
+});
+const icons = new lib.CommandTree({name: "icons", description: "Discord application icons"});
+commands.add(icons);
+icons.add(new lib.Command({
+	definition: ["doctor", "Check exported icons, bindings and Discord capacity", y => {
+		y.option("instance", {type: "number", demandOption: true, describe: "Instance ID"});
+		y.option("json", {type: "boolean", describe: "Print the full report as JSON"});
+	}],
+	handler: async ({instance, json}: {instance: number, json?: boolean}, ctl: Ctl) => {
+		if (!Number.isSafeInteger(instance)) { throw new lib.CommandError("Expected a numeric instance ID"); }
+		const report = await ctl.send(new IconDoctorRequest(instance));
+		ctl.output.result(report, () => {
+			process.stdout.write(`${json ? JSON.stringify(report) : formatDoctor(report)}\n`);
+		});
+		process.exitCode = report.exitCode;
+	},
+}));
 
 async function instances(ctl: Ctl) {
 	const list = await ctl.send(new lib.InstanceDetailsListRequest());
@@ -88,7 +107,7 @@ commands.add(new lib.Command({
 
 commands.add(new lib.Command({
 	definition: ["set <field> <value>", "Set a controller or instance field without the chat_relay prefix", y => {
-		y.positional("field", {type: "string"});
+		y.positional("field", {type: "string", describe: "Setting name with hyphens or underscores"});
 		y.positional("value", {type: "string", describe: "Text, channel ID, on, off or clear"});
 		y.option("instance", {type: "string", describe: "Target instance name or ID"});
 		y.option("dry-run", {type: "boolean", describe: "Show affected settings without applying them"});
@@ -105,7 +124,7 @@ commands.add(new lib.Command({
 }));
 
 commands.add(new lib.Command({
-	definition: ["token", "Read the token from a secret file or stdin, or disconnect the bot", y => {
+	definition: ["token", "Choose either --file to set the bot token or --clear to disconnect the bot", y => {
 		y.option("file", {type: "string", nargs: 1, describe: "Token file, or - for stdin"});
 		y.option("clear", {type: "boolean", describe: "Remove the saved bot token"});
 	}],

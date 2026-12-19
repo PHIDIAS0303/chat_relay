@@ -23,6 +23,35 @@ function pack(key: number, assets = {metadata, spritesheet}): IconPack {
 describe("Clusterio icon exports", () => {
 	beforeEach(() => files.clear());
 
+	it("reads an item-only pack, separates quality tiles and reloads names independently", async () => {
+		const lookup = exportedIconLookup();
+		const sheet = new PNG({width: 64, height: 32, fill: true});
+		sheet.data.set([255, 0, 0, 255], 0);
+		sheet.data.set([0, 0, 255, 255], 32 * 4);
+		const item = [{name: "gear", icon: {x: 0, y: 0, size: 32}}];
+		const quality = [{name: "rare", icon: {x: 32, y: 0, size: 32}}];
+		files.set(join("static", metadata), JSON.stringify({item, quality}));
+		files.set(join("static", spritesheet), PNG.sync.write(sheet));
+		const locale = `locale.${"d".repeat(40)}.json`;
+		const assets = {metadata, spritesheet, locale};
+		const key = "item-name.gear";
+		files.set(join("static", locale), JSON.stringify([[key, "Iron gear wheel"]]));
+		const found = await lookup.itemAssets(pack(1, assets));
+		expect(found.names.get(key)).toBe("Iron gear wheel");
+		const pixel = (icon: string) => [...PNG.sync.read(Buffer.from(icon, "base64")).data.subarray(0, 4)];
+		expect(pixel(found.icon("item", "gear")!)).toEqual([255, 0, 0, 255]);
+		expect(pixel(found.icon("quality", "rare")!)).toEqual([0, 0, 255, 255]);
+		expect(found.icon("item", "rare")).toBeUndefined();
+		const next = {...assets, locale: `locale.${"c".repeat(40)}.json`};
+		files.set(join("static", next.locale), "bad locale");
+		const partial = await lookup.itemAssets(pack(1, next));
+		expect(partial.names.size).toBe(0);
+		expect(partial.icon("item", "gear")).toEqual(found.icon("item", "gear"));
+		files.set(join("static", next.locale), JSON.stringify([[key, "Gear"]]));
+		expect((await lookup.itemAssets(pack(1, next))).names.get(key)).toBe("Gear");
+		expect((await lookup.itemAssets({...pack(1, assets), isDeleted: true})).names.size).toBe(0);
+	});
+
 	it("prefers the default and skips deleted and incomplete packs when selecting the newest export", () => {
 		const first = pack(1);
 		const newer = pack(2);

@@ -12,7 +12,9 @@ Update the controller and all hosts together. Replace `chat_relay.discord_channe
 Overview
 ------------------------
 
-<p align="center"><img src="https://github.com/PHIDIAS0303/chat_relay/blob/main/visual/dashboard.spec.js-snapshots/dashboard-1040-win32.png" alt="translation status"></p>
+<p align="center">
+  <img src="./docs/images/web-dashboard.png" alt="Chat Relay dashboard showing Discord channel routing, message templates and notification settings">
+</p>
 
 Channels
 ------------------------
@@ -28,7 +30,22 @@ Channels
 Chat lines
 ------------------------
 
+See [Discord Web examples and the integration checklist](docs/discord-visual-review.md) for inline emojis and optional Atlas maps.
+
 - Player chat cannot apply Discord formatting, mask links or ping anyone. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
+- Item links in chat and `/shout` show one inline icon and the item name. For example,
+  `[item=processing-unit,quality=legendary]` reads **Processing unit**. With a synced
+  variant and **Notifications → Show quality badges** enabled, the Legendary badge
+  appears on the item itself. Otherwise Chat Relay uses the base icon.
+  Missing artwork or an unavailable mapping leaves the name intact. The relay also drops
+  icons if the formatted line would exceed its message limit. Map previews can accompany item links.
+  Open **Manage bot → Item icons** or run [icons doctor](docs/cli.md#icons-doctor)
+  to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md)
+  creates persistent application emojis after approval. Closing the dialog leaves the job running.
+  Reopen it to check progress or stop before the next upload.
+- In **Item icons**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
+  appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
+  Unknown surfaces keep the pin. The relay never infers a planet from the instance name.
 - **Message template → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
   - **Off** removes valid pings and sends the rest of the message. A line containing only pings sends nothing. Malformed tags and literal text stay visible.
   - **As typed** keeps the original GPS tags.
@@ -61,6 +78,7 @@ Controller config
 | `chat_relay.notify_rocket_launched` | `true` | Report launches 1, 2, 5, 10, 20, 50, 100, 200 and each multiple of 500 per force. |
 | `chat_relay.notify_research_finished` | `true` | Report completed research, excluding completions triggered by scripts. |
 | `chat_relay.show_research_icons` | `true` | Include an exported technology icon with research notifications when available. |
+| `chat_relay.show_quality_badges` | `false` | Use the combined item and quality icon when synced. Changing this setting never uploads images. |
 | `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
 
 ### Patched game events
@@ -154,7 +172,7 @@ Every setting is on the **Chat Relay** page in the sidebar of the Clusterio web 
 
 **Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
 
-Use [clusterioctl and Docker seeds](docs/cli.md) to configure, export and import the same settings from the command line.
+See the [CLI reference](docs/cli.md) and [Docker seeding examples](docs/seeding.md) to configure, export and import the same settings from the command line.
 
 A channel or invite that Discord refuses is marked red and cannot be saved.
 
@@ -195,12 +213,17 @@ pnpm test
 pnpm run lint
 ```
 
+Run `pnpm run docs` after editing CLI definitions or GitHub workflows. It regenerates the
+[CLI](docs/cli.md) and [CI](docs/ci.md) references. Commit the results alongside the change.
+`pnpm run docs:check` checks both pages without rewriting them. Save documentation images in
+`docs/images/<source-directory>-<image-name>.<extension>`, for example `web-dashboard.png`.
+
 Run `pnpm run test:package` with Docker Compose to check the tarball in a clean Clusterio installation.
-This requires neither Factorio nor Discord credentials. See [CI and releases](docs/ci.md) for the checks,
-release rehearsal and publishing setup.
+This requires neither Factorio nor Discord credentials. See [testing and releases](docs/testing-and-releases.md)
+for release rehearsal and publishing setup.
 
 Run `pnpm run verify` for the full local Windows check, including the browser suite.
-The optional [two-host test](docs/ci.md#full-game-tests) runs two real games with a mock Discord
+The optional [two-host test](docs/testing-and-releases.md#full-game-tests) runs two real games with a mock Discord
 connection and a reusable headless installation. See [local operations](docs/local.md) for
 preflight, deployment and recovery on a Surface Export development stack.
 

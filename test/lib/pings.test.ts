@@ -13,6 +13,22 @@ function chat(text: string, action = "CHAT") {
 }
 
 describe("Factorio GPS in outbound Discord chat", () => {
+	it("uses only named surfaces for readable pings and leaves hidden and raw modes alone", () => {
+		const line = chat("[gps=2,3,mod_base] [gps=4,5] [gps=6,7,missing]");
+		const lookedUp: string[] = [];
+		const icon = (id: string) => {
+			lookedUp.push(id);
+			return id === "mod_base" ? "<:planet:123456789012345678>" : "";
+		};
+		expect(formatPings(line, "off", icon).content).toBeNull();
+		expect(formatPings(line, "as-typed", icon).content).toBe(line.message);
+		expect(lookedUp).toEqual([]);
+		expect(formatPings(line, "map-preview", icon)).toEqual({
+			content: `${ada}<:planet:123456789012345678> mod\\_base (2, 3) 📍 (4, 5) 📍 missing (6, 7)`,
+			point: {x: 2, y: 3, surface: "mod_base"},
+		});
+		expect(lookedUp).toEqual(["mod_base", "missing"]);
+	});
 	it("keeps every readable pin but only previews the first valid unescaped surface", () => {
 		const line = chat("[gps=bad] [gps=-2.5,3,my_base] [gps=4,5,nauvis]");
 		expect(formatPings(line, "map-preview")).toEqual({

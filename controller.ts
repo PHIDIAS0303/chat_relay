@@ -1,16 +1,21 @@
 import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controller";
 import type * as lib from "@clusterio/lib";
-import {ValidationError} from "@clusterio/lib";
+import {Address, ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
 	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
+	ApplyIconSyncRequest, IconJobRequest, PlanIconSyncRequest, checkIconManager,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
 } from "./index.js";
 import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
+import {IconJobs} from "./lib/iconJobs.js";
+import {IconSync} from "./lib/iconSync.js";
+import {IconDoctorRequest} from "./lib/iconReport.js";
+import {watchIcons} from "./lib/iconWatcher.js";
 import {previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
@@ -18,7 +23,8 @@ import {formatPings} from "./lib/pings.js";
 import {secondsOf} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, QUALITY_BADGES, RESEARCH_ICONS,
+	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {sampleRoute} from "./lib/samples.js";
@@ -48,10 +54,24 @@ export default async function(context: ControllerPluginContext) {
 	// The connection to Discord. A line that is written there arrives at the relay.
 	const bot = new DiscordBot(logger, message => relay.receive(message), () => relay.gatewayLost());
 
+	const images = exportedIconLookup();
+	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
+	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
+	// Never substitute another pack's artwork for a live modded prototype.
+	const instancePack = (instance: Readonly<InstanceRecord>) => (
+		packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId())
+	);
 	const relay = new Relay(bot, {
+		refreshIcons: () => iconWatcher.connected(),
+		itemNames: async id => {
+			const instance = controller.instances.get(id);
+			return await images.itemNames(instance && instancePack(instance)) ?? new Map();
+		},
+		emoji: (id, category, prototype, quality) => icons.lookup(id, {category, id: prototype, quality}),
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),
+			qualityBadges: controller.config.get(QUALITY_BADGES),
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
 			maintenance: controller.config.get(SEPARATE_MAINTENANCE) ? {
 				defaultChannel: controller.config.get(DEFAULT_MAINTENANCE),
@@ -77,9 +97,64 @@ export default async function(context: ControllerPluginContext) {
 	}, logger);
 
 	const atlas = new AtlasClient(process.env, text => logger.warn(text));
-	const images = exportedIconLookup();
-	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
-	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
+
+	const shutdown = new AbortController();
+	const icons = new IconSync({
+		directory: controller.config.get("controller.database_directory"),
+		session: () => bot.emojiSession(),
+		pack: id => {
+			const instance = controller.instances.get(id);
+			if (!instance || instance.status === "deleted" || instance.config.get("instance.is_template")) {
+				return undefined;
+			}
+			return instancePack(instance);
+		},
+		mayManage: operator => {
+			const user = controller.users.get(operator);
+			if (!user || user.isDeleted) { return false; }
+			checkIconManager(user);
+			return true;
+		},
+	}, images);
+	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
+	let lastDrift = "";
+	const iconWatcher = watchIcons(async () => {
+		if (!bot.emojiSession()) { return; }
+		const ids = [...controller.instances.values()]
+			.filter(i => i.status !== "deleted" && !i.config.get("instance.is_template"))
+			.map(i => i.id);
+		if (!ids.length) { return; }
+		const reports = await icons.scan(ids);
+		const drift = reports.filter(r => r.exitCode && (r.usable !== null || r.pending))
+			.map(r => `pack ${r.packId} (${r.steps.join(" ")})`).join(", ");
+		if (drift && drift !== lastDrift) { logger.warn(`[Chat Relay] Check item icons for ${drift}`); }
+		lastDrift = drift;
+	}, () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later."), shutdown.signal);
+	controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconWatcher.changed());
+	const operatorId = (src: lib.Address) => {
+		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
+		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
+		if (!operator) { throw new Error("Missing icon operator"); }
+		return operator;
+	};
+	controller.handle(PlanIconSyncRequest, async (request: PlanIconSyncRequest, src: lib.Address) => {
+		const operator = operatorId(src);
+		const plan = await icons.plan(operator, request.instanceId, request.selection);
+		logger.info(`[Chat Relay] ${operator} reviewed pack ${plan.packId} for application ${plan.applicationId}` +
+			` (${plan.creates} new icons, review ${plan.id.slice(0, 8)}).`);
+		return plan;
+	});
+	const jobs = new IconJobs(icons, (operator, job) => {
+		const prefix = `[Chat Relay] Icon sync ${job.id.slice(0, 8)} by ${operator}`;
+		const summary = `${prefix} ${job.state} (${job.created} created).`;
+		if (job.state === "failed") { logger.warn(summary); } else { logger.info(summary); }
+	});
+	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => (
+		jobs.start(operatorId(src), request.reviewId)
+	));
+	controller.handle(IconJobRequest, async (request: IconJobRequest, src: lib.Address) => ({
+		job: jobs.status(operatorId(src), request.cancelId),
+	}));
 
 	controller.handle(ChatEvent, async (request: ChatEvent, src: lib.Address) => {
 		// The address the event arrived from says which instance sent it. The name in
@@ -90,15 +165,13 @@ export default async function(context: ControllerPluginContext) {
 		// A line is stamped by the instance when it is said, and may arrive later. A stamp that
 		// names no moment is from an instance on an older version: the line is given the time now.
 		const seconds = secondsOf(request.datetime) ?? Math.floor(Date.now() / 1000);
-		// Never substitute another pack's artwork for a live modded prototype.
-		const pack = () => packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId());
 		let card: NotificationCard | undefined;
 		if (request.kind === "ACHIEVEMENT" && request.achievement) {
 			card = request.achievement;
-			const icon = card.id && await images.icon(pack(), "achievement", card.id);
+			const icon = card.id && await images.icon(instancePack(instance), "achievement", card.id);
 			if (icon) { card = {...card, icon}; }
 		} else if (request.kind === "RESEARCH" && request.technology && controller.config.get(RESEARCH_ICONS)) {
-			const researchIcon = await images.icon(pack(), "technology", request.technology);
+			const researchIcon = await images.icon(instancePack(instance), "technology", request.technology);
 			if (researchIcon) { card = {researchIcon}; }
 		}
 		const previewsEnabled = () => controller.config.get(PING_COORDINATES) === "map-preview";
@@ -211,6 +284,8 @@ export default async function(context: ControllerPluginContext) {
 		audit("Controller", field, curr, prev);
 		if (field === TOKEN) {
 			relay.tokenChanged();
+		} else if (field === "controller.default_mod_pack_id") {
+			iconWatcher.changed();
 		} else if (field === DEFAULT_CHANNEL
 			|| field === DEFAULT_MAINTENANCE
 			|| field === SEPARATE_MAINTENANCE) {
@@ -223,6 +298,7 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	controller.hooks.instanceConfigFieldChanged.attach(plugin.name, async (instance, field, curr, prev) => {
+		if (field === "factorio.mod_pack_id") { iconWatcher.changed(); }
 		audit(`${instance.config.get("instance.name")} (${instance.id})`, field, curr, prev);
 		// The name is in the check lines, so a rename is a change too.
 		if (field === INSTANCE_CHANNEL || field === INSTANCE_MAINTENANCE
@@ -237,7 +313,10 @@ export default async function(context: ControllerPluginContext) {
 		relay.hostEvent(controller.hosts.get(connection.id)?.name ?? String(connection.id), event);
 	});
 
-	controller.hooks.shutdown.attach(plugin.name, () => relay.shutdown());
+	controller.hooks.shutdown.attach(plugin.name, () => {
+		shutdown.abort();
+		return Promise.all([jobs.shutdown(), relay.shutdown()]).then(() => {});
+	});
 
 	await relay.start();
 }

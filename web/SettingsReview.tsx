@@ -6,8 +6,8 @@ import {parseInviteSetting} from "../lib/invites.js";
 import {saveable} from "../lib/lookups.js";
 import {
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
-	GAME_PREFIX, PING_COORDINATES, RESEARCH_ICONS, TEMPLATE, TOKEN, describeValue, isChannelField, keyOf,
-	messageSetting, type Edit, type Value,
+	GAME_PREFIX, PING_COORDINATES, QUALITY_BADGES, RESEARCH_ICONS, TEMPLATE, TOKEN,
+	describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
 } from "../lib/settings.js";
 import {ChangeReview, type Change} from "./ChangeReview.js";
 import type {Lookups} from "./DiscordLookupContext.js";
@@ -41,6 +41,7 @@ function reviewLabel(field: string) {
 	if (field === GAME_PREFIX) { return "In-game prefix"; }
 	if (field === PING_COORDINATES) { return "Ping coordinates"; }
 	if (field === RESEARCH_ICONS) { return "Show research icons"; }
+	if (field === QUALITY_BADGES) { return "Show quality badges"; }
 	if (field === TEMPLATE) { return "Message template"; }
 	if (field === SEPARATE_MAINTENANCE) { return "Separate maintenance channel"; }
 	if (field === DEFAULT_CHANNEL || field === INSTANCE_CHANNEL) { return "Chat channel"; }

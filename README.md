@@ -34,6 +34,7 @@ Chat lines
   With **Embed Links** and **Attach Files**, Discord shows up to three distinct item cards using
   the sending instance’s exported icons. Missing exports fall back to readable prototype names.
   When a message includes a map preview, the map takes priority and the item names stay in the text.
+  See the [inline icon plan and controller API](docs/item-icons-plan.md) for optional Discord application emojis.
 - **Message template → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
   - **Off** removes valid pings and sends the rest of the message. A line containing only pings sends nothing. Malformed tags and literal text stay visible.
   - **As typed** keeps the original GPS tags.

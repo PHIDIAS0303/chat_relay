@@ -8,6 +8,7 @@ import {Type, type Static} from "@sinclair/typebox";
 //
 
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
+export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
 export const MAX_TEMPLATE_LENGTH = 200;
 export const DEFAULT_GAME_PREFIX = "[DC]";
 
@@ -111,6 +112,66 @@ const ImageExportSchema = Type.Object({
 	achievementIcon: AchievementSchema.properties.icon,
 });
 export type ImageExport = Static<typeof ImageExportSchema>;
+
+export const IconRefSchema = Type.Object({
+	category: Type.Union([Type.Literal("item"), Type.Literal("quality")]),
+	id: Type.String({minLength: 1, maxLength: 200}),
+}, {additionalProperties: false});
+
+const IconRows = Type.Array(Type.Object({
+	...IconRefSchema.properties,
+	action: Type.Union(["create", "retry", "reuse", "conflict", "unavailable"].map(action => Type.Literal(action))),
+}));
+
+const IconPlan = Type.Object({
+	id: Type.String(), expires: Type.Integer(), applicationId: Type.String(), packId: Type.Integer(),
+	rows: IconRows, creates: Type.Integer(), remaining: Type.Integer(),
+});
+const IconResult = Type.Object({created: Type.Integer(), rows: IconRows});
+
+export function checkIconManager(user: lib.IUser) {
+	user.checkPermission("core.controller.update_config");
+	user.checkPermission(MANAGE_ICONS_PERMISSION);
+}
+
+/** Only prototype references cross the control link. The controller selects the export and bot. */
+export class PlanIconSyncRequest {
+	declare ["constructor"]: typeof PlanIconSyncRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = checkIconManager;
+	static Response = {jsonSchema: IconPlan, fromJSON: (result: Static<typeof IconPlan>) => result};
+	static jsonSchema = Type.Object({
+		instanceId: Type.Integer(), selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: 2000}),
+	}, {additionalProperties: false});
+
+	constructor(public instanceId: number, public selection: Static<typeof IconRefSchema>[]) {}
+
+	static fromJSON(json: Static<typeof PlanIconSyncRequest.jsonSchema>) {
+		return new this(json.instanceId, json.selection);
+	}
+}
+
+export class ApplyIconSyncRequest {
+	declare ["constructor"]: typeof ApplyIconSyncRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = checkIconManager;
+	static Response = {jsonSchema: IconResult, fromJSON: (result: Static<typeof IconResult>) => result};
+	static jsonSchema = Type.Object({
+		reviewId: Type.String({pattern: "^[a-f0-9-]{36}$"}),
+	}, {additionalProperties: false});
+
+	constructor(public reviewId: string) {}
+
+	static fromJSON(json: Static<typeof ApplyIconSyncRequest.jsonSchema>) {
+		return new this(json.reviewId);
+	}
+}
 
 // Only expose the two fixed samples and counts from the preview pack.
 export class ImageExportRequest {
@@ -702,6 +763,7 @@ declare module "@clusterio/lib" {
 
 	interface Permissions {
 		"chat_relay.channel.check": never;
+		"chat_relay.icons.manage": never;
 	}
 }
 
@@ -823,6 +885,8 @@ export const plugin: lib.PluginDeclaration = {
 		},
 	},
 	messages: [
+		PlanIconSyncRequest,
+		ApplyIconSyncRequest,
 		ImageExportRequest,
 		AchievementPreviewRequest,
 		BotStatusRequest,
@@ -836,6 +900,12 @@ export const plugin: lib.PluginDeclaration = {
 		TestNotificationRequest,
 	],
 	permissions: [
+		{
+			name: MANAGE_ICONS_PERMISSION,
+			title: "Manage Discord application icons",
+			description: "Review and upload selected game icons to the bot application with controller edit access.",
+			grantByDefault: false,
+		},
 		{
 			name: CHECK_CHANNEL_PERMISSION,
 			title: "Check Discord channels and invites",

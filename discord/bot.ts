@@ -10,6 +10,7 @@ import {
 	type ChannelAccess, type ChannelCheck, type RestReader,
 } from "./access.js";
 import {checkInvite, type InviteCheck} from "./invites.js";
+import {applicationEmojis, type EmojiSession} from "./emojis.js";
 
 // The plugin's connection to Discord, and the only place that holds one.
 //
@@ -259,6 +260,7 @@ const DISCORD_JS: DiscordConnections = {
 };
 
 export class DiscordBot {
+	private emojis?: EmojiSession;
 	private rest: RestClient | null = null;
 	private client: GatewayClient | null = null;
 	private token: string | null = null;
@@ -295,7 +297,15 @@ export class DiscordBot {
 
 	/** A new token is stored and has not been tried yet. */
 	markConnecting(): void {
+		this.emojis = undefined;
 		this.current = new BotStatus("connecting", null, null);
+	}
+
+	/** Stable only for this authenticated connection. No inventory request on startup or chat. */
+	emojiSession(): EmojiSession | undefined {
+		if (this.closed || this.current.state !== "connected" || !this.token || !this.botUserId) { return undefined; }
+		this.emojis ??= applicationEmojis(this.botUserId, this.token);
+		return this.emojis;
 	}
 
 	/**
@@ -303,6 +313,7 @@ export class DiscordBot {
 	 * token: the bot can then send and answer, and `listen` decides whether it also receives.
 	 */
 	async connect(token: string | undefined): Promise<boolean> {
+		this.emojis = undefined;
 		// Drop both halves first: the old REST client holds the previous token, and
 		// the old gateway is logged in with it.
 		this.rest = null;

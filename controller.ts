@@ -1,16 +1,18 @@
 import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controller";
 import type * as lib from "@clusterio/lib";
-import {ValidationError} from "@clusterio/lib";
+import {Address, ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
 	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
+	ApplyIconSyncRequest, PlanIconSyncRequest, checkIconManager,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
 } from "./index.js";
 import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
+import {IconSync} from "./lib/iconSync.js";
 import {previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
@@ -88,6 +90,50 @@ export default async function(context: ControllerPluginContext) {
 	}, logger);
 
 	const atlas = new AtlasClient(process.env, text => logger.warn(text));
+
+	const shutdown = new AbortController();
+	const icons = new IconSync({
+		directory: controller.config.get("controller.database_directory"),
+		session: () => bot.emojiSession(),
+		pack: id => {
+			const instance = controller.instances.get(id);
+			if (!instance || instance.status === "deleted" || instance.config.get("instance.is_template")) {
+				return undefined;
+			}
+			return instancePack(instance);
+		},
+		mayManage: operator => {
+			const user = controller.users.get(operator);
+			if (!user || user.isDeleted) { return false; }
+			checkIconManager(user);
+			return true;
+		},
+	}, images);
+	const operatorId = (src: lib.Address) => {
+		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
+		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
+		if (!operator) { throw new Error("Missing icon operator"); }
+		return operator;
+	};
+	controller.handle(PlanIconSyncRequest, async (request: PlanIconSyncRequest, src: lib.Address) => {
+		const operator = operatorId(src);
+		const plan = await icons.plan(operator, request.instanceId, request.selection);
+		logger.info(`[Chat Relay] ${operator} reviewed pack ${plan.packId} for application ${plan.applicationId}` +
+			` (${plan.creates} new icons, review ${plan.id.slice(0, 8)}).`);
+		return plan;
+	});
+	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => {
+		const operator = operatorId(src);
+		const review = request.reviewId.slice(0, 8);
+		try {
+			const result = await icons.apply(operator, request.reviewId, shutdown.signal);
+			logger.info(`[Chat Relay] ${operator} applied review ${review} (${result.created} icons created).`);
+			return result;
+		} catch (err) {
+			logger.warn(`[Chat Relay] Icon review ${review} by ${operator} did not complete. Recheck before retrying.`);
+			throw err;
+		}
+	});
 
 	controller.handle(ChatEvent, async (request: ChatEvent, src: lib.Address) => {
 		// The address the event arrived from says which instance sent it. The name in
@@ -243,7 +289,10 @@ export default async function(context: ControllerPluginContext) {
 		relay.hostEvent(controller.hosts.get(connection.id)?.name ?? String(connection.id), event);
 	});
 
-	controller.hooks.shutdown.attach(plugin.name, () => relay.shutdown());
+	controller.hooks.shutdown.attach(plugin.name, () => {
+		shutdown.abort();
+		return relay.shutdown();
+	});
 
 	await relay.start();
 }

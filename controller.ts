@@ -99,6 +99,7 @@ export default async function(context: ControllerPluginContext) {
 			if (researchIcon) { card = {researchIcon}; }
 		}
 		const message = discordContent(request, controller.config.get(PING_COORDINATES));
+		if (message === null) { return; }
 		await relay.chat(viewOf(instance), seconds, message, request.kind, card);
 	});
 

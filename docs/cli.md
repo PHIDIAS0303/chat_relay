@@ -17,6 +17,8 @@ clusterioctl chat-relay import relay.json --dry-run
 clusterioctl chat-relay import relay.json
 ```
 
+Use `set ping-coordinates off` to remove valid GPS tags and skip ping-only lines. Use `as-typed` to keep the original tags or `coordinates` to display readable locations. Older boolean configs and exports migrate from `true` to `coordinates` and `false` to `as-typed`. If a script used `off` to keep raw tags, change it to `as-typed`.
+
 Use `set in-game-prefix clear` to hide the Discord label in Factorio, or `set in-game-prefix '[DC]'` to restore the default. In JSON, `null` hides the label. Omitting the key leaves the current setting alone.
 
 **Export** writes a new file or prints JSON to stdout if the file is omitted. Keep it private because it can include an invite. The bot token is excluded. To rotate it, use `clusterioctl chat-relay token --file /run/secrets/discord_token` or pass `--file -` to read stdin. Use `clusterioctl chat-relay token --clear` to disconnect.
@@ -29,7 +31,7 @@ Use `set in-game-prefix clear` to hide the Discord label in Factorio, or `set in
   "controller": {
     "default_channel_id": "123456789012345678",
     "in_game_prefix": "[Discord]",
-    "ping_coordinates": true,
+    "ping_coordinates": "coordinates",
     "message_template": "{utctime} UTC - {datetime}\n[{instance_name}] {content}",
     "default_maintenance_channel_id": "234567890123456789",
     "separate_maintenance_channel": true,

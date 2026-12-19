@@ -1,3 +1,4 @@
+import {DEFAULT_PING_MODE, parsePingMode, PING_LABELS} from "./pings.js";
 import {validateTemplate} from "./messages.js";
 import {validateGamePrefix} from "./gameChat.js";
 import {DEFAULT_GAME_PREFIX, NOTICES} from "../index.js";
@@ -74,7 +75,7 @@ export function describeValue(field: string, value: unknown): string {
 		const {effective} = validateGamePrefix(value);
 		return effective ? JSON.stringify(effective) : "No prefix";
 	}
-	if (field === PING_COORDINATES) { return value === false ? "As typed" : "Coordinates"; }
+	if (field === PING_COORDINATES) { return PING_LABELS[parsePingMode(value) ?? DEFAULT_PING_MODE]; }
 	if (value === true) { return "On"; }
 	if (value === false) { return "Off"; }
 	if (value === null || value === undefined || value === "") {
@@ -102,7 +103,10 @@ export function valueOf(raw: unknown): Value {
 export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 	const fields = typeof config === "object" && config !== null ? config as Record<string, unknown> : {};
 	return fieldsOf(owner).map(field => {
-		if ((field === PING_COORDINATES || field === RESEARCH_ICONS) && fields[field] === undefined) {
+		if (field === PING_COORDINATES) {
+			return [keyOf(owner, field), parsePingMode(fields[field]) ?? DEFAULT_PING_MODE];
+		}
+		if (field === RESEARCH_ICONS && fields[field] === undefined) {
 			return [keyOf(owner, field), true];
 		}
 		if (field === GAME_PREFIX && fields[field] === undefined) { return [keyOf(owner, field), DEFAULT_GAME_PREFIX]; }

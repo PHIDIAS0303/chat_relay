@@ -1,5 +1,18 @@
 import type {ChatKind} from "../index.js";
 
+export const PING_MODES = ["off", "as-typed", "coordinates"] as const;
+export type PingMode = typeof PING_MODES[number];
+export const PING_LABELS: Record<PingMode, string> = {
+	off: "Off", "as-typed": "As typed", coordinates: "Coordinates",
+};
+export const DEFAULT_PING_MODE = "coordinates";
+
+/** The first dashboard stored true for Coordinates and false for As typed. */
+export function parsePingMode(value: unknown): PingMode | undefined {
+	if (typeof value === "boolean") { return value ? "coordinates" : "as-typed"; }
+	return PING_MODES.find(mode => mode === value);
+}
+
 // Hosts already escape chat for Discord. Match only the escaped GPS brackets and
 // keep the surface's existing escapes intact, including on older hosts.
 // Consume doubled opening brackets first so a literal [[gps=...] stays text.
@@ -13,25 +26,47 @@ function coordinate(text: string) {
 	return /^-0*(?:\.0+)?$/.test(text) ? "0" : text;
 }
 
-/** A GPS tag is display text, never a URL or a lookup against a live map. */
-export function discordContent({kind, message}: {kind: ChatKind; message: string}, pingCoordinates: boolean) {
-	if (!pingCoordinates || kind !== "CHAT" || !message.includes("\\[gps=")) { return message; }
+function locationOf(body: string | undefined) {
+	if (!body) { return null; }
+	const parts = body.split(",").map(part => part.trim());
+	if (parts.length < 2 || parts.length > 3 || parts[2] === "") { return null; }
+	const x = coordinate(parts[0]);
+	const y = coordinate(parts[1]);
+	if (x === null || y === null) { return null; }
+	const surface = parts[2] ?? "";
+	const label = planets.has(surface) ? surface[0].toUpperCase() + surface.slice(1) : surface;
+	const location = `(${x}, ${y})`;
+	return label ? `📍 ${label} ${location}` : `📍 ${location}`;
+}
+
+/** Join only at a removed pin. Leave spacing elsewhere in the player's message alone. */
+function joinText(left: string, right: string) {
+	const before = left.trimEnd();
+	const after = right.trimStart();
+	if (!before || !after || /^[.,!?;:)]/.test(after) || before.endsWith("(")) { return before + after; }
+	return `${before} ${after}`;
+}
+
+/** Return null for a suppressed line, before the template can add a name or timestamp. */
+export function discordContent({kind, message}: {kind: ChatKind; message: string}, mode: PingMode) {
+	if (mode === "as-typed" || kind !== "CHAT" || !message.includes("\\[gps=")) { return message; }
 	// The player name is a code span. Only change what follows it.
 	const author = /^\*\*`[^`]*`\*\*: /.exec(message)?.[0] ?? "";
 	const text = message.slice(author.length);
-	let previousEnd = -1;
-	return author + text.replace(GPS, (tag, body: string | undefined, offset: number) => {
-		if (!body) { return tag; }
-		const parts = body.split(",").map(part => part.trim());
-		if (parts.length < 2 || parts.length > 3 || parts[2] === "") { return tag; }
-		const x = coordinate(parts[0]);
-		const y = coordinate(parts[1]);
-		if (x === null || y === null) { return tag; }
-		const surface = parts[2] ?? "";
-		const label = planets.has(surface) ? surface[0].toUpperCase() + surface.slice(1) : surface;
-		const pin = offset === previousEnd ? " 📍" : "📍";
-		previousEnd = offset + tag.length;
-		const location = `(${x}, ${y})`;
-		return label ? `${pin} ${label} ${location}` : `${pin} ${location}`;
-	});
+	const parts: string[] = [];
+	let end = 0;
+	for (const match of text.matchAll(GPS)) {
+		const location = locationOf(match[1]);
+		if (!location) { continue; }
+		parts.push(text.slice(end, match.index));
+		if (mode === "coordinates") {
+			if (end > 0 && end === match.index) { parts.push(" "); }
+			parts.push(location);
+		}
+		end = match.index + match[0].length;
+	}
+	if (!end) { return message; }
+	parts.push(text.slice(end));
+	const result = mode === "off" ? parts.reduce(joinText) : parts.join("");
+	return result ? author + result : null;
 }

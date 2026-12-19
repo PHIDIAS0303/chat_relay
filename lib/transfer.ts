@@ -1,8 +1,9 @@
+import {parsePingMode, PING_MODES} from "./pings.js";
 import {CommandError} from "@clusterio/lib";
 import {parseChannelSetting} from "./channels.js";
 import {parseInviteSetting} from "./invites.js";
 import {
-	INSTANCE_CHANNEL, INVITE, isChannelField, messageSetting,
+	INSTANCE_CHANNEL, INVITE, PING_COORDINATES, isChannelField, messageSetting,
 	fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
 
@@ -40,7 +41,16 @@ function record(value: unknown, label: string, allowed?: string[]): Record<strin
 	return value as Record<string, unknown>;
 }
 
+function pingSetting(raw: unknown, cli: boolean) {
+	if (cli && (raw === "true" || raw === "on")) { return "coordinates"; }
+	if (cli && raw === "false") { return "as-typed"; }
+	const mode = parsePingMode(raw);
+	if (!mode) { throw new CommandError(`Expected one of ${PING_MODES.join(", ")} for ${PING_COORDINATES}`); }
+	return mode;
+}
+
 function settingValue(field: string, raw: unknown, cli: boolean): Value {
+	if (field === PING_COORDINATES) { return pingSetting(raw, cli); }
 	if (isChannelField(field)) {
 		const channel = parseChannelSetting(raw);
 		if (channel.kind === "unset") { return null; }

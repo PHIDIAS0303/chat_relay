@@ -109,12 +109,26 @@ async function checkPings() {
 			assert.deepEqual(posts(), expected);
 		}
 	}
-	await ctl("controller", "config", "set", "chat_relay.ping_coordinates", "false");
+	await ctl("controller", "config", "set", "chat_relay.ping_coordinates", "as-typed");
 	await instance("send-rcon", "1", "ping-test [gps=1,2]");
 	await until("as-typed GPS", () => posts().length > expected.length, 10);
 	expected.push({channelId: games[0].channel, content: "[Alpha] **`<server>`**: ping-test \\[gps=1,2\\]"});
 	assert.deepEqual(posts(), expected);
-	process.stdout.write("Verified GPS formatting, routing and As typed on two headless games\n");
+	await ctl("controller", "config", "set", "chat_relay.ping_coordinates", "off");
+	for (const game of games) {
+		const start = events.length;
+		const id = String(game.id);
+		// The next chat line is a barrier for the same instance's ordered queue.
+		await instance("send-rcon", id, "[gps=-23.5,18,nauvis] [gps=1,2]");
+		await instance("send-rcon", id, "/shout ping-test meet [gps=1,2] here");
+		const output = () => events.slice(start).filter(e => e.content?.includes("<server>"));
+		await until("text without a pin", () => output().some(e => e.content.includes("ping-test")), 10);
+		assert.deepEqual(output(), [{
+			channelId: game.channel,
+			content: `[${game.name}] **\`<server> (shout)\`**: ping-test meet here`,
+		}]);
+	}
+	process.stdout.write("Verified GPS formatting, routing, As typed and Off on two headless games\n");
 }
 
 async function run() {
@@ -122,9 +136,16 @@ async function run() {
 	await command("controller", "--create-config", "bootstrap", "create-admin", "tester");
 	await command("controller", "bootstrap", "create-ctl-config", "tester");
 	const control = JSON.parse(await readFile(`${directory}/config-ctl.json`));
+	// Exercise an upgrade from the previous boolean As typed selection.
+	const path = `${directory}/config-controller.json`;
+	const config = JSON.parse(await readFile(path));
+	config["chat_relay.ping_coordinates"] = false;
+	await writeFile(path, JSON.stringify(config));
 	const controller = launch("controller", directory, ["--import", "/suite/discord.mjs"]);
 	controller.on("message", event => events.push(event));
 	await until("controller", () => controller.log.includes("Started controller"));
+	assert.equal(JSON.parse(await ctl("chat-relay", "export")).controller.ping_coordinates, "as-typed");
+	await ctl("controller", "config", "set", "chat_relay.ping_coordinates", "coordinates");
 	await ctl("controller", "config", "set", "chat_relay.notify_autosaves", "true");
 	await Promise.all(games.map(game => startGame(game, control)));
 	await until("gateway", () => events.some(event => event.listening));

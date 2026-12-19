@@ -1,6 +1,7 @@
 import {UndoOutlined} from "@ant-design/icons";
 import {Button, Flex, Input, Radio, Typography} from "antd";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
+import {PING_LABELS, PING_MODES, type PingMode} from "../lib/pings.js";
 import {FIELDS} from "../lib/templateEditor.js";
 import {ExtendedPreview} from "./ExtendedPreview.js";
 import type {PreviewProps} from "./TestDialog.js";
@@ -16,7 +17,7 @@ export interface TemplateFieldProps {
 	onChange: (value: string) => void;
 	disabled?: boolean;
 	preview: PreviewProps;
-	onPingChange: (enabled: boolean) => void;
+	onPingChange: (mode: PingMode) => void;
 }
 
 /** Preview chat and notifications as the template changes. */
@@ -50,9 +51,10 @@ export function TemplateField({
 				<div className="cr-clock">
 					<span className="cr-clock-label">Pings</span>
 					<Radio.Group aria-label="Ping coordinates" size="small" disabled={disabled}
-						value={preview.pingCoordinates} onChange={event => onPingChange(event.target.value)}>
-						<Radio.Button value={false}>As typed</Radio.Button>
-						<Radio.Button value={true}>Coordinates</Radio.Button>
+						value={preview.pingMode} onChange={event => onPingChange(event.target.value)}>
+						{PING_MODES.map(mode => <Radio.Button key={mode} value={mode}>
+							{PING_LABELS[mode]}
+						</Radio.Button>)}
 					</Radio.Group>
 				</div>
 				{!disabled && <Button size="small" className="cr-reset" icon={<UndoOutlined />}

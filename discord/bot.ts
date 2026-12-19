@@ -220,14 +220,17 @@ function cardText(content: string, card: NotificationCard) {
 
 async function postCard(
 	discord: RestClient, route: `/${string}`, chunk: string, card: NotificationCard, attach: boolean,
+	current: () => boolean,
 ) {
 	try {
 		await discord.post(route, cardPost(chunk, card, attach));
 	} catch (err) {
 		// Only retry a definite permission rejection. A timeout might have delivered the card.
 		if ((err as {code?: number})?.code !== RESTJSONErrorCodes.MissingPermissions) { throw err; }
+		if (!current()) { return false; }
 		await discord.post(route, {body: messageBody(cardText(chunk, card))});
 	}
+	return true;
 }
 
 /** The part of a gateway client that is used here. discord.js's own fits. */
@@ -392,7 +395,9 @@ export class DiscordBot {
 	}
 
 	/** Post one line to a channel. Nothing is sent while the bot is not connected. */
-	async send(channelId: ChannelId, message: string, card?: NotificationCard): Promise<SendOutcome> {
+	async send(
+		channelId: ChannelId, message: string, card?: NotificationCard, current?: () => boolean,
+	): Promise<SendOutcome> {
 		// Not configured, or the token was rejected. connect() already logged it.
 		const discord = this.rest;
 		if (this.closed || !discord) { return {sent: 0}; }
@@ -402,18 +407,19 @@ export class DiscordBot {
 		// Map requests already checked Attach Files before fetching the JPEG.
 		const map = card && "mapJpeg" in card;
 		const access = card && !map ? await this.inspector()?.(channelId) : undefined;
-		if (this.closed || this.rest !== discord) { return {sent: 0}; }
+		const canPost = () => !this.closed && this.rest === discord && (!current || current());
 		const embed = card && (map || (access?.canEmbed && ("title" in card || access.canAttach)));
 		const text = card && !embed ? cardText(message, card) : message;
 		const chunks = splitMessage(text.trim(), MAX_MESSAGE_LENGTH);
 		let sent = 0;
 
 		for (const chunk of chunks) {
+			if (!canPost()) { break; }
 			try {
 				// discord.js REST handles rate limits (429) and retries for us.
 				const route = Routes.channelMessages(channelId);
 				if (embed && sent === 0) {
-					await postCard(discord, route, chunk, card, Boolean(access?.canAttach));
+					if (!await postCard(discord, route, chunk, card, Boolean(access?.canAttach), canPost)) { break; }
 				} else {
 					await discord.post(route, {body: messageBody(chunk)});
 				}

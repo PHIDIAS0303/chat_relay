@@ -364,6 +364,25 @@ describe("DiscordBot.send", () => {
 		{name: "Gear", icon: card.icon, quality: "Rare"},
 	]};
 	const chat = "@everyone `Iron plate` `Processing unit · Legendary` `Gear · Rare`";
+	it("drops linked items when the route changes during Discord permission checks", async () => {
+		const {bot, world} = await withPermissions(true, true);
+		let routed = true;
+		vi.mocked(bot.inspector).mockReturnValue(async () => {
+			routed = false;
+			return {label: "old", problems: [], canAttach: true, canEmbed: true};
+		});
+		expect(await bot.send(CHANNEL, chat, links, () => routed)).toEqual({sent: 0});
+		expect(world.posts).toEqual([]);
+	});
+
+	it("does not retry the text in a channel that was disabled after the attachment was refused", async () => {
+		const {bot, world} = await withPermissions(true, true);
+		world.rejectCard = true;
+		const current = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+		expect(await bot.send(CHANNEL, chat, links, current)).toEqual({sent: 0});
+		expect(world.posts).toEqual([]);
+	});
+
 	it("pairs exported item and quality icons in a single Discord post", async () => {
 		const {bot, world} = await withPermissions(true, true);
 		expect(await bot.send(CHANNEL, chat, links)).toEqual({sent: 1});

@@ -45,7 +45,7 @@ export interface RelayBot {
 	connect(token: string | undefined): Promise<boolean>;
 	refreshIntent(): Promise<boolean>;
 	listen(wanted: boolean): Promise<boolean>;
-	send(channelId: ChannelId, message: string, card?: NotificationCard): Promise<SendOutcome>;
+	send(channelId: ChannelId, message: string, card?: NotificationCard, current?: () => boolean): Promise<SendOutcome>;
 	inspector(): ((channelId: ChannelId) => Promise<ChannelAccess>) | null;
 	close(): Promise<void>;
 }
@@ -230,8 +230,10 @@ export class Relay {
 	// --------------------------------------------------------------- outbound
 
 	/** Post one line to a channel. `source` names where it came from in the logs. */
-	private async post(channelId: ChannelId, source: string, message: string, card?: NotificationCard) {
-		const outcome = await this.bot.send(channelId, message, card);
+	private async post(
+		channelId: ChannelId, source: string, message: string, card?: NotificationCard, current?: () => boolean,
+	) {
+		const outcome = await this.bot.send(channelId, message, card, current);
 		if (outcome.sent > 0) { this.refusedChannels.forget(channelId); }
 
 		const stopped = outcome.stopped;
@@ -303,7 +305,7 @@ export class Relay {
 	private stillRoutesChat(id: number, channel: ChannelId, token: string | undefined) {
 		if (this.shuttingDown || this.cluster.config().token !== token) { return false; }
 		const live = this.cluster.instances().find(item => item.id === id);
-		return live?.running && this.directory().destination(live, false)?.chat === channel;
+		return live?.running === true && this.directory().destination(live, false)?.chat === channel;
 	}
 
 	private render(event: LiveEvent, template: unknown, pingMode: PingMode) {
@@ -346,7 +348,11 @@ export class Relay {
 			if (jpeg && latest === pingMode) { card = {mapJpeg: jpeg}; }
 		}
 		const text = this.render({...event, message}, config.template, latest);
-		if (text) { await this.post(channel, event.instance.name, text, card); }
+		if (!text) { return; }
+		// Discord may still be checking permissions when a route or GPS visibility changes.
+		const hasPing = message.includes("\\[gps=");
+		const canDeliver = () => current() && (!hasPing || this.cluster.config().pingMode === latest);
+		await this.post(channel, event.instance.name, text, card, card ? canDeliver : undefined);
 	}
 
 	private async dispatch(event: LiveEvent): Promise<void> {

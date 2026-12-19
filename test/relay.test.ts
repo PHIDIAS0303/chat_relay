@@ -133,7 +133,7 @@ describe("Relay: game to Discord", () => {
 		expect(assets).toHaveBeenCalledExactlyOnceWith(1);
 		const items = [{name: "Iron plate", quality: "Rare", icon: "tile", qualityIcon: "tile"}];
 		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] `Iron plate · Rare` 📍 (2, 3)",
-			available ? {mapJpeg: map} : {items});
+			available ? {mapJpeg: map} : {items}, expect.any(Function));
 	});
 
 	it("skips lookups for ordinary chat and drops links rerouted while reading the export", async () => {
@@ -149,6 +149,23 @@ describe("Relay: game to Discord", () => {
 		expect(bot.sent).toEqual([{channelId: DEFAULT, message: "[Nauvis] hello"}]);
 	});
 
+	it.each(["off", "rerouted"])("invalidates a pending Discord item post after a change to %s", async change => {
+		const {relay, bot, cluster, world} = setup();
+		vi.spyOn(cluster, "itemAssets").mockResolvedValue({names: new Map(), icon: () => "tile"});
+		const sender: RelayBot = bot;
+		const send = vi.spyOn(sender, "send");
+		await relay.chat(world.instances[0], 100, "\\[item=iron-plate\\] \\[gps=1,2\\]");
+		const current = send.mock.calls[0][3];
+		expect(current?.()).toBe(true);
+		if (change === "off") {
+			world.config.pingMode = "off";
+		} else {
+			world.config.defaultChannel = OTHER;
+			relay.channelsChanged();
+		}
+		expect(current?.()).toBe(false);
+	});
+
 	it.each(["", "Meet here "])("honors Off during a pending map with prefix %j", async prefix => {
 		const {relay, bot, world} = setup();
 		const send = vi.spyOn(bot, "send");
@@ -158,7 +175,7 @@ describe("Relay: game to Discord", () => {
 		};
 		await relay.chat(instance(1, "Nauvis"), 100, `${prefix}\\[gps=1,2\\]`, "CHAT", undefined, load);
 		if (prefix) {
-			expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] Meet here", undefined);
+			expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] Meet here", undefined, undefined);
 		} else {
 			expect(send).not.toHaveBeenCalled();
 		}
@@ -280,11 +297,11 @@ describe("Relay: maintenance routing", () => {
 		const send = vi.spyOn(bot, "send");
 		const card = kind === "ACHIEVEMENT" ? {title: "Getting on track"} : undefined;
 		await relay.chat(game, 1, "first", kind, card);
-		expect(send).toHaveBeenLastCalledWith(DEFAULT, "[Nauvis] first", card);
+		expect(send).toHaveBeenLastCalledWith(DEFAULT, "[Nauvis] first", card, undefined);
 		const selected = {...maintenance.selected, [kind]: true};
 		world.config = {...world.config, maintenance: {...maintenance, selected}};
 		await relay.chat(game, 2, "second", kind, card);
-		expect(send).toHaveBeenLastCalledWith(custom, "[Nauvis] second", card);
+		expect(send).toHaveBeenLastCalledWith(custom, "[Nauvis] second", card, undefined);
 		await relay.chat({...game, channel: "off"}, 3, "quiet", kind, card);
 		expect(send).toHaveBeenCalledTimes(2);
 	});

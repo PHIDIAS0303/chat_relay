@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest";
 import {ChatEvent, plugin, sanitiseForFactorio} from "../../index.js";
 import {MessageTemplate} from "../../lib/messages.js";
 import {actionLine} from "../../lib/outbound.js";
-import {discordContent, PING_MODES} from "../../lib/pings.js";
+import {discordContent, formatPings, PING_MODES} from "../../lib/pings.js";
 import {exampleMessage} from "../../lib/samples.js";
 import {auditChange, PING_COORDINATES} from "../../lib/settings.js";
 import {exportSettings, parseSeed, parseSettings} from "../../lib/transfer.js";
@@ -13,6 +13,17 @@ function chat(text: string, action = "CHAT") {
 }
 
 describe("Factorio GPS in outbound Discord chat", () => {
+	it("keeps every readable pin but only previews the first valid unescaped surface", () => {
+		const line = chat("[gps=bad] [gps=-2.5,3,my_base] [gps=4,5,nauvis]");
+		expect(formatPings(line, "map-preview")).toEqual({
+			point: {x: -2.5, y: 3, surface: "my_base"}, content: discordContent(line, "coordinates"),
+		});
+		expect(formatPings(chat("[gps=1,2]"), "map-preview").point?.surface).toBeNull();
+		for (const mode of PING_MODES.filter(value => value !== "map-preview")) {
+			expect(formatPings(line, mode).point).toBeUndefined();
+		}
+	});
+
 	it.each(["CHAT", "SHOUT"])("formats multiple locations inline in %s without guessing a surface", action => {
 		const line = chat("Go [gps=-23.5,18,nauvis], then [gps=1,2]!", action);
 		expect(discordContent(line, "coordinates")).toBe(`${ada}Go 📍 Nauvis (-23.5, 18), then 📍 (1, 2)!`);

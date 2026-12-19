@@ -93,6 +93,19 @@ test("ping display updates the Chat preview and saves only after review", async 
 	await expect(raw).toBeChecked();
 });
 
+test("Map preview keeps the coordinates visible without fetching a map while editing", async ({page}) => {
+	await openDashboard(page);
+	await page.getByText("Extended preview").click();
+	await page.getByLabel("Ping coordinates", {exact: true}).getByText("Map preview", {exact: true}).click();
+	await expect(page.getByText(/Atlas adds a 64/)).toBeVisible();
+	await expect(page.getByRole("row", {name: /^Chat /})).toContainText("Nauvis (-23.5, 18)");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("row", {name: "Controller Ping coordinates Coordinates Map preview"})).toBeVisible();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.ping_coordinates"]))
+		.toBe("map-preview");
+});
+
 test("Pings Off keeps the chat text and leaves the timestamp choice alone", async ({page}) => {
 	await openDashboard(page);
 	await page.getByText("Extended preview").click();

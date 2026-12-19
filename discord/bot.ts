@@ -171,6 +171,10 @@ export interface RestClient extends RestReader {
 }
 
 function cardPost(content: string, card: NotificationCard, attach: boolean) {
+	if ("mapJpeg" in card) {
+		const file = {name: "ping.jpg", data: Buffer.from(card.mapJpeg), contentType: "image/jpeg"};
+		return {body: messageBody(content), files: [file]};
+	}
 	if ("researchIcon" in card) {
 		const embed = new EmbedBuilder().setColor(0x59b8ec).setAuthor({
 			name: "Research finished", iconURL: "attachment://research.png",
@@ -189,16 +193,16 @@ function cardPost(content: string, card: NotificationCard, attach: boolean) {
 }
 
 function cardText(content: string, card: NotificationCard) {
-	if ("researchIcon" in card) { return content; }
+	if ("researchIcon" in card || "mapJpeg" in card) { return content; }
 	const suffix = content.endsWith(" -test") ? " -test" : "";
 	return `${content.slice(0, content.length - suffix.length)} — ${escapeMarkup(card.title)}${suffix}`;
 }
 
 async function postCard(
-	discord: RestClient, route: `/${string}`, chunk: string, card: NotificationCard, access: ChannelAccess,
+	discord: RestClient, route: `/${string}`, chunk: string, card: NotificationCard, attach: boolean,
 ) {
 	try {
-		await discord.post(route, cardPost(chunk, card, Boolean(access.canAttach)));
+		await discord.post(route, cardPost(chunk, card, attach));
 	} catch (err) {
 		// Only retry a definite permission rejection. A timeout might have delivered the card.
 		if ((err as {code?: number})?.code !== RESTJSONErrorCodes.MissingPermissions) { throw err; }
@@ -375,9 +379,11 @@ export class DiscordBot {
 
 		// trim() here also means an empty chat line produces zero chunks rather than
 		// a 50006 'cannot send an empty message' from Discord.
-		const access = card && await this.inspector()?.(channelId);
+		// Map requests already checked Attach Files before fetching the JPEG.
+		const map = card && "mapJpeg" in card;
+		const access = card && !map ? await this.inspector()?.(channelId) : undefined;
 		if (this.closed || this.rest !== discord) { return {sent: 0}; }
-		const embed = card && access?.canEmbed && (!("researchIcon" in card) || access.canAttach);
+		const embed = card && (map || (access?.canEmbed && (!("researchIcon" in card) || access.canAttach)));
 		const text = card && !embed ? cardText(message, card) : message;
 		const chunks = splitMessage(text.trim(), MAX_MESSAGE_LENGTH);
 		let sent = 0;
@@ -387,7 +393,7 @@ export class DiscordBot {
 				// discord.js REST handles rate limits (429) and retries for us.
 				const route = Routes.channelMessages(channelId);
 				if (embed && sent === 0) {
-					await postCard(discord, route, chunk, card, access);
+					await postCard(discord, route, chunk, card, Boolean(access?.canAttach));
 				} else {
 					await discord.post(route, {body: messageBody(chunk)});
 				}

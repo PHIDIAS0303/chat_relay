@@ -3,6 +3,7 @@ import {
 	describeAccess, type BotLogger, type ChannelAccess, type DiscordMessage, type SendOutcome,
 } from "./discord/index.js";
 import {NOTICE_KINDS, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
+import type {MapLoader} from "./lib/atlas.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
 import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
@@ -61,7 +62,10 @@ export interface RelayConfig {
 }
 
 type LiveEvent =
-	| {kind: ChatKind, instance: InstanceView, message: string, seconds: number, card?: NotificationCard}
+	| {
+		kind: ChatKind, instance: InstanceView, message: string, seconds: number,
+		card?: NotificationCard, map?: MapLoader,
+	}
 	| {kind: "INSTANCE", instance: InstanceView, previous: lib.InstanceStatus | undefined, status: lib.InstanceStatus}
 	| {kind: "HOST", hostName: string, event: HostEvent};
 
@@ -245,8 +249,11 @@ export class Relay {
 	}
 
 	/** A line of an instance's game, said at `seconds` since 1970: post it where that instance's chat goes. */
-	chat(instance: InstanceView, seconds: number, message: string, kind: ChatKind = "CHAT", card?: NotificationCard) {
-		return this.dispatch({kind, instance, message, seconds, card});
+	chat(
+		instance: InstanceView, seconds: number, message: string, kind: ChatKind = "CHAT",
+		card?: NotificationCard, map?: MapLoader,
+	) {
+		return this.dispatch({kind, instance, message, seconds, card, map});
 	}
 
 	// ---------------------------------------------------------------- notices
@@ -315,7 +322,21 @@ export class Relay {
 		const directory = this.directory(config);
 		const route = directory.destination(instance, target === "maintenance");
 		if (target === "chat") {
-			if (route) { await this.post(route.chat, source, message, card); }
+			if (!route) { return; }
+			if (event.kind === "CHAT" && event.map && event.instance.running) {
+				const current = () => {
+					const live = this.cluster.instances().find(item => item.id === event.instance.id);
+					return live?.running && this.directory().destination(live, false)?.chat === route.chat;
+				};
+				const jpeg = await event.map(route.chat, async () => {
+					const access = await this.bot.inspector()?.(route.chat);
+					return Boolean(access?.canAttach && !access.problems.length && current());
+				});
+				if (!current()) { return; }
+				await this.post(route.chat, source, message, jpeg ? {mapJpeg: jpeg} : undefined);
+				return;
+			}
+			await this.post(route.chat, source, message, card);
 			return;
 		}
 		const key = String(instance?.id ?? "host");

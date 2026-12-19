@@ -121,6 +121,32 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("Relay: game to Discord", () => {
+	it("never contacts Atlas for an opted-out instance", async () => {
+		const game = instance(1, "Nauvis", "off");
+		const {relay, bot} = setup([game]);
+		const load = vi.fn(async () => undefined);
+		await relay.chat(game, 100, "(1, 2)", "CHAT", undefined, load);
+		expect(load).not.toHaveBeenCalled();
+		expect(bot.sent).toHaveLength(0);
+	});
+
+	it("uses the routed channel, checks Attach Files and drops an in-flight map on a reroute", async () => {
+		const {relay, bot, world} = setup();
+		const load = vi.fn(async (channel: string, allowed: () => Promise<boolean>) => {
+			expect(channel).toBe(DEFAULT);
+			if (!await allowed()) { return undefined; }
+			world.config.defaultChannel = OTHER;
+			relay.channelsChanged();
+			return Buffer.from("image");
+		});
+		const chat = (route = "") => relay.chat(instance(1, "Nauvis", route), 100, "(1, 2)", "CHAT", undefined, load);
+		await chat();
+		expect(bot.sent).toHaveLength(1);
+		bot.access = {...bot.access, canAttach: true};
+		await chat();
+		expect(bot.sent).toHaveLength(1);
+	});
+
 	it("posts a line of an instance to the default channel, written with the template", async () => {
 		const {bot, relay} = setup();
 

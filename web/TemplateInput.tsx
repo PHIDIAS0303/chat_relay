@@ -61,6 +61,10 @@ export function TemplateField({
 					disabled={text === DEFAULT_TEMPLATE} onClick={editor.reset}
 				>Reset template</Button>}
 			</Flex>
+			{preview.pingMode === "map-preview" && <Text type="secondary">
+				Atlas adds a 64 × 64 map for the first ping. Without an authorized map or file permissions,
+				Discord shows coordinates only.
+			</Text>}
 			{hint && <Text role="status" type="secondary">{hint}</Text>}
 			{problem && <Text role="alert" type="danger">
 				{problem} Preview uses the default template.

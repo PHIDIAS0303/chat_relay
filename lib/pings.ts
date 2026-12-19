@@ -1,9 +1,9 @@
 import type {ChatKind} from "../index.js";
 
-export const PING_MODES = ["off", "as-typed", "coordinates"] as const;
+export const PING_MODES = ["off", "as-typed", "coordinates", "map-preview"] as const;
 export type PingMode = typeof PING_MODES[number];
 export const PING_LABELS: Record<PingMode, string> = {
-	off: "Off", "as-typed": "As typed", coordinates: "Coordinates",
+	off: "Off", "as-typed": "As typed", coordinates: "Coordinates", "map-preview": "Map preview",
 };
 export const DEFAULT_PING_MODE = "coordinates";
 
@@ -26,6 +26,8 @@ function coordinate(text: string) {
 	return /^-0*(?:\.0+)?$/.test(text) ? "0" : text;
 }
 
+export interface MapPoint {x: number; y: number; surface: string | null}
+
 function locationOf(body: string | undefined) {
 	if (!body) { return null; }
 	const parts = body.split(",").map(part => part.trim());
@@ -36,7 +38,8 @@ function locationOf(body: string | undefined) {
 	const surface = parts[2] ?? "";
 	const label = planets.has(surface) ? surface[0].toUpperCase() + surface.slice(1) : surface;
 	const location = `(${x}, ${y})`;
-	return label ? `📍 ${label} ${location}` : `📍 ${location}`;
+	const point: MapPoint = {x: Number(x), y: Number(y), surface: surface.replace(/\\(.)/g, "$1") || null};
+	return {point, text: label ? `📍 ${label} ${location}` : `📍 ${location}`};
 }
 
 /** Join only at a removed pin. Leave spacing elsewhere in the player's message alone. */
@@ -47,9 +50,12 @@ function joinText(left: string, right: string) {
 	return `${before} ${after}`;
 }
 
-/** Return null for a suppressed line, before the template can add a name or timestamp. */
-export function discordContent({kind, message}: {kind: ChatKind; message: string}, mode: PingMode) {
-	if (mode === "as-typed" || kind !== "CHAT" || !message.includes("\\[gps=")) { return message; }
+/** Suppressed lines have null content. Only Map preview exposes a point for the renderer. */
+export function formatPings(
+	{kind, message}: {kind: ChatKind; message: string}, mode: PingMode,
+): {content: string | null; point?: MapPoint} {
+	let point: MapPoint | undefined;
+	if (mode === "as-typed" || kind !== "CHAT" || !message.includes("\\[gps=")) { return {content: message}; }
 	// The player name is a code span. Only change what follows it.
 	const author = /^\*\*`[^`]*`\*\*: /.exec(message)?.[0] ?? "";
 	const text = message.slice(author.length);
@@ -59,14 +65,19 @@ export function discordContent({kind, message}: {kind: ChatKind; message: string
 		const location = locationOf(match[1]);
 		if (!location) { continue; }
 		parts.push(text.slice(end, match.index));
-		if (mode === "coordinates") {
+		if (mode !== "off") {
+			if (mode === "map-preview") { point ??= location.point; }
 			if (end > 0 && end === match.index) { parts.push(" "); }
-			parts.push(location);
+			parts.push(location.text);
 		}
 		end = match.index + match[0].length;
 	}
-	if (!end) { return message; }
+	if (!end) { return {content: message}; }
 	parts.push(text.slice(end));
 	const result = mode === "off" ? parts.reduce(joinText) : parts.join("");
-	return result ? author + result : null;
+	return {content: result ? author + result : null, point};
+}
+
+export function discordContent(line: {kind: ChatKind; message: string}, mode: PingMode) {
+	return formatPings(line, mode).content;
 }

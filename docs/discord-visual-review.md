@@ -1,10 +1,9 @@
 # Checking Chat Relay in Discord Web
 
-These screenshots show two messages that FactoBot originally sent from Dev One.
-We replayed the original message text and attachment in an isolated test server
-and captured the results in Discord Web. The crops show only the bot messages.
-The replay checks client rendering. It does not exercise a new game event or
-make a new Atlas request.
+These Discord Web captures show FactoBot in an isolated test server. The
+inline example replays a Dev One message. The GPS example uses Chat Relay's
+formatter and a saved Atlas image from a copy of a factory. Both check client
+rendering. Neither triggers a new game event or a live Atlas request.
 
 ## Compare a change in Discord Web
 
@@ -37,10 +36,12 @@ An explicit planet link needs no map service and triggers no map request.
 
 ## Optional GPS map
 
-![Discord Web showing Nauvis coordinates and an Atlas map centered on a rail junction](images/discord-atlas.jpg)
+![Discord Web showing a Nauvis ping centered on an assembler between production lines](images/discord-atlas.jpg)
 
-Try `[gps=66,-24,nauvis]` only if that point is inside an approved test area.
-Otherwise use coordinates in your own approved area. The pictured save is a demo.
+The example uses `Check the display panel assembler [gps=-163.5,-24.5,nauvis]`.
+Chat Relay places the verified Nauvis emoji beside the coordinates. Atlas draws
+the crosshair over the assembler and includes nearby belts for context.
+For your own test, choose a recognizable machine inside an approved area.
 
 1. The Atlas instance plugin supplies the save identity. Chat Relay records it when the game queues the message.
 2. With **Map preview** enabled, Chat Relay checks the route, save, age and Discord attachment permission before requesting a map for the first valid ping.

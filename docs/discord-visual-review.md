@@ -1,9 +1,9 @@
 # Checking Chat Relay in Discord Web
 
-These Discord Web captures show FactoBot in an isolated test server. The
-inline example replays a Dev One message. The GPS example uses Chat Relay's
-formatter and a saved Atlas image from a copy of a factory. Both check client
-rendering. Neither triggers a new game event or a live Atlas request.
+These Discord Web captures show FactoBot relaying sample chat from **Ada**
+on **Dev One**. We used Chat Relay's formatter, verified application emojis
+and a saved Atlas image from a copy of a factory. Both demos check how Discord
+displays player messages without starting a game or requesting a live map.
 
 ## Compare a change in Discord Web
 
@@ -18,15 +18,17 @@ Web shows how the client renders those payloads.
 2. Send the same line from the test instance before and after the change.
    Check the two messages in Discord Web at the same zoom, theme and width.
    Compare inline spacing, wrapping, image size and the position of the pin.
-3. When comparing a replay, preserve the original attachment and message
-   text. Label it as a replay and verify routing separately with a game event.
+3. For a player demo, pass the same sample name and chat text through the
+   formatter on both builds. Reuse the same attachment to compare rendering.
+   The [game integration tests](../ci/game/run.mjs) use RCON, so Factorio
+   reports the sender as `<server>`. Keep that attribution in routing tests.
 
 Keep the Discord account session in the browser. Automated tests need no
 personal login or live Discord channel.
 
 ## Inline icons
 
-![Discord Web showing a processing unit, a Legendary badge and Nauvis inline in one message](images/discord-inline.jpg)
+![Ada asks for a Legendary processing unit on Nauvis with three inline icons in Discord Web](images/discord-inline.jpg)
 
 Try `Bring [item=processing-unit,quality=legendary] to [planet=nauvis]` in a test game.
 Chat Relay looks up the instance's exported mod pack and the bot's verified
@@ -36,7 +38,7 @@ An explicit planet link needs no map service and triggers no map request.
 
 ## Optional GPS map
 
-![Discord Web showing a Nauvis ping centered on an assembler between production lines](images/discord-atlas.jpg)
+![Ada pings a display panel assembler on Nauvis with the factory map below the message](images/discord-atlas.jpg)
 
 The example uses `Check the display panel assembler [gps=-163.5,-24.5,nauvis]`.
 Chat Relay places the verified Nauvis emoji beside the coordinates. Atlas draws

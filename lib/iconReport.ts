@@ -1,0 +1,80 @@
+import {Type, type Static} from "@sinclair/typebox";
+import type {IUser} from "@clusterio/lib";
+
+export const ICON_CAPACITY = 2000;
+export const ICON_STATES = ["new", "changed", "unchanged", "missing", "unused", "unavailable", "unknown"] as const;
+export type IconState = typeof ICON_STATES[number];
+const count = Type.Integer({minimum: 0});
+const nullableCount = Type.Union([count, Type.Null()]);
+const nullableText = Type.Union([Type.String(), Type.Null()]);
+
+export const IconReportSchema = Type.Object({
+	instanceId: Type.Integer(),
+	packId: Type.Union([Type.Integer(), Type.Null()]),
+	packName: nullableText,
+	exportedAt: nullableText,
+	checkedAt: count,
+	applicationId: nullableText,
+	used: nullableCount,
+	remaining: nullableCount,
+	pending: nullableCount,
+	usable: nullableCount,
+	unique: nullableCount,
+	creates: nullableCount,
+	counts: Type.Union([Type.Object({
+		new: count, changed: count, unchanged: count, missing: count, unused: count, unavailable: count,
+	}), Type.Null()]),
+	steps: Type.Array(Type.String()),
+	exitCode: Type.Union([Type.Literal(0), Type.Literal(1), Type.Literal(2)]),
+	sheet: nullableText,
+	revision: nullableText,
+	rows: Type.Array(Type.Object({
+		category: Type.Union([Type.Literal("item"), Type.Literal("quality")]),
+		id: Type.String(), label: Type.String(),
+		state: Type.Union(ICON_STATES.map(state => Type.Literal(state))),
+		conflict: Type.Boolean(),
+		x: Type.Optional(count), y: Type.Optional(count),
+	})),
+});
+export type IconReport = Static<typeof IconReportSchema>;
+export type ReportRow = IconReport["rows"][number];
+
+export class IconDoctorRequest {
+	declare ["constructor"]: typeof IconDoctorRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+
+	static permission(user: IUser) {
+		user.checkPermission("core.controller.get_config");
+		user.checkPermission("core.instance.get_config");
+		user.checkPermission("chat_relay.channel.check");
+	}
+
+	static Response = {jsonSchema: IconReportSchema, fromJSON: (result: IconReport) => result};
+	static jsonSchema = Type.Object({instanceId: Type.Integer()}, {additionalProperties: false});
+
+	constructor(public instanceId: number) {}
+
+	static fromJSON(json: Static<typeof IconDoctorRequest.jsonSchema>) {
+		return new this(json.instanceId);
+	}
+}
+
+export function formatDoctor(report: IconReport) {
+	const {counts, applicationId, packId, packName, exportedAt, checkedAt, unique, usable, pending, remaining} = report;
+	const status = ["Healthy", "Needs attention", "Incomplete"][report.exitCode];
+	const lines = [
+		`Icon registry • ${status} • ${new Date(checkedAt).toISOString()}`,
+		`Instance ${report.instanceId} • ${packName ?? "Unknown pack"} (${packId ?? "unknown"})`,
+		`Exported ${exportedAt ?? "unknown"} • Usable ${usable ?? "unknown"} • Unique ${unique ?? "unknown"}`,
+		`Application ${applicationId ?? "unknown"} • Free slots ${remaining ?? "unknown"} of ${ICON_CAPACITY}`,
+		`Pending creates ${pending ?? "unknown"} • Uploads for full coverage ${report.creates ?? "unknown"}`,
+		counts ? `Verified ${counts.unchanged} • New ${counts.new} • Changed ${counts.changed}` +
+			` • Missing ${counts.missing} • Unused ${counts.unused} • Unavailable ${counts.unavailable}`
+			: "Coverage unknown",
+		...report.steps,
+	];
+	return lines.join("\n");
+}

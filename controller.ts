@@ -13,6 +13,8 @@ import {
 import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
 import {IconSync} from "./lib/iconSync.js";
+import {IconDoctorRequest} from "./lib/iconReport.js";
+import {watchIcons} from "./lib/iconWatcher.js";
 import {previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
@@ -109,6 +111,21 @@ export default async function(context: ControllerPluginContext) {
 			return true;
 		},
 	}, images);
+	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
+	let lastDrift = "";
+	const refreshIcons = watchIcons(async () => {
+		if (!bot.emojiSession()) { return; }
+		const ids = [...controller.instances.values()]
+			.filter(i => i.status !== "deleted" && !i.config.get("instance.is_template"))
+			.map(i => i.id);
+		if (!ids.length) { return; }
+		const reports = await icons.scan(ids);
+		const drift = reports.filter(r => r.exitCode && (r.usable !== null || r.pending))
+			.map(r => `pack ${r.packId} (${r.steps.join(" ")})`).join(", ");
+		if (drift && drift !== lastDrift) { logger.warn(`[Chat Relay] Check item icons for ${drift}`); }
+		lastDrift = drift;
+	}, () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later."), shutdown.signal);
+	controller.hooks.modPacksUpdated.attach(plugin.name, async () => refreshIcons());
 	const operatorId = (src: lib.Address) => {
 		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
 		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
@@ -263,6 +280,9 @@ export default async function(context: ControllerPluginContext) {
 		audit("Controller", field, curr, prev);
 		if (field === TOKEN) {
 			relay.tokenChanged();
+			refreshIcons();
+		} else if (field === "controller.default_mod_pack_id") {
+			refreshIcons();
 		} else if (field === DEFAULT_CHANNEL
 			|| field === DEFAULT_MAINTENANCE
 			|| field === SEPARATE_MAINTENANCE) {
@@ -275,6 +295,7 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	controller.hooks.instanceConfigFieldChanged.attach(plugin.name, async (instance, field, curr, prev) => {
+		if (field === "factorio.mod_pack_id") { refreshIcons(); }
 		audit(`${instance.config.get("instance.name")} (${instance.id})`, field, curr, prev);
 		// The name is in the check lines, so a rename is a change too.
 		if (field === INSTANCE_CHANNEL || field === INSTANCE_MAINTENANCE

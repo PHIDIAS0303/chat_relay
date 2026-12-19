@@ -11,7 +11,7 @@ export interface ItemAssets {
 const ITEM = /(?:\\\[){2}|\\\[item=((?:[\w.-]|\\_){1,128})(?:,quality=((?:[\w.-]|\\_){1,128}))?\\\]/g;
 const MAX_CARDS = 3;
 
-function label(names: ItemAssets["names"], category: "item" | "quality", id: string) {
+export function itemLabel(names: ItemAssets["names"], category: "item" | "quality", id: string) {
 	const value = names.get(`${category}-name.${id}`)
 		?? (category === "item" ? names.get(`entity-name.${id}`) : undefined);
 	// Ignore unresolved Factorio substitutions, rich text and code-span delimiters.
@@ -31,8 +31,8 @@ export function formatItems(message: string, assets: ItemAssets) {
 		if (!rawId) { return tag; }
 		const id = rawId.replaceAll("\\_", "_");
 		const tier = rawQuality?.replaceAll("\\_", "_");
-		const name = label(assets.names, "item", id);
-		const quality = tier && label(assets.names, "quality", tier);
+		const name = itemLabel(assets.names, "item", id);
+		const quality = tier && itemLabel(assets.names, "quality", tier);
 		if (items.size < MAX_CARDS && !items.has(tag)) {
 			const icon = assets.icon("item", id);
 			if (icon) {

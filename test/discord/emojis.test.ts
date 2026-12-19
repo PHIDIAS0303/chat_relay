@@ -1,6 +1,7 @@
 import {Check as matches} from "@sinclair/typebox/value";
 import {describe, expect, it, vi} from "vitest";
 import {applicationEmojis} from "../../discord/emojis.js";
+import {IconDoctorRequest} from "../../lib/iconReport.js";
 import {
 	ApplyIconSyncRequest, PlanIconSyncRequest, MANAGE_ICONS_PERMISSION, plugin,
 } from "../../index.js";
@@ -44,7 +45,17 @@ describe("Discord application icons", () => {
 		expect(matches(ApplyIconSyncRequest.jsonSchema, {...apply, selection: [item]})).toBe(false);
 	});
 
-	it("gates both requests on controller editing and opt-in icon access", () => {
+	it("allows inspection with config read and channel check access only", () => {
+		const checkPermission = vi.fn();
+		IconDoctorRequest.permission({checkPermission} as Parameters<typeof IconDoctorRequest.permission>[0]);
+		expect(plugin.messages).toContain(IconDoctorRequest);
+		expect(checkPermission.mock.calls).toEqual([
+			["core.controller.get_config"], ["core.instance.get_config"], ["chat_relay.channel.check"],
+		]);
+		expect(matches(IconDoctorRequest.jsonSchema, {instanceId: 1, token: "ignored"})).toBe(false);
+	});
+
+	it("gates both write workflow requests on controller editing and opt-in icon access", () => {
 		expect(plugin.permissions).toContainEqual(expect.objectContaining({
 			name: MANAGE_ICONS_PERMISSION, grantByDefault: false,
 		}));

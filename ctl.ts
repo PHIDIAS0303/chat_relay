@@ -3,10 +3,27 @@ import {text} from "node:stream/consumers";
 import * as lib from "@clusterio/lib";
 import type {Ctl, CtlPluginContext} from "@clusterio/ctl";
 import {MAX_TOKEN_LENGTH, cleanTokenInput} from "./index.js";
+import {formatDoctor, IconDoctorRequest} from "./lib/iconReport.js";
 import {TOKEN, batches, keyOf, valuesOf, type Edit, type Owner} from "./lib/settings.js";
 import {exportSettings, parseSeed, parseSettings, resolveOwner, type Seed} from "./lib/transfer.js";
 
 const commands = new lib.CommandTree({name: "chat-relay", alias: ["chat_relay"], description: "Chat Relay settings"});
+const icons = new lib.CommandTree({name: "icons", description: "Discord application icons"});
+commands.add(icons);
+icons.add(new lib.Command({
+	definition: ["doctor", "Check exported icons, bindings and Discord capacity", y => {
+		y.option("instance", {type: "number", demandOption: true, describe: "Instance ID"});
+		y.option("json", {type: "boolean", describe: "Print the full report as JSON"});
+	}],
+	handler: async ({instance, json}: {instance: number, json?: boolean}, ctl: Ctl) => {
+		if (!Number.isSafeInteger(instance)) { throw new lib.CommandError("Expected a numeric instance ID"); }
+		const report = await ctl.send(new IconDoctorRequest(instance));
+		ctl.output.result(report, () => {
+			process.stdout.write(`${json ? JSON.stringify(report) : formatDoctor(report)}\n`);
+		});
+		process.exitCode = report.exitCode;
+	},
+}));
 
 async function instances(ctl: Ctl) {
 	const list = await ctl.send(new lib.InstanceDetailsListRequest());

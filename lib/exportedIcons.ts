@@ -2,15 +2,19 @@ import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
 import type {ExportLocale, ExportMetadata} from "@clusterio/lib";
-import type {ItemAssets} from "./items.js";
+import {itemLabel, type ItemAssets} from "./items.js";
+import {pixelDigest} from "./iconTiles.js";
+import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./iconPack.js";
 
 const categories = ["achievement", "technology", "item", "quality"] as const;
 type Category = typeof categories[number];
+export type CatalogTile = {ref: IconRef; label: string; x?: number; y?: number; digest?: string};
 
 function emptyTiles() {
 	return {
+		entries: new Map<string, Omit<CatalogTile, "label">>(),
 		achievement: new Map<string, () => string>(),
 		technology: new Map<string, () => string>(),
 		item: new Map<string, () => string>(),
@@ -35,16 +39,28 @@ async function readTiles(directory: string, metadata: string, spritesheet: strin
 	});
 	for (const category of categories) {
 		for (const {name, icon} of data[category] ?? []) {
+			if (typeof name !== "string" || !name || name.length > 200) { continue; }
+			const entry: Omit<CatalogTile, "label"> | undefined = category === "item" || category === "quality"
+				? {ref: {category, id: name}} : undefined;
+			if (entry) { tiles.entries.set(`${category}:${name}`, entry); }
 			if (!icon) { continue; }
 			const {x, y, size} = icon;
 			if (![x, y, size].every(Number.isInteger) || size !== 32 || x < 0 || y < 0
 				|| x + size > sheet.width || y + size > sheet.height) { continue; }
+			const crop = () => {
+				const tile = new PNG({width: size, height: size});
+				PNG.bitblt(sheet, tile, x, y, size, size, 0, 0);
+				return tile;
+			};
+			if (entry) {
+				entry.x = x;
+				entry.y = y;
+				entry.digest = pixelDigest(crop());
+			}
 			let encoded: string | undefined;
 			tiles[category].set(name, () => {
 				if (!encoded) {
-					const tile = new PNG({width: size, height: size});
-					PNG.bitblt(sheet, tile, x, y, size, size, 0, 0);
-					encoded = PNG.sync.write(tile).toString("base64");
+					encoded = PNG.sync.write(crop()).toString("base64");
 				}
 				return encoded;
 			});
@@ -81,6 +97,13 @@ export function exportedIconLookup(directory = "static") {
 		return tilesFor(key, () => readTiles(directory, assets.metadata, assets.spritesheet));
 	};
 	return {
+		async catalog(pack: IconPack | undefined): Promise<CatalogTile[] | undefined> {
+			const [tiles, {names}] = await Promise.all([load(pack), this.itemAssets(pack)]);
+			if (!tiles?.entries.size) { return undefined; }
+			return [...tiles.entries.values()].map(tile => ({
+				...tile, label: itemLabel(names, tile.ref.category, tile.ref.id),
+			}));
+		},
 		async itemAssets(pack: IconPack | undefined): Promise<ItemAssets> {
 			const file = !pack?.isDeleted && pack?.exportManifest?.assets.locale;
 			const locale = file && /^locale\.[a-f0-9]{40}\.json$/.test(file) ? namesFor(file, async () => {

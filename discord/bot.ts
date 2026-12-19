@@ -301,7 +301,7 @@ export class DiscordBot {
 		this.current = new BotStatus("connecting", null, null);
 	}
 
-	/** Stable only for this authenticated connection. No inventory request on startup or chat. */
+	/** Stable only for this authenticated connection. Chat never requests the inventory. */
 	emojiSession(): EmojiSession | undefined {
 		if (this.closed || this.current.state !== "connected" || !this.token || !this.botUserId) { return undefined; }
 		this.emojis ??= applicationEmojis(this.botUserId, this.token);

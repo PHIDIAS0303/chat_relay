@@ -18,11 +18,14 @@ export function readTile(ref: IconRef, encoded: string | undefined) {
 	if (!encoded) { return {ref}; }
 	const image = PNG.sync.read(Buffer.from(encoded, "base64"));
 	if (image.width !== 32 || image.height !== 32) { throw new Error("Unexpected export tile size"); }
+	return {ref, digest: pixelDigest(image), image};
+}
+
+export function pixelDigest(image: PNG) {
 	for (let i = 0; i < image.data.length; i += 4) {
 		if (!image.data[i + 3]) { image.data.fill(0, i, i + 3); }
 	}
-	const digest = createHash("sha256").update("rgba:32x32:").update(image.data).digest("hex");
-	return {ref, digest, image};
+	return createHash("sha256").update("rgba:32x32:").update(image.data).digest("hex");
 }
 
 /** Expand the 32px sprite to Discord's 128px upload size without smoothing pixel art. */

@@ -6,8 +6,10 @@ import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from "./iconRegistry.js";
 import {emojiName, exportKey, readTile, uploadPng} from "./iconTiles.js";
 import {Serial} from "./serial.js";
+import {ICON_CAPACITY as CAPACITY} from "./iconReport.js";
+import {compare} from "./iconDiff.js";
+import {inspectIcons, readInventory} from "./iconDoctor.js";
 
-const CAPACITY = 2000;
 const REVIEW_MS = 5 * 60_000;
 const INVENTORY_MS = 5 * 60_000;
 
@@ -27,49 +29,11 @@ interface Review {
 	fingerprint: string;
 }
 
-type Tile = ReturnType<typeof readTile>;
-type Action = "create" | "retry" | "reuse" | "conflict" | "unavailable";
-type Row = IconRef & {action: Action};
-
-function compare(tiles: Tile[], data: Registry, inventory: ApplicationEmoji[]) {
-	const byId = new Map(inventory.map(entry => [entry.id, entry]));
-	const names = new Set(inventory.map(entry => entry.name));
-	const recorded = new Map(data.icons.map(icon => [icon.digest, icon.emojiId]));
-	const creates = new Map<string, NonNullable<Tile["image"]>>();
-	const verified = new Map<string, ApplicationEmoji>();
-	for (const {digest, emojiId} of data.icons) {
-		const remote = emojiId && byId.get(emojiId);
-		if (remote && remote.name === emojiName(digest)) { verified.set(digest, remote); }
-	}
-	const rows: Row[] = [];
-	for (const {ref, image, digest} of tiles) {
-		let action: Action = "unavailable";
-		if (digest && image) {
-			const id = recorded.get(digest);
-			const remote = id && byId.get(id);
-			if (verified.has(digest)) {
-				action = "reuse";
-			} else if (remote || names.has(emojiName(digest))) {
-				// A name alone cannot establish ownership after a lost response.
-				action = "conflict";
-			} else if (creates.has(digest)) {
-				action = "reuse";
-			} else {
-				action = id === null ? "retry" : "create";
-				creates.set(digest, image);
-			}
-		}
-		rows.push({...ref, action});
-	}
-	const remaining = CAPACITY - inventory.length;
-	return {rows, creates, verified, remaining};
-}
-
 /** One writer per controller, shared by all future CLI and dashboard requests. */
 export class IconSync {
 	private readonly serial = new Serial();
 	private readonly reviews = new Map<string, Review>();
-	private readonly verified = new Map<string, {emoji: ApplicationEmoji; revision: string}>();
+	private readonly verified = new Map<string, {emoji: ApplicationEmoji; revision: string; digest: string}>();
 	private generation?: symbol;
 	private verifiedUntil = 0;
 
@@ -87,14 +51,60 @@ export class IconSync {
 		return found && found.revision === exportKey(pack) ? {...found.emoji} : undefined;
 	}
 
-	private publish(session: EmojiSession, data: Registry, verified: Map<string, ApplicationEmoji>) {
+	private publish(session: EmojiSession, data: Registry, verified: Map<string, ApplicationEmoji>,
+		revisions = new Map<string, string>(), inspected = new Set<number | undefined>()) {
+		const previous = this.generation === session.generation ? new Map(this.verified) : undefined;
 		this.generation = session.generation;
 		this.verifiedUntil = Date.now() + INVENTORY_MS;
 		this.verified.clear();
 		for (const ref of data.bindings) {
 			const emoji = verified.get(ref.digest);
-			if (emoji) { this.verified.set(bindingKey(ref.packId, ref), {emoji, revision: ref.revision}); }
+			if (!emoji) { continue; }
+			const key = bindingKey(ref.packId, ref);
+			if (inspected.has(ref.packId) && !revisions.has(key)) { continue; }
+			const old = previous?.get(key);
+			const revision = revisions.get(key) ?? (old?.digest === ref.digest ? old.revision : ref.revision);
+			this.verified.set(key, {emoji, revision, digest: ref.digest});
 		}
+	}
+
+	async doctor(instanceId: number) {
+		const [report] = await this.scan([instanceId]);
+		return report;
+	}
+
+	/** Read the inventory once per pass, even when many instances share a pack. */
+	scan(instanceIds: number[]) {
+		return this.serial.run(async () => {
+			const session = this.context.session();
+			const inventory = await readInventory(this.context.directory, session);
+			const reports = [];
+			const seen = new Set<number | undefined>();
+			const revisions = new Map<string, string>();
+			for (const id of instanceIds) {
+				const pack = this.context.pack(id);
+				if (seen.has(pack?.id)) { continue; }
+				seen.add(pack?.id);
+				const revision = exportKey(pack);
+				const tiles = await this.images.catalog(pack);
+				if (revision !== exportKey(this.context.pack(id))) { throw new Error("Export changed during check"); }
+				const report = inspectIcons(id, pack, tiles, inventory);
+				reports.push(report);
+				if (pack && revision) {
+					for (const row of report.rows) {
+						if (row.state === "unchanged") { revisions.set(bindingKey(pack.id, row), revision); }
+					}
+				}
+			}
+			if (session !== this.context.session()) { throw new Error("Bot changed during check"); }
+			const {data, remote} = inventory;
+			if (session && data && remote) {
+				this.publish(session, data, compare([], data, remote).verified, revisions, seen);
+			} else {
+				this.verified.clear();
+			}
+			return reports;
+		});
 	}
 
 	/** Rebuild the verified cache after a restart. No review, upload or registry mutation. */
@@ -158,7 +168,7 @@ export class IconSync {
 			const {generation} = session;
 			this.reviews.set(operator, {id, generation, instanceId, selection, expires, fingerprint: snap.fingerprint});
 			return {
-				id, expires, applicationId: session.applicationId, packId: snap.packId,
+				id, expires, applicationId: session.applicationId, packId: snap.packId, revision: snap.revision,
 				rows: snap.rows, creates: snap.creates.size, remaining: snap.remaining,
 			};
 		});
@@ -183,7 +193,8 @@ export class IconSync {
 				snap.check();
 			};
 			const {registry, data, packId} = snap;
-			for (const [digest, image] of snap.creates) {
+			for (const [digest, {image}] of snap.creates) {
+				if (!image) { throw new Error("Missing image"); }
 				check();
 				let entry = data.icons.find(icon => icon.digest === digest);
 				if (!entry) {
@@ -201,9 +212,12 @@ export class IconSync {
 			}
 			check();
 			const bindings = new Map(data.bindings.map(ref => [bindingKey(ref.packId, ref), ref]));
+			const revisions = new Map<string, string>();
 			for (const {ref, digest} of snap.tiles) {
 				if (digest && snap.verified.has(digest)) {
-					bindings.set(bindingKey(packId, ref), {packId, ...ref, digest, revision: snap.revision});
+					const key = bindingKey(packId, ref);
+					bindings.set(key, {packId, ...ref, digest, revision: snap.revision});
+					revisions.set(key, snap.revision);
 				}
 			}
 			const updated = [...bindings.values()];
@@ -212,7 +226,7 @@ export class IconSync {
 				await registry.write(data);
 			}
 			check();
-			this.publish(session, data, snap.verified);
+			this.publish(session, data, snap.verified, revisions);
 			return {created: snap.creates.size, rows: snap.rows};
 		});
 	}

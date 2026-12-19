@@ -21,6 +21,28 @@ Use `set ping-coordinates off` to remove valid GPS tags and skip ping-only lines
 
 Use `set in-game-prefix clear` to hide the Discord label in Factorio, or `set in-game-prefix '[DC]'` to restore the default. In JSON, `null` hides the label. Omitting the key leaves the current setting alone.
 
+### Check the item icon registry
+
+```sh
+clusterioctl chat-relay icons doctor --instance 1782368304
+clusterioctl chat-relay icons doctor --instance 1782368304 --json
+```
+
+Replace the example with your numeric instance ID. This read-only check needs
+`core.controller.get_config`, `core.instance.get_config` and `chat_relay.channel.check`.
+It checks the instance's effective pack against the connected application's inventory.
+The export timestamp comes from the pack manifest. Unknown values are `null` in JSON.
+The JSON report includes prototype rows and sprite coordinates, without tokens or image bytes.
+
+| Exit | Meaning | Next step |
+| --- | --- | --- |
+| 0 | Inventory and export are usable. New and unused entries alone are informational. | Review the desired selection in **Manage bot → Item icons**. |
+| 1 | Partial export, changed or missing binding, unresolved upload, conflict or insufficient slots for full coverage. | Follow the report's guidance. A smaller selection may still fit. |
+| 2 | No usable export, disconnected bot, unreadable registry or inaccessible inventory. | Check the instance ID, export, connection and access, then retry. |
+
+These codes apply when the controller returns a diagnostic report. Clusterio can also fail before
+a report is available. See [item icons](item-icons-plan.md) for review and recovery instructions.
+
 **Export** writes a new file or prints JSON to stdout if the file is omitted. Keep it private because it can include an invite. The bot token is excluded. To rotate it, use `clusterioctl chat-relay token --file /run/secrets/discord_token` or pass `--file -` to read stdin. Use `clusterioctl chat-relay token --clear` to disconnect.
 
 **Import** accepts a full export or a partial version 1 document. Omitted settings are unchanged. Use JSON booleans, quoted IDs and `null` to clear optional text fields. Use `\n` inside a JSON message template for a line break. Resolve an instance by name or ID. When both are present, a unique name allows the ID to change across deployments. Unknown and ambiguous names fail validation. Instance templates are excluded.

@@ -8,6 +8,11 @@ import {exportedIconLookup} from "../../lib/exportedIcons.js";
 import type {IconPack} from "../../lib/iconPack.js";
 import {IconRegistry, type IconRef} from "../../lib/iconRegistry.js";
 import {IconSync} from "../../lib/iconSync.js";
+import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
+import {watchIcons} from "../../lib/iconWatcher.js";
+import {Check as matches} from "@sinclair/typebox/value";
+import {CommandTree, Command} from "@clusterio/lib";
+import register from "../../ctl.js";
 
 const plate: IconRef = {category: "item", id: "iron-plate"};
 const unit: IconRef = {category: "item", id: "processing-unit"};
@@ -65,6 +70,133 @@ function setup() {
 }
 
 describe("Application emoji registry and synchronization", () => {
+	it("reports one inventory per pass and counts unique pixels separately from mappings", async () => {
+		const {engine, list, create} = setup();
+		const [first, second] = await engine.scan([1, 1, 2]);
+		expect(list).toHaveBeenCalledOnce();
+		expect(first).toMatchObject({
+			packId: 77, usable: 5, unique: 3, creates: 3, pending: 0, exitCode: 0, remaining: 2000,
+			counts: {new: 5, unchanged: 0},
+		});
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(first)))).toBe(true);
+		expect(second.packId).toBe(88);
+		expect(await readdir(directory)).toHaveLength(2);
+		expect(create).not.toHaveBeenCalled();
+		await engine.apply(admin, (await engine.plan(admin, 1, pilot)).id);
+		expect(await engine.doctor(1)).toMatchObject({remaining: 1997, counts: {unchanged: 3, new: 2}, creates: 0});
+		expect(await engine.doctor(2)).toMatchObject({counts: {unchanged: 0, new: 5}, creates: 0});
+	});
+
+	it("revalidates identical exports, detects changed pixels and retains removed prototypes", async () => {
+		const {engine, state, create, registry} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, pilot)).id);
+		const saved = await registry.read();
+		const metadata = `metadata.${"c".repeat(40)}.json`;
+		await writeFile(join(directory, metadata), await readFile(join(directory, assets.metadata)));
+		state.pack.exportManifest = {assets: {...assets, metadata}};
+		expect(engine.lookup(1, plate)).toBeUndefined();
+		expect((await engine.doctor(1)).counts?.unchanged).toBe(3);
+		expect(engine.lookup(1, plate)).toBeDefined();
+		const next = `metadata.${"d".repeat(40)}.json`;
+		await writeFile(join(directory, next), JSON.stringify({
+			item: [{name: plate.id, icon: {x: 32, y: 0, size: 32}}, {name: "broken"}],
+		}));
+		state.pack.exportManifest = {assets: {...assets, metadata: next}};
+		expect(await engine.doctor(1)).toMatchObject({
+			exitCode: 1, counts: {changed: 1, unused: 2, unavailable: 1}, creates: 0,
+		});
+		expect(engine.lookup(1, plate)).toBeUndefined();
+		expect(await registry.read()).toEqual(saved);
+		expect(create).toHaveBeenCalledTimes(3);
+	});
+
+	it("identifies remote deletions, manual edits and unresolved creates without writing", async () => {
+		const {engine, inventory, create} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate, unit])).id);
+		create.mockRejectedValueOnce(new Error("interrupted"));
+		await expect(engine.apply(admin, (await engine.plan(admin, 1, [tier])).id)).rejects.toThrow();
+		inventory.pop();
+		inventory[0].name = "manual";
+		const write = vi.spyOn(IconRegistry.prototype, "write");
+		const report = await engine.doctor(1);
+		expect(report).toMatchObject({pending: 1, counts: {missing: 2}, creates: 2, exitCode: 1});
+		expect(report.rows[0]).toMatchObject({conflict: true, state: "missing"});
+		expect(write).not.toHaveBeenCalled();
+		expect(create).toHaveBeenCalledTimes(3);
+	});
+
+	it("keeps a reused binding live after approval of an identical re-export", async () => {
+		const {engine, state, create} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
+		const metadata = `metadata.${"e".repeat(40)}.json`;
+		await writeFile(join(directory, metadata), await readFile(join(directory, assets.metadata)));
+		state.pack.exportManifest = {assets: {...assets, metadata}};
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
+		expect(create).toHaveBeenCalledOnce();
+		expect(engine.lookup(1, plate)).toBeDefined();
+	});
+
+	it("separates unknown coverage from zero slots and never leaks upstream errors", async () => {
+		const {engine, inventory, state, list} = setup();
+		inventory.push(...Array.from({length: 2000}, (_, i) => ({name: "manual", id: String(i)})));
+		expect(await engine.doctor(1)).toMatchObject({exitCode: 1, remaining: 0});
+		list.mockRejectedValueOnce(new Error("private data"));
+		const denied = await engine.doctor(1);
+		expect(denied).toMatchObject({exitCode: 2, remaining: null, counts: null, usable: 5});
+		expect(formatDoctor(denied)).toMatch(/Free slots unknown/);
+		expect(JSON.stringify(denied)).not.toContain("private data");
+		state.pack.exportManifest = undefined;
+		expect(await engine.doctor(1)).toMatchObject({exitCode: 2, usable: null, counts: null, remaining: 0});
+		Object.assign(state, {session: undefined});
+		expect(await engine.doctor(1)).toMatchObject({applicationId: null, pending: null, exitCode: 2});
+	});
+
+	it("runs the registered CLI and returns JSON and the diagnostic exit code", async () => {
+		const {engine, list} = setup();
+		const root = new CommandTree({name: "root", description: ""});
+		const attach = vi.fn();
+		await register({plugin: {name: "chat_relay"}, hooks: {addCommands: {attach}}} as never);
+		await attach.mock.calls[0][1](root);
+		const commands = root.subCommands.get("chat-relay") as CommandTree;
+		const icons = commands.subCommands.get("icons") as CommandTree;
+		const doctor = icons.subCommands.get("doctor") as Command;
+		const original = process.exitCode;
+		const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+		try {
+			list.mockRejectedValueOnce(new Error("offline"));
+			await doctor.run({instance: 1, json: true}, {
+				send: (req: IconDoctorRequest) => engine.doctor(req.instanceId),
+				output: {result: (_data: unknown, print: () => void) => print()},
+			} as never);
+			expect(process.exitCode).toBe(2);
+			expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({exitCode: 2, packId: 77});
+		} finally {
+			process.exitCode = original;
+			output.mockRestore();
+		}
+	});
+
+	it("coalesces export changes, checks periodically and stops on shutdown", async () => {
+		vi.useFakeTimers();
+		try {
+			const scan = vi.fn(async () => {});
+			const stop = new AbortController();
+			const changed = watchIcons(scan, vi.fn(), stop.signal);
+			changed();
+			changed();
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(scan).toHaveBeenCalledOnce();
+			await vi.advanceTimersByTimeAsync(240_000);
+			expect(scan).toHaveBeenCalledTimes(2);
+			changed();
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(scan).toHaveBeenCalledTimes(3);
+			stop.abort();
+			await vi.advanceTimersByTimeAsync(500_000);
+			expect(scan).toHaveBeenCalledTimes(3);
+		} finally { vi.useRealTimers(); }
+	});
+
 	it("previews without writes, commits exactly the selection, then survives a restart and no-op replay", async () => {
 		const {engine, create, restart, registry, list} = setup();
 		const selection = [...pilot, plate];

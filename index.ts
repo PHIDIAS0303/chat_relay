@@ -1,3 +1,4 @@
+import {IconDoctorRequest} from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
@@ -124,9 +125,11 @@ const IconRows = Type.Array(Type.Object({
 }));
 
 const IconPlan = Type.Object({
+	revision: Type.String(),
 	id: Type.String(), expires: Type.Integer(), applicationId: Type.String(), packId: Type.Integer(),
 	rows: IconRows, creates: Type.Integer(), remaining: Type.Integer(),
 });
+export type IconReview = Static<typeof IconPlan>;
 const IconResult = Type.Object({created: Type.Integer(), rows: IconRows});
 
 export function checkIconManager(user: lib.IUser) {
@@ -885,6 +888,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 	},
 	messages: [
+		IconDoctorRequest,
 		PlanIconSyncRequest,
 		ApplyIconSyncRequest,
 		ImageExportRequest,

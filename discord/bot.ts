@@ -176,26 +176,6 @@ function cardPost(content: string, card: NotificationCard, attach: boolean) {
 		const file = {name: "ping.jpg", data: Buffer.from(card.mapJpeg), contentType: "image/jpeg"};
 		return {body: messageBody(content), files: [file]};
 	}
-	if ("items" in card) {
-		const files: RawFile[] = [];
-		const attachTile = (name: string, data: string) => {
-			files.push({name, data: Buffer.from(data, "base64"), contentType: "image/png"});
-			return `attachment://${name}`;
-		};
-		const embeds = card.items.map((item, i) => {
-			const embed = new EmbedBuilder().setAuthor({
-				name: item.name, iconURL: attachTile(`item-${i}.png`, item.icon),
-			});
-			if (item.quality) {
-				embed.setFooter({
-					text: item.quality,
-					iconURL: item.qualityIcon && attachTile(`quality-${i}.png`, item.qualityIcon),
-				});
-			}
-			return embed.toJSON();
-		});
-		return {body: {...messageBody(content), embeds}, files};
-	}
 	if ("researchIcon" in card) {
 		const embed = new EmbedBuilder().setColor(0x59b8ec).setAuthor({
 			name: "Research finished", iconURL: "attachment://research.png",

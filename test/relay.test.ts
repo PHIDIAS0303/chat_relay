@@ -102,7 +102,8 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 	};
 	const cluster: Cluster = {
 		config: () => world.config,
-		itemAssets: async () => ({names: new Map(), icon: () => undefined}),
+		itemNames: async () => new Map(),
+		itemEmoji: () => undefined,
 		instances: () => world.instances,
 		print: async (instanceId, authorName, message) => {
 			if (world.printError) { throw world.printError; }
@@ -126,22 +127,33 @@ describe("Relay: game to Discord", () => {
 	it.each([false, true])("keeps linked items in chat with a GPS ping (map available %s)", async available => {
 		const {relay, bot, cluster} = setup();
 		const send = vi.spyOn(bot, "send");
-		const assets = vi.spyOn(cluster, "itemAssets").mockResolvedValue({names: new Map(), icon: () => "tile"});
+		const assets = vi.spyOn(cluster, "itemNames").mockResolvedValue(new Map());
 		const map = Buffer.from("jpeg");
 		await relay.chat(instance(1, "Nauvis"), 100, "\\[item=iron-plate,quality=rare\\] \\[gps=2,3\\]", "CHAT",
 			undefined, async () => (available ? map : undefined));
 		expect(assets).toHaveBeenCalledExactlyOnceWith(1);
-		const items = [{name: "Iron plate", quality: "Rare", icon: "tile", qualityIcon: "tile"}];
-		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] `Iron plate · Rare` 📍 (2, 3)",
-			available ? {mapJpeg: map} : {items}, expect.any(Function));
+		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] Iron plate (Rare) 📍 (2, 3)",
+			available ? {mapJpeg: map} : undefined, expect.any(Function));
+	});
+
+	it("uses only verified inline emoji IDs and falls back before splitting templated content", async () => {
+		const {relay, bot, cluster} = setup();
+		const lookup = vi.spyOn(cluster, "itemEmoji").mockReturnValue({id: DEFAULT, name: "cr_a1"});
+		const link = "\\[item=iron-plate,quality=rare\\]";
+		await relay.chat(instance(1, "Nauvis"), 100, link, "CHAT");
+		expect(lookup).toHaveBeenCalledExactlyOnceWith(1, "iron-plate");
+		expect(bot.sent[0].message).toBe(`[Nauvis] <:cr_a1:${DEFAULT}> Iron plate (Rare)`);
+		const long = "a".repeat(1910);
+		await relay.chat(instance(1, "Nauvis"), 100, long + link, "CHAT");
+		expect(bot.sent[1].message).toBe(`[Nauvis] ${long}Iron plate (Rare)`);
 	});
 
 	it("skips lookups for ordinary chat and drops links rerouted while reading the export", async () => {
 		const {relay, bot, cluster, world} = setup();
-		const assets = vi.spyOn(cluster, "itemAssets").mockImplementation(async () => {
+		const assets = vi.spyOn(cluster, "itemNames").mockImplementation(async () => {
 			world.instances = [instance(1, "Nauvis", OTHER)];
 			relay.channelsChanged();
-			return {names: new Map(), icon: () => "tile"};
+			return new Map();
 		});
 		await relay.chat(world.instances[0], 100, "hello");
 		expect(assets).not.toHaveBeenCalled();
@@ -151,7 +163,7 @@ describe("Relay: game to Discord", () => {
 
 	it.each(["off", "rerouted"])("invalidates a pending Discord item post after a change to %s", async change => {
 		const {relay, bot, cluster, world} = setup();
-		vi.spyOn(cluster, "itemAssets").mockResolvedValue({names: new Map(), icon: () => "tile"});
+		vi.spyOn(cluster, "itemNames").mockResolvedValue(new Map());
 		const sender: RelayBot = bot;
 		const send = vi.spyOn(sender, "send");
 		await relay.chat(world.instances[0], 100, "\\[item=iron-plate\\] \\[gps=1,2\\]");

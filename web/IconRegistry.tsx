@@ -1,4 +1,4 @@
-import {useState, type CSSProperties} from "react";
+import {useEffect, useState, type CSSProperties} from "react";
 import type {IconReview} from "../index.js";
 import {ICON_CAPACITY, type IconReport, type IconState, type ReportRow} from "../lib/iconReport.js";
 import "./IconRegistry.css";
@@ -70,7 +70,12 @@ function Catalog({rows, selected, choose}: {
 				<span>{row.label}
 					<small>{row.category} / {row.id}{row.category === "quality" && " · Text only"}</small>
 				</span>
-				<span className={`ir-state ir-${row.state}`}>{row.conflict ? "Conflict" : states[row.state]}</span>
+				<span className={`ir-state ir-${row.state}`}>
+					{row.emojiId && <img loading="lazy" width="24" height="24" referrerPolicy="no-referrer"
+						alt="Discord" title={`Discord emoji ${row.emojiId}`}
+						src={`https://cdn.discordapp.com/emojis/${row.emojiId}.png?size=32`} />}
+					{row.conflict ? "Conflict" : states[row.state]}
+				</span>
 			</label>)}
 			{!visible.length && <p>No matching icons</p>}
 		</div>
@@ -84,7 +89,7 @@ function Preview({rows, selected}: {rows: ReportRow[]; selected: Set<string>}) {
 	if (!examples.length) { examples.push(...items.filter(row => pilot.includes(keyOf(row)))); }
 	if (!examples.length) { examples.push(...items.slice(0, 2)); }
 	const quality = rows.find(row => keyOf(row) === "quality:legendary" && row.state !== "unused")?.label;
-	const caption = selected.size ? "With selection" : "Verified icons only";
+	const caption = selected.size ? "Proposed with selection" : "Currently verified";
 	return <div className="ir-example">
 		<div className="ir-line"><strong>Chat preview</strong>
 			<label><input type="checkbox" checked={text} onChange={e => setText(e.target.checked)} /> Text only</label>
@@ -107,6 +112,12 @@ function Approval({review, rows, busy, back, confirm, demo}: {
 	const blocked = review.rows.filter(r => r.action === "conflict" || r.action === "unavailable").length;
 	const reuse = review.rows.filter(r => r.action === "reuse").length;
 	const free = review.remaining - review.creates;
+	const [expired, setExpired] = useState(false);
+	useEffect(() => {
+		if (demo) { return; }
+		const timeout = window.setTimeout(() => setExpired(true), Math.max(0, review.expires - Date.now()));
+		return () => window.clearTimeout(timeout);
+	}, [review.expires, demo]);
 	return <section>
 		<strong>Review selection</strong>
 		<p>Application {review.applicationId} · Pack {review.packId}</p>
@@ -116,11 +127,13 @@ function Approval({review, rows, busy, back, confirm, demo}: {
 				<span className="ir-state">{review.rows[i].action}</span>
 			</div>)}
 		</div>
-		<p>{review.creates} uploads · {reuse} reused · {blocked} blocked · {free} slots left</p>
+		<p>{review.creates} uploads · {reuse} reused · {blocked} blocked ·{" "}
+			{free < 0 ? `Short by ${-free} slots` : `${number(free)} slots left`}</p>
 		<p>{demo ? "This simulation only changes this page." : "Uploads persist on the Discord application."}</p>
+		{expired && !busy && <p role="alert">Review expired. Go back and review your selection again.</p>}
 		<div className="ir-line">
 			<button disabled={busy} onClick={back}>Back</button>
-			<button className="ir-primary" disabled={busy || free < 0 || blocked > 0} onClick={confirm}>
+			<button className="ir-primary" disabled={busy || expired || free < 0 || blocked > 0} onClick={confirm}>
 				{demo ? "Simulate sync" : `Confirm sync (${review.creates} uploads)`}
 			</button>
 		</div>

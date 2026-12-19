@@ -96,7 +96,15 @@ export function exportedIconLookup(directory = "static") {
 		const key = `${assets.metadata}:${assets.spritesheet}`;
 		return tilesFor(key, () => readTiles(directory, assets.metadata, assets.spritesheet));
 	};
+	async function itemNames(pack: IconPack | undefined) {
+		const file = !pack?.isDeleted && pack?.exportManifest?.assets.locale;
+		return file && /^locale\.[a-f0-9]{40}\.json$/.test(file) ? namesFor(file, async () => {
+			const entries: ExportLocale = JSON.parse(await readFile(join(directory, file), "utf8"));
+			return new Map(entries);
+		}) : undefined;
+	}
 	return {
+		itemNames,
 		async catalog(pack: IconPack | undefined): Promise<CatalogTile[] | undefined> {
 			const [tiles, {names}] = await Promise.all([load(pack), this.itemAssets(pack)]);
 			if (!tiles?.entries.size) { return undefined; }
@@ -105,12 +113,7 @@ export function exportedIconLookup(directory = "static") {
 			}));
 		},
 		async itemAssets(pack: IconPack | undefined): Promise<ItemAssets> {
-			const file = !pack?.isDeleted && pack?.exportManifest?.assets.locale;
-			const locale = file && /^locale\.[a-f0-9]{40}\.json$/.test(file) ? namesFor(file, async () => {
-				const entries: ExportLocale = JSON.parse(await readFile(join(directory, file), "utf8"));
-				return new Map(entries);
-			}) : undefined;
-			const [tiles, names] = await Promise.all([load(pack), locale]);
+			const [tiles, names] = await Promise.all([load(pack), itemNames(pack)]);
 			return {names: names ?? new Map(), icon: (category, id) => tiles?.[category].get(id)?.()};
 		},
 		async icon(pack: IconPack | undefined, category: Category, id: string) {

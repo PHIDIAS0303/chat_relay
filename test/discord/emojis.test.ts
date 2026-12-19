@@ -3,7 +3,7 @@ import {describe, expect, it, vi} from "vitest";
 import {applicationEmojis} from "../../discord/emojis.js";
 import {IconDoctorRequest} from "../../lib/iconReport.js";
 import {
-	ApplyIconSyncRequest, PlanIconSyncRequest, MANAGE_ICONS_PERMISSION, plugin,
+	ApplyIconSyncRequest, IconJobRequest, PlanIconSyncRequest, MANAGE_ICONS_PERMISSION, plugin,
 } from "../../index.js";
 
 const id = "123456789012345678";
@@ -55,11 +55,11 @@ describe("Discord application icons", () => {
 		expect(matches(IconDoctorRequest.jsonSchema, {instanceId: 1, token: "ignored"})).toBe(false);
 	});
 
-	it("gates both write workflow requests on controller editing and opt-in icon access", () => {
+	it("gates all management requests on controller editing and opt-in icon access", () => {
 		expect(plugin.permissions).toContainEqual(expect.objectContaining({
 			name: MANAGE_ICONS_PERMISSION, grantByDefault: false,
 		}));
-		for (const request of [PlanIconSyncRequest, ApplyIconSyncRequest]) {
+		for (const request of [PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest]) {
 			expect(plugin.messages).toContain(request);
 			expect(request.src).toBe("control");
 			const checkPermission = vi.fn();

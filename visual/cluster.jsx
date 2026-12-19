@@ -1,7 +1,7 @@
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	PlanIconSyncRequest, ApplyIconSyncRequest,
+	PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
@@ -88,9 +88,10 @@ function iconResponse(request) {
 		};
 	}
 	if (request instanceof PlanIconSyncRequest) {
+		window.iconInstance = request.instanceId;
 		window.review = request.selection;
 		return {
-			id: "review", applicationId: server.id, packId: request.instanceId,
+			id: "review", applicationId: server.id, packId: request.instanceId, expires: Date.now() + 300000,
 			revision: outage === "stale" ? "replacement" : "export",
 			creates: request.selection.length, remaining: 2000,
 			rows: request.selection.map(row => ({...row, action: "create"})),
@@ -98,7 +99,16 @@ function iconResponse(request) {
 	}
 	if (request instanceof ApplyIconSyncRequest) {
 		window.applied = request.reviewId;
-		return {created: window.review.length};
+		const running = outage === "progress";
+		window.job = {
+			id: request.reviewId, instanceId: window.iconInstance, total: window.review.length,
+			created: running ? 1 : window.review.length, state: running ? "running" : "complete",
+		};
+		return window.job;
+	}
+	if (request instanceof IconJobRequest) {
+		if (request.cancelId && request.cancelId === window.job?.id) { window.job.state = "cancelled"; }
+		return {job: window.job};
 	}
 }
 

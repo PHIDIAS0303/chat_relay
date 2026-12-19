@@ -1,6 +1,7 @@
 import type * as lib from "@clusterio/lib";
 import {
-	describeAccess, type BotLogger, type ChannelAccess, type DiscordMessage, type SendOutcome,
+	describeAccess, MAX_MESSAGE_LENGTH, type ApplicationEmoji, type BotLogger, type ChannelAccess,
+	type DiscordMessage, type SendOutcome,
 } from "./discord/index.js";
 import {NOTICE_KINDS, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
 import type {MapLoader} from "./lib/atlas.js";
@@ -82,7 +83,8 @@ function routeForKind(config: RelayConfig, kind: LiveEvent["kind"]) {
 /** What the relay needs of the cluster. Read each time, so it is what the cluster is right now. */
 export interface Cluster {
 	config(): RelayConfig;
-	itemAssets(instanceId: number): Promise<ItemAssets>;
+	itemNames(instanceId: number): Promise<ItemAssets["names"]>;
+	itemEmoji(instanceId: number, prototype: string): ApplicationEmoji | undefined;
 	/** Every instance that can relay: deleted ones and templates are left out. */
 	instances(): InstanceView[];
 	/** Have an instance print a line that was written in Discord. */
@@ -328,31 +330,33 @@ export class Relay {
 		const current = () => this.stillRoutesChat(event.instance.id, channel, token);
 		let latest = pingMode;
 		let card: NotificationCard | undefined;
-		let message = event.message;
-		if (message.includes("\\[item=")) {
-			const assets = await this.cluster.itemAssets(event.instance.id);
-			if (!current()) { return; }
-			latest = this.cluster.config().pingMode;
-			const linked = formatItems(message, assets);
-			message = linked.message;
-			if (linked.items.length) { card = {items: linked.items}; }
-		}
+		const {message} = event;
 		if (event.map && event.instance.running) {
 			const jpeg = await event.map(channel, async () => {
 				const access = await this.bot.inspector()?.(channel);
 				return Boolean(access?.canAttach && !access.problems.length && current());
 			});
 			if (!current()) { return; }
-			// Prefer the map when available. Item names and quality stay in the message.
 			latest = this.cluster.config().pingMode;
 			if (jpeg && latest === pingMode) { card = {mapJpeg: jpeg}; }
 		}
-		const text = this.render({...event, message}, config.template, latest);
+		const linked = message.includes("\\[item=");
+		const names = linked && await this.cluster.itemNames(event.instance.id);
+		if (linked) {
+			if (!current()) { return; }
+			latest = this.cluster.config().pingMode;
+			if (latest !== pingMode) { card = undefined; }
+		}
+		const render = (content: string) => this.render({...event, message: content}, config.template, latest);
+		const emoji = (id: string) => this.cluster.itemEmoji(event.instance.id, id);
+		let text = render(names ? formatItems(message, names, emoji) : message);
+		// Never split an emoji token across messages. Count the final template, including repeated content.
+		if (names && text && text.length > MAX_MESSAGE_LENGTH) { text = render(formatItems(message, names)); }
 		if (!text) { return; }
 		// Discord may still be checking permissions when a route or GPS visibility changes.
 		const hasPing = message.includes("\\[gps=");
 		const canDeliver = () => current() && (!hasPing || this.cluster.config().pingMode === latest);
-		await this.post(channel, event.instance.name, text, card, card ? canDeliver : undefined);
+		await this.post(channel, event.instance.name, text, card, card || linked ? canDeliver : undefined);
 	}
 
 	private async dispatch(event: LiveEvent): Promise<void> {

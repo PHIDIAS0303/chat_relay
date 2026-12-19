@@ -22,6 +22,7 @@ interface IconContext {
 
 interface Review {
 	id: string;
+	total: number;
 	generation: symbol;
 	instanceId: number;
 	selection: IconRef[];
@@ -166,7 +167,9 @@ export class IconSync {
 				if (review.expires <= Date.now()) { this.reviews.delete(owner); }
 			}
 			const {generation} = session;
-			this.reviews.set(operator, {id, generation, instanceId, selection, expires, fingerprint: snap.fingerprint});
+			this.reviews.set(operator, {
+				id, generation, instanceId, selection, expires, fingerprint: snap.fingerprint, total: snap.creates.size,
+			});
 			return {
 				id, expires, applicationId: session.applicationId, packId: snap.packId, revision: snap.revision,
 				rows: snap.rows, creates: snap.creates.size, remaining: snap.remaining,
@@ -174,11 +177,18 @@ export class IconSync {
 		});
 	}
 
-	apply(operator: string, reviewId: string, signal?: AbortSignal) {
+	pending(operator: string, reviewId: string) {
+		const review = this.reviews.get(operator);
+		if (!review || review.id !== reviewId) { throw new Error("Unknown icon review"); }
+		return {instanceId: review.instanceId, total: review.total};
+	}
+
+	apply(operator: string, reviewId: string, signal?: AbortSignal, onCreated?: () => void) {
 		return this.serial.run(async () => {
 			const review = this.reviews.get(operator);
 			if (!review || review.id !== reviewId) { throw new Error("Unknown icon review"); }
 			this.reviews.delete(operator);
+			signal?.throwIfAborted();
 			if (review.expires <= Date.now()) { throw new Error("Expired icon review"); }
 			const {instanceId, selection} = review;
 			const session = this.context.session();
@@ -209,6 +219,7 @@ export class IconSync {
 				entry.emojiId = emoji.id;
 				await registry.write(data);
 				snap.verified.set(digest, emoji);
+				onCreated?.();
 			}
 			check();
 			const bindings = new Map(data.bindings.map(ref => [bindingKey(ref.packId, ref), ref]));

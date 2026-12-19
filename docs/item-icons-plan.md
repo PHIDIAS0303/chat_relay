@@ -33,8 +33,12 @@ At design time FactoBot had zero application emojis. Dev One's active export con
 Use [icons doctor](cli.md#check-the-item-icon-registry) or **Manage bot → Item icons** for the
 same read-only inventory check. Search by label or prototype, compare **Text only** with a
 selection, then choose **Review selection**. Only **Confirm sync** can create persistent emojis.
-The dialog previews the proposed inline format. Live chat still uses the existing item cards.
-Background upload jobs, progress and user cancellation remain future work.
+The dialog distinguishes proposed local artwork from the verified mappings used in live chat.
+**Text only** previews the fallback. The catalog shows the Discord thumbnail beside a verified
+mapping. Quality artwork is searchable but stays out of the upload selection.
+Closing the dialog leaves a job running. Reopen it to check progress or stop after the current
+upload. After cancellation or a restart, review the same selection again. Already confirmed
+creates are reused. A response lost after Discord accepted an upload requires manual inspection.
 
 The controller coalesces export and pack changes and checks active packs every four minutes
 while connected. A pass reads one inventory across packs. Equal pixels share a digest even
@@ -45,9 +49,10 @@ emoji cannot verify a binding. Refresh never uploads, adopts, renames or removes
 | --- | --- |
 | `IconDoctorRequest(instanceId)` | Returns the active pack, export and check times, application, capacity, pending operations, prototype states and diagnostic guidance. Requires config read and channel check permissions. |
 | `PlanIconSyncRequest(instanceId, selection)` | A selection contains only `{category, id}` references. Returns the application, pack, current free slots, planned create count, per-reference actions, review ID and expiry. Reads the inventory without writing to Discord. |
-| `ApplyIconSyncRequest(reviewId)` | Applies a reviewed selection synchronously. Returns the actual number created and the review rows. An interrupted request can have partial results. Always plan again before retrying. |
+| `ApplyIconSyncRequest(reviewId)` | Starts the reviewed selection and returns its job status. Only one active job per operator is allowed. |
+| `IconJobRequest(cancelId?)` | Reports the signed-in operator's latest job and durable upload count. A matching cancel ID requests a stop between uploads. Live job status resets when the controller restarts. |
 
-Plan and apply require `core.controller.update_config` and `chat_relay.icons.manage`. The latter is
+Plan, apply and job access require `core.controller.update_config` and `chat_relay.icons.manage`. The latter is
 not granted by default. Each operator has one pending review, valid for five minutes on one
 authenticated bot connection. Applying consumes that review. Changing the pack assets, bot,
 registry or inventory requires a new review. Only a definite rate limit permits bounded
@@ -126,4 +131,4 @@ Share this formatting model with Extended preview. Mark unsynced local thumbnail
 2. **Provisioning pilot.** Implement the registry, plan and apply operations, CLI and fake Discord integration. Test denied permissions, stale plans, shared tiles, exhausted capacity, token rotation, rate limits, ambiguous creates, restart recovery and a second no-op run.
 3. **Dashboard and end-to-end test.** Add the Manage bot dialog and desktop and narrow visual tests. Exercise the two-icon pilot against simulated Discord first. On approval, upload only those two to FactoBot, verify the IDs, edit the existing demo once and inspect the actual Discord client. Confirm a refresh and restart create zero duplicates. Review before any bulk rollout.
 
-**Rollback** switches display to Text only immediately, stops pending work and leaves existing emojis intact. Keep any cleanup action separate and explicitly reviewed. Existing messages can reference old IDs. No bulk sync, automatic pruning, server emoji provisioning or third-party plugin upload API is included in the pilot.
+**Rollback** stops pending work before restoring the previous plugin build. Existing application emojis remain intact. Keep cleanup separate and explicitly reviewed because existing messages can reference old IDs.

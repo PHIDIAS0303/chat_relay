@@ -8,6 +8,7 @@ import {exportedIconLookup} from "../../lib/exportedIcons.js";
 import type {IconPack} from "../../lib/iconPack.js";
 import {IconRegistry, type IconRef} from "../../lib/iconRegistry.js";
 import {IconSync} from "../../lib/iconSync.js";
+import {IconJobs} from "../../lib/iconJobs.js";
 import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
 import {watchIcons} from "../../lib/iconWatcher.js";
 import {Check as matches} from "@sinclair/typebox/value";
@@ -70,6 +71,36 @@ function setup() {
 }
 
 describe("Application emoji registry and synchronization", () => {
+	it("isolates progress, stops between creates and reuses the completed upload after restart", async () => {
+		const {engine, create, restart} = setup();
+		const finished = vi.fn();
+		const jobs = new IconJobs(engine, finished);
+		const {id} = await engine.plan(admin, 1, [plate, unit]);
+		const real = create.getMockImplementation()!;
+		create.mockImplementationOnce(async (name, png) => {
+			expect(jobs.status("other", id)).toBeUndefined();
+			expect(jobs.status(admin, "another")).toMatchObject({state: "running"});
+			expect(jobs.status(admin, id)).toMatchObject({state: "stopping"});
+			return real(name, png);
+		});
+		const running = jobs.start(admin, id);
+		expect(running).toMatchObject({state: "running", total: 2, created: 0});
+		expect(jobs.start(admin, id)).toEqual(running);
+		await vi.waitFor(() => expect(finished).toHaveBeenCalledOnce());
+		expect(jobs.status(admin)).toMatchObject({state: "cancelled", created: 1});
+		expect(create).toHaveBeenCalledOnce();
+		const next = restart();
+		const retry = await next.plan(admin, 1, [plate, unit]);
+		expect(retry.creates).toBe(1);
+		const resumed = new IconJobs(next, finished);
+		resumed.start(admin, retry.id);
+		await vi.waitFor(() => expect(resumed.status(admin)?.state).toBe("complete"));
+		expect(create).toHaveBeenCalledTimes(2);
+		const report = await next.doctor(1);
+		expect(report.rows[0].emojiId).toBe(next.lookup(1, plate)?.id);
+		expect(report.rows[2].emojiId).toBeUndefined();
+	});
+
 	it("reports one inventory per pass and counts unique pixels separately from mappings", async () => {
 		const {engine, list, create} = setup();
 		const [first, second] = await engine.scan([1, 1, 2]);

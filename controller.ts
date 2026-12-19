@@ -5,13 +5,14 @@ import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
 	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
-	ApplyIconSyncRequest, PlanIconSyncRequest, checkIconManager,
+	ApplyIconSyncRequest, IconJobRequest, PlanIconSyncRequest, checkIconManager,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
 } from "./index.js";
 import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
+import {IconJobs} from "./lib/iconJobs.js";
 import {IconSync} from "./lib/iconSync.js";
 import {IconDoctorRequest} from "./lib/iconReport.js";
 import {watchIcons} from "./lib/iconWatcher.js";
@@ -60,10 +61,11 @@ export default async function(context: ControllerPluginContext) {
 		packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId())
 	);
 	const relay = new Relay(bot, {
-		itemAssets: id => {
+		itemNames: async id => {
 			const instance = controller.instances.get(id);
-			return images.itemAssets(instance && instancePack(instance));
+			return await images.itemNames(instance && instancePack(instance)) ?? new Map();
 		},
+		itemEmoji: (id, prototype) => icons.lookup(id, {category: "item", id: prototype}),
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),
@@ -139,18 +141,17 @@ export default async function(context: ControllerPluginContext) {
 			` (${plan.creates} new icons, review ${plan.id.slice(0, 8)}).`);
 		return plan;
 	});
-	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => {
-		const operator = operatorId(src);
-		const review = request.reviewId.slice(0, 8);
-		try {
-			const result = await icons.apply(operator, request.reviewId, shutdown.signal);
-			logger.info(`[Chat Relay] ${operator} applied review ${review} (${result.created} icons created).`);
-			return result;
-		} catch (err) {
-			logger.warn(`[Chat Relay] Icon review ${review} by ${operator} did not complete. Recheck before retrying.`);
-			throw err;
-		}
+	const jobs = new IconJobs(icons, (operator, job) => {
+		const prefix = `[Chat Relay] Icon sync ${job.id.slice(0, 8)} by ${operator}`;
+		const summary = `${prefix} ${job.state} (${job.created} created).`;
+		if (job.state === "failed") { logger.warn(summary); } else { logger.info(summary); }
 	});
+	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => (
+		jobs.start(operatorId(src), request.reviewId)
+	));
+	controller.handle(IconJobRequest, async (request: IconJobRequest, src: lib.Address) => ({
+		job: jobs.status(operatorId(src), request.cancelId),
+	}));
 
 	controller.handle(ChatEvent, async (request: ChatEvent, src: lib.Address) => {
 		// The address the event arrived from says which instance sent it. The name in
@@ -312,7 +313,7 @@ export default async function(context: ControllerPluginContext) {
 
 	controller.hooks.shutdown.attach(plugin.name, () => {
 		shutdown.abort();
-		return relay.shutdown();
+		return Promise.all([jobs.shutdown(), relay.shutdown()]).then(() => {});
 	});
 
 	await relay.start();

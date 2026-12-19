@@ -33,6 +33,7 @@ export const IconReportSchema = Type.Object({
 		id: Type.String(), label: Type.String(),
 		state: Type.Union(ICON_STATES.map(state => Type.Literal(state))),
 		conflict: Type.Boolean(),
+		emojiId: Type.Optional(Type.String({pattern: "^[0-9]{17,19}$"})),
 		x: Type.Optional(count), y: Type.Optional(count),
 	})),
 });

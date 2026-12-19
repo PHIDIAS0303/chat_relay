@@ -76,7 +76,8 @@ export function inspectIcons(instanceId: number, pack: IconPack | undefined, til
 		bindings.delete(key);
 		const state = classify(digest, binding?.digest, diff?.verified);
 		if (state !== "unknown") { counts[state] += 1; }
-		report.rows.push({...ref, label, x, y, state, conflict: diff?.rows[i].action === "conflict"});
+		const emojiId = state === "unchanged" && digest ? diff?.verified.get(digest)?.id : undefined;
+		report.rows.push({...ref, label, x, y, state, emojiId, conflict: diff?.rows[i].action === "conflict"});
 	}
 	if (!diff || !usable.length) { return report; }
 	for (const {category, id} of bindings.values()) {
@@ -85,14 +86,21 @@ export function inspectIcons(instanceId: number, pack: IconPack | undefined, til
 	}
 	report.counts = counts;
 	report.creates = diff.creates.size;
+	addGuidance(report, counts, diff.remaining, diff.creates.size);
+	report.exitCode = steps.length ? 1 : 0;
+	return report;
+}
+
+function addGuidance(
+	report: IconReport, counts: NonNullable<IconReport["counts"]>, remaining: number, creates: number,
+) {
+	const {steps} = report;
 	if (report.pending || report.rows.some(row => row.conflict)) {
 		steps.push("Check unresolved creates and name conflicts in Discord before retrying.");
 	}
 	if (counts.missing || counts.changed) { steps.push("Review changed or missing mappings before syncing."); }
-	if (!diff.remaining || diff.creates.size > diff.remaining) {
+	if (!remaining || creates > remaining) {
 		steps.push("Check application capacity. Reuse existing images or select fewer new icons.");
 	}
 	// New prototypes are opt-in. Unused bindings are retained and never pruned.
-	report.exitCode = steps.length ? 1 : 0;
-	return report;
 }

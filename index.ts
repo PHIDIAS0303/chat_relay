@@ -95,15 +95,7 @@ const AchievementSchema = Type.Object({
 });
 export type Achievement = Static<typeof AchievementSchema>;
 
-export interface LinkedItem {
-	name: string;
-	icon: string;
-	quality?: string;
-	qualityIcon?: string;
-}
-
-export type NotificationCard = Achievement | {researchIcon: string} | {mapJpeg: Uint8Array}
-	| {items: LinkedItem[]};
+export type NotificationCard = Achievement | {researchIcon: string} | {mapJpeg: Uint8Array};
 
 const ImageExportSchema = Type.Object({
 	pack: Type.Optional(Type.String()),
@@ -130,7 +122,11 @@ const IconPlan = Type.Object({
 	rows: IconRows, creates: Type.Integer(), remaining: Type.Integer(),
 });
 export type IconReview = Static<typeof IconPlan>;
-const IconResult = Type.Object({created: Type.Integer(), rows: IconRows});
+const IconResult = Type.Object({
+	id: Type.String(), instanceId: Type.Integer(), created: Type.Integer(), total: Type.Integer(),
+	state: Type.Union(["running", "stopping", "cancelled", "complete", "failed"].map(s => Type.Literal(s))),
+});
+export type IconJob = Static<typeof IconResult>;
 
 export function checkIconManager(user: lib.IUser) {
 	user.checkPermission("core.controller.update_config");
@@ -173,6 +169,30 @@ export class ApplyIconSyncRequest {
 
 	static fromJSON(json: Static<typeof ApplyIconSyncRequest.jsonSchema>) {
 		return new this(json.reviewId);
+	}
+}
+
+/** Inspect the signed-in operator's last job or stop that exact job between uploads. */
+export class IconJobRequest {
+	declare ["constructor"]: typeof IconJobRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = checkIconManager;
+	static Response = {
+		jsonSchema: Type.Object({job: Type.Optional(IconResult)}),
+		fromJSON: (result: {job?: IconJob}) => result,
+	};
+
+	static jsonSchema = Type.Object({
+		cancelId: Type.Optional(ApplyIconSyncRequest.jsonSchema.properties.reviewId),
+	}, {additionalProperties: false});
+
+	constructor(public cancelId?: string) {}
+
+	static fromJSON(json: Static<typeof IconJobRequest.jsonSchema>) {
+		return new this(json.cancelId);
 	}
 }
 
@@ -891,6 +911,7 @@ export const plugin: lib.PluginDeclaration = {
 		IconDoctorRequest,
 		PlanIconSyncRequest,
 		ApplyIconSyncRequest,
+		IconJobRequest,
 		ImageExportRequest,
 		AchievementPreviewRequest,
 		BotStatusRequest,

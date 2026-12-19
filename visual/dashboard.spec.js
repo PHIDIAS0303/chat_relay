@@ -298,6 +298,31 @@ test("read-only operators can inspect icons without starting a review", async ({
 	await expect(list).not.toContainText("Iron plate");
 });
 
+test("a sync can be re-opened and stopped between uploads", async ({page}) => {
+	const dialog = await openIcons(page, "progress");
+	await dialog.getByText("Select pilot").click();
+	await dialog.getByText("Review selection").click();
+	await dialog.getByText(/Confirm sync/).click();
+	await expect(dialog.getByText(/1 of 2 uploaded/)).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+	await page.getByText("Manage bot").click();
+	await page.getByRole("menuitem", {name: "Item icons"}).click();
+	await dialog.getByText("Stop after current icon").click();
+	await expect(dialog.getByText(/Sync stopped after 1/)).toBeVisible();
+	await expect(dialog.getByText("Select pilot")).toBeEnabled();
+});
+
+test("expired icon reviews cannot be submitted", async ({page}) => {
+	const dialog = await openIcons(page);
+	await dialog.getByText("Select pilot").click();
+	await dialog.getByText("Review selection").click();
+	await expect(dialog.getByText(/Confirm sync/)).toBeEnabled();
+	await page.clock.fastForward(301000);
+	await expect(dialog.getByText(/Confirm sync/)).toBeDisabled();
+	await expect(dialog.getByRole("alert")).toContainText("Review expired");
+});
+
 test("a changed export blocks approval", async ({page}) => {
 	const dialog = await openIcons(page, "stale");
 	await dialog.getByText("Select pilot").click();

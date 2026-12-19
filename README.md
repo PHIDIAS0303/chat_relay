@@ -30,13 +30,14 @@ Chat lines
 
 - Player chat cannot apply Discord formatting, mask links or ping anyone. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
 - Item links in chat and `/shout` show the item name and any explicit quality. For example,
-  `[item=processing-unit,quality=legendary]` becomes `Processing unit · Legendary`.
-  With **Embed Links** and **Attach Files**, Discord shows up to three distinct item cards using
-  the sending instance’s exported icons. Missing exports fall back to readable prototype names.
-  When a message includes a map preview, the map takes priority and the item names stay in the text.
+  `[item=processing-unit,quality=legendary]` becomes `Processing unit (Legendary)`.
+  A verified Discord application emoji appears immediately before the item name. Quality stays
+  in text. Missing artwork or an unavailable mapping leaves the name intact. The relay also drops
+  icons if the formatted line would exceed its message limit. Map previews can accompany item links.
   Open **Manage bot → Item icons** or run [icons doctor](docs/cli.md#check-the-item-icon-registry)
   to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons-plan.md)
-  creates persistent application emojis after approval. Inline rendering is currently a preview.
+  creates persistent application emojis after approval. Closing the dialog leaves the job running.
+  Reopen it to check progress or stop before the next upload.
 - **Message template → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
   - **Off** removes valid pings and sends the rest of the message. A line containing only pings sends nothing. Malformed tags and literal text stay visible.
   - **As typed** keeps the original GPS tags.

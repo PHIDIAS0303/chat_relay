@@ -29,7 +29,7 @@
 .ir-list label:has(input:enabled) { cursor: pointer; }
 .ir-list label:hover { background: #282e38; }
 .ir-list .ir-picked { background: #192e49; }
-.ir-state { margin-left: auto; color: #acbfd8; font-size: 12px; }
+.ir-state { display: flex; align-items: center; gap: 6px; margin-left: auto; color: #acbfd8; font-size: 12px; }
 .ir-changed, .ir-missing { color: #ffc46a; }
 .ir-unchanged { color: #62dfa7; }
 .ir-sprite { display: inline-block; flex: none; width: 32px; height: 32px; background: var(--ir-sheet) no-repeat; }

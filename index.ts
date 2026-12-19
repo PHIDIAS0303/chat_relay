@@ -4,10 +4,8 @@ import {Type, type Static} from "@sinclair/typebox";
 // Shared declarations for the chat relay plugin.
 // `sanitiseForFactorio` is run by the instance, the process that calls game.print: whatever
 // publishes a line from Discord, it is cleaned where it is printed.
-//
 
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
-export const MAX_TEMPLATE_LENGTH = 200;
 
 /** A line somebody wrote in Discord, sent to each instance that prints it. */
 export class ChatFromDiscordEvent {
@@ -619,7 +617,7 @@ export class TestNotificationRequest {
 		chat: Type.String({maxLength: 19}),
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
-		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
+		template: Type.String({maxLength: 200}),
 	});
 
 	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {

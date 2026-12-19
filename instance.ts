@@ -1,12 +1,8 @@
 import type {InstancePluginContext} from "@clusterio/host";
 import * as lib from "@clusterio/lib";
-import {
-	ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio,
-} from "./index.js";
+import {ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio} from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
-import {
-	OutboundQueue, actionLine, autosaveLine, type OutboundLine,
-} from "./lib/outbound.js";
+import {OutboundQueue, actionLine, autosaveLine, type OutboundLine} from "./lib/outbound.js";
 import {Type} from "@sinclair/typebox";
 import {Check as check} from "@sinclair/typebox/value";
 
@@ -23,9 +19,6 @@ interface ChatMessage extends OutboundLine {
 	/** When the line was said, as `Date.prototype.toISOString` writes it. */
 	datetime: string;
 }
-
-// How many lines wait for a controller that cannot be reached. Past that the oldest is dropped.
-const QUEUE_LIMIT = 200;
 
 /** Keep Clusterio 2.1.2's slot prediction confined to hosts without the completion hook. */
 function attachAutosaveFinished(
@@ -63,7 +56,7 @@ export default async function(context: InstancePluginContext) {
 	// Save patching only changes on restart, even if the controller updates the setting mid-game.
 	const patched = instance.config.get("factorio.enable_save_patching");
 	const queue = new OutboundQueue<ChatMessage>(
-		QUEUE_LIMIT,
+		200,
 		({datetime, message, kind}) => instance.sendTo(
 			"controller", new ChatEvent(instance.name, datetime, message, kind),
 		),

@@ -78,12 +78,20 @@ function iconResponse(request) {
 		const rows = [
 			["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"], ["legendary", "Legendary"],
 		];
+		if (outage === "mixed-icons") {
+			rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
+				["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
+				["removed", "Removed", "unused"], ["foreign", "Foreign", "new", true]);
+		}
+		if (outage === "synced") {
+			for (const row of rows) { if (row[0] !== "legendary") { row[2] = "unchanged"; } }
+		}
 		return {
 			instanceId: request.instanceId, applicationId: server.id, packName: `Pack ${request.instanceId}`,
 			packId: request.instanceId, revision: "export", checkedAt: Date.now(), steps: [],
-			usable: 3, unique: 3, remaining: 2000, counts: {unchanged: 0},
-			rows: rows.map(([id, label]) => ({
-				id, label, category: id === "legendary" ? "quality" : "item", state: "new", x: 0, y: 0,
+			usable: rows.length, unique: rows.length, remaining: 2000, counts: {unchanged: 0},
+			rows: rows.map(([id, label, state = "new", conflict = false]) => ({
+				id, label, category: id === "legendary" ? "quality" : "item", state, conflict, x: 0, y: 0,
 			})),
 		};
 	}
@@ -93,8 +101,8 @@ function iconResponse(request) {
 		return {
 			id: "review", applicationId: server.id, packId: request.instanceId, expires: Date.now() + 300000,
 			revision: outage === "stale" ? "replacement" : "export",
-			creates: request.selection.length, remaining: 2000,
-			rows: request.selection.map(row => ({...row, action: "create"})),
+			creates: request.selection.length, remaining: outage === "capacity" ? 1 : 2000,
+			rows: (outage === "mismatch" ? [] : request.selection).map(row => ({...row, action: "create"})),
 		};
 	}
 	if (request instanceof ApplyIconSyncRequest) {

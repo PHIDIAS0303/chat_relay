@@ -119,7 +119,7 @@ function Approval({review, rows, busy, back, confirm, demo}: {
 		return () => window.clearTimeout(timeout);
 	}, [review.expires, demo]);
 	return <section>
-		<strong>Review selection</strong>
+		<strong>Review selection · {number(rows.length)} {rows.length === 1 ? "item" : "items"}</strong>
 		<p>Application {review.applicationId} · Pack {review.packId}</p>
 		<div className="ir-list">
 			{rows.map((row, i) => <div key={keyOf(row)}>
@@ -150,7 +150,9 @@ function Selection({report, manage, demo}: Props) {
 		return priority(a) - priority(b) || a.label.localeCompare(b.label);
 	});
 	const picks = rows.filter(row => selected.has(keyOf(row)));
-	const preset = rows.filter(row => selectable(row) && pilot.includes(keyOf(row))).map(keyOf);
+	const eligible = rows.filter(selectable).map(keyOf);
+	const preset = eligible.filter(key => pilot.includes(key));
+	const tooMany = selected.size > ICON_CAPACITY;
 	async function submit() {
 		if (!manage || busy) { return; }
 		setBusy(true);
@@ -160,8 +162,10 @@ function Selection({report, manage, demo}: Props) {
 				await manage.apply(review);
 			} else {
 				const plan = await manage.plan(picks);
-				if (report.revision !== plan.revision || report.applicationId !== plan.applicationId) {
-					throw new Error("Export or bot changed");
+				if (report.revision !== plan.revision || report.applicationId !== plan.applicationId
+					|| report.packId !== plan.packId || plan.rows.length !== picks.length
+					|| plan.rows.some((row, i) => row.category !== picks[i].category || row.id !== picks[i].id)) {
+					throw new Error("Export, bot or selection changed");
 				}
 				setReview(plan);
 			}
@@ -177,14 +181,21 @@ function Selection({report, manage, demo}: Props) {
 		<aside>
 			<Preview rows={rows} selected={selected} />
 			{manage && !review && <>
-				<div className="ir-line"><strong>{selected.size} selected</strong>
-					<button disabled={!preset.length || busy}
+				<div className="ir-line">
+					<button disabled={!preset.length || busy} title="Iron plate and Processing unit"
 						onClick={() => choose(new Set(preset))}>Select pilot</button>
+					<button disabled={!eligible.length || busy}
+						onClick={() => choose(new Set(eligible))}>Select all items</button>
 				</div>
-				<small>Iron plate and Processing unit. Quality stays in text.</small>
+				<small>Select all covers the entire pack, even when filtered. Quality stays in text.</small>
+				<strong aria-live="polite">
+					{number(selected.size)} selected of {number(eligible.length)} eligible
+				</strong>
+				{tooMany && <p role="alert">Review up to {number(ICON_CAPACITY)} items at a time.
+					{" "}Deselect some items to continue.</p>}
 				<div className="ir-line">
 					<button disabled={!selected.size || busy} onClick={() => choose(new Set())}>Clear</button>
-					<button className="ir-primary" disabled={!selected.size || busy || selected.size > ICON_CAPACITY}
+					<button className="ir-primary" disabled={!selected.size || busy || tooMany}
 						onClick={submit}>Review selection</button>
 				</div>
 			</>}

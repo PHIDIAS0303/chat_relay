@@ -39,6 +39,7 @@
 .ir-word { display: inline-block; max-width: 100%; }
 .ir-example .ir-sprite { vertical-align: middle; zoom: .75; margin-right: 4px; }
 .ir aside > small { margin: 8px 0 18px; }
+.ir aside > strong { display: block; margin-bottom: 8px; }
 .ir-footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid #373c45; }
 @media (max-width: 750px) {
 	.ir-body { grid-template-columns: 1fr; gap: 14px; }

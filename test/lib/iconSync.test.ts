@@ -71,6 +71,33 @@ function setup() {
 }
 
 describe("Application emoji registry and synchronization", () => {
+	it("reviews a full pack by item, charges only distinct new images and preserves the pilot", async () => {
+		const {engine, create, restart} = setup();
+		const aliases = Array.from({length: 398}, (_, i) => ({
+			name: `variant-${i}`, icon: {x: i % 2 ? 32 : 0, y: 0, size: 32},
+		}));
+		const metadata = JSON.parse(await readFile(join(directory, assets.metadata), "utf8"));
+		metadata.item = [...metadata.item.slice(0, 2), ...aliases];
+		await writeFile(join(directory, assets.metadata), JSON.stringify(metadata));
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
+		const before = await engine.doctor(1);
+		const refs = before.rows.filter(r => r.category === "item" && r.state === "new")
+			.map(({category, id}) => ({category, id}));
+		const review = await engine.plan(admin, 1, refs);
+		expect(review.rows).toHaveLength(399);
+		expect(review.creates).toBe(1);
+		expect(review.rows.filter(row => row.action === "reuse")).toHaveLength(398);
+		expect(create).toHaveBeenCalledOnce();
+		await engine.apply(admin, review.id);
+		const next = restart();
+		const after = await next.doctor(1);
+		expect(after.counts).toMatchObject({unchanged: 400, new: 2});
+		expect(next.lookup(1, plate)).toEqual(engine.lookup(1, plate));
+		expect(next.lookup(1, tier)).toBeUndefined();
+		expect((await next.plan(admin, 1, refs)).creates).toBe(0);
+		expect(create).toHaveBeenCalledTimes(2);
+	});
+
 	it("isolates progress, stops between creates and reuses the completed upload after restart", async () => {
 		const {engine, create, restart} = setup();
 		const finished = vi.fn();

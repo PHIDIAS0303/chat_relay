@@ -36,7 +36,12 @@ The [narrow layout](item-icons-narrow.png) shows the same controls on a smaller 
 
 Use [icons doctor](cli.md#check-the-item-icon-registry) or **Manage bot → Item icons** for the
 same read-only inventory check. Search by label or prototype, compare **Text only** with a
-selection, then choose **Review selection**. Only **Confirm sync** can create persistent emojis.
+selection, then choose **Review selection**. **Select all items** selects new, changed and missing
+items from the whole pack, even when search or filters hide some rows. It skips conflicts,
+unavailable artwork, verified entries and quality tiers. Clear or uncheck items before
+reviewing if you want a smaller batch. Reviews accept up to 2,000 entries at a time.
+Shared images count once against the application quota. Check the upload and reuse counts
+before proceeding. Only **Confirm sync** can create persistent emojis.
 The dialog distinguishes proposed local artwork from the verified mappings used in live chat.
 **Text only** previews the fallback. The catalog shows the Discord thumbnail beside a verified
 mapping. Quality artwork is searchable but stays out of the upload selection.

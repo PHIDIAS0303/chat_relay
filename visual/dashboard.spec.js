@@ -288,10 +288,61 @@ for (const width of [1040, 390]) {
 	});
 }
 
+for (const width of [1040, 390]) {
+	test(`select all covers eligible items across filters and waits for confirmation at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 850});
+		const dialog = await openIcons(page, "mixed-icons");
+		await dialog.getByRole("searchbox").fill("wire");
+		await dialog.getByText("Select all items").press("Enter");
+		await expect(dialog.getByText("4 selected of 4 eligible")).toBeVisible();
+		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+		expect(await page.evaluate(() => window.review)).toBeUndefined();
+		await dialog.getByLabel("Filter icons").selectOption("selected");
+		await expect(dialog.getByRole("group").getByRole("checkbox", {checked: true})).toHaveCount(4);
+		await dialog.getByText("Review selection").click();
+		expect(await page.evaluate(() => window.review)).toEqual(
+			["iron-plate", "processing-unit", "copper-plate", "wire"].map(id => ({category: "item", id})),
+		);
+		await dialog.getByText("Back", {exact: true}).click();
+		await dialog.getByText("Clear", {exact: true}).click();
+		await expect(dialog.getByText("Review selection")).toBeDisabled();
+		await dialog.getByText("Select all items").click();
+		await dialog.getByText("Review selection").click();
+		await expect(dialog.getByText(/4 uploads · 0 reused/)).toBeVisible();
+		expect(await page.evaluate(() => window.applied)).toBeUndefined();
+		await dialog.getByText("Confirm sync (4 uploads)").click();
+		await expect(dialog.getByText(/Created 4 icons/)).toBeVisible();
+	});
+}
+
+test("select all is disabled when only quality remains unsynced", async ({page}) => {
+	const dialog = await openIcons(page, "synced");
+	await expect(dialog.getByText("Select all items")).toBeDisabled();
+	await expect(dialog.getByText("Review selection")).toBeDisabled();
+});
+
+test("a bulk review exceeding available slots cannot be confirmed", async ({page}) => {
+	const dialog = await openIcons(page, "capacity");
+	await dialog.getByText("Select all items").click();
+	await dialog.getByText("Review selection").click();
+	await expect(dialog.getByText(/Short by 1/)).toBeVisible();
+	await expect(dialog.getByText(/Confirm sync/)).toBeDisabled();
+	expect(await page.evaluate(() => window.applied)).toBeUndefined();
+});
+
+test("a partial bulk review cannot be approved", async ({page}) => {
+	const dialog = await openIcons(page, "mismatch");
+	await dialog.getByText("Select all items").click();
+	await dialog.getByText("Review selection").click();
+	await expect(dialog.getByRole("alert")).toContainText("Refresh and review");
+	await expect(dialog.getByText(/Confirm sync/)).toHaveCount(0);
+});
+
 test("read-only operators can inspect icons without starting a review", async ({page}) => {
 	const dialog = await openIcons(page, "reader");
 	await expect(dialog.getByText("Read only")).toBeVisible();
 	await expect(dialog.getByText("Select pilot")).toHaveCount(0);
+	await expect(dialog.getByText("Select all items")).toHaveCount(0);
 	await dialog.getByLabel("Filter icons").selectOption("quality");
 	const list = dialog.getByRole("group", {name: "Exported icons"});
 	await expect(list).toContainText("Legendary");

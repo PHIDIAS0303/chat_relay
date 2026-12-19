@@ -1,16 +1,20 @@
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import type {ExportMetadata} from "@clusterio/lib";
+import type {ExportLocale, ExportMetadata} from "@clusterio/lib";
+import type {ItemAssets} from "./items.js";
 import type {ImageExport} from "../index.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./iconPack.js";
 
-type Category = "achievement" | "technology";
+const categories = ["achievement", "technology", "item", "quality"] as const;
+type Category = typeof categories[number];
 
 function emptyTiles() {
 	return {
 		achievement: new Map<string, () => string>(),
 		technology: new Map<string, () => string>(),
+		item: new Map<string, () => string>(),
+		quality: new Map<string, () => string>(),
 	};
 }
 
@@ -18,7 +22,7 @@ function emptyTiles() {
 async function readTiles(directory: string, metadata: string, spritesheet: string) {
 	const data: ExportMetadata = JSON.parse(await readFile(join(directory, metadata), "utf8"));
 	const tiles = emptyTiles();
-	if (!data.achievement?.length && !data.technology?.length) { return tiles; }
+	if (!categories.some(category => data[category]?.length)) { return tiles; }
 
 	const bytes = await readFile(join(directory, spritesheet));
 	// Bound the decoded image before pngjs allocates its RGBA buffer.
@@ -29,7 +33,7 @@ async function readTiles(directory: string, metadata: string, spritesheet: strin
 			if (error) { reject(error); } else { resolve(image); }
 		});
 	});
-	for (const category of ["achievement", "technology"] as const) {
+	for (const category of categories) {
 		for (const {name, icon} of data[category] ?? []) {
 			if (!icon) { continue; }
 			const {x, y, size} = icon;
@@ -49,27 +53,43 @@ async function readTiles(directory: string, metadata: string, spritesheet: strin
 	return tiles;
 }
 
-/** Clusterio names static assets by content hash. Re-exporting a pack naturally invalidates its cache. */
+// Share pending reads, retry missing files, and invalidate each export independently by content hash.
+function assetCache<T>() {
+	const cache = new Map<string, Promise<T | undefined>>();
+	return (key: string, read: () => Promise<T>) => {
+		let pending = cache.get(key);
+		if (!pending) {
+			if (cache.size >= 2) { cache.delete(cache.keys().next().value!); }
+			pending = read().catch(() => {
+				if (cache.get(key) === pending) { cache.delete(key); }
+				return undefined;
+			});
+			cache.set(key, pending);
+		}
+		return pending;
+	};
+}
+
 export function exportedIconLookup(directory = "static") {
-	const cache = new Map<string, ReturnType<typeof readTiles>>();
-	const load = async (pack: IconPack | undefined) => {
+	const tilesFor = assetCache<ReturnType<typeof emptyTiles>>();
+	const namesFor = assetCache<Map<string, string>>();
+	const load = (pack: IconPack | undefined) => {
 		const assets = pack?.exportManifest?.assets;
 		if (!pack || pack.isDeleted || !assets || !/^metadata\.[a-f0-9]{40}\.json$/.test(assets.metadata)
 			|| !/^spritesheet\.[a-f0-9]{40}\.png$/.test(assets.spritesheet)) { return undefined; }
 		const key = `${assets.metadata}:${assets.spritesheet}`;
-		let tiles = cache.get(key);
-		if (!tiles) {
-			if (cache.size >= 2) { cache.delete(cache.keys().next().value!); }
-			tiles = readTiles(directory, assets.metadata, assets.spritesheet).catch(() => {
-				// A missing or incomplete export must never interrupt a notification.
-				if (cache.get(key) === tiles) { cache.delete(key); }
-				return emptyTiles();
-			});
-			cache.set(key, tiles);
-		}
-		return tiles;
+		return tilesFor(key, () => readTiles(directory, assets.metadata, assets.spritesheet));
 	};
 	return {
+		async itemAssets(pack: IconPack | undefined): Promise<ItemAssets> {
+			const file = !pack?.isDeleted && pack?.exportManifest?.assets.locale;
+			const locale = file && /^locale\.[a-f0-9]{40}\.json$/.test(file) ? namesFor(file, async () => {
+				const entries: ExportLocale = JSON.parse(await readFile(join(directory, file), "utf8"));
+				return new Map(entries);
+			}) : undefined;
+			const [tiles, names] = await Promise.all([load(pack), locale]);
+			return {names: names ?? new Map(), icon: (category, id) => tiles?.[category].get(id)?.()};
+		},
 		async icon(pack: IconPack | undefined, category: Category, id: string) {
 			return (await load(pack))?.[category].get(id)?.();
 		},

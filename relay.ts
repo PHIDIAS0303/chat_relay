@@ -8,6 +8,7 @@ import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
 import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
 import {parseInviteSetting} from "./lib/invites.js";
+import {formatItems, type ItemAssets} from "./lib/items.js";
 import {MessageTemplate, type HostEvent} from "./lib/messages.js";
 import {discordContent, type PingMode} from "./lib/pings.js";
 import {RetrySchedule} from "./lib/retry.js";
@@ -81,6 +82,7 @@ function routeForKind(config: RelayConfig, kind: LiveEvent["kind"]) {
 /** What the relay needs of the cluster. Read each time, so it is what the cluster is right now. */
 export interface Cluster {
 	config(): RelayConfig;
+	itemAssets(instanceId: number): Promise<ItemAssets>;
 	/** Every instance that can relay: deleted ones and templates are left out. */
 	instances(): InstanceView[];
 	/** Have an instance print a line that was written in Discord. */
@@ -319,6 +321,34 @@ export class Relay {
 		}
 	}
 
+	private async postChat(event: Extract<LiveEvent, {kind: ChatKind}>, channel: ChannelId, config: RelayConfig) {
+		const {token, pingMode} = config;
+		const current = () => this.stillRoutesChat(event.instance.id, channel, token);
+		let latest = pingMode;
+		let card: NotificationCard | undefined;
+		let message = event.message;
+		if (message.includes("\\[item=")) {
+			const assets = await this.cluster.itemAssets(event.instance.id);
+			if (!current()) { return; }
+			latest = this.cluster.config().pingMode;
+			const linked = formatItems(message, assets);
+			message = linked.message;
+			if (linked.items.length) { card = {items: linked.items}; }
+		}
+		if (event.map && event.instance.running) {
+			const jpeg = await event.map(channel, async () => {
+				const access = await this.bot.inspector()?.(channel);
+				return Boolean(access?.canAttach && !access.problems.length && current());
+			});
+			if (!current()) { return; }
+			// Prefer the map when available. Item names and quality stay in the message.
+			latest = this.cluster.config().pingMode;
+			if (jpeg && latest === pingMode) { card = {mapJpeg: jpeg}; }
+		}
+		const text = this.render({...event, message}, config.template, latest);
+		if (text) { await this.post(channel, event.instance.name, text, card); }
+	}
+
 	private async dispatch(event: LiveEvent): Promise<void> {
 		const config = this.cluster.config();
 		const target = routeForKind(config, event.kind);
@@ -327,23 +357,12 @@ export class Relay {
 		const instance = event.kind === "HOST" ? undefined : event.instance;
 		const directory = this.directory(config);
 		const route = directory.destination(instance, target === "maintenance");
-		let card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
-		let {pingMode} = config;
-		if (event.kind === "CHAT" && route && event.map && event.instance.running) {
-			const {token} = config;
-			const current = () => this.stillRoutesChat(event.instance.id, route.chat, token);
-			const jpeg = await event.map(route.chat, async () => {
-				const access = await this.bot.inspector()?.(route.chat);
-				return Boolean(access?.canAttach && !access.problems.length && current());
-			});
-			if (!current()) { return; }
-			// Off must suppress coordinates even when the setting changes during a render.
-			const latest = this.cluster.config().pingMode;
-			if (jpeg && latest === pingMode) { card = {mapJpeg: jpeg}; }
-			pingMode = latest;
+		if (event.kind === "CHAT") {
+			if (route) { await this.postChat(event, route.chat, config); }
+			return;
 		}
-
-		const message = this.render(event, config.template, pingMode);
+		const card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
+		const message = this.render(event, config.template, config.pingMode);
 		if (!message) { return; }
 
 		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;

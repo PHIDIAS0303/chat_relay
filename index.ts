@@ -93,7 +93,15 @@ const AchievementSchema = Type.Object({
 });
 export type Achievement = Static<typeof AchievementSchema>;
 
-export type NotificationCard = Achievement | {researchIcon: string} | {mapJpeg: Uint8Array};
+export interface LinkedItem {
+	name: string;
+	icon: string;
+	quality?: string;
+	qualityIcon?: string;
+}
+
+export type NotificationCard = Achievement | {researchIcon: string} | {mapJpeg: Uint8Array}
+	| {items: LinkedItem[]};
 
 const ImageExportSchema = Type.Object({
 	pack: Type.Optional(Type.String()),

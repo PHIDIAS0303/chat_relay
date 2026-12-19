@@ -48,7 +48,18 @@ export default async function(context: ControllerPluginContext) {
 	// The connection to Discord. A line that is written there arrives at the relay.
 	const bot = new DiscordBot(logger, message => relay.receive(message), () => relay.gatewayLost());
 
+	const images = exportedIconLookup();
+	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
+	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
+	// Never substitute another pack's artwork for a live modded prototype.
+	const instancePack = (instance: Readonly<InstanceRecord>) => (
+		packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId())
+	);
 	const relay = new Relay(bot, {
+		itemAssets: id => {
+			const instance = controller.instances.get(id);
+			return images.itemAssets(instance && instancePack(instance));
+		},
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),
@@ -77,9 +88,6 @@ export default async function(context: ControllerPluginContext) {
 	}, logger);
 
 	const atlas = new AtlasClient(process.env, text => logger.warn(text));
-	const images = exportedIconLookup();
-	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
-	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
 
 	controller.handle(ChatEvent, async (request: ChatEvent, src: lib.Address) => {
 		// The address the event arrived from says which instance sent it. The name in
@@ -90,15 +98,13 @@ export default async function(context: ControllerPluginContext) {
 		// A line is stamped by the instance when it is said, and may arrive later. A stamp that
 		// names no moment is from an instance on an older version: the line is given the time now.
 		const seconds = secondsOf(request.datetime) ?? Math.floor(Date.now() / 1000);
-		// Never substitute another pack's artwork for a live modded prototype.
-		const pack = () => packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId());
 		let card: NotificationCard | undefined;
 		if (request.kind === "ACHIEVEMENT" && request.achievement) {
 			card = request.achievement;
-			const icon = card.id && await images.icon(pack(), "achievement", card.id);
+			const icon = card.id && await images.icon(instancePack(instance), "achievement", card.id);
 			if (icon) { card = {...card, icon}; }
 		} else if (request.kind === "RESEARCH" && request.technology && controller.config.get(RESEARCH_ICONS)) {
-			const researchIcon = await images.icon(pack(), "technology", request.technology);
+			const researchIcon = await images.icon(instancePack(instance), "technology", request.technology);
 			if (researchIcon) { card = {researchIcon}; }
 		}
 		const previewsEnabled = () => controller.config.get(PING_COORDINATES) === "map-preview";

@@ -175,6 +175,26 @@ function cardPost(content: string, card: NotificationCard, attach: boolean) {
 		const file = {name: "ping.jpg", data: Buffer.from(card.mapJpeg), contentType: "image/jpeg"};
 		return {body: messageBody(content), files: [file]};
 	}
+	if ("items" in card) {
+		const files: RawFile[] = [];
+		const attachTile = (name: string, data: string) => {
+			files.push({name, data: Buffer.from(data, "base64"), contentType: "image/png"});
+			return `attachment://${name}`;
+		};
+		const embeds = card.items.map((item, i) => {
+			const embed = new EmbedBuilder().setAuthor({
+				name: item.name, iconURL: attachTile(`item-${i}.png`, item.icon),
+			});
+			if (item.quality) {
+				embed.setFooter({
+					text: item.quality,
+					iconURL: item.qualityIcon && attachTile(`quality-${i}.png`, item.qualityIcon),
+				});
+			}
+			return embed.toJSON();
+		});
+		return {body: {...messageBody(content), embeds}, files};
+	}
 	if ("researchIcon" in card) {
 		const embed = new EmbedBuilder().setColor(0x59b8ec).setAuthor({
 			name: "Research finished", iconURL: "attachment://research.png",
@@ -193,7 +213,7 @@ function cardPost(content: string, card: NotificationCard, attach: boolean) {
 }
 
 function cardText(content: string, card: NotificationCard) {
-	if ("researchIcon" in card || "mapJpeg" in card) { return content; }
+	if (!("title" in card)) { return content; }
 	const suffix = content.endsWith(" -test") ? " -test" : "";
 	return `${content.slice(0, content.length - suffix.length)} — ${escapeMarkup(card.title)}${suffix}`;
 }
@@ -383,7 +403,7 @@ export class DiscordBot {
 		const map = card && "mapJpeg" in card;
 		const access = card && !map ? await this.inspector()?.(channelId) : undefined;
 		if (this.closed || this.rest !== discord) { return {sent: 0}; }
-		const embed = card && (map || (access?.canEmbed && (!("researchIcon" in card) || access.canAttach)));
+		const embed = card && (map || (access?.canEmbed && ("title" in card || access.canAttach)));
 		const text = card && !embed ? cardText(message, card) : message;
 		const chunks = splitMessage(text.trim(), MAX_MESSAGE_LENGTH);
 		let sent = 0;

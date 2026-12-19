@@ -102,6 +102,7 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 	};
 	const cluster: Cluster = {
 		config: () => world.config,
+		itemAssets: async () => ({names: new Map(), icon: () => undefined}),
 		instances: () => world.instances,
 		print: async (instanceId, authorName, message) => {
 			if (world.printError) { throw world.printError; }
@@ -122,6 +123,32 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("Relay: game to Discord", () => {
+	it.each([false, true])("keeps linked items in chat with a GPS ping (map available %s)", async available => {
+		const {relay, bot, cluster} = setup();
+		const send = vi.spyOn(bot, "send");
+		const assets = vi.spyOn(cluster, "itemAssets").mockResolvedValue({names: new Map(), icon: () => "tile"});
+		const map = Buffer.from("jpeg");
+		await relay.chat(instance(1, "Nauvis"), 100, "\\[item=iron-plate,quality=rare\\] \\[gps=2,3\\]", "CHAT",
+			undefined, async () => (available ? map : undefined));
+		expect(assets).toHaveBeenCalledExactlyOnceWith(1);
+		const items = [{name: "Iron plate", quality: "Rare", icon: "tile", qualityIcon: "tile"}];
+		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] `Iron plate · Rare` 📍 (2, 3)",
+			available ? {mapJpeg: map} : {items});
+	});
+
+	it("skips lookups for ordinary chat and drops links rerouted while reading the export", async () => {
+		const {relay, bot, cluster, world} = setup();
+		const assets = vi.spyOn(cluster, "itemAssets").mockImplementation(async () => {
+			world.instances = [instance(1, "Nauvis", OTHER)];
+			relay.channelsChanged();
+			return {names: new Map(), icon: () => "tile"};
+		});
+		await relay.chat(world.instances[0], 100, "hello");
+		expect(assets).not.toHaveBeenCalled();
+		await relay.chat(world.instances[0], 100, "\\[item=iron-plate\\]");
+		expect(bot.sent).toEqual([{channelId: DEFAULT, message: "[Nauvis] hello"}]);
+	});
+
 	it.each(["", "Meet here "])("honors Off during a pending map with prefix %j", async prefix => {
 		const {relay, bot, world} = setup();
 		const send = vi.spyOn(bot, "send");

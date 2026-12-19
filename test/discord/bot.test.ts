@@ -358,6 +358,36 @@ describe("DiscordBot.send", () => {
 		expect(world.posts.map(post => post.body)).toEqual([{content: "(1, 2)", allowed_mentions: {parse: []}}]);
 	});
 
+	const links = {items: [
+		{name: "Iron plate", icon: card.icon},
+		{name: "Processing unit", icon: card.icon, quality: "Legendary", qualityIcon: card.icon},
+		{name: "Gear", icon: card.icon, quality: "Rare"},
+	]};
+	const chat = "@everyone `Iron plate` `Processing unit · Legendary` `Gear · Rare`";
+	it("pairs exported item and quality icons in a single Discord post", async () => {
+		const {bot, world} = await withPermissions(true, true);
+		expect(await bot.send(CHANNEL, chat, links)).toEqual({sent: 1});
+		expect(world.files).toEqual(["item-0.png", "item-1.png", "quality-1.png", "item-2.png"]);
+		expect(world.posts[0].body).toMatchObject({
+			content: chat, allowed_mentions: {parse: []},
+			embeds: [
+				{author: {name: "Iron plate", icon_url: "attachment://item-0.png"}},
+				{author: {name: "Processing unit", icon_url: "attachment://item-1.png"},
+					footer: {text: "Legendary", icon_url: "attachment://quality-1.png"}},
+				{author: {name: "Gear"}, footer: {text: "Rare"}},
+			],
+		});
+	});
+
+	it.each([[true, false], [false, true], [true, true]])(
+		"preserves the entire chat when item cards are unavailable or refused (%s, %s)", async (embed, attach) => {
+			const {bot, world} = await withPermissions(embed, attach);
+			world.rejectCard = true;
+			await bot.send(CHANNEL, chat, links);
+			expect(world.posts.map(post => post.body)).toEqual([{content: chat, allowed_mentions: {parse: []}}]);
+		},
+	);
+
 	it("attaches the research tile without repeating the templated content", async () => {
 		const {bot, world} = await withPermissions(true, true);
 		const research = "[Gleba] Mining productivity at level 6 has been researched";

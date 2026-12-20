@@ -2,9 +2,14 @@ import {DEFAULT_GAME_PREFIX, sanitiseForFactorio} from "../index.js";
 
 export const MAX_PREFIX_LENGTH = 10;
 
+/** Keep one space after a word until we know whether the caret is at the end of the label. */
+export function normalizePrefixStart(text: string) {
+	return text.trimStart().replace(/ +/g, " ");
+}
+
 /** A cleared Clusterio string is null. Older configurations have no field at all. */
 export function validateGamePrefix(raw: unknown = DEFAULT_GAME_PREFIX) {
-	const text = typeof raw === "string" ? raw.trim().replace(/ +/g, " ") : "";
+	const text = typeof raw === "string" ? normalizePrefixStart(raw).trimEnd() : "";
 	let problem: string | undefined;
 	if (Array.from(text).length > MAX_PREFIX_LENGTH) {
 		problem = `Use at most ${MAX_PREFIX_LENGTH} characters.`;

@@ -1,7 +1,8 @@
+import {useRef, useState} from "react";
 import {DesktopOutlined, InfoCircleOutlined, UndoOutlined} from "@ant-design/icons";
-import {Button, Input, Space, Tooltip, Typography} from "antd";
+import {Button, Input, type InputRef, Space, Tooltip, Typography} from "antd";
 import {DEFAULT_GAME_PREFIX} from "../index.js";
-import {gameChatLine, MAX_PREFIX_LENGTH, validateGamePrefix} from "../lib/gameChat.js";
+import {gameChatLine, MAX_PREFIX_LENGTH, normalizePrefixStart, validateGamePrefix} from "../lib/gameChat.js";
 
 interface GamePrefixProps {
 	ironPlateIcon?: string;
@@ -10,21 +11,32 @@ interface GamePrefixProps {
 	disabled: boolean;
 }
 
-// Ant calls this only on overflow. Preserve the untouched end of a label when inserting
-// in the middle, including closing brackets. Count Unicode code points like the validator.
-function limitPrefixEdit(previous: string, next: string) {
+const characters = (text: string) => Array.from(text).length;
+
+// Trim only the overflow immediately before the caret. The DOM uses UTF-16 offsets,
+// while the prefix limit counts code points. Ant restores the selection after formatting.
+function limitPrefixEdit(input: HTMLInputElement | null | undefined, next: string, max: number) {
+	const caret = input?.selectionStart ?? next.length;
+	const prefix = next.slice(0, caret);
 	const {problem, effective} = validateGamePrefix(next);
-	if (!problem) { return effective; }
-	const before = Array.from(previous);
-	const after = Array.from(next);
-	let keep = 0;
-	while (keep < MAX_PREFIX_LENGTH && before.at(-1 - keep) === after.at(-1 - keep)) { keep += 1; }
-	after.splice(MAX_PREFIX_LENGTH - keep, after.length - MAX_PREFIX_LENGTH);
-	return after.join("");
+	if (!problem) {
+		const position = Math.min(normalizePrefixStart(prefix).length, effective.length);
+		input?.setSelectionRange(position, position);
+		return effective;
+	}
+	const overflow = characters(next) - max;
+	const left = Array.from(prefix).slice(0, -overflow).join("");
+	input?.setSelectionRange(left.length, left.length);
+	return left + next.slice(caret);
 }
 
 export function GamePrefixField({ironPlateIcon, value, onChange, disabled}: GamePrefixProps) {
 	const {problem} = validateGamePrefix(value);
+	const input = useRef<InputRef>(null);
+	// A legacy label may shrink one character at a time. Freeze this allowance during
+	// IME composition so temporary input cannot raise the limit on commit.
+	const [compositionLimit, setCompositionLimit] = useState<number>();
+	const limit = compositionLimit ?? Math.max(MAX_PREFIX_LENGTH, characters(value));
 	return <div className="cr-game">
 		<div className="cr-field">
 			<h3>
@@ -37,10 +49,12 @@ export function GamePrefixField({ironPlateIcon, value, onChange, disabled}: Game
 				</Tooltip>
 			</h3>
 			<Space.Compact>
-				<Input id="cr-game-prefix" value={value} placeholder="No prefix" disabled={disabled}
+				<Input id="cr-game-prefix" ref={input} value={value} placeholder="No prefix" disabled={disabled}
+					onCompositionStart={() => setCompositionLimit(limit)}
+					onCompositionEnd={() => setCompositionLimit(undefined)}
 					count={{
-						max: MAX_PREFIX_LENGTH, strategy: text => Array.from(text).length,
-						exceedFormatter: text => limitPrefixEdit(value, text),
+						max: limit, strategy: characters,
+						exceedFormatter: text => limitPrefixEdit(input.current?.input, text, limit),
 					}}
 					allowClear spellCheck={false} onChange={event => onChange(event.target.value)}
 					status={problem ? "error" : undefined} aria-invalid={Boolean(problem)}

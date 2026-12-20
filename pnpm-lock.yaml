@@ -169,6 +169,9 @@ importers:
       '@sinclair/typebox':
         specifier: ^0.34.52
         version: 0.34.52
+      '@solarcloud7/graphics-catalog':
+        specifier: 0.1.0
+        version: 0.1.0
       discord.js:
         specifier: ^14.27.0
         version: 14.28.1
@@ -781,6 +784,10 @@ packages:
 
   '@so-ric/colorspace@1.1.6':
     resolution: {integrity: sha512-/KiKkpHNOBgkFJwu9sh48LkHSMYGyuTcSFK/qMBdnOAlrRJzRSXAOFB5qwzaVQuDl8wAvHVMkaASQDReTahxuw==}
+
+  '@solarcloud7/graphics-catalog@0.1.0':
+    resolution: {integrity: sha512-eUg4XRQN0Dp2cbV2mQ2uJIBc6faEMS7PPcEV9jsMvQE7HM3p/sn6SbHOUtR6LUKvaBU/QZIqqqvrCTi0OnGQ5g==}
+    engines: {node: '>=24'}
 
   '@stylistic/eslint-plugin@5.10.0':
     resolution: {integrity: sha512-nPK52ZHvot8Ju/0A4ucSX1dcPV2/1clx0kLcH5wDmrE4naKso7TUC/voUyU1O9OTKTrR6MYip6LP0ogEMQ9jPQ==}
@@ -3365,6 +3372,10 @@ snapshots:
     dependencies:
       color: 5.0.3
       text-hex: 1.0.0
+
+  '@solarcloud7/graphics-catalog@0.1.0':
+    dependencies:
+      pngjs: 7.0.0
 
   '@stylistic/eslint-plugin@5.10.0(eslint@10.17.0)':
     dependencies:

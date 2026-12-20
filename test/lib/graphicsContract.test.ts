@@ -1,8 +1,8 @@
-import {mkdtemp, readFile, readdir, rm} from "node:fs/promises";
+import {mkdtemp, readdir, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {pathToFileURL} from "node:url";
 import {Check as matches} from "@sinclair/typebox/value";
+import {openCatalog, openLegacy} from "@solarcloud7/graphics-catalog";
 import {PNG} from "pngjs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
@@ -13,7 +13,9 @@ import {type GraphicsReader} from "../../lib/graphics.js";
 import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
 import {IconSync} from "../../lib/iconSync.js";
 import {exportKey, pixelDigest} from "../../lib/iconTiles.js";
-import {decode, pack, planet, plate, publishing, replay, snapshot, variant, writeLegacy} from "./graphicsFixture.js";
+import {
+	decode, pack, planet, plate, publishing, replay, snapshot, variant, writeCatalog, writeLegacy,
+} from "./graphicsFixture.js";
 
 let directory: string;
 beforeEach(async () => {
@@ -24,8 +26,8 @@ afterEach(async () => {
 	await rm(directory, {recursive: true, force: true});
 });
 
-function harness(reader = replay()) {
-	const control = publishing(reader);
+function harness(reader = replay(), scope = snapshot) {
+	const control = publishing(reader, scope);
 	const remote: ApplicationEmoji[] = [];
 	const create = vi.fn(async (name: string, _png: Buffer) => {
 		const emoji = {name, id: String(900000000000000000n + BigInt(remote.length))};
@@ -55,8 +57,8 @@ function batchReader() {
 	};
 }
 
-async function checkContract(reader: GraphicsReader) {
-	const {engine, create, images, openReader} = harness(reader);
+async function checkContract(reader: GraphicsReader, scope = snapshot) {
+	const {engine, create, images, openReader} = harness(reader, scope);
 	const report = await engine.doctor(1);
 	expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
 	expect(report).toMatchObject({sheet: null, usable: 5, unique: 4, creates: 4, exitCode: 0});
@@ -66,6 +68,7 @@ async function checkContract(reader: GraphicsReader) {
 	expect(report.rows.map(row => row.id).sort()).toEqual(["iron-plate", "nauvis", "orbit", "plate-alias", "shared"]);
 	expect(JSON.stringify(report)).not.toMatch(/private|catalog|iVBOR|"x":|"y":/);
 	expect(await images.preview(pack)).toMatchObject({achievements: 1, research: 1});
+	expect(decode((await images.icon(pack, plate.category, plate.id))!).width).toBe(64);
 	expect(decode((await images.icon(pack, "achievement", "first-step"))!).width).toBe(128);
 	expect(decode((await images.icon(pack, "technology", "mining-productivity"))!).width).toBe(128);
 	const selection = report.rows.filter(row => row.category === "item").map(({id, category}) => ({category, id}));
@@ -96,11 +99,63 @@ async function checkContract(reader: GraphicsReader) {
 	expect(create).toHaveBeenCalledTimes(3);
 }
 
-describe("Graphics inventory and operator approval", () => {
-	it("replays the provider's portable contract with no private package", async () => {
-		await checkContract(replay());
+describe("published Graphics catalog", () => {
+	it("uses one inventory and raw pixels through review, previews and sync", async () => {
+		const scope = await writeCatalog();
+		const reader = await openCatalog(scope.directory, scope);
+		const batch = vi.spyOn(reader, "inventoryV1");
+		const pixels = vi.spyOn(reader, "getPixels");
+		const png = vi.spyOn(reader, "getIcon");
+		await checkContract(reader, scope);
+		expect(batch).toHaveBeenCalledOnce();
+		expect(pixels).toHaveBeenCalledWith("item", plate.id);
+		expect(png).not.toHaveBeenCalled();
 	});
 
+	it("gets the same results when only PNGs and names are available", async () => {
+		const scope = await writeCatalog();
+		const reader = await openCatalog(scope.directory, scope);
+		const getIcon = vi.fn(reader.getIcon.bind(reader));
+		await checkContract({listIcons: reader.listIcons.bind(reader), getIcon}, scope);
+		expect(getIcon).toHaveBeenCalledWith("item", plate.id);
+	});
+
+	it("matches the reader's legacy crops and digests without the controller plugin", async () => {
+		const reader = openLegacy(fixture.legacy.metadata, Buffer.from(fixture.legacy.png, "base64"), {tolerant: true});
+		const images = exportedIconLookup(directory);
+		const catalog = await images.catalog(pack);
+		expect(catalog?.revision).toBe(exportKey(pack));
+		expect(catalog?.entries).toHaveLength(3);
+		for (const {ref, digest} of catalog!.entries) {
+			const expected = reader.getCategoryIcon(ref.category, ref.id)!;
+			const icon = decode((await images.icon(pack, ref.category, ref.id))!);
+			expect(icon.data).toEqual(PNG.sync.read(expected.png).data);
+			expect(reader.inventoryV1([ref.category])).toContainEqual(expect.objectContaining({name: ref.id, digest}));
+		}
+	});
+
+	it("uses only the ordinary export when the published fingerprint is stale", async () => {
+		const scope = await writeCatalog();
+		const {images, openReader} = harness(replay(), {...scope, fingerprint: "0".repeat(64)});
+		openReader.mockImplementation(request => openCatalog(scope.directory, request));
+		expect((await images.catalog(pack))?.revision).toBe(exportKey(pack));
+		expect(decode((await images.icon(pack, plate.category, plate.id))!).width).toBe(32);
+		expect(openReader).toHaveBeenCalled();
+	});
+
+	it("skips missing and ambiguous names while retaining unambiguous art and the same pack's fallback", async () => {
+		const iron = fixture.icons.find(row => row.name === plate.id && row.category === plate.category)!;
+		const scope = await writeCatalog([...fixture.icons, {...iron, type: "tool"}]);
+		const {images} = harness(await openCatalog(scope.directory, scope), scope);
+		const only = {...pack, exportManifest: undefined};
+		expect(await images.icon(only, "item", plate.id)).toBeUndefined();
+		expect(await images.icon(only, "item", "absent")).toBeUndefined();
+		expect(decode((await images.icon(pack, "item", plate.id))!).width).toBe(32);
+		expect(decode((await images.icon(pack, "item", "plate-alias"))!).width).toBe(64);
+	});
+});
+
+describe("Graphics inventory and operator approval", () => {
 	it("uses one inventory across previews, review and sync with the same results as older readers", async () => {
 		const reader = batchReader();
 		await checkContract(reader);
@@ -282,22 +337,3 @@ describe("Graphics inventory and operator approval", () => {
 		expect(create).toHaveBeenCalledOnce();
 	});
 });
-
-// Local cross-repository check. Public CI runs the identical assertions against the portable JSON.
-const root = process.env.GRAPHICS_CHECKOUT;
-if (root) {
-	it("regenerates the contract with the real Graphics exporter and consumes its native reader", async () => {
-		const file = join(root, "test/fixtures/open-chat-relay.mjs");
-		const {openChatRelayFixture, serializeFixture} = await import(pathToFileURL(file).href);
-		const copy = await readFile(new URL("../fixtures/chat-relay-v1.json", import.meta.url), "utf8");
-		expect(await readFile(join(root, "test/fixtures/chat-relay-v1.json"), "utf8")).toBe(copy);
-		expect(await serializeFixture()).toBe(copy);
-		const reader = await openChatRelayFixture();
-		expect(reader.fingerprint).toBe(snapshot.fingerprint);
-		const png = vi.spyOn(reader, "getIcon");
-		const batch = vi.spyOn(reader, "inventoryV1");
-		await checkContract(reader);
-		expect(batch).toHaveBeenCalledOnce();
-		expect(png).not.toHaveBeenCalled();
-	});
-}

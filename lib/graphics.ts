@@ -1,21 +1,16 @@
 import type {ControllerPluginContext} from "@clusterio/controller";
 import {PNG} from "pngjs";
-import {isIconName, uniqueIcons, type IconName, type InventoryIcon, type Pixels} from "#graphics-core";
+import type {Reader, Scope} from "@solarcloud7/graphics-catalog";
+import {isIconName, uniqueIcons, type IconName, type Pixels} from "@solarcloud7/graphics-catalog/core";
 import {decodeTile} from "./iconTiles.js";
 
-/** Local controller API. Pass snapshots back unchanged. Never read provider paths or import its package. */
-export interface GraphicsSnapshot {
-	readonly packId: number;
-	readonly revision: string;
-	readonly fingerprint: string;
-}
+/** Pass snapshots back unchanged. The optional controller plugin owns its files and reader lifetime. */
+export type GraphicsSnapshot = Readonly<Scope & {fingerprint: string}>;
 
 type Size = {width: number; height: number};
-export interface GraphicsReader {
+// Older providers can enumerate names and supply PNGs without the batch or RGBA methods.
+export interface GraphicsReader extends Pick<Reader, "getIcon">, Partial<Pick<Reader, "inventoryV1" | "getPixels">> {
 	listIcons(category: string): Iterable<IconName>;
-	inventoryV1?(categories: readonly string[]): InventoryIcon[];
-	getIcon(type: string, name: string): (Size & {png: Buffer}) | undefined;
-	getPixels?(type: string, name: string): Pixels | undefined;
 }
 
 export interface GraphicsProvider {

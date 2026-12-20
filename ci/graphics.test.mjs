@@ -1,4 +1,4 @@
-// Optional local test across both built plugins. Public CI uses the portable synthetic fixture.
+// Optional local test across both built plugins. Public CI uses the published catalog reader.
 import assert from "node:assert/strict";
 import {mkdir, mkdtemp, readFile, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -14,15 +14,14 @@ import {IconDoctorRequest} from "../dist/node/lib/iconReport.js";
 const checkout = process.env.GRAPHICS_CHECKOUT;
 assert.ok(checkout, "Set GRAPHICS_CHECKOUT to the Clusterio Graphics checkout");
 const graphicsFile = name => pathToFileURL(resolve(checkout, name)).href;
-const {buildFixture} = await import(graphicsFile("test/fixtures/open-chat-relay.mjs"));
+const {buildFixture, serializeFixture} = await import(graphicsFile("test/fixtures/open-chat-relay.mjs"));
 const {describePack} = await import(graphicsFile("packages/plugin/pack.js"));
 
-test("the standalone core matches the shared Graphics source and declarations", async () => {
-	for (const file of ["core.js", "core.d.ts"]) {
-		const bundled = await readFile(new URL(`../vendor/graphics/${file}`, import.meta.url));
-		const shared = await readFile(resolve(checkout, "packages/catalog", file));
-		assert.ok(bundled.equals(shared), `Review and update vendor/graphics/${file} from Graphics`);
-	}
+test("both plugins use the same synthetic fixture as a fresh Graphics export", async () => {
+	const fixture = "test/fixtures/chat-relay-v1.json";
+	const expected = await readFile(new URL(`../${fixture}`, import.meta.url), "utf8");
+	assert.equal(await readFile(resolve(checkout, fixture), "utf8"), expected);
+	assert.equal(await serializeFixture(), expected);
 });
 
 test("both controller plugins exchange a validated catalog and serve a scoped preview over a virtual link", async t => {
@@ -81,18 +80,21 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 		assert.equal(report.usable, 5);
 		assert.equal(report.sheet, null);
 		const query = new IconThumbnailsRequest(1, report.revision, [
+			{category: "item", id: "iron-plate"},
 			{category: "item", id: "iron-plate", quality: "legendary"},
 			{category: "space-location", id: "nauvis"},
 		]);
 		const icons = await control.send(query);
 		const pixels = icons.map(icon => PNG.sync.read(Buffer.from(icon, "base64")));
-		assert.deepEqual(pixels.map(tile => tile.width), [32, 32]);
-		assert.deepEqual(pixels.map(tile => tile.data[31 * 32 * 4]), [70, 120]);
+		assert.deepEqual(pixels.map(tile => tile.width), [32, 32, 32]);
+		assert.deepEqual(pixels.map(tile => tile.data[31 * 32 * 4]), [40, 70, 120]);
 		pack.isDeleted = true;
 		await hooks.modPacksUpdated.invoke([pack]);
 		assert.equal(provider.catalog(pack.id), undefined);
 		assert.throws(() => reader.inventoryV1(["item"]), /Stale/);
-		assert.equal((await control.send(new ImageExportRequest())).achievements, 0);
+		const removed = await control.send(new ImageExportRequest());
+		assert.equal(removed.achievements, 0);
+		assert.equal(removed.research, 0);
 		await assert.rejects(control.send(query), /Export changed/);
 	} finally {
 		await hooks.shutdown.invoke();

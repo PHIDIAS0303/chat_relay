@@ -1,7 +1,9 @@
-import {writeFile} from "node:fs/promises";
+import {mkdtemp, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {digest} from "@solarcloud7/graphics-catalog";
 import {PNG} from "pngjs";
-import {vi} from "vitest";
+import {onTestFinished, vi} from "vitest";
 import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
 import type {GraphicsProvider, GraphicsReader, GraphicsSnapshot} from "../../lib/graphics.js";
 import type {IconPack} from "../../lib/iconPack.js";
@@ -30,7 +32,25 @@ export async function writeLegacy(directory: string) {
 	]);
 }
 
-// Replay the provider's public responses. No second implementation of sheet packing or cropping.
+// Each exported PNG is already a sheet with a single tile. Only the provider needs to pack sprites.
+export async function writeCatalog(icons = fixture.icons) {
+	const directory = await mkdtemp(join(tmpdir(), "chat-relay-catalog-"));
+	onTestFinished(() => rm(directory, {recursive: true, force: true}));
+	const sheets = [];
+	const entries = [];
+	for (const {category, type, name, width, height, png} of icons) {
+		const bytes = Buffer.from(png, "base64");
+		const sha256 = digest(bytes);
+		await writeFile(join(directory, `${sha256}.png`), bytes);
+		entries.push({category, type, name, sheet: sheets.length, x: 0, y: 0, size: width});
+		sheets.push({sha256, bytes: bytes.length, width, height});
+	}
+	const index = Buffer.from(JSON.stringify({schema: fixture.schema, packId, revision, entries, sheets}));
+	await writeFile(join(directory, "catalog.json"), index);
+	return {packId, revision, directory, fingerprint: digest(index)};
+}
+
+// Replay older readers and allow tests to inject bad or changing responses.
 export function replay(icons = fixture.icons): GraphicsReader {
 	return {
 		listIcons: category => icons.filter(row => row.category === category),
@@ -41,8 +61,8 @@ export function replay(icons = fixture.icons): GraphicsReader {
 	};
 }
 
-export function publishing(reader = replay()) {
-	const current = new Map<number, GraphicsSnapshot>([[pack.id, snapshot]]);
+export function publishing(reader = replay(), initial: GraphicsSnapshot = snapshot) {
+	const current = new Map<number, GraphicsSnapshot>([[pack.id, initial]]);
 	const listeners = new Set<(s: GraphicsSnapshot) => void>();
 	const openReader = vi.fn(async (_scope: GraphicsSnapshot) => reader);
 	const provider: GraphicsProvider = {

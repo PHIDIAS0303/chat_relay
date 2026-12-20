@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {legacyIcons, uniqueIcons, validSheetHeader} from "#graphics-core";
+import {legacyIcons, uniqueIcons, validSheetHeader} from "@solarcloud7/graphics-catalog/core";
 import {ValidationError, type ExportLocale, type ExportMetadata} from "@clusterio/lib";
 import {itemLabel, type ItemAssets} from "./items.js";
 import {exportKey, pixelDigest, readTile, thumbnail} from "./iconTiles.js";

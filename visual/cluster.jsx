@@ -38,6 +38,7 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "same-name") { remote.name = server.name; }
 if (outage === "no-instances") { instances.clear(); }
 if (outage === "partial") { config["chat_relay.show_research_icons"] = false; }
 if (outage === "badged") { config["chat_relay.show_quality_badges"] = false; }
@@ -135,6 +136,7 @@ function iconReport(request) {
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality]) => ({
 			id, label, category: category(id), state, conflict, quality, ...coord,
+			emojiName: state === "unchanged" ? id.replaceAll("-", "_") : undefined,
 		})),
 	};
 }
@@ -185,6 +187,26 @@ function otherResponse(request) {
 	}
 }
 
+function applySelection(request) {
+	window.applied = request.reviewId;
+	window.addAttempts = (window.addAttempts ?? 0) + 1;
+	const running = outage === "progress";
+	const scope = key({serverId: window.destination, packId: window.iconPack});
+	if (!running && outage !== "unverified") {
+		for (const row of window.review) {
+			synced.get(scope).add(row.id);
+			saved.get(scope).add(row.id);
+		}
+	}
+	window.job = {
+		serverId: window.destination,
+		id: request.reviewId, packId: window.iconPack, total: window.review.length,
+		created: running ? 1 : window.created, state: running ? "running" : "complete",
+	};
+	if (outage === "lost-add-reply") { throw new Error("Connection closed after applying the selection"); }
+	return window.job;
+}
+
 function iconResponse(request) {
 	if (request instanceof ImageExportRequest) { return imageExport(); }
 	if (request instanceof IconPacksRequest) {
@@ -209,23 +231,7 @@ function iconResponse(request) {
 		if (outage === "delayed") { return new Promise(resolve => { window.finishPlan = () => resolve(plan); }); }
 		return plan;
 	}
-	if (request instanceof ApplyIconSyncRequest) {
-		window.applied = request.reviewId;
-		const running = outage === "progress";
-		const scope = key({serverId: window.destination, packId: window.iconPack});
-		if (!running && outage !== "unverified") {
-			for (const row of window.review) {
-				synced.get(scope).add(row.id);
-				saved.get(scope).add(row.id);
-			}
-		}
-		window.job = {
-			serverId: window.destination,
-			id: request.reviewId, packId: window.iconPack, total: window.review.length,
-			created: running ? 1 : window.created, state: running ? "running" : "complete",
-		};
-		return window.job;
-	}
+	if (request instanceof ApplyIconSyncRequest) { return applySelection(request); }
 	if (request instanceof IconJobRequest) {
 		if (request.cancelId && request.cancelId === window.job?.id) { window.job.state = "cancelled"; }
 		return {job: window.job};

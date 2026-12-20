@@ -468,7 +468,7 @@ async function openIcons(page, outage) {
 	return dialog;
 }
 
-const syncAction = tab => tab.getByRole("button", {name: /^Sync /});
+const syncAction = tab => tab.locator(".ir-actions .ir-primary");
 
 async function chooseDestination(page, name) {
 	await page.locator(".ir-title .ant-select-selector").click();
@@ -476,6 +476,106 @@ async function chooseDestination(page, name) {
 	await expect(option.locator(".ant-avatar")).toBeVisible();
 	await option.click();
 }
+
+test("the Emojis header leaves settings actions and drafts on Settings", async ({page}) => {
+	await openDashboard(page);
+	const prefix = page.getByRole("textbox", {name: "In-game prefix"});
+	await prefix.fill("[Team]");
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	await expect(page.locator("header")).not.toContainText(/Save changes|Discard changes|unsaved|All changes saved/i);
+	await page.getByRole("tab", {name: "Settings"}).click();
+	await expect(prefix).toHaveValue("[Team]");
+	await expect(page.getByRole("button", {name: "Discard changes"})).toBeEnabled();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("other emojis share the filter and keep the catalog selection separate", async ({page}) => {
+	const tab = await openIcons(page, "graphics");
+	await tab.getByLabel("Iron plate", {exact: true}).check();
+	const filter = tab.getByLabel("Filter icons");
+	await expect(filter.locator("option")).toContainText([/Other emojis/]);
+	await filter.selectOption("other");
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeVisible();
+	await tab.getByRole("searchbox").fill("wink");
+	await expect(tab.getByRole("button", {name: "Rename waving"})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Rename wink"})).toBeVisible();
+	await expect(allMatches(tab)).toHaveCount(0);
+	await filter.selectOption("all");
+	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeChecked();
+	expect(await page.evaluate(() => window.applied ?? window.renamed)).toBeUndefined();
+});
+
+test("server messages use the destination name and rows show Discord shortcodes", async ({page}) => {
+	const tab = await openIcons(page);
+	await chooseDestination(page, "Solar");
+	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
+	await tab.getByLabel("Iron plate", {exact: true}).check();
+	await syncAction(tab).click();
+	await expect(tab.getByRole("status")).toContainText("Solar");
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await expect(tab).not.toContainText(/100000000000000001|\bsynced\b/i);
+	await expect(tab.locator(".ir-list")).toContainText(":iron_plate:");
+});
+
+test("Add emoji applies only that row and existing shortcodes can be checked and unchecked", async ({page}) => {
+	const tab = await openIcons(page, "badged");
+	const existing = tab.getByLabel("Iron plate", {exact: true});
+	await existing.check();
+	await expect(syncAction(tab)).toBeDisabled();
+	await existing.uncheck();
+	expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
+	await existing.check();
+	await tab.getByRole("button", {name: "Add emoji for Nauvis", exact: true}).click();
+	await expect(tab.getByText(":nauvis:", {exact: true})).toBeVisible();
+	await expect(tab.getByRole("status")).toContainText("FactoBot");
+	expect(await page.evaluate(() => window.review)).toEqual([{category: "space-location", id: "nauvis"}]);
+	await tab.getByRole("searchbox").fill(":iron_plate:");
+	await expect(tab.locator(".ir-list code")).toHaveCount(1);
+	await existing.check();
+	await existing.uncheck();
+	await expect(tab.getByText(":iron_plate:", {exact: true})).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites ?? window.renamed)).toBeUndefined();
+});
+
+test("a single add leaves unrelated selections intact until a manual refresh", async ({page}) => {
+	const tab = await openIcons(page);
+	await tab.getByRole("checkbox", {name: "Nauvis", exact: true}).check();
+	await tab.getByRole("button", {name: "Add emoji for Iron plate"}).click();
+	await expect(tab.getByText(":iron_plate:")).toBeVisible();
+	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeChecked();
+	await expect(tab.getByLabel("Iron plate", {exact: true})).not.toBeChecked();
+	await expect(syncAction(tab)).toHaveText("Add 1 to FactoBot");
+	await tab.getByRole("button", {name: "Refresh"}).click();
+	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).not.toBeChecked();
+	expect(await page.evaluate(() => window.review)).toEqual([{category: "item", id: "iron-plate"}]);
+});
+
+test("a lost add reply preserves unrelated selections after verification without another upload", async ({page}) => {
+	const tab = await openIcons(page, "lost-add-reply");
+	await tab.getByRole("checkbox", {name: "Nauvis"}).check();
+	await tab.getByRole("button", {name: "Add emoji for Iron plate"}).click();
+	await expect(tab.getByText(":iron_plate:")).toBeVisible();
+	await expect(tab.getByRole("checkbox", {name: "Nauvis"})).toBeChecked();
+	await expect(syncAction(tab)).toHaveText("Add 1 to FactoBot");
+	expect(await page.evaluate(() => window.addAttempts)).toBe(1);
+});
+
+test("same-name servers are distinguishable before a direct add", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 900});
+	const tab = await openIcons(page, "same-name");
+	await page.locator(".ir-title .ant-select-selector").click();
+	const choices = page.locator(".ant-select-item-option").filter({hasText: "Solar"});
+	await expect(choices).toHaveCount(2);
+	await expect(choices).toContainText(["100000000000000001", "200000000000000001"]);
+	await choices.nth(1).click();
+	await expect(tab.locator(".ir-title")).toContainText("200000000000000001");
+	await expect(tab.locator(".ir-footer")).toHaveText(/Solar/);
+	await tab.getByRole("button", {name: "Add emoji for Iron plate"}).click();
+	await expect(tab.getByText(":iron_plate:")).toBeVisible();
+	expect(await page.evaluate(() => window.destination)).toBe("200000000000000001");
+	expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
 
 test("destination heading and breadcrumbs navigate without discarding a draft", async ({page}) => {
 	await openDashboard(page, "graphics");
@@ -501,18 +601,18 @@ test("destination heading and breadcrumbs navigate without discarding a draft", 
 	expect(await page.evaluate(() => window.controllerWrites ?? window.applied)).toBeUndefined();
 });
 
-test("base icons sync directly and only confirmed entries show Synced", async ({page}) => {
+test("base icons sync directly and only confirmed entries show Discord names", async ({page}) => {
 	const tab = await openIcons(page, "badged");
 	await expect(tab.getByLabel("Item quality")).toHaveCount(0);
 	await expect(tab.getByText("Review selection")).toHaveCount(0);
 	await expect(tab.getByText("New", {exact: true})).toHaveCount(0);
-	await expect(tab.locator(".ir-list").getByText("Synced", {exact: true})).toHaveCount(2);
-	await tab.getByLabel("Nauvis").check();
+	await expect(tab.locator(".ir-list code")).toHaveCount(2);
+	await tab.getByRole("checkbox", {name: "Nauvis", exact: true}).check();
 	expect(await page.evaluate(() => window.applied)).toBeUndefined();
 	await syncAction(tab).click();
-	await expect(tab.locator(".ir-list").getByText("Synced", {exact: true})).toHaveCount(3);
+	await expect(tab.locator(".ir-list code")).toHaveCount(3);
 	expect(await page.evaluate(() => window.review)).toEqual([{id: "nauvis", category: "space-location"}]);
-	await expect(tab.getByLabel("Nauvis")).toBeDisabled();
+	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeEnabled();
 });
 
 for (const outage of ["changed-bot", "missing-status", "changed-server"]) {
@@ -527,11 +627,11 @@ for (const outage of ["changed-bot", "missing-status", "changed-server"]) {
 			await expect(tab.getByRole("alert")).toContainText("verify the destination");
 			return;
 		}
-		await tab.getByLabel("Nauvis").check();
+		await tab.getByRole("checkbox", {name: "Nauvis", exact: true}).check();
 		const name = outage === "changed-bot" ? "ReplacementBot" : "Solar Two";
-		await expect(syncAction(tab)).toHaveText(`Sync 1 to ${name}`);
+		await expect(syncAction(tab)).toHaveText(`Add 1 to ${name}`);
 		await syncAction(tab).click();
-		await expect(tab.getByText(/Created 1 icon/)).toBeVisible();
+		await expect(tab.getByText(/Created 1 emoji/)).toBeVisible();
 	});
 }
 
@@ -540,10 +640,10 @@ test("keep the search in view after sync to show the resulting status", async ({
 	await tab.getByRole("searchbox").fill("sample-102");
 	await allMatches(tab).check();
 	await syncAction(tab).click();
-	await expect(tab.getByText(/Created 1 icon/)).toBeVisible();
+	await expect(tab.getByText(/Created 1 emoji/)).toBeVisible();
 	await expect(tab.getByRole("searchbox")).toHaveValue("sample-102");
 	await expect(tab.locator(".ir-list label")).toHaveCount(1);
-	await expect(tab.locator(".ir-list")).toContainText("Synced");
+	await expect(tab.locator(".ir-list")).toContainText(":sample_102:");
 });
 
 test("bot and server artwork appears in the heading and menu when Discord supplies images", async ({page}) => {
@@ -566,31 +666,31 @@ test("one click sync checks the current pack and destination first", async ({pag
 	const tab = await openIcons(page, "multiple-packs");
 	await tab.getByLabel("Artwork source").selectOption("12");
 	await selectItems(tab);
-	await expect(syncAction(tab)).toHaveText(/Sync 2 to FactoBot/);
+	await expect(syncAction(tab)).toHaveText(/Add 2 to FactoBot/);
 	await syncAction(tab).click();
-	await expect(tab.getByText(/Created 2 icons/)).toBeVisible();
+	await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
 	expect(await page.evaluate(() => [window.applied, window.iconPack, window.review])).toEqual([
 		"review", 12, [{category: "item", id: "iron-plate"}, {category: "item", id: "processing-unit"}],
 	]);
-	await expect(tab.locator(".ir-list").getByText("Synced", {exact: true})).toHaveCount(2);
+	await expect(tab.locator(".ir-list code")).toHaveCount(2);
 });
 
 test("other emojis are editable without an export and a rename requires an explicit action", async ({page}) => {
 	await openDashboard(page, "no-packs");
 	await page.getByRole("tab", {name: "Emojis"}).click();
-	await page.getByRole("button", {name: "Other emojis"}).click();
-	const modal = page.getByRole("dialog");
-	await expect(modal).toContainText("FactoBot");
-	await modal.getByRole("button", {name: "Rename waving"}).click();
-	const name = modal.getByRole("textbox", {name: "Emoji name"});
+	const tab = page.getByRole("tabpanel", {name: "Emojis"});
+	await tab.getByLabel("Filter icons").selectOption("other");
+	await expect(tab).toContainText("FactoBot");
+	await tab.getByRole("button", {name: "Rename waving"}).click();
+	const name = tab.getByRole("textbox", {name: "Emoji name"});
 	await name.press("Home");
 	await name.press("ArrowRight");
 	await name.press("X");
 	await expect(name).toHaveValue("wXaving");
 	await name.press("Escape");
-	await expect(modal.getByRole("button", {name: "Rename waving"})).toBeVisible();
-	await modal.getByRole("button", {name: "Rename waving"}).click();
-	const save = modal.getByRole("button", {name: "Save name"});
+	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeVisible();
+	await tab.getByRole("button", {name: "Rename waving"}).click();
+	const save = tab.getByRole("button", {name: "Save name"});
 	for (const value of ["", "a", "bad name", "a".repeat(33), "WINK", "item_0123abcd"]) {
 		await name.fill(value);
 		await expect(save).toBeDisabled();
@@ -602,8 +702,8 @@ test("other emojis are editable without an export and a rename requires an expli
 	await expect(name).toHaveValue("wave_back");
 	expect(await page.evaluate(() => window.renamed)).toBeUndefined();
 	await save.click();
-	await expect(modal.getByRole("button", {name: "Rename wave_back"})).toBeVisible();
-	await expect(modal.getByRole("status")).toContainText("Renamed waving to wave_back");
+	await expect(tab.getByRole("button", {name: "Rename wave_back"})).toBeVisible();
+	await expect(tab.getByRole("region", {name: "Other emojis"})).toContainText("Renamed :waving: to :wave_back:");
 	expect(await page.evaluate(() => window.renamed)).toEqual([{oldName: "waving", name: "wave_back"}]);
 	expect(await page.evaluate(() => window.applied ?? window.controllerWrites)).toBeUndefined();
 });
@@ -612,25 +712,26 @@ test("other emojis use the selected server and recover from a failed rename with
 	await page.setViewportSize({width: 390, height: 900});
 	const tab = await openIcons(page, "rename-failure");
 	await chooseDestination(page, "Solar");
-	await tab.getByRole("button", {name: "Other emojis"}).click();
-	const modal = page.getByRole("dialog");
-	await expect(modal).toContainText("Solar");
-	await modal.getByRole("button", {name: "Rename waving"}).click();
-	await modal.getByLabel("Emoji name").fill("hello");
-	await modal.getByText("Save name").click();
-	await expect(modal.getByRole("alert")).toBeVisible();
-	await modal.getByRole("button", {name: "Refresh"}).click();
-	await expect(modal.getByRole("button", {name: "Rename waving"})).toBeVisible();
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await tab.getByLabel("Filter icons").selectOption("other");
+	await expect(tab).toContainText("Solar");
+	await tab.getByRole("button", {name: "Rename waving"}).click();
+	await tab.getByLabel("Emoji name").fill("hello");
+	await tab.getByText("Save name").click();
+	await expect(tab.getByRole("alert")).toBeVisible();
+	await tab.getByRole("button", {name: "Refresh"}).click();
+	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeVisible();
 	expect(await page.evaluate(() => window.renamed)).toEqual([
 		{serverId: "100000000000000001", oldName: "waving", name: "hello"},
 	]);
-	expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+	expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test("renaming requires a separate permission and never offers bulk deletion", async ({page}) => {
 	const tab = await openIcons(page, "no-rename");
+	await expect(tab.locator('option[value="other"]')).toHaveCount(0);
 	await expect(tab.getByRole("button", {name: /Other emojis|Desync|Delete/})).toHaveCount(0);
-	await expect(tab.getByLabel("Nauvis")).toBeEnabled();
+	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeEnabled();
 	expect(await page.evaluate(() => window.externalReads)).toBeUndefined();
 });
 
@@ -674,7 +775,7 @@ test("a token draft pauses sync without discarding the artwork source or selecti
 	await page.getByRole("tab", {name: "Emojis"}).click();
 	await expect(tab.getByLabel("Artwork source")).toHaveValue("12");
 	await expect(syncAction(tab)).toBeDisabled();
-	await expect(tab.getByRole("button", {name: "Other emojis"})).toBeDisabled();
+	await expect(tab.locator('option[value="other"]')).toBeDisabled();
 	await page.getByRole("tab", {name: "Settings"}).click();
 	await page.getByText("Undo removal").click();
 	await page.getByRole("tab", {name: "Emojis"}).click();
@@ -717,7 +818,10 @@ test("missing and failed legacy sheets use a fallback icon before and after sync
 		await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
 		await selectItems(tab);
 		await syncAction(tab).click();
-		await expect(tab.getByText(/Created 2 icons/)).toBeVisible();
+		await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
+		await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
+		await expect(tab.locator(".ir-placeholder")).toHaveCount(2);
+		await tab.getByLabel("Filter icons").selectOption("all");
 		await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
 	}
 });
@@ -791,11 +895,11 @@ for (const width of [1040, 390]) {
 		await dialog.getByRole("searchbox").clear();
 		await selectItems(dialog);
 		await expect(dialog.getByText("2 selected")).toBeVisible();
-		await expect(syncAction(dialog)).toHaveText("Sync 2 to FactoBot");
+		await expect(syncAction(dialog)).toHaveText("Add 2 to FactoBot");
 		expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
 		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 		await syncAction(dialog).click();
-		await expect(dialog.getByText(/Created 2 icons/)).toBeVisible();
+		await expect(dialog.getByText(/Created 2 emojis/)).toBeVisible();
 		expect(await page.evaluate(() => window.applied)).toBe("review");
 	});
 }
@@ -808,7 +912,7 @@ for (const width of [1040, 390]) {
 		const list = tab.getByRole("group", {name: "Exported icons"});
 		await expect(tab.getByText("Select pilot")).toHaveCount(0);
 		await expect(tab.getByText("Chat preview")).toHaveCount(0);
-		await expect(list.getByLabel("Broken").locator("..").locator(".ir-placeholder")).toBeVisible();
+		await expect(list.getByLabel("Broken", {exact: true}).locator("..").locator(".ir-placeholder")).toBeVisible();
 		await tab.getByLabel("Nauvis", {exact: true}).check();
 		await expect(box).toHaveJSProperty("indeterminate", true);
 		const search = tab.getByRole("searchbox");
@@ -823,8 +927,8 @@ for (const width of [1040, 390]) {
 		await tab.getByLabel("Filter icons").selectOption("item");
 		await expect(box).toHaveJSProperty("indeterminate", true);
 		await box.check();
-		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(4);
-		await expect(tab.getByText("5 selected", {exact: true})).toBeVisible();
+		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(5);
+		await expect(tab.getByText("6 selected", {exact: true})).toBeVisible();
 		await box.uncheck();
 		await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
 		await tab.getByLabel("Filter icons").selectOption("selected");
@@ -833,12 +937,12 @@ for (const width of [1040, 390]) {
 		await tab.getByRole("button", {name: "Clear selection"}).click();
 		await expect(syncAction(tab)).toBeDisabled();
 		await expect(tab.getByLabel("Filter icons")).toHaveValue("all");
-		await expect(list.getByLabel("Nauvis")).toBeVisible();
+		await expect(list.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeVisible();
 		await selectItems(tab);
 		await syncAction(tab).click();
 		expect(await page.evaluate(() => window.review.map(r => r.id).sort())).toEqual(
 			["copper-plate", "iron-plate", "processing-unit", "wire"]);
-		await expect(tab.getByText(/Created 4 icons/)).toBeVisible();
+		await expect(tab.getByText(/Created 4 emojis/)).toBeVisible();
 	});
 
 	test(`server destination has its own capacity and action at ${width}px`, async ({page}) => {
@@ -850,17 +954,17 @@ for (const width of [1040, 390]) {
 		await expect(tab.locator(".ir-stats")).toContainText("32 / 50");
 		await expect(tab.getByText("0 selected")).toBeVisible();
 		await expect(tab.getByLabel("Item quality")).toHaveCount(0);
-		await tab.getByLabel("Iron plate").check();
-		await expect(syncAction(tab)).toHaveText("Sync 1 to Solar");
+		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
+		await expect(syncAction(tab)).toHaveText("Add 1 to Solar");
 		await chooseDestination(page, "FactoBot");
 		await expect(tab.getByText("Free app emoji slots")).toBeVisible();
 		expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
 		await chooseDestination(page, "Lunar");
-		await tab.getByLabel("Iron plate").check();
+		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
 		await syncAction(tab).click();
-		await expect(tab.getByText(/Created 1 icon/)).toBeVisible();
+		await expect(tab.getByText(/Created 1 emoji/)).toBeVisible();
 		await expect(tab.locator(".ir-stats")).toContainText("31 / 50");
-		await expect(tab.locator(".ir-list")).toContainText("Synced");
+		await expect(tab.locator(".ir-list")).toContainText(":iron_plate:");
 		expect(await page.evaluate(() => window.job.serverId)).toBe("200000000000000001");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 		expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -906,13 +1010,13 @@ for (const width of [1040, 390]) {
 		await allMatches(tab).check();
 		await expect(tab.getByText("123 selected")).toBeVisible();
 		await tab.getByLabel("Filter icons").selectOption("space-location");
-		await expect(tab.getByLabel("Nauvis")).toBeChecked();
+		await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeChecked();
 		await tab.getByRole("button", {name: "Clear selection"}).click();
-		await tab.getByLabel("Nauvis").check();
+		await tab.getByRole("checkbox", {name: "Nauvis", exact: true}).check();
 		await tab.getByLabel("Filter icons").selectOption("item");
-		await tab.getByLabel("Iron plate").check();
+		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
 		await syncAction(tab).click();
-		await expect(tab.getByText(/Created 2 icons/)).toBeVisible();
+		await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
 		expect(await page.evaluate(() => window.review)).toEqual([
 			{category: "item", id: "iron-plate"}, {category: "space-location", id: "nauvis"},
 		]);
@@ -925,18 +1029,18 @@ test("selection over capacity can be reduced and retried on the same page", asyn
 	await syncAction(tab).click();
 	await expect(tab.getByRole("alert")).toContainText("needs 2 slots");
 	expect(await page.evaluate(() => window.applied)).toBeUndefined();
-	await tab.getByLabel("Iron plate").uncheck();
+	await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).uncheck();
 	await syncAction(tab).click();
-	await expect(tab.getByText(/Created 1 icon/)).toBeVisible();
+	await expect(tab.getByText(/Created 1 emoji/)).toBeVisible();
 });
 
 test("a completion response alone never marks a row synced", async ({page}) => {
 	const tab = await openIcons(page, "unverified");
 	await selectItems(tab);
 	await syncAction(tab).click();
-	await expect(tab.getByText(/Created 2 icons/)).toBeVisible();
-	await expect(tab.locator(".ir-list")).not.toContainText("Synced");
-	await expect(tab.getByLabel("Iron plate")).toBeEnabled();
+	await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
+	await expect(tab.locator(".ir-list code")).toHaveCount(0);
+	await expect(tab.getByRole("checkbox", {name: "Iron plate", exact: true})).toBeEnabled();
 });
 
 test("read-only operators can inspect icons without a sync action", async ({page}) => {
@@ -961,12 +1065,12 @@ test("a recovered server job keeps the correct destination and artwork source af
 	await page.getByRole("tab", {name: "Emojis"}).click();
 	const tab = page.getByRole("tabpanel", {name: "Emojis"});
 	await tab.getByText("Stop after current icon").click();
-	await expect(tab.getByText(/Sync stopped after 1/)).toBeVisible();
+	await expect(tab.getByText(/Stopped after 1/)).toBeVisible();
 	await expect(tab.locator(".ir-title")).toContainText("Lunar");
 	await expect(tab.getByLabel("Artwork source")).toHaveValue("12");
 	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
 	await selectItems(tab);
-	await expect(syncAction(tab)).toHaveText("Sync 2 to Lunar");
+	await expect(syncAction(tab)).toHaveText("Add 2 to Lunar");
 	expect(await page.evaluate(() => window.applied)).toBeUndefined();
 });
 
@@ -982,10 +1086,12 @@ test("a sync can be re-opened and stopped between uploads during a token draft",
 	await page.getByRole("tab", {name: "Emojis"}).click();
 	await expect(dialog.getByText(/1 of 2 uploaded/)).toBeVisible();
 	await dialog.getByText("Stop after current icon").click();
-	await expect(dialog.getByText(/Sync stopped after 1/)).toBeVisible();
+	await expect(dialog.getByText(/Stopped after 1/)).toBeVisible();
 	await selectItems(dialog);
 	await expect(syncAction(dialog)).toBeDisabled();
+	await page.getByRole("tab", {name: "Settings"}).click();
 	await page.getByRole("button", {name: "Discard changes"}).click();
+	await page.getByRole("tab", {name: "Emojis"}).click();
 	await expect(syncAction(dialog)).toBeEnabled();
 });
 

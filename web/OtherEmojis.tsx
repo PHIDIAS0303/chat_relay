@@ -1,23 +1,16 @@
 import {useContext, useEffect, useState} from "react";
 import {ControlContext} from "@clusterio/web_ui";
-import {Avatar, Button, Input, Modal, Spin} from "antd";
+import {Avatar, Input, Spin} from "antd";
 import {EMOJI_NAME, ExternalEmojisRequest, RenameEmojiRequest, RESERVED_EMOJI_NAME} from "../index.js";
 
 interface Entry {id: string; name: string}
 
-interface Props {
+export interface OtherEmojiProps {
 	applicationId: string;
 	serverId?: string;
 	destination: string;
 	disabled: boolean;
-}
-
-export function OtherEmojis(props: Props) {
-	const [open, setOpen] = useState(false);
-	return <>
-		<Button disabled={props.disabled} onClick={() => setOpen(true)}>Other emojis</Button>
-		{open && !props.disabled && <Editor {...props} close={() => setOpen(false)} />}
-	</>;
+	onBusy(value: boolean): void;
 }
 
 function EmojiIcon({entry}: {entry: Entry}) {
@@ -27,11 +20,12 @@ function EmojiIcon({entry}: {entry: Entry}) {
 		onError={() => setFailed(true)} src={`https://cdn.discordapp.com/emojis/${entry.id}.png?size=32`} />;
 }
 
-function Editor({applicationId, serverId, destination, close}: Props & {close(): void}) {
+export function OtherEmojis({applicationId, serverId, destination, onBusy, query, setQuery, onEditing}:
+OtherEmojiProps & {
+	query: string; setQuery(query: string): void; onEditing(value: boolean): void;
+}) {
 	const control = useContext(ControlContext);
 	const [entries, setEntries] = useState<Entry[]>();
-	const [revision, refresh] = useState(0);
-	const [search, setSearch] = useState("");
 	const [editing, edit] = useState<Entry>();
 	const [name, setName] = useState("");
 	const [notice, setNotice] = useState("");
@@ -54,10 +48,14 @@ function Editor({applicationId, serverId, destination, close}: Props & {close():
 			if (active) { setError("Couldn’t load editable emojis. Check access and refresh."); }
 		});
 		return () => { active = false; };
-	}, [control, applicationId, serverId, destination, revision]);
+	}, [control, applicationId, serverId, destination]);
 
-	const query = search.trim().toLowerCase();
-	const visible = entries?.filter(entry => entry.name.toLowerCase().includes(query));
+	const search = query.trim().toLowerCase().replace(/^:|:$/g, "");
+	const visible = entries?.filter(entry => entry.name.toLowerCase().includes(search));
+	useEffect(() => {
+		onEditing(Boolean(editing));
+		return () => onEditing(false);
+	}, [onEditing, editing]);
 	const duplicate = entries?.some(entry => (
 		entry.id !== editing?.id && entry.name.toLowerCase() === name.toLowerCase()
 	));
@@ -67,65 +65,52 @@ function Editor({applicationId, serverId, destination, close}: Props & {close():
 	const save = async () => {
 		if (!editing || busy || invalid || name === editing.name || !entries) { return; }
 		setBusy(true);
+		onBusy(true);
 		try {
 			const request = new RenameEmojiRequest(applicationId, editing.id, editing.name, name,
 				serverId, serverId && destination);
 			const changed = await control.send(request);
 			if (changed.id !== editing.id || changed.name !== name) { throw new Error("Rename unconfirmed"); }
 			setEntries(entries.map(entry => (entry.id === changed.id ? changed : entry)));
-			setNotice(`Renamed ${editing.name} to ${changed.name}.`);
-			setSearch("");
+			setNotice(`${destination} · Renamed :${editing.name}: to :${changed.name}:.`);
+			setQuery("");
 		} catch {
 			setEntries(undefined);
 			setError("Couldn’t confirm the rename. Refresh to check the current names before trying again.");
 		} finally {
 			edit(undefined);
 			setBusy(false);
+			onBusy(false);
 		}
 	};
-	return <Modal open title={`Other emojis · ${destination}`} onCancel={close} footer={null}
-		closable={!busy} maskClosable={!busy && !editing} keyboard={!busy && !editing}>
-		<div className="ir-other">
-			<p className="cr-muted">{serverId ? `Server ${serverId}` : `Application ${applicationId}`}</p>
-			<div className="ir-toolbar">
-				<Input type="search" placeholder="Search emojis" aria-label="Search emojis"
-					disabled={busy || Boolean(editing)}
-					value={search} onChange={event => setSearch(event.target.value)} />
-				<Button disabled={busy || Boolean(editing) || (!entries && !error)} onClick={() => {
-					setError("");
-					setNotice("");
-					setEntries(undefined);
-					refresh(n => n + 1);
-				}}>Refresh</Button>
-			</div>
-			{notice && <p role="status">{notice}</p>}
-			{error && <p role="alert">{error}</p>}
-			{!error && !visible && <Spin />}
-			{visible?.length === 0 && <p>{query ? "No matching emojis." : "No editable emojis outside Chat Relay."}</p>}
-			{visible && <div className="ir-other-list">
-				{visible.map(entry => <div key={entry.id} className="ir-line">
-					<EmojiIcon entry={entry} />
-					{entry.id === editing?.id ? <>
-							<Input autoFocus aria-label="Emoji name" value={name} disabled={busy}
-								onChange={event => setName(event.target.value)}
-								onKeyDown={event => {
-									if (event.key === "Escape") { event.stopPropagation(); edit(undefined); }
-								}} />
-							<Button disabled={busy} onClick={() => edit(undefined)}>Cancel</Button>
-							<Button type="primary" loading={busy} disabled={Boolean(invalid) || entry.name === name}
-								onClick={save}>Save name</Button>
-							{invalid && <span role="alert">{invalid}</span>}
-						</> : <>
-							<span>{entry.name}</span>
-							<Button disabled={Boolean(editing)} aria-label={`Rename ${entry.name}`}
-								onClick={() => {
-									setNotice("");
-									setName(entry.name);
-									edit(entry);
-								}}>Rename</Button>
-						</>}
-				</div>)}
-			</div>}
-		</div>
-	</Modal>;
+	return <section className="ir-other" aria-label="Other emojis">
+		{notice && <p role="status">{notice}</p>}
+		{error && <p role="alert">{error}</p>}
+		{!error && !visible && <Spin />}
+		{visible?.length === 0 && <p>{query ? "No matching emojis." : "No editable emojis outside Chat Relay."}</p>}
+		{visible && <div className="ir-other-list">
+			{visible.map(entry => <div key={entry.id} className="ir-line">
+				<EmojiIcon entry={entry} />
+				{entry.id === editing?.id ? <>
+						<Input autoFocus aria-label="Emoji name" value={name} disabled={busy} onPressEnter={save}
+							onChange={event => setName(event.target.value)}
+							onKeyDown={event => {
+								if (event.key === "Escape") { event.stopPropagation(); edit(undefined); }
+							}} />
+						<button disabled={busy} onClick={() => edit(undefined)}>Cancel</button>
+						<button className="ir-primary" disabled={busy || Boolean(invalid) || entry.name === name}
+							onClick={save}>{busy ? "Renaming…" : "Save name"}</button>
+						{invalid && <span role="alert">{invalid}</span>}
+					</> : <>
+						<span>:{entry.name}:</span>
+						<button disabled={Boolean(editing)} aria-label={`Rename ${entry.name}`}
+							onClick={() => {
+								setNotice("");
+								setName(entry.name);
+								edit(entry);
+							}}>Rename</button>
+					</>}
+			</div>)}
+		</div>}
+	</section>;
 }

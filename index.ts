@@ -1,4 +1,6 @@
-import {GRAPHICS_REVISION, IconCategory, IconDoctorRequest, serverIdSchema, type IconTarget} from "./lib/iconReport.js";
+import {
+	emojiNameSchema, GRAPHICS_REVISION, IconCategory, IconDoctorRequest, serverIdSchema, type IconTarget,
+} from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
 import {Type, type Static, type TProperties} from "@sinclair/typebox";
@@ -12,7 +14,7 @@ export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
 export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
 export const SERVER_EMOJI_PERMISSION = "chat_relay.server_emojis.manage";
 export const RENAME_EMOJI_PERMISSION = "chat_relay.emojis.rename";
-export const EMOJI_NAME = /^[A-Za-z0-9_]{2,32}$/;
+export {EMOJI_NAME} from "./lib/iconReport.js";
 // Protect generated names even if an old registry is no longer present.
 export const RESERVED_EMOJI_NAME = /^(?:cr_[a-f0-9]{24}|[a-z0-9_]{1,23}_[a-f0-9]{8})$/i;
 export const MAX_TEMPLATE_LENGTH = 200;
@@ -267,7 +269,6 @@ export function checkEmojiRename(user: lib.IUser, serverId?: string) {
 	user.checkPermission(RENAME_EMOJI_PERMISSION);
 }
 
-const emojiNameSchema = Type.String({pattern: EMOJI_NAME.source});
 const ExternalEmoji = Type.Object({id: serverIdSchema, name: emojiNameSchema}, {additionalProperties: false});
 const ExternalInventory = Type.Object({
 	applicationId: serverIdSchema, ...serverDestination,

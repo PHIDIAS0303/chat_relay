@@ -55,7 +55,7 @@ function useEmojiNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean
 	const serverId = servers && requested && isDiscordId(requested) ? requested : undefined;
 	const list = useLookup(lookups.servers, servers && tab === "emojis" ? ALL_SERVERS : null);
 	const guilds = list?.state === "answered" && list.result.listed ? list.result.servers : [];
-	const name = serverId ? guilds.find(s => s.id === serverId)?.name ?? serverId : botName || "Discord app";
+	const name = serverId ? guilds.find(s => s.id === serverId)?.name ?? "Discord server" : botName || "Discord app";
 	function location(active: string, server?: string) {
 		const next = new URLSearchParams(params);
 		if (active === "emojis") { next.set("tab", active); } else { next.delete("tab"); }
@@ -136,7 +136,7 @@ export default function RelayPage() {
 		mayWrite: canWriteController, onToken: token => set(null, TOKEN, token),
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
-	const manage = showBot && tab === "settings" && <BotActions {...botProps} />;
+	const manage = showBot && <BotActions {...botProps} />;
 	const actions = mayWrite ? <SettingsReview
 		extra={manage}
 		settings={settings}
@@ -200,7 +200,7 @@ export default function RelayPage() {
 		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
 	</LookupContext.Provider>;
 	return <PageLayout nav={nav}>
-		<PageHeader title="Chat Relay" extra={shown ? actions : undefined} />
+		<PageHeader title="Chat Relay" extra={shown && tab === "settings" ? actions : undefined} />
 		{!settings.loaded && <Spin />}
 		{settings.loaded && controllerUnread && <Paragraph type="danger">
 			Couldn’t read controller settings.{" "}

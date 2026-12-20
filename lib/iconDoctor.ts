@@ -130,8 +130,9 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 		bindings.delete(key);
 		const state = classify(digest, binding?.digest, diff?.verified);
 		if (state !== "unknown") { counts[state] += 1; }
-		const emojiId = state === "unchanged" && digest ? diff?.verified.get(digest)?.id : undefined;
-		report.rows.push({...ref, label, x, y, state, emojiId, conflict: diff?.rows[i].action === "conflict"});
+		const emoji = state === "unchanged" && digest ? diff?.verified.get(digest) : undefined;
+		report.rows.push({...ref, label, x, y, state, emojiId: emoji?.id, emojiName: emoji?.name,
+			conflict: diff?.rows[i].action === "conflict"});
 	}
 	if (!diff || !usable.length) { return report; }
 	for (const {category, id} of bindings.values()) {

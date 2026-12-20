@@ -3,6 +3,8 @@ import type {IUser} from "@clusterio/lib";
 
 export const ICON_CAPACITY = 2000;
 export const serverIdSchema = Type.String({pattern: "^[0-9]{17,19}$"});
+export const EMOJI_NAME = /^[A-Za-z0-9_]{2,32}$/;
+export const emojiNameSchema = Type.String({pattern: EMOJI_NAME.source});
 export const GRAPHICS_REVISION = /^graphics:[a-f0-9]{64}$/;
 export const IconCategory = Type.Union([Type.Literal("item"), Type.Literal("quality"), Type.Literal("space-location")]);
 export type IconCategory = Static<typeof IconCategory>;
@@ -48,6 +50,7 @@ export const IconReportSchema = Type.Object({
 		state: Type.Union(ICON_STATES.map(state => Type.Literal(state))),
 		conflict: Type.Boolean(),
 		emojiId: Type.Optional(Type.String({pattern: "^[0-9]{17,19}$"})),
+		emojiName: Type.Optional(emojiNameSchema),
 		x: Type.Optional(count), y: Type.Optional(count),
 	})),
 });

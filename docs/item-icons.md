@@ -95,13 +95,18 @@ verified emoji even if the sheets were repacked.
 
 ## Sync selected icons
 
-1. Search or filter the list. Pick individual icons or use **Select all matching**.
-   Deselecting the matches leaves selections outside the filter intact.
-2. Check the **Selected** filter and destination. Select up to 2,000 entries
-   at a time. **Clear selection** lets you start over.
-3. Check the count and destination on the button, for example **Sync 3 to FactoBot**.
-   Choosing it starts the sync immediately. There is no second prompt.
-4. Verified rows show **Synced** and appear in chat automatically.
+Choose **Add emoji** beside an icon to add just that icon immediately.
+When Discord confirms the emoji, the row shows its actual name between
+colons, for example `:iron_plate:`. Search by that name or filter by **On Discord**.
+
+For a batch, check individual rows or use **Select all matching**. Unchecking
+a row only changes the selection. It leaves the emoji on Discord and in chat.
+Deselecting matches preserves selections outside the filter. **Selected** shows
+the full selection and **Clear selection** lets you start over.
+
+The button counts only entries that need adding, up to 2,000 at a time.
+For example, **Add 3 to FactoBot** immediately starts adding three entries
+to the app. The **Settings** tab has separate Save and Discard controls.
 
 The controller checks the bot, pack, registry and Discord inventory before
 applying the selection. If they change, choose **Refresh** and check the list
@@ -109,7 +114,7 @@ before syncing again. If the selection exceeds capacity, choose fewer icons.
 
 ## Rename other emojis
 
-Open **Other emojis** in the destination header. Search by name, choose
+Choose **Other emojis** in the filter beside the search box. Search by name, choose
 **Rename**, edit the name and choose **Save name**. Use 2–32 letters
 (A–Z, a–z), digits or underscores. **Cancel** or Escape discards the edit.
 A mod pack export is optional for this action.

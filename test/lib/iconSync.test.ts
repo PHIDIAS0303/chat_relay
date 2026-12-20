@@ -668,6 +668,33 @@ function withServer() {
 }
 
 describe("Server emoji synchronization", () => {
+	it.each([undefined, serverId])("reports the verified Discord name for bound aliases on %s", async id => {
+		const {engine, restart, inventory, server} = withServer();
+		const alias = {...planet, id: "copy"};
+		const plan = await engine.plan(admin, target, [alias, plate], id);
+		expect(plan.creates).toBe(1);
+		await engine.apply(admin, plan.id);
+		const [emoji] = id ? server.emojis : inventory;
+		const next = restart();
+		const report = await next.doctor(target, id);
+		const bound = report.rows.filter(row => row.state === "unchanged");
+		expect(bound.map(row => row.emojiId)).toEqual([emoji.id, emoji.id]);
+		expect(next.lookup(1, alias, id)).toEqual(next.lookup(1, plate, id));
+		expect(bound.map(row => row.emojiName)).toEqual([emoji.name, emoji.name]);
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		const rowSchema = IconReportSchema.properties.rows.items;
+		expect(matches(rowSchema, {...bound[0], emojiName: undefined})).toBe(true);
+		expect(matches(rowSchema, {...bound[0], emojiName: "<:unsafe:123>"})).toBe(false);
+		// The item named "copy" shares these pixels but was never bound.
+		const unbound = report.rows.find(row => row.category === "item" && row.id === "copy")!;
+		expect(unbound.state).toBe("new");
+		expect(unbound.emojiName).toBeUndefined();
+		emoji.name = "renamed_by_owner";
+		const stale = await next.doctor(target, id);
+		expect(stale.counts?.missing).toBe(2);
+		expect(stale.rows.every(row => !row.emojiId && !row.emojiName)).toBe(true);
+	});
+
 	it.each([undefined, serverId])("preserves old badges but uses only base bindings on destination %s", async id => {
 		const {engine, restart, inventory, server, create, upload} = withServer();
 		const registry = new IconRegistry(directory, app, id);

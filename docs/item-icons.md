@@ -40,6 +40,14 @@ the original tile up to 128 px, with a lower-left badge for a selected quality.
 For example, a 128 px planet can use its full detail and a 56 px item scales
 to fit. The controller keeps the catalog files private.
 
+In this Discord Web example, both sets of emojis take up the same space in
+chat. The standard export used 32 px source images. Graphics supplied 128 px
+art for the two planets and 64 px art for the three items. Open the
+[full-size comparison](images/discord-emoji-detail.png) to see the difference
+in the coastlines on Nauvis and the lava on Vulcanus.
+
+![Discord Web showing the same five emojis before and after enabling Graphics, with both sets enlarged below](images/discord-emoji-comparison.jpg)
+
 **Review changes before uploading.** Enabling Graphics can change the artwork
 and the number of emoji slots needed. Changed mappings show text until an
 operator approves the new icons. An identical image can reuse a verified emoji

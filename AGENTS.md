@@ -17,6 +17,13 @@ Keep small fixes lightweight. For a review, report findings in priority order wi
 - For save module changes run `lua5.2 test/player-events.lua`. Before deployment or release run `pnpm run test:package` with Docker. The package smoke test does not run Factorio or contact Discord.
 - Review the full intended diff, including new files, for accidental secrets, unrelated changes and line-ending churn. Never print tokens, raw configuration or private chat.
 
+## Review Discord visuals
+
+- Use **Chat Relay E2E (CRE) → #visual-review** in the existing signed-in **Discord Web** tab for development demos and PR screenshots. Follow the [visual review checklist](docs/discord-visual-review.md#compare-a-change-in-discord-web). Use test doubles in CI.
+- Treat a live demo and a PR screenshot as separate tasks. Use live channels such as `#factobot` only when explicitly requested. Verify the server and channel before each authorized send, keep live routes unchanged and reuse an existing CRE post when possible.
+- For a replay, use the same bot, message, emoji IDs and attachments. Verify the post and wait for images to load. If Discord Web cannot access CRE, ask for help instead of switching to a personal desktop session or another server.
+- Crop to the bot message. Check for private details before sharing. Save the screenshot as `docs/images/discord-<subject>.jpg` and embed it in the PR with descriptive alt text. Verify that the image loads without a Discord login.
+
 ## Deploy and recover
 
 - Read docs/local.md for the Surface Export stack. Confirm the target, active plugin path, current build, game status and player counts. Stage the tested package and preserve a restorable copy before stopping services. Limit interruptions to affected services.

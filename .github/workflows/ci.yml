@@ -34,9 +34,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: external_plugins/chat_relay
     steps:
       - name: Checkout Clusterio
         uses: actions/checkout@v7
@@ -51,17 +48,26 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
+      # Stay at the Clusterio root so pnpm uses workspace links even when the plugin
+      # has its own pnpm-workspace.yaml for standalone package builds.
       - name: Install workspace dependencies
-        working-directory: .
         run: pnpm install --no-frozen-lockfile
       # Type-checks the plugin and its page, then bundles the page.
       - name: Build
-        run: pnpm --filter "@phidias0303/*" run build
+        run: pnpm --filter "@phidias0303/chat_relay" --fail-if-no-match run build
       - name: Lint
-        run: pnpm --filter "@phidias0303/*" run lint
+        run: pnpm --filter "@phidias0303/chat_relay" --fail-if-no-match run lint
       # Type-checks the tests, then runs them.
       - name: Test
-        run: pnpm --filter "@phidias0303/*" test
+        run: pnpm --filter "@phidias0303/chat_relay" --fail-if-no-match test
+      - name: Verify Clusterio workspace links
+        run: |
+          for package in lib controller host ctl web_ui; do
+            if [[ ! external_plugins/chat_relay/node_modules/@clusterio/$package -ef packages/$package ]]; then
+              echo "::error::Chat Relay must resolve @clusterio/$package from the Clusterio workspace"
+              exit 1
+            fi
+          done
 
   package:
     runs-on: ubuntu-latest

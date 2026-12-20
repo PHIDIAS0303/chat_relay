@@ -1,15 +1,22 @@
 import {
 	PermissionFlagsBits, RateLimitError, REST, Routes, type APIEmoji, type APIGuild, type APIGuildMember,
 } from "discord.js";
+import {EMOJI_NAME} from "../index.js";
 import {isDiscordId} from "../lib/channels.js";
 import {effectivePermissions} from "./access.js";
 import type {RestClient} from "./bot.js";
 
+interface EmojiClient extends RestClient {
+	patch?(route: `/${string}`, options: {body: {name: string}}): Promise<unknown>;
+}
+
 export interface ApplicationEmoji {
 	id: string;
 	name: string;
-	/** Unusable server emojis still reserve their names. */
+	/** Unusable emojis still reserve their names. */
 	usable?: boolean;
+	/** App emojis default to editable. Server emojis require explicit permission. */
+	canRename?: boolean;
 }
 
 interface ServerInventory {
@@ -19,6 +26,7 @@ interface ServerInventory {
 	capacity: number;
 	used: number;
 	canCreate: boolean;
+	canRename?: boolean;
 	emojis: ApplicationEmoji[];
 }
 
@@ -27,9 +35,11 @@ export interface EmojiSession {
 	readonly applicationId: string;
 	list(): Promise<ApplicationEmoji[]>;
 	create(name: string, png: Buffer): Promise<ApplicationEmoji>;
+	rename?(id: string, name: string): Promise<ApplicationEmoji>;
 	server?: {
 		inventory(id: string): Promise<ServerInventory>;
 		create(id: string, name: string, png: Buffer): Promise<ApplicationEmoji>;
+		rename?(serverId: string, id: string, name: string): Promise<ApplicationEmoji>;
 	};
 }
 
@@ -52,13 +62,14 @@ function emoji(value: unknown): ApplicationEmoji {
 	return {id: entry.id, name: entry.name};
 }
 
-function serverEmoji(raw: APIEmoji): ApplicationEmoji {
+function inventoryEmoji(raw: APIEmoji): ApplicationEmoji {
 	const entry = emoji(raw);
 	if ((raw.roles !== undefined && !Array.isArray(raw.roles))
 		|| [raw.animated, raw.managed, raw.available].some(flag => flag !== undefined && typeof flag !== "boolean")) {
-		throw new Error("Invalid server emoji");
+		throw new Error("Invalid emoji flags");
 	}
 	if (raw.animated || raw.managed || raw.available === false || raw.roles?.length) { entry.usable = false; }
+	if (raw.managed || raw.available === false) { entry.canRename = false; }
 	return entry;
 }
 
@@ -84,12 +95,18 @@ async function serverInventory(rest: RestClient, applicationId: string, id: stri
 		const features: readonly string[] = guild.features;
 		// Animated, integration-managed and subscription-only emoji have separate quotas.
 		const subscriptions = new Set(guild.roles.filter(r => r.tags?.subscription_listing_id).map(r => r.id));
-		const emojis = entries.map(serverEmoji);
+		const canCreate = Boolean(permissions & PermissionFlagsBits.CreateGuildExpressions);
+		const canRename = Boolean(permissions & PermissionFlagsBits.ManageGuildExpressions);
+		const emojis = entries.map(raw => {
+			const entry = inventoryEmoji(raw);
+			const own = raw.user?.id === applicationId;
+			entry.canRename = entry.canRename !== false && (canRename || (own && canCreate));
+			return entry;
+		});
 		const used = entries.filter(e => !e.animated && !e.managed && !e.roles?.some(r => subscriptions.has(r))).length;
 		return {
-			id, name: guild.name, applicationId, emojis, used,
+			id, name: guild.name, applicationId, emojis, used, canCreate, canRename,
 			capacity: features.includes("MORE_EMOJI") ? Math.max(200, slots) : slots,
-			canCreate: Boolean(permissions & PermissionFlagsBits.CreateGuildExpressions),
 		};
 	} catch {
 		// Malformed role permissions can otherwise leak the response in a BigInt error.
@@ -102,7 +119,7 @@ async function upload(rest: RestClient, route: `/${string}`, name: string, png: 
 		const body = {name, image: `data:image/png;base64,${png.toString("base64")}`, ...(server && {roles: []})};
 		const response = await rest.post(route, {body});
 		if (!server) { return emoji(response); }
-		const created = serverEmoji(response as APIEmoji);
+		const created = inventoryEmoji(response as APIEmoji);
 		if (created.name !== name || created.usable === false) { throw new Error("Unexpected server emoji"); }
 		return created;
 	} catch (error) {
@@ -111,8 +128,24 @@ async function upload(rest: RestClient, route: `/${string}`, name: string, png: 
 	}
 }
 
-/** A dedicated REST queue prevents implicit retries of ambiguous creates and delays to normal chat. */
-export function applicationEmojis(applicationId: string, token: string, client?: RestClient): EmojiSession {
+async function rename(rest: EmojiClient, route: (scope: string, id: string) => `/${string}`,
+	scope: string, id: string, name: string) {
+	if (typeof scope !== "string" || !isDiscordId(scope) || typeof id !== "string" || !isDiscordId(id)
+		|| typeof name !== "string" || !EMOJI_NAME.test(name)) {
+		throw new Error("Invalid Discord emoji rename");
+	}
+	if (!rest.patch) { throw new Error("Discord emoji rename unavailable"); }
+	try {
+		const renamed = emoji(await rest.patch(route(scope, id), {body: {name}}));
+		if (renamed.id !== id || renamed.name !== name) { throw new Error("Unexpected Discord emoji"); }
+		return renamed;
+	} catch (error) {
+		return requestFailure(error, "Unconfirmed Discord emoji rename");
+	}
+}
+
+/** A dedicated REST queue prevents implicit retries of ambiguous writes and delays to normal chat. */
+export function applicationEmojis(applicationId: string, token: string, client?: EmojiClient): EmojiSession {
 	const rest = client ?? new REST({version: "10", retries: 0, rejectOnRateLimit: () => true}).setToken(token);
 	const route = Routes.applicationEmojis(applicationId);
 	return {
@@ -121,13 +154,15 @@ export function applicationEmojis(applicationId: string, token: string, client?:
 		async list() {
 			const data = await rest.get(route).catch(error => (
 				requestFailure(error, "Discord emoji inventory unavailable")
-			)) as {items: unknown[]};
+			)) as {items: APIEmoji[]};
 			if (!Array.isArray(data?.items)) { throw new Error("Invalid application inventory"); }
-			return data.items.map(emoji);
+			return data.items.map(inventoryEmoji);
 		},
 		create: (name, png) => upload(rest, route, name, png),
+		rename: (id, name) => rename(rest, Routes.applicationEmoji, applicationId, id, name),
 		server: {
 			inventory: id => serverInventory(rest, applicationId, id),
+			rename: (serverId, id, name) => rename(rest, Routes.guildEmoji, serverId, id, name),
 			async create(id, name, png) {
 				if (!isDiscordId(id)) { throw new Error("Invalid server ID"); }
 				return upload(rest, Routes.guildEmojis(id), name, png, true);

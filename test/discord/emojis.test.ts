@@ -49,7 +49,10 @@ describe("Discord server emojis", () => {
 		responses[`${base}/emojis`] = [{...emoji, user: {id}, roles: []}, ...reserved];
 		expect(await server.inventory(guild)).toEqual({
 			id: guild, name: "Solar", applicationId: id, capacity: 50, used: 3, canCreate: true,
-			emojis: [emoji, ...reserved.map(e => ({id: e.id, name: e.name, usable: false}))],
+			canRename: false,
+			emojis: [{...emoji, canRename: true}, ...reserved.map(e => ({
+				id: e.id, name: e.name, usable: false, canRename: false,
+			}))],
 		});
 		expect(client.get).toHaveBeenCalledTimes(3);
 		expect(client.post).not.toHaveBeenCalled();
@@ -69,6 +72,25 @@ describe("Discord server emojis", () => {
 		const {server, responses} = setup();
 		responses[`${base}/members/${id}`] = {roles: []};
 		expect((await server.inventory(guild)).canCreate).toBe(false);
+	});
+
+	it.each([
+		[0n, false, false],
+		[CreateGuildExpressions, true, false],
+		[ManageGuildExpressions, true, true],
+		[Administrator, true, true],
+	] as const)("checks ownership and role permissions for renames with %s", async (permission, own, others) => {
+		const {server, responses} = setup(permission);
+		responses[`${base}/emojis`] = [
+			{...emoji, user: {id}},
+			{...emoji, id: "765432109876543211", user: {id: role}, roles: [role]},
+			{...emoji, id: "765432109876543212", animated: true},
+			{...emoji, id: "765432109876543213", user: {id}, managed: true},
+			{...emoji, id: "765432109876543214", user: {id}, available: false},
+		];
+		const inventory = await server.inventory(guild);
+		expect(inventory.canRename).toBe(others);
+		expect(inventory.emojis.map(e => e.canRename)).toEqual([own, others, others, false, false]);
 	});
 
 	it("rejects invalid IDs before I/O and creates public emojis only on the selected server", async () => {
@@ -125,6 +147,75 @@ describe("Discord server emojis", () => {
 			await expect(create()).rejects.toThrow(failure);
 		}
 		expect(client.post).toHaveBeenCalledTimes(invalid.length + 1);
+	});
+});
+
+describe("Discord emoji renames", () => {
+	const guild = "345678901234567890";
+	function setup() {
+		const client = {get: vi.fn(), post: vi.fn(), patch: vi.fn()};
+		const session = applicationEmojis(id, "fake", client);
+		return {client, session};
+	}
+
+	it.each(["app", "server"])("patches only the name of the selected %s emoji", async destination => {
+		const {client, session} = setup();
+		const name = destination === "app" ? "A1" : "a_B3".repeat(8);
+		client.patch.mockResolvedValueOnce({...emoji, name, user: {id}, roles: [guild]});
+		const app = destination === "app";
+		const result = app ? await session.rename!(emoji.id, name)
+			: await session.server!.rename!(guild, emoji.id, name);
+		expect(result).toEqual({id: emoji.id, name});
+		const scope = app ? `/applications/${id}` : `/guilds/${guild}`;
+		expect(client.patch).toHaveBeenCalledExactlyOnceWith(`${scope}/emojis/${emoji.id}`, {body: {name}});
+		expect(client.post).not.toHaveBeenCalled();
+	});
+
+	it("rejects invalid names, destination and emoji IDs before PATCH", async () => {
+		const {client, session} = setup();
+		for (const name of ["", "x", "a".repeat(33), "two words", "bad-name", "ab\n", "😄"]) {
+			await expect(session.rename!(emoji.id, name)).rejects.toThrow("Invalid");
+			await expect(session.server!.rename!(guild, emoji.id, name)).rejects.toThrow("Invalid");
+		}
+		await expect(session.rename!("../", emoji.name)).rejects.toThrow("Invalid");
+		await expect(session.server!.rename!("../", emoji.id, emoji.name)).rejects.toThrow("Invalid");
+		await expect(session.server!.rename!(guild, "../", emoji.name)).rejects.toThrow("Invalid");
+		expect(client.patch).not.toHaveBeenCalled();
+	});
+
+	it("never replays uncertain renames or trusts a mismatched response", async () => {
+		const {client, session} = setup();
+		const rename = () => session.server!.rename!(guild, emoji.id, emoji.name);
+		client.patch.mockRejectedValueOnce(new Error("private"))
+			.mockResolvedValueOnce({...emoji, id}).mockResolvedValueOnce({...emoji, name: "unexpected"});
+		for (let i = 0; i < 3; i++) {
+			await expect(rename()).rejects.toThrow(/^Unconfirmed Discord emoji rename$/);
+		}
+		expect(client.patch).toHaveBeenCalledTimes(3);
+	});
+
+	it("returns only a sanitized retry delay on PATCH rate limits", async () => {
+		const {client, session} = setup();
+		client.patch.mockRejectedValueOnce(new RateLimitError({
+			method: "PATCH", hash: "private", route: "/applications", majorParameter: id,
+			scope: "shared", timeToReset: 250, limit: 1, global: false, retryAfter: 250,
+			sublimitTimeout: 0, url: "private",
+		}));
+		await expect(session.rename!(emoji.id, emoji.name)).rejects.toMatchObject({
+			retryAfterMs: 250, message: "Discord emoji rate limit",
+		});
+		expect(client.patch).toHaveBeenCalledOnce();
+	});
+
+	it("keeps managed and unavailable app emojis read-only and animated art out of static bindings", async () => {
+		const {client, session} = setup();
+		client.get.mockResolvedValueOnce({items: [
+			{...emoji, managed: true}, {...emoji, available: false}, {...emoji, animated: true},
+		]});
+		expect(await session.list()).toEqual([
+			{...emoji, usable: false, canRename: false}, {...emoji, usable: false, canRename: false},
+			{...emoji, usable: false},
+		]);
 	});
 });
 

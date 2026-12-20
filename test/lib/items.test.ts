@@ -13,36 +13,25 @@ function chat(text: string) {
 }
 
 describe("Factorio item links in Discord chat", () => {
-	it("uses only the exact synced tier, then the base item or just the name in a shout", () => {
+	it("looks up only base art for modded and built-in tiers and keeps unsynced item names", () => {
 		const line = actionLine("SHOUT", "Ada: [item=gear,quality=super_rare][item=gear,quality=rare]" +
 			"[item=processing-unit,quality=legendary]", new Set())!;
-		const lookups: [string, string | undefined][] = [];
-		const text = formatItems(line.message, names, (_category, id, tier) => {
-			lookups.push([id, tier]);
-			if (id !== "gear") { return undefined; }
-			if (tier === "super_rare") { return {name: "special", id: "123456789012345678"}; }
-			return tier ? undefined : {name: "base", id: "123456789012345679"};
+		const lookups: string[][] = [];
+		const text = formatItems(line.message, names, (...args) => {
+			lookups.push(args);
+			return args[1] === "gear" ? {name: "base", id: "123456789012345679"} : undefined;
 		});
-		expect(text).toBe("**`Ada`**: <:special:123456789012345678> Gear " +
+		expect(text).toBe("**`Ada`**: <:base:123456789012345679> Gear " +
 			"<:base:123456789012345679> Gear Processing unit");
-		expect(lookups).toEqual([
-			["gear", "super_rare"], ["gear", "rare"], ["gear", undefined],
-			["processing-unit", "legendary"], ["processing-unit", undefined],
-		]);
+		expect(lookups).toEqual([["item", "gear"], ["item", "gear"], ["item", "processing-unit"]]);
 	});
 
-	it("uses one verified composite, with the base icon for omitted, normal and unknown tiers", () => {
+	it("uses the same base icon for omitted, normal, rare and unknown tiers", () => {
 		const line = chat("[item=gear][item=gear,quality=normal][item=gear,quality=rare][item=gear,quality=other]");
 		const base = {name: "gear", id: "123456789012345678"};
-		const rare = {...base, name: "rare", id: "123456789012345679"};
-		const shown = formatItems(line, names, (category, id, quality) => {
-			expect([category, id]).toEqual(["item", "gear"]);
-			expect(quality).not.toBe("normal");
-			if (!quality) { return base; }
-			return quality === "rare" ? rare : undefined;
-		});
+		const shown = formatItems(line, names, () => base);
 		const plain = "<:gear:123456789012345678> Gear";
-		expect(shown).toBe(["**`Ada`**:", plain, plain, "<:rare:123456789012345679> Gear", plain].join(" "));
+		expect(shown).toBe(["**`Ada`**:", plain, plain, plain, plain].join(" "));
 		expect(formatItems(line, names)).toBe("**`Ada`**: Gear Gear Gear Gear");
 	});
 

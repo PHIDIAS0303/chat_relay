@@ -131,18 +131,18 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("Relay: game to Discord", () => {
-	it("uses cached destination servers for item, quality, GPS and notice icons", async () => {
+	it("uses cached destination servers for item, GPS and notice icons", async () => {
 		const one = instance(1, "One");
 		const two = instance(2, "Two", OTHER);
 		const {relay, bot, cluster} = setup([one, two]);
 		bot.servers = new Map([[DEFAULT, "alpha"], [OTHER, "beta"]]);
-		vi.spyOn(cluster, "emoji").mockImplementation((_instance, _category, _id, quality, serverId) => ({
-			id: DEFAULT, name: (serverId ?? "app") + (quality ?? ""),
+		vi.spyOn(cluster, "emoji").mockImplementation((_instance, _category, _id, serverId) => ({
+			id: DEFAULT, name: serverId ?? "app",
 		}));
 		const item = "\\[item=iron-plate,quality=rare\\]";
 		await relay.chat(two, 100, item);
 		expect(bot.inspected).toEqual([]);
-		expect(bot.sent[0].message).toBe(`[Two] <:apprare:${DEFAULT}> Iron plate`);
+		expect(bot.sent[0].message).toBe(`[Two] <:app:${DEFAULT}> Iron plate`);
 		await relay.start();
 		await settle();
 		expect(bot.inspected.splice(0)).toEqual([DEFAULT, OTHER]);
@@ -150,8 +150,8 @@ describe("Relay: game to Discord", () => {
 		await relay.chat(two, 102, item);
 		await relay.chat(two, 103, "\\[planet=gleba\\]", "ROCKET");
 		expect(bot.sent.slice(1)).toEqual([
-			{channelId: DEFAULT, message: `[One] <:alpharare:${DEFAULT}> Iron plate <:alpha:${DEFAULT}> Nauvis (1, 2)`},
-			{channelId: OTHER, message: `[Two] <:betarare:${DEFAULT}> Iron plate`},
+			{channelId: DEFAULT, message: `[One] <:alpha:${DEFAULT}> Iron plate <:alpha:${DEFAULT}> Nauvis (1, 2)`},
+			{channelId: OTHER, message: `[Two] <:beta:${DEFAULT}> Iron plate`},
 			{channelId: OTHER, message: `[Two] <:beta:${DEFAULT}> Gleba`},
 		]);
 		expect(bot.inspected).toEqual([]);
@@ -174,20 +174,20 @@ describe("Relay: game to Discord", () => {
 		expect(cluster.refreshServerIcons).toHaveBeenCalledTimes(2);
 	});
 
-	it("uses the verified quality and planet with a map even when the old badge setting was off", async () => {
+	it("uses the base item and planet with a map even when the old badge setting was on", async () => {
 		const {relay, bot, cluster, world} = setup();
-		Object.assign(world.config, {qualityBadges: false});
-		const lookup = vi.spyOn(cluster, "emoji").mockImplementation((_instance, category, _id, tier) => ({
-			id: DEFAULT, name: category === "space-location" ? "planet" : tier ?? "item",
+		Object.assign(world.config, {qualityBadges: true});
+		const lookup = vi.spyOn(cluster, "emoji").mockImplementation((_instance, category) => ({
+			id: DEFAULT, name: category === "space-location" ? "planet" : "item",
 		}));
 		const send = vi.spyOn(bot, "send");
 		const map = Buffer.from("jpeg");
 		const message = "Bring \\[item=processing-unit,quality=legendary\\] to \\[gps=12,34,nauvis\\]";
 		await relay.chat(instance(1, "Dev"), 100, message, "CHAT", undefined, async () => map);
-		expect(lookup.mock.calls).toContainEqual([1, "space-location", "nauvis", undefined, undefined]);
-		expect(lookup.mock.calls).toContainEqual([1, "item", "processing-unit", "legendary", undefined]);
+		expect(lookup.mock.calls).toContainEqual([1, "space-location", "nauvis", undefined]);
+		expect(lookup.mock.calls).toContainEqual([1, "item", "processing-unit", undefined]);
 		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT,
-			`[Dev] Bring <:legendary:${DEFAULT}> Processing unit to ` +
+			`[Dev] Bring <:item:${DEFAULT}> Processing unit to ` +
 			`<:planet:${DEFAULT}> Nauvis (12, 34)`, {mapJpeg: map}, expect.any(Function));
 	});
 
@@ -224,13 +224,11 @@ describe("Relay: game to Discord", () => {
 
 	it("uses only verified inline emoji IDs and falls back before splitting templated content", async () => {
 		const {relay, bot, cluster} = setup();
-		const lookup = vi.spyOn(cluster, "emoji").mockImplementation((_instance, _kind, _id, quality) => (
-			quality ? undefined : {id: DEFAULT, name: "cr_a1"}
-		));
+		const lookup = vi.spyOn(cluster, "emoji").mockReturnValue({id: DEFAULT, name: "cr_a1"});
 		const link = "\\[item=iron-plate,quality=rare\\]";
 		await relay.chat(instance(1, "Nauvis"), 100, link, "CHAT");
 		expect(lookup.mock.calls).toEqual([
-			[1, "item", "iron-plate", "rare", undefined], [1, "item", "iron-plate", undefined, undefined],
+			[1, "item", "iron-plate", undefined],
 		]);
 		expect(bot.sent[0].message).toBe(`[Nauvis] <:cr_a1:${DEFAULT}> Iron plate`);
 		const long = "a".repeat(1910);
@@ -716,7 +714,7 @@ describe("Relay: the connection", () => {
 	it("recovers server icons after a transient startup check without probing on chat", async () => {
 		const {bot, cluster, relay, world} = setup();
 		bot.access = {label: DEFAULT, problems: ["temporarily offline"], unasked: true};
-		vi.spyOn(cluster, "emoji").mockImplementation((_instance, _category, _id, _quality, serverId) => ({
+		vi.spyOn(cluster, "emoji").mockImplementation((_instance, _category, _id, serverId) => ({
 			id: DEFAULT, name: serverId ?? "app",
 		}));
 		await relay.start();

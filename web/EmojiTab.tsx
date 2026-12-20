@@ -1,15 +1,15 @@
-import {useContext, useEffect, useRef, useState} from "react";
+import {useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {ControlContext, useAccount} from "@clusterio/web_ui";
-import {PictureOutlined, ReloadOutlined} from "@ant-design/icons";
-import {Button, Spin} from "antd";
+import {RobotOutlined, ReloadOutlined} from "@ant-design/icons";
+import {Avatar, Button, Select, Spin} from "antd";
 import {
-	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, MANAGE_ICONS_PERMISSION, PackIconDoctorRequest,
-	PlanIconSyncRequest, SERVER_EMOJI_PERMISSION,
-	type IconJob, type IconReview,
+	ApplyIconSyncRequest, botAvatarUrl, IconJobRequest, IconPacksRequest, MANAGE_ICONS_PERMISSION,
+	PackIconDoctorRequest, PlanIconSyncRequest, RENAME_EMOJI_PERMISSION,
+	type BotStatus, type IconJob, type ServerEntry,
 } from "../index.js";
 import type {IconReport, ReportRow} from "../lib/iconReport.js";
-import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
-import {useLookup} from "./SelectById.js";
+import {ServerLabel} from "./ServerSelect.js";
+import {OtherEmojis} from "./OtherEmojis.js";
 import {IconRegistry} from "./IconRegistry.js";
 import {GraphicsThumbnails} from "./GraphicsThumbnails.js";
 import type {BotRowProps} from "./Bot.js";
@@ -21,23 +21,45 @@ function summary(job: IconJob) {
 	const suffix = job.created === 1 ? "" : "s";
 	if (job.state === "complete") { return `${destination} · Sync complete. Created ${job.created} icon${suffix}.`; }
 	const reason = job.state === "cancelled" ? "Sync stopped" : "Sync failed";
-	return `${destination} · ${reason} after ${job.created} upload${suffix}. Review again to reuse completed uploads.`;
+	return `${destination} · ${reason} after ${job.created} upload${suffix}. Sync again to reuse completed uploads.`;
 }
 
-function useInventory(mayManage: boolean, mayUseServers: boolean) {
+interface Destination {
+	servers: boolean;
+	guilds: ServerEntry[];
+	serverId?: string;
+	name: string;
+	active: boolean;
+	choose(id?: string, replace?: boolean): void;
+}
+
+function matchesDestination(bot: BotStatus | null, destination: Destination, report?: IconReport | null) {
+	if (bot?.state !== "connected" || !bot.userId || !bot.name) { return false; }
+	if (report && report.applicationId !== bot.userId) { return false; }
+	if (!destination.serverId) { return !report?.server && bot.name === destination.name; }
+	const guild = destination.guilds.find(entry => entry.id === destination.serverId);
+	return Boolean(guild && (!report || (report.server?.id === guild.id && report.server.name === guild.name)));
+}
+
+function useInventory(mayManage: boolean, destination: Destination, botProps: BotRowProps) {
+	const tokenDraft = botProps.token !== null;
+	const {serverId, servers: mayUseServers, active: visible, choose} = destination;
 	const control = useContext(ControlContext);
 	const [packs, setPacks] = useState<{id: number; name: string}[]>();
-	const [source, refresh] = useState<{id?: number; serverId?: string}>({});
+	const [source, refresh] = useState<{id?: number; serverId?: string}>({serverId});
 	const [report, setReport] = useState<IconReport | null>();
 	const [job, setJob] = useState<IconJob>();
 	const [result, setResult] = useState("");
 	const [starting, setStarting] = useState(false);
 	const tracking = useRef<string | undefined>(undefined);
 
-	function reload(id = report?.packId ?? source.id, destination = source.serverId) {
+	// Discard a stale selection before the next destination can receive an action.
+	if (source.serverId !== serverId) { reload(); }
+
+	function reload(id = report?.packId ?? source.id) {
 		setReport(undefined);
 		setResult("");
-		refresh({id, serverId: destination || undefined});
+		refresh({id, serverId});
 	}
 
 	useEffect(() => {
@@ -50,9 +72,8 @@ function useInventory(mayManage: boolean, mayUseServers: boolean) {
 				if (latest && (latest.state === "running" || latest.state === "stopping")) {
 					tracking.current = latest.id;
 					setJob(latest);
-					if ((!latest.serverId || mayUseServers)
-						&& (source.id !== latest.packId || source.serverId !== latest.serverId)) {
-						refresh({id: latest.packId, serverId: latest.serverId});
+					if (source.id !== latest.packId) {
+						refresh({...source, id: latest.packId});
 						return;
 					}
 					timer = window.setTimeout(check, 800);
@@ -77,7 +98,13 @@ function useInventory(mayManage: boolean, mayUseServers: boolean) {
 		}
 		void check();
 		return () => { active = false; window.clearTimeout(timer); };
-	}, [control, source, mayManage, mayUseServers]);
+	}, [control, source, mayManage]);
+
+	useEffect(() => {
+		if (visible && job && job.serverId !== serverId && (!job.serverId || mayUseServers)) {
+			choose(job.serverId, true);
+		}
+	}, [visible, job, serverId, mayUseServers, choose]);
 
 	async function cancel() {
 		if (!job) { return; }
@@ -86,93 +113,134 @@ function useInventory(mayManage: boolean, mayUseServers: boolean) {
 		}
 	}
 
+	// A short-lived plan only authorizes this view. Abandon it on navigation or a token edit.
+	const pending = useRef(false);
+	const verified = botProps.answered && matchesDestination(botProps.bot, destination, report);
+	useLayoutEffect(() => () => { pending.current = false; }, [
+		report, tokenDraft, visible, mayManage, verified, destination.name,
+	]);
 	const packId = report?.packId;
-	const canUpload = mayManage && report?.counts && (!report.server || report.server.canCreate);
-	const manage = canUpload && typeof packId === "number" ? {
-		plan: (rows: ReportRow[]) => control.send(new PlanIconSyncRequest({packId},
-			rows.map(({category, id: prototype, quality}) => ({category, id: prototype, quality})), source.serverId)),
-		apply: async (review: IconReview) => {
-			tracking.current = review.id;
-			setStarting(true);
+	const canUpload = verified && mayManage && report?.counts && (!report.server || report.server.canCreate);
+	async function sync(rows: ReportRow[]) {
+		if (!canUpload || !report || typeof packId !== "number" || starting || tokenDraft || !visible) { return; }
+		setStarting(true);
+		setResult("");
+		pending.current = true;
+		try {
+			const plan = await control.send(new PlanIconSyncRequest({packId},
+				rows.map(({category, id}) => ({category, id})), serverId));
+			if (!pending.current) { return; }
+			if (serverId !== plan.serverId || report.server?.name !== plan.serverName
+				|| report.revision !== plan.revision || report.applicationId !== plan.applicationId
+				|| packId !== plan.packId || plan.rows.length !== rows.length || plan.expires <= Date.now()
+				|| plan.rows.some((row, i) => row.category !== rows[i].category || row.id !== rows[i].id
+					|| row.quality || row.action === "conflict" || row.action === "unavailable")) {
+				throw new Error("Inventory or selection changed");
+			}
+			if (plan.creates > plan.remaining) {
+				return `Sync needs ${plan.creates} slots. ${plan.remaining} available. Select fewer icons.`;
+			}
+			tracking.current = plan.id;
 			try {
-				await control.send(new ApplyIconSyncRequest(review.id));
+				await control.send(new ApplyIconSyncRequest(plan.id));
 				reload();
 			} catch {
 				reload();
 				setResult("Couldn’t confirm the sync. Check progress before trying again.");
-			} finally { setStarting(false); }
-		},
-	} : undefined;
-	return {packs, source, report, job, result, manage, cancel, reload, starting};
+			}
+		} catch {
+			return "Couldn’t verify the selection. Refresh and try again.";
+		} finally {
+			setStarting(false);
+			pending.current = false;
+		}
+	}
+
+	return {packs, source, report, job, result, verified, sync: canUpload ? sync : undefined, cancel, reload, starting};
 }
 
-export function EmojiTab({botProps, canAskBot}: {botProps: BotRowProps; canAskBot: boolean}) {
+export function EmojiTab({botProps, canAskBot, destination}: {
+	botProps: BotRowProps; canAskBot: boolean; destination: Destination;
+}) {
 	const account = useAccount();
 	const read = canAskBot && account.hasPermission("core.mod_pack.list");
 	const mayManage = botProps.mayWrite && Boolean(account.hasPermission(MANAGE_ICONS_PERMISSION));
-	const mayUseServers = mayManage && Boolean(account.hasPermission(SERVER_EMOJI_PERMISSION));
 	return <div className="cr-dashboard">
-		{read ? <Inventory key={`${botProps.bot?.userId}/${mayUseServers}`} bot={botProps.bot?.name || "this bot"}
-			mayManage={mayManage} tokenDraft={botProps.token !== null} mayUseServers={mayUseServers} />
+		{read ? <Inventory key={`${botProps.bot?.userId}/${destination.servers}`} botProps={botProps}
+			mayManage={mayManage} destination={destination} />
 			: <p className="cr-muted">Viewing emojis requires access to mod packs and Discord channel checks.</p>}
 	</div>;
 }
 
-function Destination({bot, target, applying, change}: {
-	bot: string; target?: string; applying: boolean; change(value: string): void;
+function DestinationHeading({bot, destination, applying}: {
+	bot: BotStatus | null; destination: Destination; applying: boolean;
 }) {
-	const list = useLookup(useLookups().servers, ALL_SERVERS);
-	const guilds = list?.state === "answered" && list.result.listed ? list.result.servers : [];
-	return <label>Destination
-		<select aria-label="Destination" disabled={applying} value={target ?? ""}
-			onChange={e => change(e.target.value)}>
-			<option value="">App · {bot}</option>
-			{guilds.map(g => <option key={g.id} value={g.id}>Server · {g.name}</option>)}
-			{target && !guilds.some(g => g.id === target) && <option value={target}>Server · {target}</option>}
-			{!guilds.length && !target && <option disabled>Servers unavailable</option>}
-		</select>
-	</label>;
+	const {guilds, serverId, servers, choose} = destination;
+	const app = <span className="ir-destination">
+		<Avatar size={28} src={botAvatarUrl(bot)} icon={<RobotOutlined />} alt="" />
+		<span>{bot?.name || "Discord app"}</span><small>App</small>
+	</span>;
+	const options = [{value: "", label: app}, ...guilds.map(server => ({
+		value: server.id,
+		label: <span className="ir-destination"><ServerLabel server={server} /><small>Server</small></span>,
+	}))];
+	if (serverId && !guilds.some(server => server.id === serverId)) {
+		options.push({value: serverId, label: <span>Server {serverId}</span>});
+	}
+	return <h3 className="ir-title">
+		{servers ? <Select aria-label="Destination" disabled={applying} value={serverId ?? ""}
+			onChange={value => choose(value || undefined)} popupMatchSelectWidth={320} options={options}
+			size="large" virtual={false} /> : app}
+	</h3>;
 }
 
-function Inventory({mayManage, tokenDraft, mayUseServers, bot}: {
-	mayManage: boolean; tokenDraft: boolean; mayUseServers: boolean; bot: string;
+function Inventory({mayManage, destination, botProps}: {
+	mayManage: boolean; destination: Destination; botProps: BotRowProps;
 }) {
-	const inventory = useInventory(mayManage, mayUseServers);
-	const {packs, source, report, job, result, reload, starting} = inventory;
-	const {servers} = useLookups();
+	const {bot, answered, onRecheck} = botProps;
+	const tokenDraft = botProps.token !== null;
+	const inventory = useInventory(mayManage, destination, botProps);
+	const {packs, source, report, job, result, reload, starting, verified} = inventory;
 	const applying = starting || Boolean(job);
-	const target = job ? job.serverId : source.serverId;
+	const account = useAccount();
+	const rename = mayManage && account.hasPermission(RENAME_EMOJI_PERMISSION);
 	return <section className="cr-panel">
 		<div className="cr-between">
-			<h3><PictureOutlined />Item icons</h3>
-			<Button disabled={applying || report === undefined} icon={<ReloadOutlined />} onClick={() => {
-				if (mayUseServers) { void servers.refresh(ALL_SERVERS); }
-				reload();
-			}}>Refresh</Button>
+			<DestinationHeading bot={bot} destination={destination} applying={applying} />
+			<div className="ir-line ir-controls">
+				{rename && destination.active && bot?.userId && <OtherEmojis key={destination.serverId ?? "app"}
+					applicationId={bot.userId} serverId={destination.serverId} destination={destination.name}
+					disabled={applying || tokenDraft || !verified} />}
+				<Button disabled={applying || report === undefined} icon={<ReloadOutlined />} onClick={() => {
+					onRecheck();
+					reload();
+				}}>Refresh</Button>
+			</div>
 		</div>
 		<div className="ir-bar ir-source">
-			{mayUseServers && <Destination bot={bot} target={target} applying={applying}
-				change={id => reload(undefined, id)} />}
 			{packs && packs.length > 1 && <label>Artwork source
 				<select disabled={applying} value={report?.packId ?? source.id ?? packs[0].id}
 					onChange={e => reload(Number(e.target.value))}>
 					{packs.map(pack => <option key={pack.id} value={pack.id}>{pack.name} (#{pack.id})</option>)}
 				</select>
 			</label>}
-			{!target && <span className="cr-muted">All games using {bot} share its app emoji slots.</span>}
-			{report?.server && <span className="cr-muted">
-				Everyone on {report.server.name} can use these server emojis.
-			</span>}
+			{report?.server && <span className="cr-muted">Everyone on {report.server.name} can use these emojis.</span>}
 		</div>
+		{mayManage && answered && !verified && report && <p role="alert">
+			Couldn’t verify the destination. Refresh to check the connected bot and server.
+		</p>}
 		{result && <p role="status">{result}</p>}
-		<InventoryContent inventory={inventory} tokenDraft={tokenDraft} />
+		<InventoryContent key={`${source.serverId}/${report?.packId ?? source.id}`}
+			inventory={inventory} tokenDraft={tokenDraft} name={destination.name} />
 	</section>;
 }
 
-function InventoryContent({inventory, tokenDraft}: {
+function InventoryContent({inventory, tokenDraft, name}: {
+	name: string;
 	inventory: ReturnType<typeof useInventory>; tokenDraft: boolean;
 }) {
-	const {packs, source, report, job, manage, cancel} = inventory;
+	const {packs, source, report, job, sync, starting, cancel} = inventory;
+	const [query, setQuery] = useState("");
 	const progress = useRef<HTMLSpanElement>(null);
 	useEffect(() => { progress.current?.focus(); }, [job?.id]);
 	const sheet = report?.sheet;
@@ -195,11 +263,12 @@ function InventoryContent({inventory, tokenDraft}: {
 				: "Couldn’t read the registry. Check permissions and refresh."}</p>)}
 		{report?.server && !report.server.canCreate
 			&& <p role="alert">The bot needs Create Expressions on {report.server.name} to add emojis.</p>}
-		{manage && tokenDraft && <p role="status">
-			Save or discard the bot token change before reviewing or syncing icons.
+		{sync && tokenDraft && <p role="status">
+			Save or discard the bot token change before syncing icons.
 		</p>}
 		{report && <GraphicsThumbnails report={report}>
-			<IconRegistry report={report} sheetUrl={sheetUrl} manage={manage} tokenDraft={tokenDraft} />
+			<IconRegistry report={report} sheetUrl={sheetUrl} sync={sync} name={name}
+				busy={starting} tokenDraft={tokenDraft} query={query} setQuery={setQuery} />
 		</GraphicsThumbnails>}
 	</>;
 }

@@ -21,7 +21,8 @@ Use `set ping-coordinates off` to remove valid GPS tags and skip ping-only lines
 Use up to 10 plain-text characters, including brackets. Use `set in-game-prefix clear` to hide the Discord label in Factorio, or `set in-game-prefix '[discord]'` to restore the default. In JSON, `null` hides the label. Omitting the key leaves the current setting alone.
 
 Remove `set show-quality-badges` and `set show-research-icons` from setup scripts.
-Artwork now follows availability. Imports skip both retired fields and new exports omit them.
+Items use the base icon for every quality. Research announcements include the technology
+icon when available. Imports skip both retired fields and new exports omit them.
 
 ## Check the item icon registry
 
@@ -38,12 +39,12 @@ The JSON report includes prototype rows and sprite coordinates, without tokens o
 
 | Exit | Meaning | Next step |
 | --- | --- | --- |
-| 0 | Inventory and export are usable. New and unused entries alone are informational. | Review the desired selection in **Chat Relay → Emojis**. |
+| 0 | Inventory and export are usable. New and unused entries alone are informational. | Select icons to sync in **Chat Relay → Emojis**. |
 | 1 | Partial export, changed or missing binding, unresolved upload, conflict or insufficient slots for full coverage. | Follow the report's guidance. A smaller selection may still fit. |
 | 2 | No usable export, disconnected bot, unreadable registry or inaccessible inventory. | Check the instance ID, export, connection and access, then retry. |
 
 These codes apply when the controller returns a diagnostic report. Clusterio can also fail before
-a report is available. See [item icons](item-icons.md) for review and recovery instructions.
+a report is available. See [item icons](item-icons.md) for sync and recovery instructions.
 
 ## Export and import settings
 

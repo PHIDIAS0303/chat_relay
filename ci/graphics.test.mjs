@@ -81,15 +81,15 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 		assert.equal(report.applicationId, null);
 		assert.equal(report.usable, 5);
 		assert.equal(report.sheet, null);
+		assert.deepEqual(report.qualities, []);
 		const query = new IconThumbnailsRequest(1, report.revision, [
 			{category: "item", id: "iron-plate"},
-			{category: "item", id: "iron-plate", quality: "legendary"},
 			{category: "space-location", id: "nauvis"},
 		]);
 		const icons = await control.send(query);
 		const pixels = icons.map(icon => PNG.sync.read(Buffer.from(icon, "base64")));
-		assert.deepEqual(pixels.map(tile => tile.width), [32, 32, 32]);
-		assert.deepEqual(pixels.map(tile => tile.data[31 * 32 * 4]), [40, 70, 120]);
+		assert.deepEqual(pixels.map(tile => tile.width), [32, 32]);
+		assert.deepEqual(pixels.map(tile => tile.data[31 * 32 * 4]), [40, 120]);
 		// A Graphics-only export stays usable even when no instance references it.
 		instances.clear();
 		assert.deepEqual(await control.send(new IconPacksRequest()), [{id: pack.id, name: pack.name}]);

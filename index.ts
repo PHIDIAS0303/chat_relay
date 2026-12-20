@@ -11,6 +11,10 @@ import {Type, type Static, type TProperties} from "@sinclair/typebox";
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
 export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
 export const SERVER_EMOJI_PERMISSION = "chat_relay.server_emojis.manage";
+export const RENAME_EMOJI_PERMISSION = "chat_relay.emojis.rename";
+export const EMOJI_NAME = /^[A-Za-z0-9_]{2,32}$/;
+// Protect generated names even if an old registry is no longer present.
+export const RESERVED_EMOJI_NAME = /^(?:cr_[a-f0-9]{24}|[a-z0-9_]{1,23}_[a-f0-9]{8})$/i;
 export const MAX_TEMPLATE_LENGTH = 200;
 export const DEFAULT_GAME_PREFIX = "[discord]";
 
@@ -108,10 +112,16 @@ const ImageExportSchema = Type.Object({
 });
 export type ImageExport = Static<typeof ImageExportSchema>;
 
+// Registry files also contain historical quality sprites and badged items.
 export const IconRefSchema = Type.Object({
 	category: IconCategory,
 	quality: Type.Optional(Type.String({pattern: "^[A-Za-z0-9_.-]{1,128}$"})),
 	id: Type.String({minLength: 1, maxLength: 200}),
+}, {additionalProperties: false});
+
+const SelectableIcon = Type.Object({
+	category: Type.Union([Type.Literal("item"), Type.Literal("space-location")]),
+	id: IconRefSchema.properties.id,
 }, {additionalProperties: false});
 
 export const THUMBNAIL_BATCH = 16;
@@ -207,7 +217,7 @@ export class IconThumbnailsRequest extends IconSelection {
 	static Response = {jsonSchema: Thumbnails, fromJSON: (result: Static<typeof Thumbnails>) => result};
 	static jsonSchema = selectionSchema({
 		revision: Type.String({pattern: GRAPHICS_REVISION.source}),
-		selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: THUMBNAIL_BATCH}),
+		selection: Type.Array(SelectableIcon, {minItems: 1, maxItems: THUMBNAIL_BATCH}),
 	});
 
 	constructor(target: IconTarget, public revision: string, selection: Static<typeof IconRefSchema>[]) {
@@ -251,6 +261,64 @@ export function checkIconPlanner(user: lib.IUser, byPack: boolean, serverId?: st
 	if (serverId !== undefined) { user.checkPermission(SERVER_EMOJI_PERMISSION); }
 }
 
+export function checkEmojiRename(user: lib.IUser, serverId?: string) {
+	checkPackReader(user);
+	checkIconPlanner(user, false, serverId);
+	user.checkPermission(RENAME_EMOJI_PERMISSION);
+}
+
+const emojiNameSchema = Type.String({pattern: EMOJI_NAME.source});
+const ExternalEmoji = Type.Object({id: serverIdSchema, name: emojiNameSchema}, {additionalProperties: false});
+const ExternalInventory = Type.Object({
+	applicationId: serverIdSchema, ...serverDestination,
+	canRename: Type.Boolean(), emojis: Type.Array(ExternalEmoji),
+}, {additionalProperties: false});
+export type ExternalEmojis = Static<typeof ExternalInventory>;
+
+/** Separate from the exported artwork inventory. Return only editable external emoji IDs and names. */
+export class ExternalEmojisRequest {
+	declare ["constructor"]: typeof ExternalEmojisRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		checkEmojiRename(user, requestedServer(message));
+	}
+
+	static Response = {jsonSchema: ExternalInventory, fromJSON: (result: ExternalEmojis) => result};
+	static jsonSchema = Type.Object({serverId: Type.Optional(serverIdSchema)}, {additionalProperties: false});
+
+	constructor(public serverId?: string) {}
+
+	static fromJSON(json: Static<typeof ExternalEmojisRequest.jsonSchema>) {
+		return new this(json.serverId);
+	}
+}
+
+export class RenameEmojiRequest {
+	declare ["constructor"]: typeof RenameEmojiRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = ExternalEmojisRequest.permission;
+	static Response = {jsonSchema: ExternalEmoji, fromJSON: (result: Static<typeof ExternalEmoji>) => result};
+	static jsonSchema = Type.Object({
+		applicationId: serverIdSchema, ...serverDestination,
+		id: serverIdSchema, oldName: emojiNameSchema, name: emojiNameSchema,
+	}, {additionalProperties: false});
+
+	constructor(
+		public applicationId: string, public id: string, public oldName: string, public name: string,
+		public serverId?: string, public serverName?: string,
+	) {}
+
+	static fromJSON(json: Static<typeof RenameEmojiRequest.jsonSchema>) {
+		return new this(json.applicationId, json.id, json.oldName, json.name, json.serverId, json.serverName);
+	}
+}
+
 /** Only prototype references cross the control link. The controller selects the export and bot. */
 export class PlanIconSyncRequest extends IconSelection {
 	declare ["constructor"]: typeof PlanIconSyncRequest;
@@ -260,7 +328,7 @@ export class PlanIconSyncRequest extends IconSelection {
 
 	static Response = {jsonSchema: IconPlan, fromJSON: (result: Static<typeof IconPlan>) => result};
 	static jsonSchema = selectionSchema({
-		selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: 2000}), serverId: Type.Optional(serverIdSchema),
+		selection: Type.Array(SelectableIcon, {minItems: 1, maxItems: 2000}), serverId: Type.Optional(serverIdSchema),
 	});
 
 	constructor(target: IconTarget, selection: Static<typeof IconRefSchema>[], public serverId?: string) {
@@ -906,6 +974,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.channel.check": never;
 		"chat_relay.icons.manage": never;
 		"chat_relay.server_emojis.manage": never;
+		"chat_relay.emojis.rename": never;
 	}
 }
 
@@ -1022,6 +1091,8 @@ export const plugin: lib.PluginDeclaration = {
 	messages: [
 		IconDoctorRequest,
 		IconPacksRequest,
+		ExternalEmojisRequest,
+		RenameEmojiRequest,
 		PackIconDoctorRequest,
 		IconThumbnailsRequest,
 		PlanIconSyncRequest,
@@ -1040,6 +1111,12 @@ export const plugin: lib.PluginDeclaration = {
 		TestNotificationRequest,
 	],
 	permissions: [
+		{
+			name: RENAME_EMOJI_PERMISSION,
+			title: "Rename external Discord emojis",
+			description: "Allow icon managers to list and rename individual emojis outside the Chat Relay registry.",
+			grantByDefault: false,
+		},
 		{
 			name: SERVER_EMOJI_PERMISSION,
 			title: "Manage Discord server emojis",

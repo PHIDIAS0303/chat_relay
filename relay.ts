@@ -87,7 +87,7 @@ export interface Cluster {
 	refreshIcons(): void;
 	refreshServerIcons(): void;
 	itemNames(instanceId: number): Promise<ItemAssets["names"]>;
-	emoji(instanceId: number, category: IconCategory, id: string, quality?: string, serverId?: string):
+	emoji(instanceId: number, category: IconCategory, id: string, serverId?: string):
 		ApplicationEmoji | undefined;
 	/** Every instance that can relay: deleted ones and templates are left out. */
 	instances(): InstanceView[];
@@ -359,8 +359,8 @@ export class Relay {
 					return format.render(event.instance.name, text, seconds);
 				};
 				const serverId = channel && this.serverIds.get(channel);
-				const text = render((category, id, tier) => (
-					this.cluster.emoji(event.instance.id, category, id, tier, serverId)
+				const text = render((category, id) => (
+					this.cluster.emoji(event.instance.id, category, id, serverId)
 				));
 				// Count the whole template, including repeated content, before Discord splits the message.
 				return text && text.length > MAX_MESSAGE_LENGTH ? render() : text;

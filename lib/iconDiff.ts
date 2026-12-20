@@ -7,9 +7,13 @@ type Tile = {ref: IconRef; digest?: string};
 type Action = "create" | "retry" | "reuse" | "conflict" | "unavailable";
 type Row = IconRef & {action: Action};
 
-function serverName({quality, id}: IconRef, digest: string) {
-	const label = quality ? `${quality}_${id}` : id;
-	const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 23).replace(/^_+|_+$/g, "");
+/** Legacy badges stay in the journal but are never selectable or displayed. */
+export function isBaseIcon(ref: IconRef) {
+	return ref.category !== "quality" && ref.quality === undefined;
+}
+
+function serverName({id}: IconRef, digest: string) {
+	const slug = id.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 23).replace(/^_+|_+$/g, "");
 	return `${slug || "icon"}_${digest.slice(0, 8)}`;
 }
 

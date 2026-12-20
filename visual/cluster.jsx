@@ -1,7 +1,9 @@
+import {Link as RouterLink} from "react-router-dom";
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
+	ExternalEmojisRequest, RenameEmojiRequest, PlanIconSyncRequest,
+	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
@@ -80,16 +82,27 @@ let failServers = outage === "lists";
 let failChannels = outage === "lists";
 let pendingStatus;
 let bot = new BotStatus("connected", "FactoBot", true, server.id);
+if (outage === "avatars") {
+	bot.avatar = "avatar";
+	remote.icon = "moon";
+}
 let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
 const revision = graphics ? `graphics:${fixture.fingerprint}` : "export";
+const replacement = "100000000000000005";
+const inventoryBot = outage === "changed-bot" ? replacement : server.id;
+const serverName = entry => (entry && outage === "changed-server" ? "Solar Two" : entry?.name);
+const packName = id => (graphics && id === 7 ? "Space Age 2.0" : `Pack ${id}`);
+const synced = new Map();
+const saved = new Map();
+const key = request => `${request.serverId || "app"}/${request.packId}`;
 function iconReport(request) {
 	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
 	const destination = [server, remote].find(s => s.id === request.serverId);
 	if (request.serverId && !destination) { throw new Error("Unknown server"); }
 	if (destination && outage === "missing-server") { throw new Error("Unavailable"); }
 	const guild = destination && {
-		id: destination.id, name: destination.name, capacity: 50, canCreate: outage !== "cannot-create",
+		id: destination.id, name: serverName(destination), capacity: 50, canCreate: outage !== "cannot-create",
 	};
 	const rows = [
 		["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"],
@@ -101,24 +114,25 @@ function iconReport(request) {
 			["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
 			["removed", "Removed", "unused"], ["foreign", "Foreign", "new", true]);
 	}
-	if (outage === "synced" || outage === "badged") {
-		for (const row of rows) { if (category(row[0]) === "item") { row[2] = "unchanged"; } }
-	}
-	if (outage === "badged") {
-		rows.push(["iron-plate", "Iron plate", "unchanged", false, "legendary"]);
-		rows.push(["processing-unit", "Processing unit", "missing", false, "legendary"]);
+	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
+	const scope = key(request);
+	if (!synced.has(scope)) {
+		const initial = outage === "synced" || outage === "badged" ? ["iron-plate", "processing-unit"] : [];
+		synced.set(scope, new Set(initial));
+		saved.set(scope, new Set(initial));
 	}
 	if (graphics) {
-		rows[1] = ["plate-alias", "Plate alias"];
 		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
 	}
+	for (const row of rows) { if (synced.get(scope).has(row[0])) { row[2] = "unchanged"; } }
 	const coord = graphics ? {} : {x: 0, y: 0};
 	return {
-		applicationId: server.id, packName: `Pack ${request.packId}`,
+		applicationId: inventoryBot, packName: packName(request.packId),
 		sheet: outage === "sheet" ? `spritesheet.${"b".repeat(40)}.png` : null,
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
 		qualities: [{id: "legendary", label: "Legendary", ...coord}],
-		usable: rows.length, unique: rows.length, server: guild, remaining: guild ? 32 : 2000, counts: {unchanged: 0},
+		usable: rows.length, unique: rows.length, server: guild, remaining: (guild ? 32 : 1998) - saved.get(scope).size,
+		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality]) => ({
 			id, label, category: category(id), state, conflict, quality, ...coord,
 		})),
@@ -129,15 +143,46 @@ function iconPlan(request) {
 	window.iconPack = request.packId;
 	window.review = request.selection;
 	window.destination = request.serverId;
-	const remaining = request.serverId ? 32 : 2000;
+	const existing = saved.get(key(request));
+	const remaining = (request.serverId ? 32 : 1998) - existing.size;
+	const action = id => (existing.has(id) ? "reuse" : "create");
+	window.created = request.selection.filter(row => !existing.has(row.id)).length;
 	return {
 		serverId: outage === "other-server" ? remote.id : request.serverId,
-		serverName: [server, remote].find(s => s.id === request.serverId)?.name,
-		id: "review", applicationId: server.id, packId: request.packId, expires: Date.now() + 300000,
+		serverName: serverName([server, remote].find(s => s.id === request.serverId)),
+		id: "review", applicationId: inventoryBot, packId: request.packId,
+		expires: Date.now() + (outage === "expired" ? -1 : 300000),
 		revision: outage === "stale" ? "replacement" : revision,
-		creates: request.selection.length, remaining: outage === "capacity" ? 1 : remaining,
-		rows: (outage === "mismatch" ? [] : request.selection).map(row => ({...row, action: "create"})),
+		creates: window.created, remaining: outage === "capacity" ? 1 : remaining,
+		rows: (outage === "mismatch" ? [] : request.selection).map(row => ({
+			...row, action: outage === "blocked" ? "conflict" : action(row.id),
+		})),
 	};
+}
+
+// Two existing app emojis occupy slots before the first sync.
+const otherEmojis = new Map();
+function otherResponse(request) {
+	if (request instanceof ExternalEmojisRequest) {
+		window.externalReads = (window.externalReads ?? 0) + 1;
+		const scope = request.serverId ?? "app";
+		if (!otherEmojis.has(scope)) {
+			otherEmojis.set(scope, [
+				{id: "300000000000000001", name: "waving"}, {id: "300000000000000002", name: "wink"},
+			]);
+		}
+		return {applicationId: server.id, serverId: request.serverId, canRename: outage !== "cannot-rename",
+			serverName: serverName([server, remote].find(s => s.id === request.serverId)),
+			emojis: otherEmojis.get(scope).map(emoji => ({...emoji}))};
+	}
+	if (request instanceof RenameEmojiRequest) {
+		const {serverId, id, name, oldName} = request;
+		(window.renamed ??= []).push({serverId, name, oldName});
+		if (outage === "rename-failure") { throw new Error("Unavailable"); }
+		const found = otherEmojis.get(serverId ?? "app").find(emoji => emoji.id === id && emoji.name === oldName);
+		found.name = name;
+		return {...found};
+	}
 }
 
 function iconResponse(request) {
@@ -145,7 +190,7 @@ function iconResponse(request) {
 	if (request instanceof IconPacksRequest) {
 		window.packReads = (window.packReads ?? 0) + 1;
 		if (outage === "no-packs" && window.packReads === 1) { return []; }
-		const sources = [{id: 7, name: "Pack 7"}];
+		const sources = [{id: 7, name: packName(7)}];
 		if (outage === "multiple-packs" || outage === "broken-pack") {
 			sources.push({id: 12, name: "Pack 12"});
 		}
@@ -159,14 +204,25 @@ function iconResponse(request) {
 		));
 	}
 	if (request instanceof PackIconDoctorRequest) { return iconReport(request); }
-	if (request instanceof PlanIconSyncRequest) { return iconPlan(request); }
+	if (request instanceof PlanIconSyncRequest) {
+		const plan = iconPlan(request);
+		if (outage === "delayed") { return new Promise(resolve => { window.finishPlan = () => resolve(plan); }); }
+		return plan;
+	}
 	if (request instanceof ApplyIconSyncRequest) {
 		window.applied = request.reviewId;
 		const running = outage === "progress";
+		const scope = key({serverId: window.destination, packId: window.iconPack});
+		if (!running && outage !== "unverified") {
+			for (const row of window.review) {
+				synced.get(scope).add(row.id);
+				saved.get(scope).add(row.id);
+			}
+		}
 		window.job = {
 			serverId: window.destination,
 			id: request.reviewId, packId: window.iconPack, total: window.review.length,
-			created: running ? 1 : window.review.length, state: running ? "running" : "complete",
+			created: running ? 1 : window.created, state: running ? "running" : "complete",
 		};
 		return window.job;
 	}
@@ -174,6 +230,23 @@ function iconResponse(request) {
 		if (request.cancelId && request.cancelId === window.job?.id) { window.job.state = "cancelled"; }
 		return {job: window.job};
 	}
+	return otherResponse(request);
+}
+
+function readStatus() {
+	statusChecks += 1;
+	if (outage === "missing-status") { throw new Error("No status"); }
+	if (outage === "changed-bot" && statusChecks > 1) {
+		return new BotStatus("connected", "ReplacementBot", true, replacement);
+	}
+	if (outage === "rotation" && statusChecks === 2) {
+		return new Promise(resolve => { pendingStatus = resolve; });
+	}
+	return bot;
+}
+
+function listedServer() {
+	return outage === "changed-server" && statusChecks > 1 ? {...server, name: "Solar Two"} : server;
 }
 
 export const ControlContext = createContext({
@@ -190,13 +263,7 @@ export const ControlContext = createContext({
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
 			return request.id === 2 ? {[fields.INSTANCE_CHANNEL]: second.id} : {};
 		}
-		if (request instanceof BotStatusRequest) {
-			statusChecks += 1;
-			if (outage === "rotation" && statusChecks === 2) {
-				return new Promise(resolve => { pendingStatus = resolve; });
-			}
-			return bot;
-		}
+		if (request instanceof BotStatusRequest) { return readStatus(); }
 		if (request instanceof ControllerConfigSetRequest && outage === "rotation" && pendingStatus) {
 			// Deliver the obsolete health check after saving, before the next connecting poll.
 			window.setTimeout(pendingStatus, 100, bot);
@@ -218,7 +285,7 @@ export const ControlContext = createContext({
 				failServers = false;
 				throw new Error("Server lookup interrupted");
 			}
-			return {listed: true, servers: [server, remote]};
+			return {listed: true, servers: [listedServer(), remote]};
 		}
 		if (request instanceof ListChannelsRequest) {
 			if (failChannels) {
@@ -233,8 +300,10 @@ export const ControlContext = createContext({
 });
 export const useAccount = () => ({
 	hasPermission: permission => !(outage === "reader" && permission === "chat_relay.icons.manage")
+		&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
 		&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
 		&& !(outage === "no-instances" && permission === "core.instance.get_config")
+		&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
 		&& !(outage === "no-access" && permission === "core.mod_pack.list"),
 });
 export function useInstances() {
@@ -248,11 +317,16 @@ export function useInstances() {
 	return [current];
 }
 export const notifyErrorHandler = () => error => { throw error; };
-export const PageLayout = ({children}) => <main>{children}</main>;
+export const PageLayout = ({children, nav}) => <main>
+	{nav.length > 1 && <nav style={{marginBottom: 12}}>{nav.map(({path, name}, i) => <span key={i}>
+		{i > 0 && " / "}{path ? <Link to={path}>{name}</Link> : name}
+	</span>)}</nav>}
+	{children}
+</main>;
 export const PageHeader = ({title, extra}) => (
 	<header style={{display: "flex", flexWrap: "wrap", alignItems: "center", marginBottom: 16}}>
 		<h2 style={{margin: 0}}>{title}</h2>
 		<div style={{marginLeft: "auto"}}>{extra}</div>
 	</header>
 );
-export const Link = ({to, children}) => <a style={{color: "#79b7ff"}} href={to}>{children}</a>;
+export const Link = props => <RouterLink style={{color: "#79b7ff"}} {...props} />;

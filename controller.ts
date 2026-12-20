@@ -7,6 +7,7 @@ import {
 	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
 	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
 	PlanIconSyncRequest, checkIconPlanner,
+	ExternalEmojisRequest, RenameEmojiRequest, checkEmojiRename,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
@@ -72,8 +73,8 @@ export default async function(context: ControllerPluginContext) {
 		refreshIcons: () => iconWatcher.connected(),
 		refreshServerIcons: () => serverWatcher.changed(),
 		itemNames: async id => await images.itemNames(instancePack(id)) ?? new Map(),
-		emoji: (id, category, prototype, quality, serverId) => (
-			icons.lookup(id, {category, id: prototype, quality}, serverId)
+		emoji: (id, category, prototype, serverId) => (
+			icons.lookup(id, {category, id: prototype}, serverId)
 		),
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
@@ -172,12 +173,28 @@ export default async function(context: ControllerPluginContext) {
 		if (!operator) { throw new Error("Missing icon operator"); }
 		return operator;
 	};
+	const renameAccess = (src: lib.Address, serverId?: string) => {
+		const operator = operatorId(src);
+		return () => {
+			const user = controller.users.get(operator);
+			if (!user || user.isDeleted || operator !== operatorId(src) || shutdown.signal.aborted) {
+				throw new ValidationError("Emoji management unavailable");
+			}
+			checkEmojiRename(user, serverId);
+		};
+	};
+	controller.handle(ExternalEmojisRequest, ({serverId}: ExternalEmojisRequest, src: lib.Address) => (
+		icons.external(renameAccess(src, serverId), serverId)
+	));
+	controller.handle(RenameEmojiRequest, (request: RenameEmojiRequest, src: lib.Address) => (
+		icons.rename(renameAccess(src, request.serverId), request)
+	));
 	controller.handle(PlanIconSyncRequest, async (request: PlanIconSyncRequest, src: lib.Address) => {
 		const operator = operatorId(src);
 		const plan = await icons.plan(operator, request.target, request.selection, request.serverId);
 		const scope = plan.serverId ? ` on server ${plan.serverId}` : "";
-		logger.info(`[Chat Relay] ${operator} reviewed pack ${plan.packId} for application ${plan.applicationId}` +
-			`${scope} (${plan.creates} new icons, review ${plan.id.slice(0, 8)}).`);
+		logger.info(`[Chat Relay] ${operator} checked pack ${plan.packId} for application ${plan.applicationId}` +
+			`${scope} (${plan.creates} uploads, plan ${plan.id.slice(0, 8)}).`);
 		return plan;
 	});
 	const jobs = new IconJobs(icons, (operator, job) => {

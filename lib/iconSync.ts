@@ -1,14 +1,16 @@
 import {createHash, randomUUID} from "node:crypto";
+import {readdir} from "node:fs/promises";
 import {ValidationError} from "@clusterio/lib";
 import type {ApplicationEmoji, EmojiSession} from "../discord/index.js";
+import {EMOJI_NAME, RESERVED_EMOJI_NAME, type RenameEmojiRequest} from "../index.js";
 import {isDiscordId} from "./channels.js";
 import {exportedIconLookup} from "./exportedIcons.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from "./iconRegistry.js";
-import {uploadPng} from "./iconTiles.js";
+import {emojiName, uploadPng} from "./iconTiles.js";
 import {Serial} from "./serial.js";
 import {ICON_CAPACITY as CAPACITY, type IconTarget} from "./iconReport.js";
-import {compare} from "./iconDiff.js";
+import {compare, isBaseIcon} from "./iconDiff.js";
 import {fetchInventory, inspectIcons, readInventory, retryEmojiLimit, type RemoteInventory} from "./iconDoctor.js";
 
 const REVIEW_MS = 5 * 60_000;
@@ -41,6 +43,11 @@ interface Review {
 	fingerprint: string;
 }
 
+function validateSelection(ref: IconRef) {
+	validateRef(ref);
+	if (!isBaseIcon(ref)) { throw new Error("Invalid icon reference"); }
+}
+
 function inventoryKey({server, used, remote}: RemoteInventory) {
 	const entries = remote.map(({id, name, usable}) => [id, name, usable !== false]).sort();
 	return JSON.stringify([server, used, entries]);
@@ -56,6 +63,46 @@ function recordCreated(emoji: ApplicationEmoji, name: string, inventory: RemoteI
 		inventory.used += 1;
 		inventory.remaining -= 1;
 	}
+}
+
+/** Include older bots' journals on this server. A pending upload still reserves its generated name. */
+async function protectedEmojis(directory: string, applicationId: string, serverId?: string) {
+	const apps = new Set([applicationId]);
+	if (serverId) {
+		for (const filename of await readdir(directory)) {
+			const match = /^chat-relay-icons-(\d{17,19})-(\d{17,19})\.json$/.exec(filename);
+			if (match?.[2] === serverId) { apps.add(match[1]); }
+		}
+	}
+	const ids = new Set<string>();
+	const names = new Set<string>();
+	for (const app of apps) {
+		const {icons} = await new IconRegistry(directory, app, serverId).read();
+		for (const icon of icons) {
+			if (icon.emojiId) { ids.add(icon.emojiId); }
+			names.add(icon.name ?? emojiName(icon.digest));
+		}
+	}
+	const reserved = (name: string) => names.has(name.toLowerCase()) || RESERVED_EMOJI_NAME.test(name);
+	return {ids, reserved};
+}
+
+async function renameInventory(session: EmojiSession, serverId?: string) {
+	if (serverId === undefined) {
+		if (!session.rename) { throw new Error("App emoji rename unavailable"); }
+		return {
+			remote: await session.list(), serverName: undefined, canRename: true, rename: session.rename.bind(session),
+		};
+	}
+	if (!isDiscordId(serverId) || !session.server?.rename) { throw new Error("Server emoji rename unavailable"); }
+	const result = await session.server.inventory(serverId);
+	if (result.id !== serverId || result.applicationId !== session.applicationId) {
+		throw new Error("Server changed");
+	}
+	return {
+		remote: result.emojis, serverName: result.name, canRename: result.canRename === true,
+		rename: session.server.rename.bind(session.server, serverId),
+	};
 }
 
 /** One writer per controller, shared by all future CLI and dashboard requests. */
@@ -75,7 +122,7 @@ export class IconSync {
 		const pack = this.context.pack(instanceId);
 		const session = this.context.session();
 		if (!pack || !session) { return undefined; }
-		const key = bindingKey(pack.id, ref);
+		const key = bindingKey(pack.id, {category: ref.category, id: ref.id});
 		const find = (id?: string) => {
 			const cache = this.verified.get(id);
 			if (cache?.generation !== session.generation || Date.now() >= cache.until) { return undefined; }
@@ -98,6 +145,7 @@ export class IconSync {
 		const previous = cache?.generation === session.generation ? cache.entries : undefined;
 		const entries: VerifiedIcons["entries"] = new Map();
 		for (const ref of data.bindings) {
+			if (!isBaseIcon(ref)) { continue; }
 			const emoji = verified.get(ref.digest);
 			if (!emoji) { continue; }
 			const key = bindingKey(ref.packId, ref);
@@ -121,7 +169,63 @@ export class IconSync {
 		return report;
 	}
 
+	private async externalSnapshot(session: EmojiSession | undefined, check: () => void, serverId?: string) {
+		check();
+		this.checkSession(session);
+		if (!session) { throw new ValidationError("Disconnected bot"); }
+		const {applicationId} = session;
+		const failed = () => { throw new ValidationError("Could not check external emojis. Refresh and try again."); };
+		const verify = () => { check(); this.checkSession(session); };
+		const {remote, canRename, rename, serverName} = await retryEmojiLimit(
+			() => renameInventory(session, serverId), verify,
+		).catch(failed);
+		const {ids, reserved} = await protectedEmojis(this.context.directory, applicationId, serverId).catch(failed);
+		check();
+		this.checkSession(session);
+		if (new Set(remote.map(emoji => emoji.id)).size !== remote.length) { failed(); }
+		const emojis = remote.filter(entry => (
+			(serverId ? entry.canRename === true : entry.canRename !== false)
+			&& isDiscordId(entry.id) && EMOJI_NAME.test(entry.name) && !ids.has(entry.id) && !reserved(entry.name)
+		)).map(({id, name}) => ({id, name}));
+		const result = {applicationId, serverId, serverName, canRename: canRename || emojis.length > 0, emojis};
+		return {remote, reserved, result, rename};
+	}
+
+	external(check: () => void, serverId?: string) {
+		const session = this.context.session();
+		return this.serial.run(async () => (await this.externalSnapshot(session, check, serverId)).result);
+	}
+
+	/** Re-read both Discord and the journal inside the sync queue. Never repeat an uncertain PATCH. */
+	rename(check: () => void, {applicationId, serverId, serverName, id, oldName, name}: RenameEmojiRequest) {
+		const session = this.context.session();
+		return this.serial.run(async () => {
+			if (!session || session.applicationId !== applicationId || typeof id !== "string" || !isDiscordId(id)
+				|| typeof name !== "string" || typeof oldName !== "string" || oldName === name
+				|| !EMOJI_NAME.test(name) || !EMOJI_NAME.test(oldName)) {
+				throw new ValidationError("Invalid emoji rename");
+			}
+			const {remote, reserved, result, rename} = await this.externalSnapshot(session, check, serverId);
+			if (serverName !== result.serverName || !result.emojis.some(e => e.id === id && e.name === oldName)) {
+				throw new ValidationError("Emoji or permissions changed. Refresh and try again.");
+			}
+			if (reserved(name) || remote.some(e => e.id !== id && e.name.toLowerCase() === name.toLowerCase())) {
+				throw new ValidationError("Choose an unused emoji name.");
+			}
+			check();
+			this.checkSession(session);
+			try {
+				const changed = await rename(id, name);
+				if (changed.id !== id || changed.name !== name) { throw new Error("Unexpected rename response"); }
+				return {id, name};
+			} catch {
+				throw new ValidationError("Could not confirm emoji rename. Refresh before trying again.");
+			}
+		});
+	}
+
 	async thumbnails(target: IconTarget, selection: IconRef[], revision: string) {
+		selection.forEach(validateSelection);
 		const result = await this.images.thumbnails(this.resolve(target), selection, revision);
 		if (revision !== this.images.revision(this.resolve(target))) {
 			throw new ValidationError("Export changed");
@@ -147,8 +251,7 @@ export class IconSync {
 				const pack = this.resolve(target);
 				if (seen.has(pack?.id)) { continue; }
 				seen.add(pack?.id);
-				const catalog = await this.images.catalog(pack,
-					inventory.data?.bindings.filter(b => b.packId === pack?.id && b.quality));
+				const catalog = await this.images.catalog(pack);
 				const current = this.resolve(target);
 				const revision = this.images.revision(current);
 				if (pack?.id !== current?.id || (catalog && catalog.revision !== revision)) {
@@ -229,7 +332,7 @@ export class IconSync {
 		const target = typeof source === "number" ? source : {packId: source.packId};
 		const unique = new Map<string, IconRef>();
 		for (const ref of refs) {
-			validateRef(ref);
+			validateSelection(ref);
 			unique.set(bindingKey(typeof target === "number" ? target : target.packId, ref), {...ref});
 		}
 		const selection = [...unique.values()];

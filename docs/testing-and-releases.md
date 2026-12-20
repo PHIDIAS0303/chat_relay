@@ -34,7 +34,7 @@ artifact and open `index.html` for details. The dashboard has [separate browser 
 
 `pnpm test` opens [synthetic icons](../test/fixtures/chat-relay-v1.json) with the
 published `@solarcloud7/graphics-catalog` reader. The tests exercise batch inventory
-and raw pixels, repeat the review and sync with a PNG-only reader, and compare
+and raw pixels, repeat the sync with a PNG-only reader, and compare
 ordinary Clusterio crops with the legacy reader. They also check missing and
 ambiguous names and stale catalogs. Public CI runs these tests without a Graphics
 checkout, game files, Discord connection or credentials.
@@ -51,7 +51,7 @@ Remove-Item Env:GRAPHICS_CHECKOUT
 
 This builds Chat Relay, runs the catalog contract and compares both fixture files
 with a fresh export. Both controller plugins load in Clusterio to check batch
-enumeration, iron plate and quality previews, and pack removal over a virtual
+enumeration, iron plate and Nauvis previews, and pack removal over a virtual
 control link. All emoji writes in the tests use a fake bot.
 
 Graphics owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an

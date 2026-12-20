@@ -2,7 +2,7 @@ import {setTimeout as wait} from "node:timers/promises";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
 import type {CatalogTile} from "./exportedIcons.js";
 import {isDiscordId} from "./channels.js";
-import {compare} from "./iconDiff.js";
+import {compare, isBaseIcon} from "./iconDiff.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, type Registry} from "./iconRegistry.js";
 import {GRAPHICS_REVISION, ICON_CAPACITY, type IconReport} from "./iconReport.js";
@@ -97,16 +97,6 @@ function classify(digest: string | undefined, bound: string | undefined, verifie
 	return verified.has(digest) ? "unchanged" : "missing";
 }
 
-function addQualities(report: IconReport, tiles: CatalogTile[]) {
-	// Tier sprites are inputs to the compositor. Legacy standalone uploads remain untouched.
-	for (const {ref, label, x, y, digest} of tiles) {
-		if (ref.category === "quality" && ref.id !== "normal" && /^[A-Za-z0-9_.-]{1,128}$/.test(ref.id)
-			&& digest) {
-			report.qualities.push({id: ref.id, label, x, y});
-		}
-	}
-}
-
 function inventorySheet(pack: IconPack, revision?: string) {
 	// Mixed sources have no shared coordinate system. Request only visible thumbnails for them.
 	return revision && GRAPHICS_REVISION.test(revision) ? null : pack.exportManifest?.assets.spritesheet ?? null;
@@ -123,8 +113,7 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 			: "Check the instance and export its effective mod pack with item or location images.");
 		return report;
 	}
-	addQualities(report, tiles);
-	tiles = tiles.filter(tile => tile.ref.category !== "quality");
+	tiles = tiles.filter(tile => isBaseIcon(tile.ref));
 	const usable = tiles.filter(tile => tile.digest);
 	report.sheet = inventorySheet(pack, revision);
 	report.revision = revision ?? null;
@@ -132,7 +121,8 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	report.unique = new Set(usable.map(tile => tile.digest)).size;
 	if (usable.length !== tiles.length) { steps.push("Re-export the pack to restore unavailable tiles."); }
 	const diff = data && remote ? compare(tiles, data, remote, inventory.remaining) : undefined;
-	const bindings = new Map(data?.bindings.filter(b => b.packId === pack.id).map(b => [bindingKey(pack.id, b), b]));
+	const bindings = new Map(data?.bindings.filter(b => b.packId === pack.id && isBaseIcon(b))
+		.map(b => [bindingKey(pack.id, b), b]));
 	const counts = {new: 0, unchanged: 0, changed: 0, missing: 0, unavailable: 0, unused: 0};
 	for (const [i, {ref, digest, label, x, y}] of tiles.entries()) {
 		const key = bindingKey(pack.id, ref);
@@ -144,9 +134,8 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 		report.rows.push({...ref, label, x, y, state, emojiId, conflict: diff?.rows[i].action === "conflict"});
 	}
 	if (!diff || !usable.length) { return report; }
-	for (const {category, id, quality} of bindings.values()) {
-		if (category === "quality") { continue; }
-		report.rows.push({category, id, quality,
+	for (const {category, id} of bindings.values()) {
+		report.rows.push({category, id,
 			label: itemLabel(new Map(), category, id), state: "unused", conflict: false});
 		counts.unused += 1;
 	}

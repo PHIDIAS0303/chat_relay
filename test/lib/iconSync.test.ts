@@ -7,6 +7,7 @@ import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../../di
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
 import {availableIconPacks, type IconPack} from "../../lib/iconPack.js";
 import {IconRegistry, type IconRef} from "../../lib/iconRegistry.js";
+import {emojiName} from "../../lib/iconTiles.js";
 import {IconSync} from "../../lib/iconSync.js";
 import {IconJobs} from "../../lib/iconJobs.js";
 import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
@@ -191,47 +192,24 @@ describe("Application emoji registry and synchronization", () => {
 		expect(create).not.toHaveBeenCalled();
 	});
 
-	it("reviews only selected composites, then rechecks both source tiles after restart", async () => {
-		const {engine, create, restart, registry, state} = setup();
-		const variant = {...unit, quality: "legendary"};
-		const before = await engine.doctor(1);
-		expect(before.qualities.map(q => q.id)).toEqual(["legendary"]);
-		expect(before.rows.every(row => !row.quality && row.category !== "quality")).toBe(true);
-		const plan = await engine.plan(admin, 1, [unit, variant, variant]);
-		expect(plan.creates).toBe(2);
-		expect(create).not.toHaveBeenCalled();
-		await engine.apply(admin, plan.id);
-		const png = PNG.sync.read(create.mock.calls[1][1]);
-		expect(png.data.readUInt32BE(0)).toBe(0x3355ffff);
-		expect(png.data.readUInt32BE(64 * 128 * 4)).toBe(0xffaa0040);
-		const next = restart();
-		const after = await next.doctor(1);
-		expect(after.counts?.unchanged).toBe(2);
-		expect(next.lookup(1, variant)).toBeDefined();
-		expect(next.lookup(1, variant)).not.toEqual(next.lookup(1, unit));
-		expect(next.lookup(1, {...plate, quality: "legendary"})).toBeUndefined();
-		const old = await registry.read();
-		old.bindings.push({...old.bindings[0], category: "quality", id: "legendary"});
-		await registry.write(old);
-		const metadata = `metadata.${"c".repeat(40)}.json`;
-		const data = JSON.parse(await readFile(join(directory, assets.metadata), "utf8"));
-		data.quality[0].icon.x = 0;
-		await writeFile(join(directory, metadata), JSON.stringify(data));
-		state.pack.exportManifest = {assets: {...assets, metadata}};
-		expect((await next.doctor(1)).counts).toMatchObject({changed: 1, unchanged: 1, unused: 0});
-		expect(next.lookup(1, variant)).toBeUndefined();
-		expect(next.lookup(1, unit)).toBeDefined();
-		expect(await registry.read()).toEqual(old);
-		expect(create).toHaveBeenCalledTimes(2);
-	});
-
-	it("blocks standalone badges and refuses to upload a base tile for a missing quality", async () => {
-		const {engine, create} = setup();
-		expect(() => engine.plan(admin, 1, [{category: "quality", id: "legendary"}])).toThrow();
-		expect(() => engine.plan(admin, 1, [{...planet, quality: "rare"}])).toThrow();
-		expect(() => engine.plan(admin, 1, [{...unit, quality: "normal"}])).toThrow();
-		const plan = await engine.plan(admin, 1, [{...unit, quality: "missing"}]);
-		expect(plan.rows[0].action).toBe("unavailable");
+	it("rejects quality selections before reading or writing for either sync source", async () => {
+		const {engine, create, list} = setup();
+		const revision = `graphics:${"a".repeat(64)}`;
+		const refs: IconRef[] = [
+			{category: "quality", id: "legendary"}, {...planet, quality: "rare"},
+			{...unit, quality: "normal"}, {...unit, quality: "legendary"}, {...unit, quality: "missing"},
+		];
+		for (const source of [1, {packId: pack.id}]) {
+			for (const ref of refs) {
+				const selection = [plate, ref];
+				expect(matches(PlanIconSyncRequest.jsonSchema, new PlanIconSyncRequest(source, selection))).toBe(false);
+				const query = new IconThumbnailsRequest(source, revision, selection);
+				expect(matches(IconThumbnailsRequest.jsonSchema, query)).toBe(false);
+				expect(() => engine.plan(admin, source, selection)).toThrow("Invalid icon reference");
+				await expect(engine.thumbnails(source, selection, revision)).rejects.toThrow("Invalid icon reference");
+			}
+		}
+		expect(list).not.toHaveBeenCalled();
 		expect(create).not.toHaveBeenCalled();
 	});
 
@@ -690,13 +668,56 @@ function withServer() {
 }
 
 describe("Server emoji synchronization", () => {
+	it.each([undefined, serverId])("preserves old badges but uses only base bindings on destination %s", async id => {
+		const {engine, restart, inventory, server, create, upload} = withServer();
+		const registry = new IconRegistry(directory, app, id);
+		const old = await registry.read();
+		const revision = (await engine.doctor(target, id)).revision!;
+		const [art] = await exportedIconLookup(directory).selection(pack, [variant], revision);
+		const digest = art.digest!;
+		const name = id ? `legendary_unit_${digest.slice(0, 8)}` : emojiName(digest);
+		const emoji = {id: "888888888888888888", name};
+		(id ? server.emojis : inventory).push(emoji);
+		if (id) { server.used += 1; }
+		old.icons.push({digest, emojiId: emoji.id, ...(id && {name})});
+		old.bindings.push(
+			{packId: pack.id, ...variant, digest, revision},
+			{packId: pack.id, category: "quality", id: "legendary", digest, revision},
+		);
+		await registry.write(old);
+		const next = restart();
+		await next.refresh(id);
+		expect(next.lookup(1, variant, id)).toBeUndefined();
+		expect(next.lookup(1, {category: "quality", id: "legendary"}, id)).toBeUndefined();
+		const before = await next.doctor(target, id);
+		expect(before).toMatchObject({qualities: [], usable: 5, used: id ? 49 : 1, counts: {unused: 0, new: 5}});
+		expect(before.rows).toHaveLength(5);
+		expect(before.rows.every(row => !row.quality && row.category !== "quality")).toBe(true);
+		expect(await registry.read()).toEqual(old);
+
+		const review = await next.plan(admin, target, [unit], id);
+		expect(review.creates).toBe(1);
+		await next.apply(admin, review.id);
+		expect((await next.doctor(target, id)).counts).toMatchObject({unchanged: 1, unused: 0});
+		const base = next.lookup(1, unit, id);
+		expect(base).toBeDefined();
+		expect(base).not.toEqual(emoji);
+		expect(next.lookup(1, variant, id)).toEqual(base);
+		expect(next.lookup(1, {...unit, quality: "modded"}, id)).toEqual(base);
+		expect(create).toHaveBeenCalledTimes(id ? 0 : 1);
+		expect(upload).toHaveBeenCalledTimes(id ? 1 : 0);
+		const after = await registry.read();
+		expect(after.bindings.slice(0, 2)).toEqual(old.bindings);
+		expect(after.icons[0]).toEqual(old.icons[0]);
+	});
+
 	it("reviews export pixels directly, deduplicates and restores the server journal independently", async () => {
 		const {engine, create, list, server, upload, restart, registry, instancePack, mayManage} = withServer();
 		const report = await engine.doctor(target, serverId);
 		expect(report).toMatchObject({server: {id: serverId, name: "Factory", capacity: 50, canCreate: true},
 			remaining: 2, used: 48, counts: {new: 5}});
 		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
-		const refs = [plate, {...plate, id: "copy"}, variant];
+		const refs = [plate, {...plate, id: "copy"}, unit];
 		const plan = await engine.plan(admin, target, refs, serverId);
 		expect(plan).toMatchObject({serverId, serverName: "Factory", creates: 2, remaining: 2});
 		expect(plan.rows.map(r => r.action)).toEqual(["create", "reuse", "create"]);
@@ -709,7 +730,7 @@ describe("Server emoji synchronization", () => {
 		await vi.waitFor(() => expect(jobs.status(admin)).toMatchObject({state: "complete", created: 2}));
 		expect(instancePack).not.toHaveBeenCalled();
 		expect(server.emojis[0].name).toContain("iron_plate");
-		expect(server.emojis[1].name).toContain("legendary");
+		expect(server.emojis[1].name).toContain("processing_unit");
 		expect(list).not.toHaveBeenCalled();
 		expect(create).not.toHaveBeenCalled();
 		expect((await registry.read()).bindings).toEqual([]);

@@ -30,7 +30,7 @@ export function ServerBadge({place}: {place: ChannelPlace}) {
 }
 
 /** A server by its icon and name, as the dropdown lists it. */
-function ServerLabel({server, dimmed}: {server: ServerEntry, dimmed?: boolean}) {
+export function ServerLabel({server, dimmed}: {server: ServerEntry, dimmed?: boolean}) {
 	const icon = dimmed ? "cr-server-icon cr-server-icon-inherited" : "cr-server-icon";
 
 	return <span className="cr-server">

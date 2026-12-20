@@ -1,16 +1,19 @@
 import {useState} from "react";
+import {useSearchParams} from "react-router-dom";
 import {BellOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined} from "@ant-design/icons";
 import {Button, Checkbox, Space, Spin, Switch, Tabs, Tooltip, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
-import {CHECK_CHANNEL_PERMISSION, NOTICES} from "../index.js";
+import {CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, NOTICES, SERVER_EMOJI_PERMISSION} from "../index.js";
 import {EmojiTab} from "./EmojiTab.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
 	GAME_PREFIX, INVITE, PING_COORDINATES, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
-import {LookupContext} from "./DiscordLookupContext.js";
+import {isDiscordId} from "../lib/channels.js";
+import {useLookup} from "./SelectById.js";
+import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
 import {SettingsReview} from "./SettingsReview.js";
@@ -36,7 +39,39 @@ function useRelayPermissions() {
 	return {
 		canReadController, canWriteController, canReadInstances, canWriteInstances, canAskBot,
 		mayWrite: canWriteController || canWriteInstances,
+		canChooseServer: canAskBot && canReadController && canWriteController,
 		showBot: canReadController || canWriteController,
+	};
+}
+
+/** Keep one Clusterio page mounted so navigation and Back preserve drafts. */
+function useEmojiNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, botName?: string | null) {
+	const [params, navigate] = useSearchParams();
+	const account = useAccount();
+	const tab = canRead && params.get("tab") === "emojis" ? "emojis" : "settings";
+	const servers = Boolean(canEdit && account.hasPermission(MANAGE_ICONS_PERMISSION)
+		&& account.hasPermission(SERVER_EMOJI_PERMISSION) && account.hasPermission("core.mod_pack.list"));
+	const requested = params.get("server");
+	const serverId = servers && requested && isDiscordId(requested) ? requested : undefined;
+	const list = useLookup(lookups.servers, servers && tab === "emojis" ? ALL_SERVERS : null);
+	const guilds = list?.state === "answered" && list.result.listed ? list.result.servers : [];
+	const name = serverId ? guilds.find(s => s.id === serverId)?.name ?? serverId : botName || "Discord app";
+	function location(active: string, server?: string) {
+		const next = new URLSearchParams(params);
+		if (active === "emojis") { next.set("tab", active); } else { next.delete("tab"); }
+		if (server) { next.set("server", server); } else { next.delete("server"); }
+		return next;
+	}
+	const path = (active: string) => `?${location(active)}`;
+	const nav = tab === "settings" ? [{name: "Chat Relay"}] : [
+		{name: "Chat Relay", path: path("settings")}, {name: "Emojis", path: path("emojis")}, {name},
+	];
+	return {
+		tab, nav, setTab: (active: string) => navigate(location(active, serverId)),
+		destination: {
+			name, serverId, guilds, servers, active: tab === "emojis",
+			choose: (id?: string, replace = false) => navigate(location(tab, id), {replace}),
+		},
 	};
 }
 
@@ -49,10 +84,11 @@ function useRelayPermissions() {
 export default function RelayPage() {
 	const {
 		canReadController, canWriteController, canReadInstances, canWriteInstances, canAskBot, mayWrite, showBot,
+		canChooseServer,
 	} = useRelayPermissions();
 	const [instances] = useInstances();
 	const [rotating, setRotating] = useState(false);
-	const [tab, setTab] = useState("settings");
+
 
 	// Templates are never started, so they relay nothing.
 	const relaying = canReadInstances
@@ -72,6 +108,8 @@ export default function RelayPage() {
 		canReadController, canWriteController, canWriteInstances,
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
+	const {tab, setTab, nav, destination} = useEmojiNavigation(lookups,
+		canChooseServer, canReadController, bot?.name);
 	const {images, refreshImages} = useImageExport(canReadController);
 	const typedToken = text(null, TOKEN);
 	// Every edit is dropped, and the instance rows show the stored default again.
@@ -159,9 +197,9 @@ export default function RelayPage() {
 		</LookupContext.Provider>
 	);
 	const emojis = <LookupContext.Provider value={lookups}>
-		<EmojiTab botProps={botProps} canAskBot={canAskBot} />
+		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
 	</LookupContext.Provider>;
-	return <PageLayout nav={[{name: "Chat Relay"}]}>
+	return <PageLayout nav={nav}>
 		<PageHeader title="Chat Relay" extra={shown ? actions : undefined} />
 		{!settings.loaded && <Spin />}
 		{settings.loaded && controllerUnread && <Paragraph type="danger">

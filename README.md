@@ -33,15 +33,13 @@ Chat lines
 See [Discord Web examples and the integration checklist](docs/discord-visual-review.md) for inline emojis and optional Atlas maps.
 
 - Player chat cannot apply Discord formatting, mask links or ping anyone. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
-- Item links in chat and `/shout` show one inline icon and the item name. For example,
-  `[item=processing-unit,quality=legendary]` reads **Processing unit**. Chat Relay
-  automatically uses the verified Legendary variant with the badge on the item itself.
-  Otherwise it uses the base icon, then the name alone.
-  Missing artwork or an unavailable mapping leaves the name intact. The relay also drops
-  icons if the formatted line would exceed its message limit. Map previews can accompany item links.
+- Item links in chat and `/shout` use the same base icon for every quality. For example,
+  `[item=processing-unit,quality=legendary]` shows the processing unit icon and **Processing unit**.
+  If the icon is unverified or the line would exceed Discord’s message limit, the name appears
+  alone. Map previews can accompany item links.
   Open **Chat Relay → Emojis** or run [icons doctor](docs/cli.md#icons-doctor)
-  to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md)
-  adds emojis to the Discord app or a selected server after approval. Switching tabs keeps
+  to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
+  adds emojis to the Discord app or a selected server. Switching tabs keeps
   the job running. Return to **Emojis** to check progress or stop before the next upload.
   [Optional Clusterio Graphics](docs/item-icons.md#optional-clusterio-graphics) supplies higher-resolution
   artwork for icons and notifications when a matching catalog is available.
@@ -174,7 +172,7 @@ The config pages show only `Load Plugin` for the plugin.
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
 | Message template | Include `{content}` and press Enter for a new line. Open **Extended preview** to insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
 | Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
-| Emojis | Choose the Discord app or a server, then review [item and location icons](docs/item-icons.md). **Item quality** chooses which variants to upload. Verified badges appear automatically. Saving settings never uploads emojis. |
+| Emojis | Choose the app or server in the heading, select [item and location icons](docs/item-icons.md) and use **Sync** to start immediately. Saving settings never uploads emojis. |
 | Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. The send button names the destination channel. Sending posts one message ending in `-test` using the current template. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 **Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
@@ -193,7 +191,9 @@ Permissions
 | `core.controller.get_config` / `update_config` | The bot, invite, default channel, in-game prefix, template and notices. |
 | `core.instance.get_config` / `update_config` | The channel of each instance. |
 | `core.mod_pack.list` | List artwork sources and inspect the bot’s emoji inventory with controller read and channel check access. |
-| `chat_relay.icons.manage` | Review and sync emojis with controller write access. |
+| `core.mod_pack.subscribe` | Open the selected mod pack from the Emojis tab. |
+| `chat_relay.icons.manage` | Sync emojis with controller write access. |
+| `chat_relay.emojis.rename` | Allow icon managers to rename [other emojis](docs/item-icons.md#rename-other-emojis) on the selected app or server. Disabled by default. |
 | `chat_relay.server_emojis.manage` | Also allow icon managers to inspect and add emojis to a Discord server. Disabled by default. |
 | `chat_relay.channel.check` | The bot's status, the dropdowns and the checks. Not granted by default. |
 

@@ -4,6 +4,7 @@ import {Modal, Spin} from "antd";
 import {ApplyIconSyncRequest, IconJobRequest, PlanIconSyncRequest, type IconJob, type IconReview} from "../index.js";
 import {IconDoctorRequest, type IconReport, type ReportRow} from "../lib/iconReport.js";
 import {IconRegistry} from "./IconRegistry.js";
+import {GraphicsThumbnails} from "./GraphicsThumbnails.js";
 
 declare const staticRoot: string;
 
@@ -113,6 +114,8 @@ export function IconDialog({instances, mayManage, qualityBadges, close}: {
 		</div>}
 		{!job && report === undefined && <Spin />}
 		{report === null && <p role="alert">Couldn’t read the registry. Check permissions and refresh.</p>}
-		{report && <IconRegistry report={report} sheetUrl={sheetUrl} manage={manage} qualityBadges={qualityBadges} />}
+		{report && <GraphicsThumbnails report={report}>
+			<IconRegistry report={report} sheetUrl={sheetUrl} manage={manage} qualityBadges={qualityBadges} />
+		</GraphicsThumbnails>}
 	</Modal>;
 }

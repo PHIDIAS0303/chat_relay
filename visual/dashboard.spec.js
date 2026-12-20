@@ -258,7 +258,39 @@ async function openIcons(page, outage) {
 	return dialog;
 }
 
+test("stale Graphics thumbnails offer a refresh without submitting an upload", async ({page}) => {
+	const dialog = await openIcons(page, "expired-graphics");
+	await expect(dialog.getByRole("alert")).toContainText("Refresh to check the latest export");
+	await dialog.getByRole("button", {name: "Refresh"}).click();
+	await expect(dialog.getByRole("alert")).toHaveCount(0);
+	await expect(dialog.locator(".ir-sprite img").first()).toBeVisible();
+	expect(await page.evaluate(() => window.applied)).toBeUndefined();
+});
+
 for (const width of [1040, 390]) {
+	test(`Graphics thumbnails follow the visible rows and selected quality at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 850});
+		const dialog = await openIcons(page, "graphics");
+		await expect(dialog.getByText("Graphics", {exact: true})).toBeVisible();
+		const item = dialog.getByRole("checkbox", {name: "Iron plate"});
+		const icon = dialog.locator("label").filter({hasText: "Iron plate"}).locator(".ir-sprite img");
+		await expect(icon).toHaveAttribute("src", /^data:image\/png;base64,/);
+		const base = await icon.getAttribute("src");
+		const seen = () => page.evaluate(() => window.thumbnails.flatMap(request => request.selection));
+		expect((await seen()).length).toBeLessThan(32);
+		await dialog.getByLabel("Item quality").selectOption("legendary");
+		await expect(icon).toHaveAttribute("src", /^data:image\/png;base64,/);
+		expect(await icon.getAttribute("src")).not.toBe(base);
+		await item.check();
+		await dialog.getByText("Review selection").click();
+		await expect(dialog.getByText("Confirm sync (1 uploads)")).toBeVisible();
+		await expect(dialog.locator(".ir-list .ir-sprite img")).toHaveAttribute("src", /^data:image\/png;base64,/);
+		expect((await seen()).filter(ref => ref.id === "iron-plate" && ref.quality)).toHaveLength(1);
+		expect(await page.evaluate(() => window.thumbnails.every(r => r.selection.length <= 16))).toBe(true);
+		expect(await page.evaluate(() => window.applied)).toBeUndefined();
+		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+	});
+
 	test(`reviewing item icons needs explicit approval at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 850});
 		const dialog = await openIcons(page);

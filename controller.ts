@@ -5,13 +5,14 @@ import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
 	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
-	ApplyIconSyncRequest, IconJobRequest, PlanIconSyncRequest, checkIconManager,
+	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, PlanIconSyncRequest, checkIconManager,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
 } from "./index.js";
 import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
+import {optionalGraphics, watchGraphics} from "./lib/graphics.js";
 import {IconJobs} from "./lib/iconJobs.js";
 import {IconSync} from "./lib/iconSync.js";
 import {IconDoctorRequest} from "./lib/iconReport.js";
@@ -54,19 +55,21 @@ export default async function(context: ControllerPluginContext) {
 	// The connection to Discord. A line that is written there arrives at the relay.
 	const bot = new DiscordBot(logger, message => relay.receive(message), () => relay.gatewayLost());
 
-	const images = exportedIconLookup();
+	const graphics = await optionalGraphics(context.plugins, text => logger.warn(text));
+	const images = exportedIconLookup("static", graphics);
 	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
 	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
 	// Never substitute another pack's artwork for a live modded prototype.
-	const instancePack = (instance: Readonly<InstanceRecord>) => (
-		packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId())
-	);
+	const instancePack = (id: number) => {
+		const instance = controller.instances.get(id);
+		if (!instance || instance.status === "deleted" || instance.config.get("instance.is_template")) {
+			return undefined;
+		}
+		return packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId());
+	};
 	const relay = new Relay(bot, {
 		refreshIcons: () => iconWatcher.connected(),
-		itemNames: async id => {
-			const instance = controller.instances.get(id);
-			return await images.itemNames(instance && instancePack(instance)) ?? new Map();
-		},
+		itemNames: async id => await images.itemNames(instancePack(id)) ?? new Map(),
 		emoji: (id, category, prototype, quality) => icons.lookup(id, {category, id: prototype, quality}),
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
@@ -102,13 +105,7 @@ export default async function(context: ControllerPluginContext) {
 	const icons = new IconSync({
 		directory: controller.config.get("controller.database_directory"),
 		session: () => bot.emojiSession(),
-		pack: id => {
-			const instance = controller.instances.get(id);
-			if (!instance || instance.status === "deleted" || instance.config.get("instance.is_template")) {
-				return undefined;
-			}
-			return instancePack(instance);
-		},
+		pack: instancePack,
 		mayManage: operator => {
 			const user = controller.users.get(operator);
 			if (!user || user.isDeleted) { return false; }
@@ -117,6 +114,9 @@ export default async function(context: ControllerPluginContext) {
 		},
 	}, images);
 	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
+	controller.handle(IconThumbnailsRequest, ({instanceId, selection, revision}: IconThumbnailsRequest) => (
+		icons.thumbnails(instanceId, selection, revision)
+	));
 	let lastDrift = "";
 	const iconWatcher = watchIcons(async () => {
 		if (!bot.emojiSession()) { return; }
@@ -131,6 +131,7 @@ export default async function(context: ControllerPluginContext) {
 		lastDrift = drift;
 	}, () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later."), shutdown.signal);
 	controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconWatcher.changed());
+	watchGraphics(graphics, iconWatcher.changed, shutdown.signal, text => logger.warn(text));
 	const operatorId = (src: lib.Address) => {
 		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
 		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
@@ -165,13 +166,14 @@ export default async function(context: ControllerPluginContext) {
 		// A line is stamped by the instance when it is said, and may arrive later. A stamp that
 		// names no moment is from an instance on an older version: the line is given the time now.
 		const seconds = secondsOf(request.datetime) ?? Math.floor(Date.now() / 1000);
+		const currentPack = () => instancePack(src.id);
 		let card: NotificationCard | undefined;
 		if (request.kind === "ACHIEVEMENT" && request.achievement) {
 			card = request.achievement;
-			const icon = card.id && await images.icon(instancePack(instance), "achievement", card.id);
+			const icon = card.id && await images.icon(currentPack, "achievement", card.id);
 			if (icon) { card = {...card, icon}; }
 		} else if (request.kind === "RESEARCH" && request.technology && controller.config.get(RESEARCH_ICONS)) {
-			const researchIcon = await images.icon(instancePack(instance), "technology", request.technology);
+			const researchIcon = await images.icon(currentPack, "technology", request.technology);
 			if (researchIcon) { card = {researchIcon}; }
 		}
 		const previewsEnabled = () => controller.config.get(PING_COORDINATES) === "map-preview";
@@ -195,7 +197,8 @@ export default async function(context: ControllerPluginContext) {
 		}
 		return hosts.values();
 	}, async instanceId => (await controller.sendTo({instanceId}, new AchievementPreviewRequest())) ?? {});
-	const samplePack = () => previewPack(packById(defaultPackId()), controller.modPacks.values());
+	const samplePack = () => previewPack(packById(defaultPackId()), controller.modPacks.values(),
+		pack => Boolean(images.revision(pack)));
 	controller.handle(ImageExportRequest, async () => {
 		const pack = samplePack();
 		return {...await images.preview(pack), pack: pack?.name};

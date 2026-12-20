@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "packId": 42,
+  "revision": "a1",
+  "fingerprint": "9567f55a6f6bf65ba38d89b9d94b2304a2055a2a6d74fd66363d68f598b3524d",
+  "icons": [
+    {
+      "category": "item",
+      "type": "item",
+      "name": "iron-plate",
+      "width": 64,
+      "height": 64,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAlUlEQVR4AeXBsRVAUADAwMgzglptbTuozaFW24HWBr/I3bQt68tIB0NJnMTJz/XcEzHysy3rS4zESZzESZzESZzESZzESZzESZzESZzESZzESZzESZzESZzESZzESZzEzXAy2M5AEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEvcBI3gH7lswvOMAAAAASUVORK5CYII="
+    },
+    {
+      "category": "item",
+      "type": "item",
+      "name": "plate-alias",
+      "width": 64,
+      "height": 64,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAlUlEQVR4AeXBsRVAUADAwMgzglptbTuozaFW24HWBr/I3bQt68tIB0NJnMTJz/XcEzHysy3rS4zESZzESZzESZzESZzESZzESZzESZzESZzESZzESZzESZzESZzESZzEzXAy2M5AEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEidxEvcBI3gH7lswvOMAAAAASUVORK5CYII="
+    },
+    {
+      "category": "item",
+      "type": "item",
+      "name": "shared",
+      "width": 56,
+      "height": 56,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAADgAAAA4CAYAAACohjseAAAAiklEQVR4Ad3BMRlAYAAA0XOfCGYhNNbBLIIQZh1YJfiHe2/alvVlpIOhJE7i5Od67okY+dmW9SVG4iRO4iRO4iRO4iRO4iRO4iRO4iRO4iRO4iRO4iRO4iRO4mY4GWxnIImTOImTOImTOImTOImTOImTOImTOImTOImTOImTOImTOImTOImTOIn7ABYHB+i7lZ30AAAAAElFTkSuQmCC"
+    },
+    {
+      "category": "fluid",
+      "type": "fluid",
+      "name": "shared",
+      "width": 64,
+      "height": 64,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAlUlEQVR4AeXBsRVAUADAwMgzgtoklrWDWmUStR1obfCL3E3bsr6MdDCUxEmc/FzPPREjP9uyvsRInMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJ3Awng+0MJHESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3EfFJsIAkzeJ24AAAAASUVORK5CYII="
+    },
+    {
+      "category": "recipe",
+      "type": "recipe",
+      "name": "layered",
+      "width": 64,
+      "height": 64,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAr0lEQVR4AeXBoRHCQAAAwcsNJURH0wl10kMMJnWgo7FosPif4cXtLtd1+zDRxqCdIRIncfLj+ToXJjp3/m65rtuHiTYG7QyROImTOImTOImTOImTOImTuAvTHYx482CExEmcxEmcxEmcxEmcxEmcxEmcxEmcxF3gYKZz586QGyMkTuIkTuIkTuIkTuIkTuIkTuIkTuIkTuIkTuIkTuIkTuIkTuIkTuIkTuIkTuIk7gusCQ6+S36sDQAAAABJRU5ErkJggg=="
+    },
+    {
+      "category": "virtual-signal",
+      "type": "virtual-signal",
+      "name": "shared",
+      "width": 64,
+      "height": 64,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAlUlEQVR4AeXBsRVAUADAwMgzgtpMVrSBQm0YtR1obfCL3E3bsr6MdDKUxEmc/BzPPREjP9uyvsRInMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJ3AwXg+0MJHESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3EfBb4IFjf6WA4AAAAASUVORK5CYII="
+    },
+    {
+      "category": "entity",
+      "type": "spider-vehicle",
+      "name": "spidertron",
+      "width": 64,
+      "height": 64,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAlUlEQVR4AeXBsRVAUADAwMgzgtpgttOYQG0YtR1obfCL3E3bsr6MdDKUxEmc/BzPPREjP9uyvsRInMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJ3AwXg+0MJHESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3EffkgIIA4zrggAAAAASUVORK5CYII="
+    },
+    {
+      "category": "quality",
+      "type": "quality",
+      "name": "legendary",
+      "width": 32,
+      "height": 32,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAY0lEQVR4AcXBsRFFUAAAwXOjBLFy9Pl7+JFAMWI9kMrfjNudtmW9GfFniMQkJi/7dU58TF62Zb35mMQkJjGJSUxiEpOYxCQmsRkOBv0YIDGJSUxiEpOYxCQmMYlJTGISk5jEHkqWB8zz+yU4AAAAAElFTkSuQmCC"
+    },
+    {
+      "category": "technology",
+      "type": "technology",
+      "name": "mining-productivity",
+      "width": 128,
+      "height": 128,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABNklEQVR4Ae3BMRECAQDEwHCDhK9fHbJo8ECNGGo8QIuHZPdyO84vZk/URtRG1Maf++d9ISrjz+04v0RlRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1E7Qov5B6IjaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2o/QDaUgiqu0P3hAAAAABJRU5ErkJggg=="
+    },
+    {
+      "category": "achievement",
+      "type": "achievement",
+      "name": "first-step",
+      "width": 128,
+      "height": 128,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABNklEQVR4Ae3BMRECAQDEwHCDhK9fImJwgAdqxFDjAVo8JLuX23F+MXuiNqI2ojb+3D/vC1EZf27H+SUqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojald4IfdAbERtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1E7QfL1Ai05pyk4wAAAABJRU5ErkJggg=="
+    },
+    {
+      "category": "space-location",
+      "type": "planet",
+      "name": "nauvis",
+      "width": 128,
+      "height": 128,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABNklEQVR4Ae3BMRECAQDEwHCDhK9fJxKwgQdqxFDjAVo8JLuX23F+MXuiNqI2ojb+3D/vC1EZf27H+SUqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojaiNqI2ojald4IfdAbERtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1EbURtRG1E7Qe9Vgi+/2iXagAAAABJRU5ErkJggg=="
+    },
+    {
+      "category": "space-location",
+      "type": "space-location",
+      "name": "orbit",
+      "width": 64,
+      "height": 64,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAlUlEQVR4AeXBsRVAUADAwMgzgtqoCpvYQW0YtR1obfCL3E37sr6MdDKUxEmc/GzPPREjP/uyvsRInMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJ3AwXgx0MJHESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3EfYI4ISD6Dsb4AAAAASUVORK5CYII="
+    }
+  ],
+  "legacy": {
+    "metadata": {
+      "item": [
+        {
+          "type": "item",
+          "name": "iron-plate",
+          "icon": {
+            "size": 32,
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "quality": [
+        {
+          "type": "quality",
+          "name": "legendary",
+          "icon": {
+            "size": 32,
+            "x": 32,
+            "y": 0
+          }
+        }
+      ],
+      "space-location": [
+        {
+          "type": "planet",
+          "name": "nauvis",
+          "icon": {
+            "size": 32,
+            "x": 64,
+            "y": 0
+          }
+        }
+      ]
+    },
+    "locale": {
+      "item-name.iron-plate": "Sample iron-plate",
+      "quality-name.legendary": "Sample legendary",
+      "space-location-name.nauvis": "Sample nauvis"
+    },
+    "png": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAgCAYAAADtwH1UAAAAjElEQVR4Ae3BoRGDABREwcdNSohGR6cOeqA2ekCnNaLRf4Znbnf5vNeLiZORdWPmZOS7MXMyEkoVShXuFlwLroWHhbsL14Xr4mGhVKFUoVShVKFUoVShVKFUoVShVKFUL/gxdDCzM3MwszNzMBBKFUoVShVKFUoVShVKFUoVShVKFUoVShVKFUoVSvUH5uYK/sbJPz8AAAAASUVORK5CYII="
+  }
+}

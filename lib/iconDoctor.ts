@@ -3,9 +3,8 @@ import type {CatalogTile} from "./exportedIcons.js";
 import {compare} from "./iconDiff.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, type Registry} from "./iconRegistry.js";
-import {ICON_CAPACITY, type IconReport} from "./iconReport.js";
+import {GRAPHICS_REVISION, ICON_CAPACITY, type IconReport} from "./iconReport.js";
 import {itemLabel} from "./items.js";
-import {exportKey} from "./iconTiles.js";
 
 interface Inventory {
 	applicationId: string | null;
@@ -54,16 +53,21 @@ function classify(digest: string | undefined, bound: string | undefined, verifie
 
 function addQualities(report: IconReport, tiles: CatalogTile[]) {
 	// Tier sprites are inputs to the compositor. Legacy standalone uploads remain untouched.
-	for (const {ref, label, x, y} of tiles) {
+	for (const {ref, label, x, y, digest} of tiles) {
 		if (ref.category === "quality" && ref.id !== "normal" && /^[A-Za-z0-9_.-]{1,128}$/.test(ref.id)
-			&& x !== undefined && y !== undefined) {
+			&& digest) {
 			report.qualities.push({id: ref.id, label, x, y});
 		}
 	}
 }
 
+function inventorySheet(pack: IconPack, revision?: string) {
+	// Mixed sources have no shared coordinate system. Request only visible thumbnails for them.
+	return revision && GRAPHICS_REVISION.test(revision) ? null : pack.exportManifest?.assets.spritesheet ?? null;
+}
+
 export function inspectIcons(instanceId: number, pack: IconPack | undefined, tiles: CatalogTile[] | undefined,
-	inventory: Inventory): IconReport {
+	inventory: Inventory, revision: string | undefined): IconReport {
 	const report = baseReport(instanceId, pack, inventory);
 	const {steps} = report;
 	const {data, remote} = inventory;
@@ -74,8 +78,8 @@ export function inspectIcons(instanceId: number, pack: IconPack | undefined, til
 	addQualities(report, tiles);
 	tiles = tiles.filter(tile => tile.ref.category !== "quality");
 	const usable = tiles.filter(tile => tile.digest);
-	report.sheet = pack.exportManifest?.assets.spritesheet ?? null;
-	report.revision = exportKey(pack) ?? null;
+	report.sheet = inventorySheet(pack, revision);
+	report.revision = revision ?? null;
 	report.usable = usable.length;
 	report.unique = new Set(usable.map(tile => tile.digest)).size;
 	if (usable.length !== tiles.length) { steps.push("Re-export the pack to restore unavailable tiles."); }

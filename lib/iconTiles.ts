@@ -1,5 +1,5 @@
-import {createHash} from "node:crypto";
 import {PNG} from "pngjs";
+import {pixelDigestV1 as pixelDigest, validSheetHeader} from "#graphics-core";
 import type {IconPack} from "./iconPack.js";
 import type {IconRef} from "./iconRegistry.js";
 
@@ -15,8 +15,7 @@ export function emojiName(digest: string) {
 
 /** Check the decoded size before pngjs allocates an RGBA buffer. */
 export function decodeTile(bytes: Buffer) {
-	if (!Buffer.isBuffer(bytes) || bytes.length < 24 || bytes.length > 96 * 1024
-		|| bytes.toString("ascii", 12, 16) !== "IHDR" || bytes.readUInt32BE(8) !== 13) {
+	if (!validSheetHeader(bytes) || bytes.length > 96 * 1024) {
 		throw new Error("Invalid export tile");
 	}
 	const size = bytes.readUInt32BE(16);
@@ -24,17 +23,7 @@ export function decodeTile(bytes: Buffer) {
 	return PNG.sync.read(bytes);
 }
 
-/** The digest is independent of PNG encoding and invisible RGB values. Keep legacy 32px keys stable. */
-export function pixelDigest(image: PNG) {
-	let data = image.data;
-	for (let i = 0; i < data.length; i += 4) {
-		if (!data[i + 3] && (data[i] || data[i + 1] || data[i + 2])) {
-			if (data === image.data) { data = Buffer.from(data); }
-			data.fill(0, i, i + 3);
-		}
-	}
-	return createHash("sha256").update(`rgba:${image.width}x${image.height}:`).update(data).digest("hex");
-}
+export {pixelDigest};
 
 // Weight overlapping pixels by coverage and alpha. Integer units of 1/size of a source pixel
 // keep boundaries exact even for a 56px item or a badge with a different resolution.

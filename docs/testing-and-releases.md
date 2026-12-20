@@ -46,15 +46,43 @@ $env:GRAPHICS_CHECKOUT = (Resolve-Path ../clusterio-graphics).Path
 pnpm run test:graphics
 ```
 
-This builds Chat Relay, compares both fixture files byte for byte with a fresh
-export and runs the same assertions through the real reader. It then loads both
-controller plugins with Clusterio and checks enumeration, quality previews and pack
-removal over a virtual control link. All emoji writes in the tests use a fake bot.
+This builds Chat Relay, compares both fixture files with a fresh export and
+runs the same assertions through the real reader. It also checks that the bundled
+core matches Graphics byte for byte. Both controller plugins load in Clusterio
+to check batch enumeration, quality previews and pack removal over a virtual
+control link. All emoji writes in the tests use a fake bot.
 
 Graphics owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
 intentional contract change, regenerate the JSON there, review it and copy the
 same file to `test/fixtures/` here. Rerun the cross-repository check. Keep game
 artwork out of the fixture.
+
+#### Updating the shared reader
+
+Graphics owns `packages/catalog/core.js` and `core.d.ts`. Chat Relay pins a copy
+in [vendor/graphics](../vendor/graphics) while the catalog package is private.
+The package import `#graphics-core` resolves locally in development and in the
+installed tarball. Only the JavaScript file ships. Its dependencies are Node
+and the existing `pngjs` package. Keep the exporter and plugin out of this copy.
+
+Make changes in Graphics first. After reviewing the change, refresh both files
+from the same checkout and verify the standalone and combined installations.
+
+```powershell
+Copy-Item -LiteralPath "$env:GRAPHICS_CHECKOUT/packages/catalog/core.js", "$env:GRAPHICS_CHECKOUT/packages/catalog/core.d.ts" -Destination vendor/graphics
+git diff -- vendor/graphics
+pnpm run test:graphics
+Remove-Item Env:GRAPHICS_CHECKOUT
+pnpm test
+pnpm run test:package
+```
+
+Readers with `inventoryV1` supply one list of unambiguous names and visual
+digests for the requested categories. Older readers still support per-category
+enumeration. The digest includes the image dimensions and ignores RGB values
+under fully transparent pixels. Preserve this identity across updates so that
+existing application emojis can be reused. File integrity and publication
+fingerprints remain separate checks.
 
 ### Full game tests
 

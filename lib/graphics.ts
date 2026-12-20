@@ -1,5 +1,6 @@
 import type {ControllerPluginContext} from "@clusterio/controller";
 import {PNG} from "pngjs";
+import {isIconName, uniqueIcons, type IconName, type InventoryIcon, type Pixels} from "#graphics-core";
 import {decodeTile} from "./iconTiles.js";
 
 /** Local controller API. Pass snapshots back unchanged. Never read provider paths or import its package. */
@@ -11,9 +12,10 @@ export interface GraphicsSnapshot {
 
 type Size = {width: number; height: number};
 export interface GraphicsReader {
-	listIcons(category: string): Iterable<{type: string; name: string}>;
+	listIcons(category: string): Iterable<IconName>;
+	inventoryV1?(categories: readonly string[]): InventoryIcon[];
 	getIcon(type: string, name: string): (Size & {png: Buffer}) | undefined;
-	getPixels?(type: string, name: string): (Size & {data: Buffer}) | undefined;
+	getPixels?(type: string, name: string): Pixels | undefined;
 }
 
 export interface GraphicsProvider {
@@ -65,6 +67,10 @@ function validSize({width, height}: Size) {
 	return Number.isInteger(width) && width > 0 && width <= 128 && width === height;
 }
 
+export function asImage({width, height, data}: Pixels) {
+	return Object.assign(new PNG(), {width, height, data});
+}
+
 /** Prefer RGBA for large inventories. Validate encoded dimensions before pngjs allocates memory. */
 function readImage(reader: GraphicsReader, type: string, name: string) {
 	try {
@@ -72,8 +78,7 @@ function readImage(reader: GraphicsReader, type: string, name: string) {
 			const pixels = reader.getPixels(type, name);
 			if (!pixels || !validSize(pixels) || !Buffer.isBuffer(pixels.data)
 				|| pixels.data.length !== pixels.width * pixels.height * 4) { return undefined; }
-			const {width, height, data} = pixels;
-			return Object.assign(new PNG(), {width, height, data});
+			return asImage(pixels);
 		}
 		const icon = reader.getIcon(type, name);
 		if (!icon || !validSize(icon)) { return undefined; }
@@ -85,14 +90,24 @@ function readImage(reader: GraphicsReader, type: string, name: string) {
 	return undefined;
 }
 
-/** A chat tag names a category and prototype. Never guess between ambiguous concrete types. */
-export function* graphicsIcons(reader: GraphicsReader, category: string) {
-	const types = new Map<string, string | undefined>();
-	for (const {type, name} of reader.listIcons(category)) {
-		if (typeof name !== "string" || !name || name.length > 200 || typeof type !== "string" || !type) { continue; }
-		types.set(name, types.has(name) ? undefined : type);
+/** Request one publication-checked inventory. Older readers supply names and pixels separately. */
+export function* graphicsIcons<T extends string>(reader: GraphicsReader, categories: readonly T[]) {
+	if (reader.inventoryV1) {
+		const rows = reader.inventoryV1(categories);
+		if (!Array.isArray(rows)) { throw new Error("Invalid Graphics inventory"); }
+		for (const row of rows) {
+			const category = categories.find(key => key === row?.category);
+			if (!category || !isIconName(row) || typeof row.digest !== "string" || !/^[a-f0-9]{64}$/.test(row.digest)) {
+				throw new Error("Invalid Graphics inventory entry");
+			}
+			const {name, type, digest} = row;
+			yield {category, name, digest, crop: () => readImage(reader, type, name)};
+		}
+		return;
 	}
-	for (const [name, type] of types) {
-		if (type) { yield {name, crop: () => readImage(reader, type, name)}; }
+	for (const category of categories) {
+		for (const {type, name} of uniqueIcons(reader.listIcons(category))) {
+			yield {category, name, digest: undefined, crop: () => readImage(reader, type, name)};
+		}
 	}
 }

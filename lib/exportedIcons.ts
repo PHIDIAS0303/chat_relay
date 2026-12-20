@@ -2,10 +2,11 @@ import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
+import {legacyIcons, uniqueIcons, validSheetHeader} from "#graphics-core";
 import {ValidationError, type ExportLocale, type ExportMetadata} from "@clusterio/lib";
 import {itemLabel, type ItemAssets} from "./items.js";
 import {exportKey, pixelDigest, readTile, thumbnail} from "./iconTiles.js";
-import {graphicsIcons, graphicsSnapshot, type GraphicsProvider, type GraphicsSnapshot} from "./graphics.js";
+import {asImage, graphicsIcons, graphicsSnapshot, type GraphicsProvider, type GraphicsSnapshot} from "./graphics.js";
 import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./iconPack.js";
@@ -23,47 +24,44 @@ function emptyTiles(): Tiles {
 	};
 }
 
+// Verify the actual pixels before presenting or uploading a selection, including both layers of a badge.
+function verified(tile?: Tile) {
+	const image = tile?.crop?.();
+	if (!image) { return undefined; }
+	const digest = pixelDigest(image);
+	return tile?.digest && tile.digest !== digest ? undefined : {image, digest};
+}
+
 function encoded(tile?: Tile) {
 	if (!tile?.crop || tile.encoded) { return tile?.encoded; }
-	const image = tile.crop();
+	const image = tile.digest ? verified(tile)?.image : tile.crop();
 	if (image) { tile.encoded = PNG.sync.write(image).toString("base64"); }
 	return tile.encoded;
 }
 
 function selected(tiles: Tiles, ref: IconRef) {
-	return readTile(ref, tiles[ref.category].get(ref.id)?.crop?.(),
-		ref.quality ? tiles.quality.get(ref.quality)?.crop?.() : undefined);
+	const base = verified(tiles[ref.category].get(ref.id));
+	if (!ref.quality) { return {ref, ...base}; }
+	return readTile(ref, base?.image, verified(tiles.quality.get(ref.quality))?.image);
 }
 
 async function readTiles(directory: string, metadata: string, spritesheet: string) {
 	const data: ExportMetadata = JSON.parse(await readFile(join(directory, metadata), "utf8"));
 	const tiles = emptyTiles();
-	// Clusterio exports planets and other destinations together. Older packs may use planet.
-	const entries = (category: Category) => data[category] ?? (category === "space-location" ? data.planet : undefined);
-	if (!categories.some(category => entries(category)?.length)) { return tiles; }
+	if (![...categories, "planet"].some(key => data[key]?.length)) { return tiles; }
 
 	const bytes = await readFile(join(directory, spritesheet));
-	// Bound the decoded image before pngjs allocates its RGBA buffer.
-	if (bytes.length < 24 || bytes.toString("ascii", 12, 16) !== "IHDR"
-		|| bytes.readUInt32BE(16) * bytes.readUInt32BE(20) > 16_777_216) { return tiles; }
+	if (!validSheetHeader(bytes)) { return tiles; }
 	const sheet = await new Promise<PNG>((resolve, reject) => {
 		new PNG().parse(bytes, (error, image) => {
 			if (error) { reject(error); } else { resolve(image); }
 		});
 	});
 	for (const category of categories) {
-		for (const {name, icon} of entries(category) ?? []) {
-			if (typeof name !== "string" || !name || name.length > 200) { continue; }
-			if (category !== "achievement" && category !== "technology") { tiles[category].set(name, {}); }
-			if (!icon) { continue; }
-			const {x, y, size} = icon;
-			if (![x, y, size].every(Number.isInteger) || size !== 32 || x < 0 || y < 0
-				|| x + size > sheet.width || y + size > sheet.height) { continue; }
-			tiles[category].set(name, {x, y, crop() {
-				const image = new PNG({width: size, height: size});
-				PNG.bitblt(sheet, image, x, y, size, size, 0, 0);
-				return image;
-			}});
+		for (const {name, x, y, crop} of uniqueIcons(legacyIcons(data, sheet, category))) {
+			// Keep missing artwork in the inventory, but count only usable notification thumbnails.
+			if (!crop && (category === "achievement" || category === "technology")) { continue; }
+			tiles[category].set(name, {x, y, crop: crop && (() => asImage(crop()))});
 		}
 	}
 	return tiles;
@@ -78,10 +76,12 @@ async function readGraphics(provider: GraphicsProvider, snapshot: GraphicsSnapsh
 		for (const [name, {crop}] of ordinary?.[category] ?? []) {
 			tiles[category].set(name, {crop});
 		}
-		for (const {name, crop} of graphicsIcons(reader, category)) {
-			const fallback = ordinary?.[category].get(name);
-			tiles[category].set(name, {crop: () => crop() ?? fallback?.crop?.()});
-		}
+	}
+	for (const {category, name, crop, digest} of graphicsIcons(reader, categories)) {
+		const fallback = tiles[category].get(name);
+		if (fallback?.digest) { throw new Error("Duplicate Graphics inventory entry"); }
+		// Never substitute different artwork under a digest advertised to the operator.
+		tiles[category].set(name, {digest, crop: digest ? crop : () => crop() ?? fallback?.crop?.()});
 	}
 	return tiles;
 }
@@ -166,10 +166,7 @@ export function exportedIconLookup(directory = "static", provider?: GraphicsProv
 			const labels = names ?? new Map();
 			for (const category of inventory) {
 				for (const [id, tile] of tiles[category]) {
-					if (!tile.digest) {
-						const image = tile.crop?.();
-						if (image) { tile.digest = pixelDigest(image); }
-					}
+					tile.digest ??= verified(tile)?.digest;
 					const {x, y, digest} = tile;
 					entries.push({ref: {category, id}, label: itemLabel(labels, category, id), x, y, digest});
 				}

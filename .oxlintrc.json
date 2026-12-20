@@ -16,6 +16,7 @@
 	},
 	"ignorePatterns": [
 		"dist/",
+		"vendor/graphics/",
 		"coverage/",
 		"node_modules/"
 	],

@@ -36,7 +36,7 @@ The JSON report includes prototype rows and sprite coordinates, without tokens o
 
 | Exit | Meaning | Next step |
 | --- | --- | --- |
-| 0 | Inventory and export are usable. New and unused entries alone are informational. | Review the desired selection in **Manage bot → Item icons**. |
+| 0 | Inventory and export are usable. New and unused entries alone are informational. | Review the desired selection in **Chat Relay → Emojis**. |
 | 1 | Partial export, changed or missing binding, unresolved upload, conflict or insufficient slots for full coverage. | Follow the report's guidance. A smaller selection may still fit. |
 | 2 | No usable export, disconnected bot, unreadable registry or inaccessible inventory. | Check the instance ID, export, connection and access, then retry. |
 

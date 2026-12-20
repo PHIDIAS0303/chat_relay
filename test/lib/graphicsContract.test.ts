@@ -42,6 +42,7 @@ function harness(reader = replay(), scope = snapshot) {
 	let active = pack;
 	const engine = new IconSync({
 		directory, session: () => session, pack: () => active, mayManage: id => id === "operator",
+		packById: id => (id === pack.id ? pack : undefined),
 	}, images);
 	return {...control, engine, images, create, session, reassign() { active = {...pack, id: 43}; }};
 }
@@ -156,6 +157,16 @@ describe("published Graphics catalog", () => {
 });
 
 describe("Graphics inventory and operator approval", () => {
+	it("keeps a Graphics-only source available to retry after a temporary read failure", async () => {
+		const {images, openReader} = harness();
+		const only = {...pack, exportManifest: undefined};
+		openReader.mockRejectedValueOnce(new Error("temporarily unavailable"));
+		expect(await images.catalog(only)).toBeUndefined();
+		expect(images.revision(only)).toBeUndefined();
+		expect(images.hasExport(only)).toBe(true);
+		expect((await images.catalog(only))?.revision).toMatch(/^graphics:/);
+	});
+
 	it("uses one inventory across previews, review and sync with the same results as older readers", async () => {
 		const reader = batchReader();
 		await checkContract(reader);
@@ -265,7 +276,7 @@ describe("Graphics inventory and operator approval", () => {
 		const schema = IconThumbnailsRequest.jsonSchema;
 		const query = new IconThumbnailsRequest(1, revision, [variant]);
 		expect(matches(schema, query)).toBe(true);
-		expect(IconThumbnailsRequest.fromJSON(query)).toEqual(query);
+		expect(IconThumbnailsRequest.fromJSON(JSON.parse(JSON.stringify(query)))).toEqual(query);
 		expect(matches(schema, {...query, directory: "private"})).toBe(false);
 		expect(matches(schema, {...query, revision: "unbound"})).toBe(false);
 		expect(matches(schema, {...query, selection: [{...plate, png: "data"}]})).toBe(false);
@@ -275,11 +286,11 @@ describe("Graphics inventory and operator approval", () => {
 		expect(session.create).not.toHaveBeenCalled();
 	});
 
-	it("invalidates reviews and thumbnails on same-revision publication before any Discord write", async () => {
+	it.each([1, {packId: pack.id}])("invalidates reviews and thumbnails for %j on republish", async target => {
 		const {engine, create, publish} = harness();
-		const plan = await engine.plan("operator", 1, [plate]);
+		const plan = await engine.plan("operator", target, [plate]);
 		publish({...snapshot, fingerprint: "f".repeat(64)});
-		await expect(engine.thumbnails(1, [plate], plan.revision)).rejects.toThrow("Export changed");
+		await expect(engine.thumbnails(target, [plate], plan.revision)).rejects.toThrow("Export changed");
 		await expect(engine.apply("operator", plan.id)).rejects.toThrow("Stale icon review");
 		expect(create).not.toHaveBeenCalled();
 		expect(await readdir(directory)).toHaveLength(3);

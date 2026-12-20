@@ -30,11 +30,11 @@ export async function readInventory(directory: string, session?: EmojiSession): 
 	return result;
 }
 
-function baseReport(instanceId: number, pack: IconPack | undefined, inventory: Inventory): IconReport {
+function baseReport(instanceId: number | undefined, pack: IconPack | undefined, inventory: Inventory): IconReport {
 	const {applicationId, data, remote} = inventory;
 	const steps = [...inventory.steps];
 	return {
-		instanceId, packId: pack?.id ?? null, packName: pack?.name ?? null,
+		...(instanceId === undefined ? {} : {instanceId}), packId: pack?.id ?? null, packName: pack?.name ?? null,
 		exportedAt: pack?.exportManifest?.exportedAt ?? null, checkedAt: Date.now(), applicationId,
 		used: remote?.length ?? null, remaining: remote ? Math.max(0, ICON_CAPACITY - remote.length) : null,
 		pending: data?.icons.filter(icon => icon.emojiId === null).length ?? null,
@@ -66,13 +66,15 @@ function inventorySheet(pack: IconPack, revision?: string) {
 	return revision && GRAPHICS_REVISION.test(revision) ? null : pack.exportManifest?.assets.spritesheet ?? null;
 }
 
-export function inspectIcons(instanceId: number, pack: IconPack | undefined, tiles: CatalogTile[] | undefined,
-	inventory: Inventory, revision: string | undefined): IconReport {
+export function inspectIcons(instanceId: number | undefined, pack: IconPack | undefined,
+	tiles: CatalogTile[] | undefined, inventory: Inventory, revision: string | undefined): IconReport {
 	const report = baseReport(instanceId, pack, inventory);
 	const {steps} = report;
 	const {data, remote} = inventory;
 	if (!tiles || !pack) {
-		steps.push("Check the instance and export its effective mod pack with item or location images.");
+		steps.push(instanceId === undefined
+			? "Refresh the mod pack list or export the pack with item or location images."
+			: "Check the instance and export its effective mod pack with item or location images.");
 		return report;
 	}
 	addQualities(report, tiles);

@@ -5,14 +5,17 @@ import {PNG} from "pngjs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../../discord/index.js";
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
-import type {IconPack} from "../../lib/iconPack.js";
+import {availableIconPacks, type IconPack} from "../../lib/iconPack.js";
 import {IconRegistry, type IconRef} from "../../lib/iconRegistry.js";
 import {IconSync} from "../../lib/iconSync.js";
 import {IconJobs} from "../../lib/iconJobs.js";
 import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
 import {watchIcons} from "../../lib/iconWatcher.js";
 import {Check as matches} from "@sinclair/typebox/value";
-import {CommandTree, Command} from "@clusterio/lib";
+import {Address, CommandTree, Command, MessageRequest, type IUser} from "@clusterio/lib";
+import {
+	IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest, PlanIconSyncRequest, plugin,
+} from "../../index.js";
 import register from "../../ctl.js";
 
 const plate: IconRef = {category: "item", id: "iron-plate"};
@@ -60,18 +63,133 @@ function setup() {
 		session: {applicationId: app, generation: Symbol("bot"), list, create} as EmojiSession,
 		pack: {...pack}, allowed: true,
 	};
+	const instancePack = vi.fn((id: number) => (id === 1 ? state.pack : {...pack, id: 88}));
+	const packs = new Map([[77, state.pack], [88, {...pack, id: 88}]]);
 	const restart = () => new IconSync({
 		directory,
 		session: () => state.session,
-		pack: id => (id === 1 ? state.pack : {...pack, id: 88}),
+		pack: instancePack,
+		packById: id => packs.get(id),
 		mayManage: operator => state.allowed && operator === admin,
 	}, exportedIconLookup(directory));
 	const engine = restart();
 	const registry = new IconRegistry(directory, app);
-	return {inventory, create, list, state, restart, engine, registry};
+	return {inventory, create, list, state, restart, engine, registry, instancePack, packs};
 }
 
 describe("Application emoji registry and synchronization", () => {
+	it("pins an instance report and review to its pack even when another has identical art", async () => {
+		const {engine, state, create} = setup();
+		const report = await engine.doctor(1);
+		expect(report).toMatchObject({instanceId: 1, packId: 77});
+		expect(formatDoctor(report)).toContain("Instance 1");
+		const plan = await engine.plan(admin, 1, [plate]);
+		state.pack = {...state.pack, id: 88};
+		expect((await engine.doctor(1)).packId).toBe(88);
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Stale icon review");
+		expect(create).not.toHaveBeenCalled();
+	});
+
+	it("rejects reassignment to identical artwork while rechecking inventory for an upload", async () => {
+		const {engine, list, state, create, registry} = setup();
+		const plan = await engine.plan(admin, 1, [plate]);
+		list.mockImplementationOnce(async () => {
+			state.pack = {...state.pack, id: 88};
+			return [];
+		});
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Bot or export changed");
+		expect(create).not.toHaveBeenCalled();
+		expect((await registry.read()).bindings).toEqual([]);
+	});
+
+	it("lists exported packs in preview order without needing an instance", () => {
+		const latest = {...pack, id: 88, name: "Latest", updatedAtMs: 2};
+		const sameAge = {...latest, id: 87, name: "Same age"};
+		const deleted = {...latest, id: 99, isDeleted: true};
+		const incomplete = {...latest, id: 100, exportManifest: undefined};
+		const packs = [sameAge, deleted, pack, latest, incomplete];
+		const images = exportedIconLookup(directory);
+		const available = (id: number) => availableIconPacks(id, packs, images.hasExport);
+		expect(available(pack.id)).toEqual([pack, latest, sameAge]);
+		expect(available(deleted.id)).toEqual([latest, sameAge, pack]);
+		expect(availableIconPacks(null, [], () => true)).toEqual([]);
+	});
+
+	it("requires pack list access for pack reads and review, without requiring instance access", () => {
+		const checkPermission = vi.fn();
+		const user = {checkPermission} as unknown as IUser;
+		const scope = {packId: 77};
+		const message = new MessageRequest(1, new Address(Address.control, 1),
+			new Address(Address.controller, 0), "test", scope);
+		const permissions = [["core.controller.get_config"], ["core.mod_pack.list"], ["chat_relay.channel.check"]];
+		for (const request of [IconPacksRequest, PackIconDoctorRequest, IconThumbnailsRequest]) {
+			expect(plugin.messages).toContain(request);
+			request.permission(user, message);
+			expect(checkPermission.mock.calls).toEqual(permissions);
+			checkPermission.mockClear();
+		}
+		PlanIconSyncRequest.permission(user, message);
+		expect(checkPermission.mock.calls).toEqual([
+			["core.controller.update_config"], ["chat_relay.icons.manage"], ["core.mod_pack.list"],
+		]);
+		checkPermission.mockClear();
+		PlanIconSyncRequest.permission(user, new MessageRequest(2, message.src, message.dst, "test", {instanceId: 1}));
+		expect(checkPermission.mock.calls).toEqual([["core.controller.update_config"], ["chat_relay.icons.manage"]]);
+	});
+
+	it("only accepts one source on the wire", () => {
+		const source = {packId: 77};
+		const report = new PackIconDoctorRequest(77);
+		expect(PackIconDoctorRequest.fromJSON(source)).toEqual(report);
+		expect(matches(PackIconDoctorRequest.jsonSchema, {...source, instanceId: 1})).toBe(false);
+		const review = new PlanIconSyncRequest(source, [plate]);
+		const query = new IconThumbnailsRequest(source, `graphics:${"a".repeat(64)}`, [plate]);
+		for (const [message, request] of [[PlanIconSyncRequest, review], [IconThumbnailsRequest, query]] as const) {
+			expect(matches(message.jsonSchema, request)).toBe(true);
+			expect(message.fromJSON(JSON.parse(JSON.stringify(request)))).toEqual(request);
+			expect(matches(message.jsonSchema, {...request, instanceId: 1})).toBe(false);
+			expect(matches(message.jsonSchema, {...request, packId: undefined})).toBe(false);
+			expect(matches(message.jsonSchema, {...request, directory: "other"})).toBe(false);
+		}
+	});
+
+	it("tracks a sync by pack through completion and binds only that pack without any instance lookup", async () => {
+		const {engine, instancePack, create, registry} = setup();
+		instancePack.mockImplementation(() => { throw new Error("No instances"); });
+		const source = {packId: 77};
+		const report = await engine.doctor(source);
+		expect(report).toMatchObject({packId: 77, usable: 5});
+		expect(report).not.toHaveProperty("instanceId");
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		const plan = await engine.plan(admin, source, [plate]);
+		expect(plan).toMatchObject({packId: 77, revision: report.revision, creates: 1});
+		expect(create).not.toHaveBeenCalled();
+		const jobs = new IconJobs(engine, vi.fn());
+		const job = jobs.start(admin, plan.id);
+		expect(job).toMatchObject({packId: 77, state: "running"});
+		expect(job).not.toHaveProperty("instanceId");
+		expect(matches(IconJobRequest.Response.jsonSchema, {job})).toBe(true);
+		await vi.waitFor(() => expect(jobs.status(admin)).toMatchObject({packId: 77, state: "complete", created: 1}));
+		expect((await registry.read()).bindings).toEqual([expect.objectContaining({packId: 77})]);
+		expect((await engine.doctor(source)).counts?.unchanged).toBe(1);
+		expect((await engine.doctor({packId: 88})).counts?.unchanged).toBe(0);
+		expect(instancePack).not.toHaveBeenCalled();
+	});
+
+	it("does not substitute another export for a missing, deleted or revoked pack", async () => {
+		const {engine, create, instancePack, packs, state} = setup();
+		const target = {packId: 77};
+		await expect(engine.plan("other", target, [plate])).rejects.toThrow("denied");
+		const review = await engine.plan(admin, target, [plate]);
+		state.pack.isDeleted = true;
+		await expect(engine.apply(admin, review.id)).rejects.toThrow("Missing icon export");
+		packs.delete(77);
+		await expect(engine.plan(admin, target, [plate])).rejects.toThrow("Missing icon export");
+		expect((await engine.doctor(target)).steps.join(" ")).not.toMatch(/instance/i);
+		expect(instancePack).not.toHaveBeenCalled();
+		expect(create).not.toHaveBeenCalled();
+	});
+
 	it("reviews only selected composites, then rechecks both source tiles after restart", async () => {
 		const {engine, create, restart, registry, state} = setup();
 		const variant = {...unit, quality: "legendary"};

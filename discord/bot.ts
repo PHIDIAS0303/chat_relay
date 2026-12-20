@@ -1,7 +1,9 @@
 import {
 	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type Message, type RawFile,
 } from "discord.js";
-import {BotStatus, type NotificationCard, type ChannelEntry, type InboundState, type ServerEntry} from "../index.js";
+import {
+	BotStatus, NOTICES, type NotificationCard, type ChannelEntry, type InboundState, type ServerEntry,
+} from "../index.js";
 import {escapeMarkup} from "../lib/markup.js";
 import {isDiscordId, type ChannelId} from "../lib/channels.js";
 import {stackOf} from "../lib/diagnostics.js";
@@ -178,7 +180,7 @@ function cardPost(content: string, card: NotificationCard, attach: boolean) {
 	}
 	if ("researchIcon" in card) {
 		const embed = new EmbedBuilder().setColor(0x59b8ec).setAuthor({
-			name: "Research finished", iconURL: "attachment://research.png",
+			name: NOTICES.RESEARCH.label, iconURL: "attachment://research.png",
 		});
 		const file = {name: "research.png", data: Buffer.from(card.researchIcon, "base64"), contentType: "image/png"};
 		return {body: {...messageBody(content), embeds: [embed.toJSON()]}, files: [file]};

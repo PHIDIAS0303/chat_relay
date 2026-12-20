@@ -1,7 +1,7 @@
-import {GRAPHICS_REVISION, IconCategory, IconDoctorRequest} from "./lib/iconReport.js";
+import {GRAPHICS_REVISION, IconCategory, IconDoctorRequest, type IconTarget} from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
-import {Type, type Static} from "@sinclair/typebox";
+import {Type, type Static, type TProperties} from "@sinclair/typebox";
 
 // Shared declarations for the chat relay plugin.
 // `sanitiseForFactorio` is run by the instance, the process that calls game.print: whatever
@@ -116,24 +116,90 @@ export const IconRefSchema = Type.Object({
 export const THUMBNAIL_BATCH = 16;
 const Thumbnails = Type.Array(Type.Union([Type.String({maxLength: 8192}), Type.Null()]), {maxItems: THUMBNAIL_BATCH});
 
-/** Read-only previews from one reviewed inventory. No client-supplied path or image data. */
-export class IconThumbnailsRequest {
-	declare ["constructor"]: typeof IconThumbnailsRequest;
+const IconPacks = Type.Array(Type.Object({id: Type.Integer(), name: Type.String()}, {additionalProperties: false}));
+
+function checkPackReader(user: lib.IUser) {
+	user.checkPermission("core.controller.get_config");
+	user.checkPermission("core.mod_pack.list");
+	user.checkPermission(CHECK_CHANNEL_PERMISSION);
+}
+
+export class IconPacksRequest {
+	declare ["constructor"]: typeof IconPacksRequest;
 	static type = "request" as const;
 	static src = "control" as const;
 	static dst = "controller" as const;
 	static plugin = "chat_relay" as const;
-	static permission = IconDoctorRequest.permission;
-	static Response = {jsonSchema: Thumbnails, fromJSON: (result: Static<typeof Thumbnails>) => result};
-	static jsonSchema = Type.Object({
-		instanceId: Type.Integer(), revision: Type.String({pattern: GRAPHICS_REVISION.source}),
-		selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: THUMBNAIL_BATCH}),
-	}, {additionalProperties: false});
+	static permission = checkPackReader;
+	static Response = {jsonSchema: IconPacks, fromJSON: (packs: Static<typeof IconPacks>) => packs};
+}
 
-	constructor(public instanceId: number, public revision: string, public selection: Static<typeof IconRefSchema>[]) {}
+export class PackIconDoctorRequest {
+	declare ["constructor"]: typeof PackIconDoctorRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = checkPackReader;
+	static Response = IconDoctorRequest.Response;
+	static jsonSchema = Type.Object({packId: Type.Integer()}, {additionalProperties: false});
+
+	constructor(public packId: number) {}
+
+	static fromJSON(json: Static<typeof PackIconDoctorRequest.jsonSchema>) {
+		return new this(json.packId);
+	}
+}
+
+// Accept the original instance-scoped messages and the dashboard's direct pack selection, never both.
+function selectionSchema<T extends TProperties>(fields: T) {
+	return Type.Union([
+		Type.Object({instanceId: Type.Integer(), ...fields}, {additionalProperties: false}),
+		Type.Object({packId: Type.Integer(), ...fields}, {additionalProperties: false}),
+	]);
+}
+
+function targetsPack(message?: lib.MessageRequest) {
+	const data = message?.data;
+	return typeof data === "object" && data !== null && "packId" in data;
+}
+
+class IconSelection {
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	declare readonly instanceId?: number;
+	declare readonly packId?: number;
+
+	constructor(target: IconTarget, public selection: Static<typeof IconRefSchema>[]) {
+		if (typeof target === "number") { this.instanceId = target; } else { this.packId = target.packId; }
+	}
+
+	get target(): IconTarget {
+		return this.packId === undefined ? this.instanceId! : {packId: this.packId};
+	}
+}
+
+/** Read-only previews from one reviewed inventory. No client-supplied path or image data. */
+export class IconThumbnailsRequest extends IconSelection {
+	declare ["constructor"]: typeof IconThumbnailsRequest;
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		if (targetsPack(message)) { checkPackReader(user); } else { IconDoctorRequest.permission(user); }
+	}
+
+	static Response = {jsonSchema: Thumbnails, fromJSON: (result: Static<typeof Thumbnails>) => result};
+	static jsonSchema = selectionSchema({
+		revision: Type.String({pattern: GRAPHICS_REVISION.source}),
+		selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: THUMBNAIL_BATCH}),
+	});
+
+	constructor(target: IconTarget, public revision: string, selection: Static<typeof IconRefSchema>[]) {
+		super(target, selection);
+	}
 
 	static fromJSON(json: Static<typeof IconThumbnailsRequest.jsonSchema>) {
-		return new this(json.instanceId, json.revision, json.selection);
+		return new this("instanceId" in json ? json.instanceId : json, json.revision, json.selection);
 	}
 }
 
@@ -149,7 +215,8 @@ const IconPlan = Type.Object({
 });
 export type IconReview = Static<typeof IconPlan>;
 const IconResult = Type.Object({
-	id: Type.String(), instanceId: Type.Integer(), created: Type.Integer(), total: Type.Integer(),
+	id: Type.String(), packId: Type.Integer(), instanceId: Type.Optional(Type.Integer()),
+	created: Type.Integer(), total: Type.Integer(),
 	state: Type.Union(["running", "stopping", "cancelled", "complete", "failed"].map(s => Type.Literal(s))),
 });
 export type IconJob = Static<typeof IconResult>;
@@ -159,23 +226,23 @@ export function checkIconManager(user: lib.IUser) {
 	user.checkPermission(MANAGE_ICONS_PERMISSION);
 }
 
-/** Only prototype references cross the control link. The controller selects the export and bot. */
-export class PlanIconSyncRequest {
-	declare ["constructor"]: typeof PlanIconSyncRequest;
-	static type = "request" as const;
-	static src = "control" as const;
-	static dst = "controller" as const;
-	static plugin = "chat_relay" as const;
-	static permission = checkIconManager;
-	static Response = {jsonSchema: IconPlan, fromJSON: (result: Static<typeof IconPlan>) => result};
-	static jsonSchema = Type.Object({
-		instanceId: Type.Integer(), selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: 2000}),
-	}, {additionalProperties: false});
+export function checkIconPlanner(user: lib.IUser, byPack: boolean) {
+	checkIconManager(user);
+	if (byPack) { user.checkPermission("core.mod_pack.list"); }
+}
 
-	constructor(public instanceId: number, public selection: Static<typeof IconRefSchema>[]) {}
+/** Only prototype references cross the control link. The controller selects the export and bot. */
+export class PlanIconSyncRequest extends IconSelection {
+	declare ["constructor"]: typeof PlanIconSyncRequest;
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		checkIconPlanner(user, targetsPack(message));
+	}
+
+	static Response = {jsonSchema: IconPlan, fromJSON: (result: Static<typeof IconPlan>) => result};
+	static jsonSchema = selectionSchema({selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: 2000})});
 
 	static fromJSON(json: Static<typeof PlanIconSyncRequest.jsonSchema>) {
-		return new this(json.instanceId, json.selection);
+		return new this("instanceId" in json ? json.instanceId : json, json.selection);
 	}
 }
 
@@ -726,7 +793,8 @@ export const NOTICES = {
 	ACHIEVEMENT: notice("achievements", "Achievements",
 		"Show achievement unlocks reported by Factorio. Requires save patching and an eligible save."),
 	ROCKET: notice("rocket_launched", "Rocket launched", "Post rocket launch milestones. Requires save patching."),
-	RESEARCH: notice("research_finished", "Research finished", "Post completed research. Requires save patching."),
+	RESEARCH: notice("research_finished", "Research Complete",
+		"Announce completed research with its technology icon when available. Requires save patching."),
 } as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;
 
 type Notice = typeof NOTICES[NoticeKind];
@@ -773,7 +841,6 @@ export class TestNotificationRequest {
 		public maintenance: string | null,
 		public server: string,
 		public template: string,
-		public researchIcons?: boolean,
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -783,12 +850,12 @@ export class TestNotificationRequest {
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
 		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
+		// Older dashboards send this preference. Artwork now follows availability.
 		researchIcons: Type.Optional(Type.Boolean()),
 	});
 
 	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {
-		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template,
-			json.researchIcons);
+		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template);
 	}
 }
 
@@ -801,7 +868,6 @@ declare module "@clusterio/lib" {
 		"chat_relay.discord_invite": string | null;
 		"chat_relay.in_game_prefix": string | null;
 		"chat_relay.ping_coordinates": PingMode;
-		"chat_relay.show_research_icons": boolean;
 		"chat_relay.show_quality_badges": boolean;
 		"chat_relay.message_template": string;
 	}
@@ -913,13 +979,6 @@ export const plugin: lib.PluginDeclaration = {
 			initialValue: false,
 			hidden: true,
 		},
-		"chat_relay.show_research_icons": {
-			title: "Show research icons",
-			description: "Attach the technology icon from the instance’s mod pack when available.",
-			type: "boolean",
-			initialValue: true,
-			hidden: true,
-		},
 		...noticeFields(),
 	},
 	instanceConfigFields: {
@@ -943,6 +1002,8 @@ export const plugin: lib.PluginDeclaration = {
 	},
 	messages: [
 		IconDoctorRequest,
+		IconPacksRequest,
+		PackIconDoctorRequest,
 		IconThumbnailsRequest,
 		PlanIconSyncRequest,
 		ApplyIconSyncRequest,

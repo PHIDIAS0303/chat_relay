@@ -1,8 +1,14 @@
+.cr-emoji-options { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.cr-emoji-options > div { display: grid; gap: 5px; min-width: 0; margin-top: 0; }
+.cr-emoji-options .cr-notice { font-weight: 600; justify-content: space-between; min-height: 24px; }
 .ir, .ir-bar { color-scheme: dark; color: #edf1f7; font: 14px/1.5 "Segoe UI", sans-serif; }
 .ir * { box-sizing: border-box; }
 .ir-line, .ir-toolbar, .ir-bar { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
 .ir-line, .ir-bar { flex-wrap: wrap; }
 .ir-bar { margin: 12px 0 20px; }
+.ir-bar.ir-source { margin: 0; max-width: 100%; }
+.ir-source label { min-width: 0; }
+.ir-source select { max-width: 22rem; }
 .ir-bar label { display: inline-flex; align-items: center; gap: 10px; }
 .ir small { display: block; color: #abb9ca; font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
 .ir [role=alert] { color: #ffc46a; }
@@ -23,7 +29,7 @@
 .ir-body > * { min-width: 0; }
 .ir-toolbar input { flex: 1; }
 .ir-toolbar select { max-width: 43%; }
-.ir-list { overflow: auto; max-height: min(39vh, 380px); margin-top: 12px; scrollbar-color: #485261 transparent; }
+.ir-list { overflow: auto; max-height: clamp(320px, 48vh, 720px); margin-top: 12px; scrollbar-color: #485261 transparent; }
 .ir-list > :is(label,div) { display: flex; align-items: center; gap: 12px; padding: 9px 10px; overflow-wrap: anywhere;
 	border-bottom: 1px solid #333943; min-height: 58px; }
 .ir-list label:has(input:enabled) { cursor: pointer; }
@@ -43,7 +49,8 @@
 .ir aside > small { margin: 8px 0 18px; }
 .ir aside > strong { display: block; margin-bottom: 8px; }
 .ir-footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid #373c45; }
-@media (max-width: 750px) {
+@container (max-width: 720px) {
+	.cr-emoji-options > div { width: 100%; }
 	.ir-body { grid-template-columns: 1fr; gap: 14px; }
 	.ir-list { max-height: 26vh; }
 	.ir-stats { grid-template-columns: 1fr 1fr; }

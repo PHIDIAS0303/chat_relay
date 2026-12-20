@@ -11,8 +11,11 @@ const count = Type.Integer({minimum: 0});
 const nullableCount = Type.Union([count, Type.Null()]);
 const nullableText = Type.Union([Type.String(), Type.Null()]);
 
+/** Numbers retain the instance-based CLI protocol. A pack target never resolves through an instance. */
+export type IconTarget = number | {packId: number};
+
 export const IconReportSchema = Type.Object({
-	instanceId: Type.Integer(),
+	instanceId: Type.Optional(Type.Integer()),
 	packId: Type.Union([Type.Integer(), Type.Null()]),
 	packName: nullableText,
 	exportedAt: nullableText,
@@ -81,9 +84,10 @@ export function iconSource({revision, exportedAt}: IconReport, date = exportedAt
 export function formatDoctor(report: IconReport) {
 	const {counts, applicationId, packId, packName, checkedAt, unique, usable, pending, remaining} = report;
 	const status = ["Healthy", "Needs attention", "Incomplete"][report.exitCode];
+	const scope = report.instanceId === undefined ? "" : `Instance ${report.instanceId} • `;
 	const lines = [
 		`Icon registry • ${status} • ${new Date(checkedAt).toISOString()}`,
-		`Instance ${report.instanceId} • ${packName ?? "Unknown pack"} (${packId ?? "unknown"})`,
+		`${scope}${packName ?? "Unknown pack"} (${packId ?? "unknown"})`,
 		`${iconSource(report)} • Usable ${usable ?? "unknown"} • Unique ${unique ?? "unknown"}`,
 		`Application ${applicationId ?? "unknown"} • Free slots ${remaining ?? "unknown"} of ${ICON_CAPACITY}`,
 		`Pending creates ${pending ?? "unknown"} • Uploads for full coverage ${report.creates ?? "unknown"}`,

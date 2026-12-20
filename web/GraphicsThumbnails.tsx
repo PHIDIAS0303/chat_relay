@@ -48,18 +48,18 @@ function observeThumbnails(fetch: (refs: Ref[]) => Promise<(string | null)[]>): 
 export function GraphicsThumbnails({report, children}: {report: IconReport; children: ReactNode}) {
 	const control = useContext(ControlContext);
 	const [failed, setFailed] = useState(false);
-	const {revision, instanceId} = report;
+	const {revision, packId} = report;
 	const observe = useMemo(() => {
-		if (!revision || !GRAPHICS_REVISION.test(revision)) { return undefined; }
+		if (packId === null || !revision || !GRAPHICS_REVISION.test(revision)) { return undefined; }
 		return observeThumbnails(async refs => {
 			try {
-				return await control.send(new IconThumbnailsRequest(instanceId, revision, refs));
+				return await control.send(new IconThumbnailsRequest({packId}, revision, refs));
 			} catch {
 				setFailed(true);
 				return refs.map(() => null);
 			}
 		});
-	}, [control, instanceId, revision]);
+	}, [control, packId, revision]);
 	return <ThumbnailContext.Provider value={observe}>
 		{failed && <p role="alert">Couldn’t load some icons. Refresh to check the latest export.</p>}
 		{children}

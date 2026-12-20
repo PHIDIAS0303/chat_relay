@@ -1,12 +1,12 @@
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest,
+	PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
+	PackIconDoctorRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
-import {IconDoctorRequest} from "../lib/iconReport";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
 const server = {id: "100000000000000001", name: "Solar", icon: null};
@@ -36,6 +36,8 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "no-instances") { instances.clear(); }
+if (outage === "partial") { config["chat_relay.show_research_icons"] = false; }
 if (outage === "legacy-prefix") { config[fields.GAME_PREFIX] = "[Our Discord]"; }
 if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
@@ -80,8 +82,48 @@ let bot = new BotStatus("connected", "FactoBot", true, server.id);
 let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
 const revision = graphics ? `graphics:${fixture.fingerprint}` : "export";
+function iconReport(request) {
+	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
+	const rows = [
+		["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"],
+		["nauvis", "Nauvis"],
+	];
+	const category = id => ({nauvis: "space-location"}[id] ?? "item");
+	if (outage === "mixed-icons") {
+		rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
+			["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
+			["removed", "Removed", "unused"], ["foreign", "Foreign", "new", true]);
+	}
+	if (outage === "synced") {
+		for (const row of rows) { if (category(row[0]) === "item") { row[2] = "unchanged"; } }
+	}
+	if (graphics) {
+		rows[1] = ["plate-alias", "Plate alias"];
+		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
+	}
+	const coord = graphics ? {} : {x: 0, y: 0};
+	return {
+		applicationId: server.id, packName: `Pack ${request.packId}`,
+		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
+		qualities: [{id: "legendary", label: "Legendary", ...coord}],
+		usable: rows.length, unique: rows.length, remaining: 2000, counts: {unchanged: 0},
+		rows: rows.map(([id, label, state = "new", conflict = false]) => ({
+			id, label, category: category(id), state, conflict, ...coord,
+		})),
+	};
+}
+
 function iconResponse(request) {
 	if (request instanceof ImageExportRequest) { return imageExport(); }
+	if (request instanceof IconPacksRequest) {
+		window.packReads = (window.packReads ?? 0) + 1;
+		if (outage === "no-packs" && window.packReads === 1) { return []; }
+		const sources = [{id: 7, name: "Pack 7"}];
+		if (outage === "multiple-packs" || outage === "broken-pack") {
+			sources.push({id: 12, name: "Pack 12"});
+		}
+		return sources;
+	}
 	if (request instanceof IconThumbnailsRequest) {
 		(window.thumbnails ??= []).push(request);
 		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }
@@ -89,40 +131,12 @@ function iconResponse(request) {
 			fixture.icons.find(icon => icon.name === (quality ?? id)) ?? fixture.icons[0]
 		).png);
 	}
-	if (request instanceof IconDoctorRequest) {
-		const rows = [
-			["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"],
-			["nauvis", "Nauvis"],
-		];
-		const category = id => ({nauvis: "space-location"}[id] ?? "item");
-		if (outage === "mixed-icons") {
-			rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
-				["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
-				["removed", "Removed", "unused"], ["foreign", "Foreign", "new", true]);
-		}
-		if (outage === "synced") {
-			for (const row of rows) { if (category(row[0]) === "item") { row[2] = "unchanged"; } }
-		}
-		if (graphics) {
-			rows[1] = ["plate-alias", "Plate alias"];
-			for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
-		}
-		const coord = graphics ? {} : {x: 0, y: 0};
-		return {
-			instanceId: request.instanceId, applicationId: server.id, packName: `Pack ${request.instanceId}`,
-			packId: request.instanceId, revision, checkedAt: Date.now(), steps: [],
-			qualities: [{id: "legendary", label: "Legendary", ...coord}],
-			usable: rows.length, unique: rows.length, remaining: 2000, counts: {unchanged: 0},
-			rows: rows.map(([id, label, state = "new", conflict = false]) => ({
-				id, label, category: category(id), state, conflict, ...coord,
-			})),
-		};
-	}
+	if (request instanceof PackIconDoctorRequest) { return iconReport(request); }
 	if (request instanceof PlanIconSyncRequest) {
-		window.iconInstance = request.instanceId;
+		window.iconPack = request.packId;
 		window.review = request.selection;
 		return {
-			id: "review", applicationId: server.id, packId: request.instanceId, expires: Date.now() + 300000,
+			id: "review", applicationId: server.id, packId: request.packId, expires: Date.now() + 300000,
 			revision: outage === "stale" ? "replacement" : revision,
 			creates: request.selection.length, remaining: outage === "capacity" ? 1 : 2000,
 			rows: (outage === "mismatch" ? [] : request.selection).map(row => ({...row, action: "create"})),
@@ -132,7 +146,7 @@ function iconResponse(request) {
 		window.applied = request.reviewId;
 		const running = outage === "progress";
 		window.job = {
-			id: request.reviewId, instanceId: window.iconInstance, total: window.review.length,
+			id: request.reviewId, packId: window.iconPack, total: window.review.length,
 			created: running ? 1 : window.review.length, state: running ? "running" : "complete",
 		};
 		return window.job;
@@ -199,7 +213,9 @@ export const ControlContext = createContext({
 	},
 });
 export const useAccount = () => ({
-	hasPermission: permission => outage !== "reader" || permission !== "chat_relay.icons.manage",
+	hasPermission: permission => !(outage === "reader" && permission === "chat_relay.icons.manage")
+		&& !(outage === "no-instances" && permission === "core.instance.get_config")
+		&& !(outage === "no-access" && permission === "core.mod_pack.list"),
 });
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);

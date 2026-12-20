@@ -12,12 +12,18 @@ check that you can share the artwork, especially for modded packs.
 
 ## Check the export
 
-Open **Chat Relay → Manage bot → Item icons** and choose an instance.
-Check the application ID, mod pack, export date and free slots. You can also
-run [icons doctor](cli.md#icons-doctor) for a read-only report.
+Open **Chat Relay → Emojis**. The bot owns the emojis. A mod pack supplies the artwork,
+so you can manage the inventory even before creating a game instance. When several
+exports are available, **Artwork source** starts with the controller’s default pack
+or the most recently updated export. Switching sources clears the current selection.
+Different packs can map the same item to different artwork. Identical images share a slot.
 
-Viewing the inventory requires `core.controller.get_config`,
-`core.instance.get_config` and `chat_relay.channel.check`. To review and
+Check the application ID, mod pack, export date and free slots. For a read-only report
+on one instance’s effective pack, run [icons doctor](cli.md#icons-doctor).
+
+Viewing the dashboard inventory requires `core.controller.get_config`,
+`core.mod_pack.list` and `chat_relay.channel.check`. The instance-based CLI
+report uses `core.instance.get_config` in place of `core.mod_pack.list`. To review and
 sync icons, grant the operator `core.controller.update_config` and
 `chat_relay.icons.manage`. The latter is disabled by default.
 
@@ -26,7 +32,7 @@ sync icons, grant the operator `core.controller.update_config` and
 Chat Relay works with the ordinary Clusterio export alone. If you also enable the
 `graphics` plugin on the controller and configure its export host, Chat Relay
 automatically uses the catalog for each instance’s effective mod pack. Look for
-**Graphics** next to the pack in **Item icons** or in `icons doctor` output.
+**Graphics** next to the pack in **Emojis** or in `icons doctor` output.
 The lightweight `@solarcloud7/graphics-catalog` library installs with Chat Relay.
 It handles shared icon names, pixel digests and legacy crops. You only need the
 separate Graphics plugin and export host to produce higher-resolution catalogs.
@@ -80,14 +86,14 @@ the items you need. Each distinct combined image takes one application slot.
 **Select all items** covers only the current tier. It can use hundreds of slots.
 Locations are unaffected. Review the combined images and confirm the upload.
 
-Enable **Notifications → Show quality badges** and save to use synced variants
+Enable **Emojis → Show quality badges** and save to use synced variants
 in chat. Omitted and normal qualities always use the base item. A tier is
 never printed separately. Changing the switch makes no uploads. Standalone
 badges from earlier builds remain on the application and are ignored.
 
 ## Recovery
 
-Closing the dialog leaves the job running. Reopen it to check progress or
+Leaving the **Emojis** tab keeps the job running. Return to check progress or
 choose **Stop after current icon**. After a stop or restart, review the same
 selection again. Chat Relay reuses verified uploads.
 

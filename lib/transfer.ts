@@ -74,14 +74,14 @@ function settingValue(field: string, raw: unknown, cli: boolean): Value {
 	throw new CommandError(`${field} needs true or false`);
 }
 
+// Older version 1 exports included independent switches for dashboard tests and research artwork.
+const retiredFields = ["chat_relay.notify_debug", "chat_relay.maintenance_debug", "chat_relay.show_research_icons"];
+
 export function parseSettings(owner: Owner, settings: unknown, cli = false): Edit[] {
 	const edits = new Map<string, Edit>();
 	for (const [key, raw] of Object.entries(record(settings, "settings"))) {
 		const field = `chat_relay.${short(key).replaceAll("-", "_")}`;
-		// Version 1 exports used to include separate switches for dashboard tests.
-		if (!cli && owner === null && ["chat_relay.notify_debug", "chat_relay.maintenance_debug"].includes(field)) {
-			continue;
-		}
+		if (!cli && owner === null && retiredFields.includes(field)) { continue; }
 		if (!fieldsOf(owner).includes(field) || edits.has(field)) {
 			throw new CommandError(`Unknown or repeated Chat Relay setting: ${key}`);
 		}

@@ -5,7 +5,8 @@ import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
 	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
-	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, PlanIconSyncRequest, checkIconManager,
+	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
+	PlanIconSyncRequest, checkIconPlanner,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
@@ -17,14 +18,14 @@ import {IconJobs} from "./lib/iconJobs.js";
 import {IconSync} from "./lib/iconSync.js";
 import {IconDoctorRequest} from "./lib/iconReport.js";
 import {watchIcons} from "./lib/iconWatcher.js";
-import {previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
+import {availableIconPacks, previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
 import {formatPings} from "./lib/pings.js";
 import {secondsOf} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, QUALITY_BADGES, RESEARCH_ICONS,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, QUALITY_BADGES,
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
@@ -105,17 +106,22 @@ export default async function(context: ControllerPluginContext) {
 	const icons = new IconSync({
 		directory: controller.config.get("controller.database_directory"),
 		session: () => bot.emojiSession(),
-		pack: instancePack,
-		mayManage: operator => {
+		pack: instancePack, packById,
+		mayManage: (operator, target) => {
 			const user = controller.users.get(operator);
 			if (!user || user.isDeleted) { return false; }
-			checkIconManager(user);
+			checkIconPlanner(user, typeof target !== "number");
 			return true;
 		},
 	}, images);
 	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
-	controller.handle(IconThumbnailsRequest, ({instanceId, selection, revision}: IconThumbnailsRequest) => (
-		icons.thumbnails(instanceId, selection, revision)
+	controller.handle(IconPacksRequest, async () => (
+		availableIconPacks(defaultPackId(), controller.modPacks.values(), images.hasExport)
+			.map(({id, name}) => ({id, name}))
+	));
+	controller.handle(PackIconDoctorRequest, ({packId}: PackIconDoctorRequest) => icons.doctor({packId}));
+	controller.handle(IconThumbnailsRequest, ({target, selection, revision}: IconThumbnailsRequest) => (
+		icons.thumbnails(target, selection, revision)
 	));
 	let lastDrift = "";
 	const iconWatcher = watchIcons(async () => {
@@ -140,7 +146,7 @@ export default async function(context: ControllerPluginContext) {
 	};
 	controller.handle(PlanIconSyncRequest, async (request: PlanIconSyncRequest, src: lib.Address) => {
 		const operator = operatorId(src);
-		const plan = await icons.plan(operator, request.instanceId, request.selection);
+		const plan = await icons.plan(operator, request.target, request.selection);
 		logger.info(`[Chat Relay] ${operator} reviewed pack ${plan.packId} for application ${plan.applicationId}` +
 			` (${plan.creates} new icons, review ${plan.id.slice(0, 8)}).`);
 		return plan;
@@ -172,7 +178,7 @@ export default async function(context: ControllerPluginContext) {
 			card = request.achievement;
 			const icon = card.id && await images.icon(currentPack, "achievement", card.id);
 			if (icon) { card = {...card, icon}; }
-		} else if (request.kind === "RESEARCH" && request.technology && controller.config.get(RESEARCH_ICONS)) {
+		} else if (request.kind === "RESEARCH" && request.technology) {
 			const researchIcon = await images.icon(currentPack, "technology", request.technology);
 			if (researchIcon) { card = {researchIcon}; }
 		}
@@ -223,10 +229,7 @@ export default async function(context: ControllerPluginContext) {
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
 		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route, async () => {
 			if (request.kind === "ACHIEVEMENT") { return sampleIcon(); }
-			if (request.researchIcons ?? controller.config.get(RESEARCH_ICONS)) {
-				return images.icon(samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
-			}
-			return undefined;
+			return images.icon(samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
 		});
 		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
 	});

@@ -7,7 +7,7 @@ import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from "./iconRegistry.js";
 import {emojiName, uploadPng} from "./iconTiles.js";
 import {Serial} from "./serial.js";
-import {ICON_CAPACITY as CAPACITY} from "./iconReport.js";
+import {ICON_CAPACITY as CAPACITY, type IconTarget} from "./iconReport.js";
 import {compare} from "./iconDiff.js";
 import {inspectIcons, readInventory} from "./iconDoctor.js";
 
@@ -18,14 +18,16 @@ interface IconContext {
 	directory: string;
 	session(): EmojiSession | undefined;
 	pack(instanceId: number): IconPack | undefined;
-	mayManage(operator: string): boolean;
+	packById(packId: number): IconPack | undefined;
+	mayManage(operator: string, target: IconTarget): boolean;
 }
 
 interface Review {
 	id: string;
 	total: number;
 	generation: symbol;
-	instanceId: number;
+	target: IconTarget;
+	packId: number;
 	selection: IconRef[];
 	expires: number;
 	fingerprint: string;
@@ -70,39 +72,46 @@ export class IconSync {
 		}
 	}
 
-	async doctor(instanceId: number) {
-		const [report] = await this.scan([instanceId]);
+	private resolve(target: IconTarget) {
+		if (typeof target === "number") { return this.context.pack(target); }
+		const pack = this.context.packById(target.packId);
+		return pack && !pack.isDeleted && pack.id === target.packId ? pack : undefined;
+	}
+
+	async doctor(target: IconTarget) {
+		const [report] = await this.scan([target]);
 		return report;
 	}
 
-	async thumbnails(instanceId: number, selection: IconRef[], revision: string) {
-		const result = await this.images.thumbnails(this.context.pack(instanceId), selection, revision);
-		if (revision !== this.images.revision(this.context.pack(instanceId))) {
+	async thumbnails(target: IconTarget, selection: IconRef[], revision: string) {
+		const result = await this.images.thumbnails(this.resolve(target), selection, revision);
+		if (revision !== this.images.revision(this.resolve(target))) {
 			throw new ValidationError("Export changed");
 		}
 		return result;
 	}
 
 	/** Read the inventory once per pass, even when many instances share a pack. */
-	scan(instanceIds: number[]) {
+	scan(targets: IconTarget[]) {
 		return this.serial.run(async () => {
 			const session = this.context.session();
 			const inventory = await readInventory(this.context.directory, session);
 			const reports = [];
 			const seen = new Set<number | undefined>();
 			const revisions = new Map<string, string>();
-			for (const id of instanceIds) {
-				const pack = this.context.pack(id);
+			for (const target of targets) {
+				const pack = this.resolve(target);
 				if (seen.has(pack?.id)) { continue; }
 				seen.add(pack?.id);
 				const catalog = await this.images.catalog(pack,
 					inventory.data?.bindings.filter(b => b.packId === pack?.id && b.quality));
-				const current = this.context.pack(id);
+				const current = this.resolve(target);
 				const revision = this.images.revision(current);
 				if (pack?.id !== current?.id || (catalog && catalog.revision !== revision)) {
 					throw new ValidationError("Export changed during check");
 				}
-				const report = inspectIcons(id, pack, catalog?.entries, inventory, revision);
+				const instanceId = typeof target === "number" ? target : undefined;
+				const report = inspectIcons(instanceId, pack, catalog?.entries, inventory, revision);
 				reports.push(report);
 				if (pack && revision) {
 					for (const row of report.rows) {
@@ -133,18 +142,18 @@ export class IconSync {
 		});
 	}
 
-	private check(operator: string, session: EmojiSession, instanceId: number, revision: string) {
-		if (!this.context.mayManage(operator)) { throw new Error("Icon management denied"); }
-		if (this.context.session() !== session || this.images.revision(this.context.pack(instanceId)) !== revision) {
+	private check(operator: string, session: EmojiSession, target: IconTarget, revision: string) {
+		if (!this.context.mayManage(operator, target)) { throw new Error("Icon management denied"); }
+		if (this.context.session() !== session || this.images.revision(this.resolve(target)) !== revision) {
 			throw new Error("Bot or export changed");
 		}
 	}
 
-	private async snapshot(operator: string, session: EmojiSession, instanceId: number, selection: IconRef[]) {
-		const pack = this.context.pack(instanceId);
+	private async snapshot(operator: string, session: EmojiSession, target: IconTarget, selection: IconRef[]) {
+		const pack = this.resolve(target);
 		const revision = this.images.revision(pack);
 		if (!pack || !revision) { throw new Error("Missing icon export"); }
-		const check = () => this.check(operator, session, instanceId, revision);
+		const check = () => this.check(operator, session, target, revision);
 		check();
 		const registry = new IconRegistry(this.context.directory, session.applicationId);
 		const [data, inventory, tiles] = await Promise.all([
@@ -161,18 +170,19 @@ export class IconSync {
 	}
 
 	/** A plan is kept only in memory. The caller never supplies bytes, credentials or remote IDs. */
-	plan(operator: string, instanceId: number, refs: IconRef[]) {
+	plan(operator: string, source: IconTarget, refs: IconRef[]) {
 		if (!refs.length || refs.length > CAPACITY) { throw new Error("Invalid icon selection size"); }
+		const target = typeof source === "number" ? source : {packId: source.packId};
 		const unique = new Map<string, IconRef>();
 		for (const ref of refs) {
 			validateRef(ref);
-			unique.set(bindingKey(instanceId, ref), {...ref});
+			unique.set(bindingKey(typeof target === "number" ? target : target.packId, ref), {...ref});
 		}
 		const selection = [...unique.values()];
 		return this.serial.run(async () => {
 			const session = this.context.session();
 			if (!session) { throw new Error("Disconnected bot"); }
-			const snap = await this.snapshot(operator, session, instanceId, selection);
+			const snap = await this.snapshot(operator, session, target, selection);
 			const id = randomUUID();
 			const expires = Date.now() + REVIEW_MS;
 			for (const [owner, review] of this.reviews) {
@@ -180,7 +190,8 @@ export class IconSync {
 			}
 			const {generation} = session;
 			this.reviews.set(operator, {
-				id, generation, instanceId, selection, expires, fingerprint: snap.fingerprint, total: snap.creates.size,
+				id, generation, target, packId: snap.packId, selection, expires,
+				fingerprint: snap.fingerprint, total: snap.creates.size,
 			});
 			return {
 				id, expires, applicationId: session.applicationId, packId: snap.packId, revision: snap.revision,
@@ -192,7 +203,8 @@ export class IconSync {
 	pending(operator: string, reviewId: string) {
 		const review = this.reviews.get(operator);
 		if (!review || review.id !== reviewId) { throw new Error("Unknown icon review"); }
-		return {instanceId: review.instanceId, total: review.total};
+		const {target, packId, total} = review;
+		return typeof target === "number" ? {packId, total, instanceId: target} : {packId, total};
 	}
 
 	apply(operator: string, reviewId: string, signal?: AbortSignal, onCreated?: () => void) {
@@ -202,11 +214,12 @@ export class IconSync {
 			this.reviews.delete(operator);
 			signal?.throwIfAborted();
 			if (review.expires <= Date.now()) { throw new Error("Expired icon review"); }
-			const {instanceId, selection} = review;
+			const {target, selection} = review;
 			const session = this.context.session();
 			if (session?.generation !== review.generation) { throw new Error("Bot changed"); }
-			const snap = await this.snapshot(operator, session, instanceId, selection);
-			if (review.fingerprint !== snap.fingerprint || review.expires <= Date.now()) {
+			const snap = await this.snapshot(operator, session, target, selection);
+			if (review.packId !== snap.packId || review.fingerprint !== snap.fingerprint
+				|| review.expires <= Date.now()) {
 				throw new Error("Stale icon review");
 			}
 			if (snap.creates.size > snap.remaining) { throw new Error("Insufficient application emoji capacity"); }

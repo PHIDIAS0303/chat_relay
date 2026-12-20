@@ -23,6 +23,7 @@ interface Props {
 	report: IconReport;
 	sheetUrl?: string;
 	qualityBadges?: boolean;
+	tokenDraft?: boolean;
 	manage?: {
 		plan(rows: ReportRow[]): Promise<IconReview>;
 		apply(review: IconReview): Promise<void>;
@@ -60,7 +61,7 @@ function Catalog({rows, selected, choose, filter, setFilter}: {
 	}
 	return <section>
 		<div className="ir-toolbar">
-			<input type="search" aria-label="Search icons" placeholder="Search name or prototype"
+			<input type="search" aria-label="Search icons" placeholder="Search icons" title="Search name or prototype"
 				value={query} onChange={e => {
 					setQuery(e.target.value);
 					if (filter === "selected") { setFilter("all"); }
@@ -126,12 +127,14 @@ function Preview({rows, selected, qualityBadges, bases}: {
 			<span className="ir-word">{sprite(row)}{row.label}</span>
 		</span>)}</p>}
 		<small>{text ? "Text fallback" : caption}</small>
-		{!qualityBadges && proposed && !text && <small>Enable Show quality badges in Notifications.</small>}
+		{!qualityBadges && proposed && !text
+			&& <small>Turn on Show quality badges to use these variants in chat.</small>}
 	</div>;
 }
 
-function Approval({review, rows, busy, back, confirm, demo}: {
-	review: IconReview; rows: ReportRow[]; busy: boolean; back(): void; confirm(): void; demo?: boolean;
+function Approval({review, rows, busy, tokenDraft, back, confirm, demo}: {
+	review: IconReview; rows: ReportRow[]; busy: boolean; tokenDraft?: boolean;
+	back(): void; confirm(): void; demo?: boolean;
 }) {
 	const blocked = review.rows.filter(r => r.action === "conflict" || r.action === "unavailable").length;
 	const reuse = review.rows.filter(r => r.action === "reuse").length;
@@ -158,7 +161,8 @@ function Approval({review, rows, busy, back, confirm, demo}: {
 		{expired && !busy && <p role="alert">Review expired. Go back and review your selection again.</p>}
 		<div className="ir-line">
 			<button disabled={busy} onClick={back}>Back</button>
-			<button className="ir-primary" disabled={busy || expired || free < 0 || blocked > 0} onClick={confirm}>
+			<button className="ir-primary" disabled={busy || tokenDraft || expired || free < 0 || blocked > 0}
+				onClick={confirm}>
 				{demo ? "Simulate sync" : `Confirm sync (${review.creates} uploads)`}
 			</button>
 		</div>
@@ -183,7 +187,7 @@ function visibleIcons(report: IconReport, badge?: Badge): ReportRow[] {
 	});
 }
 
-function Selection({report, manage, demo, qualityBadges}: Props) {
+function Selection({report, manage, demo, qualityBadges, tokenDraft}: Props) {
 	const [filter, setFilter] = useState("all");
 	const [selected, choose] = useState(new Set<string>());
 	const [review, setReview] = useState<IconReview>();
@@ -203,7 +207,7 @@ function Selection({report, manage, demo, qualityBadges}: Props) {
 	const preset = eligible.map(keyOf).filter(key => pilot.includes(key));
 	const tooMany = selected.size > ICON_CAPACITY;
 	async function submit() {
-		if (!manage || busy) { return; }
+		if (!manage || busy || tokenDraft) { return; }
 		setBusy(true);
 		setError("");
 		try {
@@ -234,7 +238,7 @@ function Selection({report, manage, demo, qualityBadges}: Props) {
 			<small>{selected.size ? "Clear to change quality." : "One slot per unique image."}</small>
 		</div>}
 		<div className="ir-body">
-			{review && manage ? <Approval review={review} rows={picks} busy={busy} demo={demo}
+			{review && manage ? <Approval review={review} rows={picks} busy={busy} demo={demo} tokenDraft={tokenDraft}
 				back={() => setReview(undefined)} confirm={submit} />
 				: <Catalog rows={rows} selected={selected} filter={filter} setFilter={setFilter}
 					choose={manage && !busy ? choose : undefined} />}
@@ -257,7 +261,7 @@ function Selection({report, manage, demo, qualityBadges}: Props) {
 						{" "}Deselect some items to continue.</p>}
 					<div className="ir-line">
 						<button disabled={!selected.size || busy} onClick={() => choose(new Set())}>Clear</button>
-						<button className="ir-primary" disabled={!selected.size || busy || tooMany}
+						<button className="ir-primary" disabled={!selected.size || busy || tooMany || tokenDraft}
 							onClick={submit}>Review selection</button>
 					</div>
 				</>}

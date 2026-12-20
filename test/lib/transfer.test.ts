@@ -1,3 +1,4 @@
+import {ControllerConfig} from "@clusterio/lib";
 import {describe, expect, it} from "vitest";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, plugin} from "../../index.js";
 import {
@@ -9,6 +10,32 @@ const id = "1234567890123456789";
 const instances = [{id: 2, name: "Dev One"}];
 
 describe("Chat Relay settings transfer", () => {
+	it("loads the research announcement and routing independently of the old icon preference", () => {
+		class RelayConfig extends ControllerConfig {
+			static override fieldDefinitions = {...ControllerConfig.fieldDefinitions, ...plugin.controllerConfigFields};
+		}
+		const saved = {
+			"chat_relay.show_research_icons": false, "chat_relay.notify_research_finished": true,
+			"chat_relay.maintenance_research_finished": true, [DEFAULT_CHANNEL]: id,
+		};
+		const loaded = new RelayConfig("controller", saved);
+		expect(loaded.toJSON()).toMatchObject(saved);
+		const exported = exportSettings(null, loaded.toJSON());
+		expect(exported).toMatchObject({
+			notify_research_finished: true, maintenance_research_finished: true, default_channel_id: id,
+		});
+		expect(exported).not.toHaveProperty("show_research_icons");
+	});
+
+	it.each([true, false])("ignores show_research_icons %s in old seeds only", value => {
+		const controller = {show_research_icons: value, notify_research_finished: false};
+		expect(parseSeed({version: 1, controller}, [])).toEqual([
+			{owner: null, field: "chat_relay.notify_research_finished", value: false},
+		]);
+		expect(() => parseSettings(null, controller, true)).toThrow(/Unknown/);
+		expect(() => parseSettings(2, controller)).toThrow(/Unknown/);
+	});
+
 	it("defaults old configurations to text and round trips the quality badge switch", () => {
 		expect(exportSettings(null, {}).show_quality_badges).toBe(false);
 		const changes = parseSettings(null, {"show-quality-badges": "on"}, true);

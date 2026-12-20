@@ -1,5 +1,5 @@
 import {PNG} from "pngjs";
-import {pixelDigestV1 as pixelDigest, validSheetHeader} from "#graphics-core";
+import {pixelDigestV1 as pixelDigest, validSheetHeader} from "@solarcloud7/graphics-catalog/core";
 import type {IconPack} from "./iconPack.js";
 import type {IconRef} from "./iconRegistry.js";
 

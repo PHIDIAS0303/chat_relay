@@ -32,10 +32,12 @@ artifact and open `index.html` for details. The dashboard has [separate browser 
 
 ### Optional Graphics contract
 
-`pnpm test` replays [synthetic icons](../test/fixtures/chat-relay-v1.json) from the Graphics
-exporter and checks ordinary exports with Graphics absent. The fixture is a text file
-of generated shapes, sample locale entries and PNG data. Public CI needs no Graphics
-checkout, game files, network connection to Discord or credentials.
+`pnpm test` opens [synthetic icons](../test/fixtures/chat-relay-v1.json) with the
+published `@solarcloud7/graphics-catalog` reader. The tests exercise batch inventory
+and raw pixels, repeat the review and sync with a PNG-only reader, and compare
+ordinary Clusterio crops with the legacy reader. They also check missing and
+ambiguous names and stale catalogs. Public CI runs these tests without a Graphics
+checkout, game files, Discord connection or credentials.
 
 To check both repositories, prepare the Graphics workspace with its frozen install
 and plugin build. From Chat Relay, point `GRAPHICS_CHECKOUT` at that trusted checkout
@@ -44,12 +46,12 @@ and run the following commands in PowerShell.
 ```powershell
 $env:GRAPHICS_CHECKOUT = (Resolve-Path ../clusterio-graphics).Path
 pnpm run test:graphics
+Remove-Item Env:GRAPHICS_CHECKOUT
 ```
 
-This builds Chat Relay, compares both fixture files with a fresh export and
-runs the same assertions through the real reader. It also checks that the bundled
-core matches Graphics byte for byte. Both controller plugins load in Clusterio
-to check batch enumeration, quality previews and pack removal over a virtual
+This builds Chat Relay, runs the catalog contract and compares both fixture files
+with a fresh export. Both controller plugins load in Clusterio to check batch
+enumeration, iron plate and quality previews, and pack removal over a virtual
 control link. All emoji writes in the tests use a fake bot.
 
 Graphics owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
@@ -59,23 +61,15 @@ artwork out of the fixture.
 
 #### Updating the shared reader
 
-Graphics owns `packages/catalog/core.js` and `core.d.ts`. Chat Relay pins a copy
-in [vendor/graphics](../vendor/graphics) while the catalog package is private.
-The package import `#graphics-core` resolves locally in development and in the
-installed tarball. Only the JavaScript file ships. Its dependencies are Node
-and the existing `pngjs` package. Keep the exporter and plugin out of this copy.
+Runtime code imports `@solarcloud7/graphics-catalog/core`. The optional Graphics
+controller owns published files and supplies a pack-scoped reader. Chat Relay
+never needs the exporter in its dependency tree.
 
-Make changes in Graphics first. After reviewing the change, refresh both files
-from the same checkout and verify the standalone and combined installations.
-
-```powershell
-Copy-Item -LiteralPath "$env:GRAPHICS_CHECKOUT/packages/catalog/core.js", "$env:GRAPHICS_CHECKOUT/packages/catalog/core.d.ts" -Destination vendor/graphics
-git diff -- vendor/graphics
-pnpm run test:graphics
-Remove-Item Env:GRAPHICS_CHECKOUT
-pnpm test
-pnpm run test:package
-```
+After Graphics publishes a reviewed version, use
+`pnpm add --save-exact @solarcloud7/graphics-catalog@<version>`. Review the
+lockfile integrity and any version-specific release-age exception. Run
+`pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run test:package` and the
+two-plugin check above.
 
 Readers with `inventoryV1` supply one list of unambiguous names and visual
 digests for the requested categories. Older readers still support per-category

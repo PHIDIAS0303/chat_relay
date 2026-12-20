@@ -27,7 +27,9 @@ Chat Relay works with the ordinary Clusterio export alone. If you also enable th
 `graphics` plugin on the controller and configure its export host, Chat Relay
 automatically uses the catalog for each instance’s effective mod pack. Look for
 **Graphics** next to the pack in **Item icons** or in `icons doctor` output.
-Chat Relay needs no additional package or configuration.
+The lightweight `@solarcloud7/graphics-catalog` library installs with Chat Relay.
+It handles shared icon names, pixel digests and legacy crops. You only need the
+separate Graphics plugin and export host to produce higher-resolution catalogs.
 
 Graphics builds its own catalog when a pack changes. Opening the dashboard,
 reading chat and reviewing emojis never start a build. Chat Relay reads item,

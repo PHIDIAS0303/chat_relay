@@ -23,11 +23,7 @@
 	],
 	"packageManager": "pnpm@12.4.1+sha512.2e81e399d73fe8390dab25e06aa788ab7a5908248d2f5a370f82b481147a6a7a367bf8048f9a6fdb6460f21a66f0542dedb8b94ca2c8723596741920b1656d4c",
 	"main": "dist/node/index.js",
-	"imports": {
-		"#graphics-core": "./vendor/graphics/core.js"
-	},
 	"files": [
-		"vendor/graphics/core.js",
 		"dist/node/**/*.js",
 		"dist/web/",
 		"module/",
@@ -70,6 +66,7 @@
 	},
 	"dependencies": {
 		"@sinclair/typebox": "^0.34.52",
+		"@solarcloud7/graphics-catalog": "0.1.0",
 		"discord.js": "^14.27.0",
 		"pngjs": "7.0.0"
 	},

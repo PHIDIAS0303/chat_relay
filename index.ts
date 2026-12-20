@@ -2,6 +2,7 @@ import {GRAPHICS_REVISION, IconCategory, IconDoctorRequest} from "./lib/iconRepo
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
+import {choices, type Choices, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS} from "./lib/pluginSettings.js";
 
 // Shared declarations for the chat relay plugin.
 // `sanitiseForFactorio` is run by the instance, the process that calls game.print: whatever
@@ -220,6 +221,27 @@ export class IconJobRequest {
 	static fromJSON(json: Static<typeof IconJobRequest.jsonSchema>) {
 		return new this(json.cancelId);
 	}
+}
+
+// Only display data crosses the control link. No provider code or event emission endpoint.
+const PluginNoticeSchema = Type.Object({
+	owner: Type.String({maxLength: 64}), key: Type.String({maxLength: 129}),
+	label: Type.String({maxLength: 64}), description: Type.String({maxLength: 200}),
+	sample: Type.String({maxLength: 512}),
+}, {additionalProperties: false});
+export type PluginNotice = Static<typeof PluginNoticeSchema>;
+
+export class PluginNoticesRequest {
+	declare ["constructor"]: typeof PluginNoticesRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = "core.controller.get_config" as const;
+	static Response = {
+		jsonSchema: Type.Array(PluginNoticeSchema, {maxItems: MAX_PLUGIN_NOTICES}),
+		fromJSON: (result: PluginNotice[]) => result,
+	};
 }
 
 // Only expose the two fixed samples and counts from the preview pack.
@@ -794,6 +816,7 @@ export class TestNotificationRequest {
 
 declare module "@clusterio/lib" {
 	interface ControllerConfigFields extends NoticeFields {
+		[PLUGIN_NOTIFICATIONS]: Choices;
 		"chat_relay.discord_bot_token": string | null;
 		"chat_relay.default_channel_id": string | null;
 		"chat_relay.separate_maintenance_channel": boolean;
@@ -835,6 +858,12 @@ export const plugin: lib.PluginDeclaration = {
 	// saved. So the fields are hidden from the config pages, where only Load Plugin is left.
 	// `clusterioctl` sets them as before.
 	controllerConfigFields: {
+		[PLUGIN_NOTIFICATIONS]: {
+			title: "Plugin notifications",
+			description: "Enabled and maintenance switches by plugin and event name.",
+			type: "object", initialValue: {}, hidden: true,
+			validator: value => { choices(value); },
+		},
 		"chat_relay.discord_bot_token": {
 			title: "Discord Bot Token",
 			description: "API Token",
@@ -942,6 +971,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 	},
 	messages: [
+		PluginNoticesRequest,
 		IconDoctorRequest,
 		IconThumbnailsRequest,
 		PlanIconSyncRequest,

@@ -3,6 +3,7 @@ import {validateTemplate} from "./messages.js";
 import {validateGamePrefix} from "./gameChat.js";
 import {DEFAULT_GAME_PREFIX, NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
+import {choices, describeChoices, PLUGIN_NOTIFICATIONS, storedChoices} from "./pluginSettings.js";
 
 /* The settings the Chat Relay page edits, as it holds them between reading and storing them. */
 
@@ -36,7 +37,7 @@ export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(i
 export const CONTROLLER_FIELDS: readonly string[] = [
 	DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PING_COORDINATES, RESEARCH_ICONS, QUALITY_BADGES,
 	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
-	...NOTICE_FIELDS,
+	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS,
 ];
 export const INSTANCE_FIELDS: readonly string[] = [INSTANCE_CHANNEL, INSTANCE_MAINTENANCE];
 
@@ -71,6 +72,7 @@ export function batches(edits: Iterable<Edit>) {
 
 /** Values for the review and controller log. Never include a credential or an invite. */
 export function describeValue(field: string, value: unknown): string {
+	if (field === PLUGIN_NOTIFICATIONS) { return describeChoices(value); }
 	if (field === TOKEN || field === INVITE) { return value ? "Configured" : "Empty"; }
 	if (field === GAME_PREFIX) {
 		const {effective, problem} = validateGamePrefix(value);
@@ -105,6 +107,9 @@ export function valueOf(raw: unknown): Value {
 export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 	const fields = typeof config === "object" && config !== null ? config as Record<string, unknown> : {};
 	return fieldsOf(owner).map(field => {
+		if (field === PLUGIN_NOTIFICATIONS) {
+			return [keyOf(owner, field), JSON.stringify(storedChoices(fields[field]))];
+		}
 		if (field === PING_COORDINATES) {
 			return [keyOf(owner, field), parsePingMode(fields[field]) ?? DEFAULT_PING_MODE];
 		}
@@ -129,6 +134,7 @@ export function messageSetting(field: string, value: unknown) {
 
 /** What is sent to store a value: the config requests take text. */
 export function wireOf({field, value}: Edit): string {
+	if (field === PLUGIN_NOTIFICATIONS) { return JSON.stringify(choices(value)); }
 	const setting = messageSetting(field, value);
 	if (setting) {
 		if (setting.problem) { throw new Error(setting.problem); }

@@ -1,5 +1,6 @@
 import {useSyncExternalStore, type ReactNode} from "react";
 import {validateTemplate} from "../lib/messages.js";
+import {changedChoices, choices, describeChoice, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {NOTICES, type BotStatus} from "../index.js";
 import {parseChannelSetting} from "../lib/channels.js";
 import {parseInviteSetting} from "../lib/invites.js";
@@ -120,7 +121,15 @@ export function SettingsReview(props: SettingsReviewProps) {
 
 	return <ChangeReview
 		extra={extra}
-		changes={edits.map(edit => reviewChange(edit, props))}
+		changes={edits.flatMap(edit => {
+			if (edit.field !== PLUGIN_NOTIFICATIONS) { return [reviewChange(edit, props)]; }
+			const before = choices(settings.savedOf(null, edit.field));
+			return Object.entries(changedChoices(before, edit.value)).map(([key, value]) => ({
+				key, group: "Plugin notifications", label: key,
+				before: describeChoice(before[key], settings.savedOf(null, SEPARATE_MAINTENANCE) === true),
+				after: describeChoice(value, settings.get(null, SEPARATE_MAINTENANCE) === true),
+			}));
+		})}
 		problem={problem}
 		saving={settings.saving}
 		onDiscard={onDiscard}

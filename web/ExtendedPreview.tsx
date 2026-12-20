@@ -34,7 +34,7 @@ function AchievementPreview({icon}: {icon?: string}) {
 	</div>;
 }
 
-function PreviewTable({template, pingMode, researchIcons, images}: TestProps) {
+function PreviewTable({template, pingMode, researchIcons, images, events}: TestProps) {
 	const format = MessageTemplate.parse(template);
 	const now = Math.floor(Date.now() / 1000);
 	return <div className="cr-preview">
@@ -52,6 +52,10 @@ function PreviewTable({template, pingMode, researchIcons, images}: TestProps) {
 							Research finished
 						</div>}
 				</td>
+			</tr>)}
+			{events.map(event => <tr key={event.key}>
+				<th scope="row">{event.label}<div className="cr-muted">{event.owner}</div></th>
+				<td className="cr-message"><DiscordLine text={format.render("Nauvis Hub", event.sample, now)} /></td>
 			</tr>)}</tbody>
 		</table>
 	</div>;

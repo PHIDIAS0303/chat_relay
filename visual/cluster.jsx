@@ -2,6 +2,7 @@ import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
 	PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest,
+	PluginNoticesRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
@@ -36,6 +37,16 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "provider-full") {
+	config["chat_relay.plugin_notifications"] = Object.fromEntries(Array.from({length: 256},
+		(_, i) => [`former.event_${i}`, {enabled: true, maintenance: false}]));
+}
+if (outage === "provider-stale") {
+	config["chat_relay.plugin_notifications"] = {"former.done": {enabled: true, maintenance: false}};
+}
+if (outage === "provider-conflict") {
+	config["chat_relay.plugin_notifications"] = {"surface_export.export_finished": {enabled: true, maintenance: false}};
+}
 if (outage === "legacy-prefix") { config[fields.GAME_PREFIX] = "[Our Discord]"; }
 if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
@@ -80,8 +91,18 @@ let bot = new BotStatus("connected", "FactoBot", true, server.id);
 let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
 const revision = graphics ? `graphics:${fixture.fingerprint}` : "export";
-function iconResponse(request) {
+function previewResponse(request) {
+	if (request instanceof PluginNoticesRequest) {
+		return outage?.startsWith("provider") ? [{
+			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
+			description: "Announce completed exports.", sample: "Surface export finished for Nauvis\\_7 \\*ok\\*",
+		}] : [];
+	}
 	if (request instanceof ImageExportRequest) { return imageExport(); }
+	return iconResponse(request);
+}
+
+function iconResponse(request) {
 	if (request instanceof IconThumbnailsRequest) {
 		(window.thumbnails ??= []).push(request);
 		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }
@@ -145,8 +166,8 @@ function iconResponse(request) {
 
 export const ControlContext = createContext({
 	async send(request) {
-		const icon = iconResponse(request);
-		if (icon) { return icon; }
+		const response = previewResponse(request);
+		if (response) { return response; }
 		if (request instanceof AchievementPreviewRequest) {
 			window.previewRequests = (window.previewRequests ?? 0) + 1;
 			if (outage === "artwork") { throw new Error("Older controller"); }
@@ -204,6 +225,14 @@ export const useAccount = () => ({
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {
+		if (outage === "provider-stale" || outage === "provider-conflict") {
+			const optOut = () => {
+				config["chat_relay.plugin_notifications"] = {};
+				setCurrent(new Map(instances).set(3, {id: 3, name: "Dev Three"}));
+			};
+			window.addEventListener("other-admin", optOut);
+			return () => window.removeEventListener("other-admin", optOut);
+		}
 		if (outage !== "startup") { return; }
 		const started = () => setCurrent(new Map(instances).set(1, {...instances.get(1), status: "running"}));
 		window.addEventListener("game-started", started);
@@ -211,7 +240,10 @@ export function useInstances() {
 	}, []);
 	return [current];
 }
-export const notifyErrorHandler = () => error => { throw error; };
+export const notifyErrorHandler = () => error => {
+	if (outage === "provider-conflict") { window.saveError = error.message; return; }
+	throw error;
+};
 export const PageLayout = ({children}) => <main>{children}</main>;
 export const PageHeader = ({title, extra}) => (
 	<header style={{display: "flex", flexWrap: "wrap", alignItems: "center", marginBottom: 16}}>

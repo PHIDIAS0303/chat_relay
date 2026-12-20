@@ -1,9 +1,12 @@
-import {useState} from "react";
+import {useContext, useEffect, useState} from "react";
 import {BellOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined} from "@ant-design/icons";
 import {Button, Checkbox, Space, Spin, Switch, Tooltip, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
-import {PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
-import {CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, NOTICES} from "../index.js";
+import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
+import {
+	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, NOTICES, PluginNoticesRequest, type PluginNotice,
+} from "../index.js";
+import {choices, disabled, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {IconDialog} from "./IconDialog.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
@@ -26,6 +29,29 @@ const notifications = Object.values(NOTICES).filter(item => item !== NOTICES.LEA
 const iconOptions = [[RESEARCH_ICONS, "Show research icons"], [QUALITY_BADGES, "Show quality badges"]];
 
 const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
+
+function usePluginNotices(read: boolean) {
+	const control = useContext(ControlContext);
+	const [events, setEvents] = useState<PluginNotice[]>([]);
+	useEffect(() => {
+		if (!read) { return; }
+		let generation = 0;
+		const refresh = async () => {
+			generation += 1;
+			const request = generation;
+			try {
+				const result = await control.send(new PluginNoticesRequest());
+				if (request === generation) { setEvents(result); }
+			} catch {
+				if (request === generation) { setEvents([]); }
+			}
+		};
+		void refresh();
+		window.addEventListener("focus", refresh);
+		return () => { generation += 1; window.removeEventListener("focus", refresh); };
+	}, [control, read]);
+	return events;
+}
 
 /**
  * The plugin's own page, and the only place in the dashboard where its settings are entered:
@@ -54,6 +80,8 @@ export default function RelayPage() {
 		: [];
 	const settings = useRelaySettings(relaying.map(instance => instance.id), canReadController);
 	const {text, set} = settings;
+	const events = usePluginNotices(canReadController);
+	const preferences = choices(text(null, PLUGIN_NOTIFICATIONS));
 
 	const instanceRows: Row[] = relaying.map(instance => ({
 		key: String(instance.id), owner: instance.id, name: instance.name, unread: settings.unread.has(instance.id),
@@ -62,6 +90,7 @@ export default function RelayPage() {
 
 	const {channelRows, separate, resetPicks} = useChannelRouting(settings, rows, {
 		canReadController, canWriteController, canWriteInstances,
+		pluginMaintenance: events.some(({key}) => preferences[key]?.enabled && preferences[key].maintenance),
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
 	const {images, refreshImages} = useImageExport(canReadController);
@@ -79,6 +108,7 @@ export default function RelayPage() {
 
 	const mayWrite = canWriteController || canWriteInstances;
 	const preview = {
+		events,
 		images, pingMode: parsePingMode(settings.get(null, PING_COORDINATES)) ?? DEFAULT_PING_MODE,
 		researchIcons: settings.get(null, RESEARCH_ICONS) !== false,
 		rows: rows.filter(row => !row.unread),
@@ -159,15 +189,23 @@ export default function RelayPage() {
 							preview={preview}
 						/>
 					</section>
-					<Notifications settings={settings} separate={separate} canWriteController={canWriteController} />
+					<Notifications settings={settings} separate={separate} canWriteController={canWriteController}
+						events={events} preferences={preferences} />
 				</>}
 			</div>
 		</LookupContext.Provider>}
 	</PageLayout>;
 }
 
-function Notifications({settings, separate, canWriteController}: {
+interface Choice {
+	checked: boolean;
+	mixed?: boolean;
+	update: (value: boolean) => void;
+}
+
+function Notifications({settings, separate, canWriteController, events, preferences}: {
 	settings: RelaySettings, separate: boolean, canWriteController: boolean,
+	events: PluginNotice[], preferences: ReturnType<typeof choices>,
 }) {
 	const {get, setMany} = settings;
 	const notice = (item: typeof notifications[number]) => {
@@ -184,8 +222,24 @@ function Notifications({settings, separate, canWriteController}: {
 				update: (value: boolean) => setMany(null, Object.fromEntries(fields.map(field => [field, value]))),
 			};
 		};
-		const enabled = choice("field");
-		const route = choice("maintenanceField");
+		return row({...item, label, description}, choice("field"), choice("maintenanceField"));
+	};
+	const full = Object.keys(preferences).length >= MAX_PLUGIN_NOTICES;
+	const pluginNotice = ({key, label, description}: PluginNotice) => {
+		const value = preferences[key] ?? disabled;
+		const choice = (option: keyof typeof value) => ({
+			checked: value[option],
+			update: (checked: boolean) => {
+				const next = choices({...preferences, [key]: {...value, [option]: checked}});
+				settings.set(null, PLUGIN_NOTIFICATIONS, JSON.stringify(next));
+			},
+		});
+		return row({field: key, label, description}, choice("enabled"), choice("maintenance"),
+			full && !preferences[key]);
+	};
+	function row(item: {field: string; label: string; description: string}, enabled: Choice, route: Choice,
+		atLimit = false) {
+		const {label, description} = item;
 		return <div className="cr-notice" key={item.field}>
 			<div className="cr-notice-label">
 				<label htmlFor={item.field}>{label}</label>
@@ -199,7 +253,7 @@ function Notifications({settings, separate, canWriteController}: {
 				aria-label={`Maintenance Only for ${label}`}
 				checked={route.checked}
 				indeterminate={route.mixed}
-				disabled={!canWriteController}
+				disabled={!canWriteController || atLimit}
 				onChange={event => route.update(event.target.checked)}
 			>Maintenance Only</Checkbox>}
 			{enabled.mixed ? <Checkbox id={item.field} aria-label={label} indeterminate
@@ -209,11 +263,11 @@ function Notifications({settings, separate, canWriteController}: {
 				id={item.field}
 				aria-label={label}
 				checked={enabled.checked}
-				disabled={!canWriteController}
+				disabled={!canWriteController || atLimit}
 				onChange={enabled.update}
 			/>}
 		</div>;
-	};
+	}
 
 	return <section className="cr-panel">
 		<h3><BellOutlined />Notifications</h3>
@@ -231,6 +285,16 @@ function Notifications({settings, separate, canWriteController}: {
 				</div>
 			))}
 		</div>
+		{full && events.some(({key}) => !preferences[key]) && <Paragraph type="warning" role="alert">
+			{MAX_PLUGIN_NOTICES} saved plugin notifications. Clear both switches on an existing event or remove
+			unused entries with the CLI before adding another.
+		</Paragraph>}
+		{[...new Set(events.map(event => event.owner))].map(owner => (
+			<div className="cr-provider" key={owner}>
+				<h4>{owner}</h4>
+				<div className="cr-notices">{events.filter(event => event.owner === owner).map(pluginNotice)}</div>
+			</div>
+		))}
 	</section>;
 }
 

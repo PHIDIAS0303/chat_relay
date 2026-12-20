@@ -22,6 +22,17 @@ afterEach(async () => {
 });
 
 describe("optional Graphics controller", () => {
+	it("skips the provider subscription as well as periodic scans when reconciliation is off", () => {
+		const {provider, listeners} = publishing();
+		const warn = vi.fn();
+		const stop = new AbortController();
+		const watcher = watchIcons(vi.fn(), warn, stop.signal, false);
+		watchGraphics(provider, watcher.changed, watcher.signal, warn);
+		expect(listeners.size).toBe(0);
+		expect(warn).not.toHaveBeenCalled();
+		stop.abort();
+	});
+
 	it("only waits for enabled plugins and keeps startup independent of registration failures", async () => {
 		const {provider} = publishing();
 		let api: unknown = provider;

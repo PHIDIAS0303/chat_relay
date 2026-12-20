@@ -97,11 +97,46 @@ selection again. Chat Relay reuses verified uploads.
 | An upload result is uncertain | Check the Discord application inventory before retrying. A pending upload with no matching name can be reviewed as `retry`. |
 | A row shows `conflict` | Inspect the existing emoji and registry. A matching name alone cannot establish ownership. |
 
-Keep `chat-relay-icons-<applicationId>.json` in the controller database
-directory on persistent storage. It contains the verified mappings and upload
-journal. Stop the controller before backing up or restoring the file. After
-restoring it, refresh against the same Discord application.
+## Docker storage and recovery
+
+The controller keeps one `chat-relay-icons-<applicationId>.json` in
+`controller.database_directory` per bot. This private journal holds upload
+intents, Discord emoji IDs and mod pack bindings. Portable settings exports
+omit it and the bot identity. Settings imports never provision emojis.
+
+Keep the controller's existing data volume. For the Clusterio Docker layout
+with the database at `/clusterio/data/database`, the controller service and
+top-level volume declaration look like this.
+
+```yaml
+services:
+  controller:
+    volumes:
+      - controller-data:/clusterio/data
+volumes:
+  controller-data:
+```
+
+Use the same Compose project and volume when replacing the container.
+Pointing at a fresh volume hides the old database. Avoid `down -v` on
+the real stack. Give only the controller write access. Its runtime user
+(`clusterio` in this image) needs to create and rename files in the directory.
+The journal is written with mode `0600`. Mount the directory so atomic
+replacement works. Only one controller may write the journal.
+
+1. Finish or stop any sync and stop the controller. Back up the database
+   volume including all journals, preserving ownership and permissions.
+   Keep matching static exports or regenerate them for the same packs.
+2. For a restore, keep a copy of the current volume first. With the
+   controller stopped, restore the backup to the original mount. Keep
+   application IDs and filenames unchanged. Remote uploads survive a restore.
+3. Start the replacement with the same bot and run **Item icons → Refresh**
+   or `icons doctor`. Check the pack and pending rows before approving any
+   new uploads. A different application starts with separate mappings.
 
 The controller checks active packs on Discord connection, after export or
 pack changes, and every four minutes while connected. These checks never
-upload, adopt, rename or delete emojis.
+upload, adopt, rename or delete emojis. To turn off automatic reconciliation,
+set `CHAT_RELAY_ICON_RECONCILE=false` on the controller and restart it.
+Manual checks and approved sync still work. With automatic checks disabled,
+icons fall back to text when the five-minute verification cache expires.

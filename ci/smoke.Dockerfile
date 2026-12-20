@@ -18,5 +18,6 @@ COPY dist/chat_relay.tgz .
 RUN --mount=type=cache,target=/pnpm/store \
     pnpm install --store-dir=/pnpm/store --prod --ignore-scripts --no-frozen-lockfile
 
-COPY ci/smoke.mjs .
+RUN install -d -m 0700 -o node -g node /consumer/database
+COPY ci/smoke.mjs ci/registry.mjs ./
 CMD ["node", "smoke.mjs"]

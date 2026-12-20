@@ -1,5 +1,7 @@
 /** A new bot session takes priority over debounced exports and periodic checks. */
-export function watchIcons(scan: () => Promise<void>, failed: () => void, signal: AbortSignal) {
+export function watchIcons(scan: () => Promise<void>, failed: () => void, shutdown: AbortSignal, enabled = true) {
+	// Use the same lifetime for the scheduler and optional Graphics subscription.
+	const signal = enabled ? shutdown : AbortSignal.abort();
 	let timer: NodeJS.Timeout | undefined;
 	let busy = false;
 	let pending: number | undefined;
@@ -17,9 +19,9 @@ export function watchIcons(scan: () => Promise<void>, failed: () => void, signal
 	}
 	signal.addEventListener("abort", () => clearTimeout(timer), {once: true});
 	function request(delay: number) {
-		if (pending !== undefined && pending <= delay) { return; }
+		if (signal.aborted || (pending !== undefined && pending <= delay)) { return; }
 		pending = delay;
 		if (!busy) { schedule(delay); }
 	}
-	return {connected: () => request(0), changed: () => request(2000)};
+	return {signal, connected: () => request(0), changed: () => request(2000)};
 }

@@ -25,7 +25,10 @@ pnpm test --coverage
 The consumer pins Clusterio to the development versions and resolves the plugin's production dependencies
 as a new installation would. BuildKit caches the pnpm store on the same builder. The loader runs offline
 as an unprivileged user with a read-only filesystem. It checks the plugin declaration, controller, instance,
-CLI, save module, dashboard route and manifest bundle. It does not start game servers or connect to Discord.
+CLI, save module, dashboard route and manifest bundle. Two more containers share a temporary
+database volume. A synthetic sheet and fake emoji API exercise approval, a rate limit, an
+interrupted upload, recovery after replacement, bot isolation and a second sync with zero uploads.
+The test removes its own Compose project and volume. It does not start games or connect to Discord.
 
 Unit coverage covers the root TypeScript files, `lib/` and `discord/`. Download the `unit-coverage`
 artifact and open `index.html` for details. The dashboard has [separate browser tests](../README.md#dashboard-regression-tests).

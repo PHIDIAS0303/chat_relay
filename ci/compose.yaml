@@ -7,3 +7,7 @@ services:
     network_mode: none
     read_only: true
     user: node
+    volumes:
+      - registry:/consumer/database
+volumes:
+  registry:

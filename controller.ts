@@ -118,6 +118,7 @@ export default async function(context: ControllerPluginContext) {
 		icons.thumbnails(instanceId, selection, revision)
 	));
 	let lastDrift = "";
+	const reconcile = process.env.CHAT_RELAY_ICON_RECONCILE !== "false";
 	const iconWatcher = watchIcons(async () => {
 		if (!bot.emojiSession()) { return; }
 		const ids = [...controller.instances.values()]
@@ -129,9 +130,9 @@ export default async function(context: ControllerPluginContext) {
 			.map(r => `pack ${r.packId} (${r.steps.join(" ")})`).join(", ");
 		if (drift && drift !== lastDrift) { logger.warn(`[Chat Relay] Check item icons for ${drift}`); }
 		lastDrift = drift;
-	}, () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later."), shutdown.signal);
-	controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconWatcher.changed());
-	watchGraphics(graphics, iconWatcher.changed, shutdown.signal, text => logger.warn(text));
+	}, () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later."), shutdown.signal, reconcile);
+	if (reconcile) { controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconWatcher.changed()); }
+	watchGraphics(graphics, iconWatcher.changed, iconWatcher.signal, text => logger.warn(text));
 	const operatorId = (src: lib.Address) => {
 		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
 		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;

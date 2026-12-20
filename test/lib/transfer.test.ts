@@ -9,22 +9,6 @@ const id = "1234567890123456789";
 const instances = [{id: 2, name: "Dev One"}];
 
 describe("Chat Relay settings transfer", () => {
-	it("keeps an absent provider's choices across settings transfer and validates every key before writing", () => {
-		const choices = {"surface_export.export_finished": {enabled: true, maintenance: false}};
-		const field = "chat_relay.plugin_notifications";
-		const controller = exportSettings(null, {[field]: choices});
-		expect(controller.plugin_notifications).toEqual(choices);
-		const edits = parseSeed({version: 1, controller: {plugin_notifications: choices}}, []);
-		expect(parseSettings(null, {"plugin-notifications": JSON.stringify(choices)}, true)).toEqual(edits);
-		expect(JSON.parse(batches(edits).get(null)![field])).toEqual(choices);
-		for (const key of ["chat_relay.chat", "bad", "a.b.c", "constructor.name", "A.1"]) {
-			expect(() => parseSettings(null, {plugin_notifications: {[key]: Object.values(choices)[0]}})).toThrow();
-		}
-		expect(() => parseSettings(null, {plugin_notifications: {"foo.job": {enabled: "false"}}})).toThrow();
-		expect(exportSettings(null, {[field]: {"foo.job": {enabled: "false"}}}).plugin_notifications).toEqual({});
-		expect(() => parseSettings(1, {plugin_notifications: choices})).toThrow();
-	});
-
 	it("defaults old configurations to text and round trips the quality badge switch", () => {
 		expect(exportSettings(null, {}).show_quality_badges).toBe(false);
 		const changes = parseSettings(null, {"show-quality-badges": "on"}, true);
@@ -86,6 +70,22 @@ describe("Chat Relay settings transfer", () => {
 		const config = batches(parseSeed(seed, [])).get(null)!;
 		expect(config[key]).toBe("{utctime:T} UTC - {datetime}\n[{instance_name}] {content}");
 		expect(exportSettings(null, config).message_template).toBe(config[key]);
+	});
+
+	it("keeps an absent provider's choices across settings transfer and validates every key before writing", () => {
+		const choices = {"surface_export.export_finished": {enabled: true, maintenance: false}};
+		const field = "chat_relay.plugin_notifications";
+		const controller = exportSettings(null, {[field]: choices});
+		expect(controller.plugin_notifications).toEqual(choices);
+		const edits = parseSeed({version: 1, controller: {plugin_notifications: choices}}, []);
+		expect(parseSettings(null, {"plugin-notifications": JSON.stringify(choices)}, true)).toEqual(edits);
+		expect(JSON.parse(batches(edits).get(null)![field])).toEqual(choices);
+		for (const key of ["chat_relay.chat", "bad", "a.b.c", "constructor.name", "A.1"]) {
+			expect(() => parseSettings(null, {plugin_notifications: {[key]: Object.values(choices)[0]}})).toThrow();
+		}
+		expect(() => parseSettings(null, {plugin_notifications: {"foo.job": {enabled: "false"}}})).toThrow();
+		expect(exportSettings(null, {[field]: {"foo.job": {enabled: "false"}}}).plugin_notifications).toEqual({});
+		expect(() => parseSettings(1, {plugin_notifications: choices})).toThrow();
 	});
 
 	it("accepts partial seeds and CLI shorthand", () => {

@@ -6,16 +6,26 @@ Keep small fixes lightweight. For a review, report findings in priority order wi
 
 - Read the relevant parts of README.md, docs/ci.md and docs/testing-and-releases.md. Check the branch, remotes, pending edits, issue and PR head before working. Preserve unrelated edits, attachments and credentials.
 - Verify the current base on PHIDIAS0303/chat_relay. With write access, use upstream feature branches and PRs. When contributing from a fork, compare against the upstream base.
+- Start each independent change from the current upstream base. If a change depends on another PR, identify that dependency and target its branch explicitly. Verify each PR on its own before testing a combined build.
 - For multi-step work, state the intended outcome, how to verify it and how to undo any live change. Reuse prior authorization within its scope. Keep local deployment, PR creation, merging, tagging and npm publication distinct.
 - Keep each fix and its tests on the branch that will ship it. If a combined deployment exposes a bug, carry the fix back to its owning branch and retest the combined result.
 
 ## Verify in proportion to risk
 
 - Use Node 24 and the pnpm pin in package.json. Start clean installs with `pnpm install --frozen-lockfile`. Run focused checks while iterating, then `pnpm run lint`, `pnpm run build` and `pnpm test` before handoff for code changes.
-- Characterize observable behavior. Cover the reported example, relevant failure cases and existing configurations. Share formatting and validation between previews and runtime where practical.
+- Before changing behavior, capture what works today in a focused characterization test. For a bug, reproduce the reported failure on the original revision, then run the same test after the fix. Record what failed and what now passes.
+- Identify the relevant boundary cases before implementation. Consider empty and invalid input, values at and just beyond limits, older saved settings, partial exports and unavailable services. Check what the user sees and what is persisted or sent.
+- For interactive changes, exercise keyboard edits within existing text, paste, cancel, confirmation and recovery where applicable. Check the next action after normalizing, truncating or rejecting an edit. Verify that drafts cause no unintended writes.
+- Share formatting and validation between previews and runtime where practical.
 - For dashboard changes run `pnpm run test:visual` on Windows with Chromium. Inspect desktop and narrow layouts. Review any screenshot differences before updating baselines.
 - For save module changes run `lua5.2 test/player-events.lua`. Before deployment or release run `pnpm run test:package` with Docker. The package smoke test does not run Factorio or contact Discord.
 - Review the full intended diff, including new files, for accidental secrets, unrelated changes and line-ending churn. Never print tokens, raw configuration or private chat.
+
+## Before opening a code PR
+
+- Ask an independent review agent to examine the exact diff against its target and try to reproduce failures the author missed. Give the reviewer the intended behavior, scope and test results. Request findings with evidence and severity. If an agent is unavailable, perform a separate review pass and disclose the limitation.
+- Reproduce confirmed bugs in a failing test, fix them on the owning branch and rerun affected checks. Ask the reviewer to recheck fixes that change behavior.
+- For affected integrations, verify that CI exercises the intended dependency versions and test with optional components absent.
 
 ## Review Discord visuals
 

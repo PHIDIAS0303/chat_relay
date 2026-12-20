@@ -18,7 +18,9 @@ Use `**[{instance_name}]** {content}` to bold the instance name. Use `**{content
 Editing templates
 ------------------------
 
-Press Enter to put part of a message on a new line. Internal line breaks and blank lines stay together in one Discord message, up to the normal message size limit. The editor accepts up to 200 characters. **Reset template** restores the default in the draft. Review and save to apply it.
+Press Enter to put part of a message on a new line. Internal line breaks and blank lines stay together in one Discord message, up to the normal message size limit. The editor accepts up to 200 characters.
+
+Open **Extended preview** to insert placeholders, adjust time and pings or use **Reset template** to restore the default in the draft. Closing the preview keeps your edits. Review and save to apply them.
 
 With no text selected, the content and instance buttons insert a missing field with spacing or move the cursor to the existing field. Selecting text replaces it. You can still type repeated fields deliberately. The editor warns when a value will appear more than once.
 

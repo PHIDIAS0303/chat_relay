@@ -105,6 +105,8 @@
 	color: white;
 	text-shadow: 1px 1px 1px #000, 0 0 3px #000;
 }
+.cr-game-item { white-space: nowrap; }
+.cr-game-item img { vertical-align: middle; margin-right: 4px; }
 .cr-dashboard .cr-game + h3 { margin-top: 16px; }
 .cr-template .ant-input, .cr-template .ant-btn-sm { font-family: Consolas, monospace; }
 .cr-template textarea.ant-input { resize: vertical; min-height: 56px; }
@@ -115,6 +117,8 @@
 .cr-extended summary .anticon { margin-inline: 3px; }
 .cr-extended { position: relative; }
 .cr-extended[open] summary { line-height: 32px; margin-bottom: 10px; }
+.cr-extended > .ant-typography { display: block; margin-top: 8px; }
+.cr-extended > .cr-preview { margin-top: 12px; }
 .cr-extended > .ant-btn { position: absolute; right: 0; top: 0; }
 @container (max-width: 355px) {
 	.cr-extended > .ant-btn { position: static; margin-bottom: 8px; }

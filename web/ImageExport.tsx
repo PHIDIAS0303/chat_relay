@@ -29,7 +29,7 @@ export function useImageExport(enabled: boolean) {
 export function ImageStatus({images}: {images?: ImageExport | null}) {
 	if (images === undefined) { return null; }
 	const complete = images?.research && images.achievements;
-	const partial = images?.research || images?.achievements;
+	const partial = images?.research || images?.achievements || images?.ironPlateIcon;
 	let label = images ? "No exported images" : "Images unknown";
 	let color = "cr-none";
 	if (complete) {
@@ -43,6 +43,7 @@ export function ImageStatus({images}: {images?: ImageExport | null}) {
 		<strong>{images.pack ?? "No exported mod pack"}</strong>
 		<div>Research icons · {images.research}</div>
 		<div>Achievement icons · {images.achievements}</div>
+		{images.ironPlateIcon && <div>Iron plate preview available</div>}
 		Live alerts use each instance’s mod pack. Installed artwork is excluded.
 	</>;
 	return <Tooltip title={title} trigger={["hover", "focus", "click"]}>

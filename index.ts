@@ -11,7 +11,7 @@ import {Type, type Static} from "@sinclair/typebox";
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
 export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
 export const MAX_TEMPLATE_LENGTH = 200;
-export const DEFAULT_GAME_PREFIX = "[DC]";
+export const DEFAULT_GAME_PREFIX = "[discord]";
 
 /** A line somebody wrote in Discord, sent to each instance that prints it. */
 export class ChatFromDiscordEvent {
@@ -103,6 +103,7 @@ const ImageExportSchema = Type.Object({
 	achievements: Type.Integer({minimum: 0}),
 	researchIcon: AchievementSchema.properties.icon,
 	achievementIcon: AchievementSchema.properties.icon,
+	ironPlateIcon: AchievementSchema.properties.icon,
 });
 export type ImageExport = Static<typeof ImageExportSchema>;
 

@@ -1,4 +1,4 @@
-import {useContext, useEffect, useState} from "react";
+import {useContext, useEffect, useState, type PropsWithChildren} from "react";
 import {ClockCircleOutlined} from "@ant-design/icons";
 import {ControlContext, useInstances} from "@clusterio/web_ui";
 import {AchievementPreviewRequest} from "../index.js";
@@ -57,12 +57,13 @@ function PreviewTable({template, pingMode, researchIcons, images}: TestProps) {
 	</div>;
 }
 
-export function ExtendedPreview(props: TestProps) {
+export function ExtendedPreview({children, ...props}: PropsWithChildren<TestProps>) {
 	const [open, setOpen] = useState(false);
 	return <details className="cr-extended" onToggle={event => setOpen(event.currentTarget.open)}>
 		<summary><ClockCircleOutlined /> Extended preview</summary>
 		{open && <>
 			<TestDialog {...props} />
+			{children}
 			<PreviewTable {...props} />
 		</>}
 	</details>;

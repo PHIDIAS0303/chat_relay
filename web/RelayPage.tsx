@@ -144,6 +144,7 @@ export default function RelayPage() {
 				{canReadController && <>
 					<section className="cr-panel">
 						<GamePrefixField
+							ironPlateIcon={images?.ironPlateIcon}
 							value={text(null, GAME_PREFIX) ?? ""}
 							onChange={value => set(null, GAME_PREFIX, value || null)}
 							disabled={!canWriteController}

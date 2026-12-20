@@ -41,6 +41,18 @@ export function TemplateField({
 				onFocus={editor.clearHint}
 				onChange={event => editor.typeText(event.target.value)}
 			/>
+			{problem && <Text role="alert" type="danger">
+				{problem} Preview uses the default template.
+			</Text>}
+			{!text && <Text type="secondary">Saving restores the default template.</Text>}
+			{repeated.length > 0 && <Text type="warning">
+				Repeated placeholders will repeat their values in Discord. Check {repeated.join(", ")}.
+			</Text>}
+			{unknown.length > 0 && <Text type="warning">
+				Unknown placeholders appear as typed: {unknown.join(", ")}
+			</Text>}
+		</Flex>
+		<ExtendedPreview {...preview} template={editor.effective} invalid={Boolean(problem)}>
 			<Flex align="center" wrap gap={6} className="cr-muted">
 				{disabled ? "Placeholders" : "Insert"}
 				{FIELDS.map(word => <Button size="small" key={word} disabled={disabled}
@@ -66,17 +78,6 @@ export function TemplateField({
 				Discord shows coordinates only.
 			</Text>}
 			{hint && <Text role="status" type="secondary">{hint}</Text>}
-			{problem && <Text role="alert" type="danger">
-				{problem} Preview uses the default template.
-			</Text>}
-			{!text && <Text type="secondary">Saving restores the default template.</Text>}
-			{repeated.length > 0 && <Text type="warning">
-				Repeated placeholders will repeat their values in Discord. Check {repeated.join(", ")}.
-			</Text>}
-			{unknown.length > 0 && <Text type="warning">
-				Unknown placeholders appear as typed: {unknown.join(", ")}
-			</Text>}
-		</Flex>
-		<ExtendedPreview {...preview} template={editor.effective} invalid={Boolean(problem)} />
+		</ExtendedPreview>
 	</div>;
 }

@@ -48,7 +48,7 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
 - In **Item icons**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
   appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
   Unknown surfaces keep the pin. The relay never infers a planet from the instance name.
-- **Message template → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
+- **Message template → Extended preview → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
   - **Off** removes valid pings and sends the rest of the message. A line containing only pings sends nothing. Malformed tags and literal text stay visible.
   - **As typed** keeps the original GPS tags.
   - **Coordinates** (default) displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18). A tag without a surface shows only the coordinates.
@@ -67,7 +67,7 @@ Controller config
 | `chat_relay.default_maintenance_channel_id` | empty | Default maintenance channel on the same server as chat. |
 | `chat_relay.maintenance_*` | Status, hosts, and autosaves | One choice per notification. Replace `notify_` in any field below with `maintenance_` to select its maintenance destination. |
 | `chat_relay.discord_invite` | empty | Invite code shown to each player who joins. See [Invite link](#invite-link). |
-| `chat_relay.in_game_prefix` | `[DC]` | Label before the Discord author in Factorio on every instance. Use up to 24 plain-text characters or clear it for no label. |
+| `chat_relay.in_game_prefix` | `[discord]` | Label before the Discord author in Factorio on every instance. Use up to 10 plain-text characters including brackets, or clear it for no label. |
 | `chat_relay.ping_coordinates` | `coordinates` | Choose `off`, `as-typed`, `coordinates` or `map-preview` for outgoing map pings. |
 | `chat_relay.message_template` | `[{instance_name}] {content}` | Chat lines sent to Discord. See [Message template](docs/message-template.md). |
 | `chat_relay.notify_instance_status` | `true` | Post a line when an instance starts, stops or fails to start. |
@@ -166,9 +166,9 @@ Every setting is on the **Chat Relay** page in the sidebar of the Clusterio web 
 |---|---|
 | Discord bot | Open **Manage bot** beside **Discard changes** and **Save changes** for connection and token actions. **Invite bot** opens Discord’s server picker. After authorization, **Refresh** checks bot status and reloads servers and channels without discarding edits. **Rotate token** replaces the token. **Remove token** clears it and disconnects the bot when you save. The stored token is never sent to the browser. |
 | Player invite | Shows where the Discord link for joining players leads and when it expires. |
-| In-game prefix | **Factorio preview** shows the draft as you type. Enter `[Discord]` for `[Discord] Ada: hello`, clear for `Ada: hello`, or reset to `[DC]`. Saving affects the next incoming message. The outbound Discord template is independent. |
+| In-game prefix | **Factorio preview** shows your draft with an iron plate icon when the mod pack includes one. Clear the field for `Ada: hello` or reset it for `[discord] Ada: hello`. A saved prefix longer than 10 characters falls back to `[discord]` until you shorten it. The outbound Discord template is independent. |
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
-| Message template | Press Enter for a new line. Choose **Off**, **Discord** or **UTC** to adjust the time prefix. Hover over the info icon for formats. **Extended preview** shows your draft for every event, including disabled notifications. Only **Send test** adds `-test`. Include `{content}` in the template. See [Editing templates](docs/message-template.md#editing-templates). |
+| Message template | Include `{content}` and press Enter for a new line. Open **Extended preview** to insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
 | Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
 | Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. The send button names the destination channel. Sending posts one message ending in `-test` using the current template. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 

@@ -1,6 +1,6 @@
 # Optional Atlas map previews
 
-Choose **Message template → Pings → Map preview** or set `chat_relay.ping_coordinates` to `map-preview`. Coordinates remain the default. Off, As typed and Coordinates make no image requests. Editing the dashboard and sending sample notifications never contact Atlas.
+Choose **Message template → Extended preview → Pings → Map preview** or set `chat_relay.ping_coordinates` to `map-preview`. Coordinates remain the default. Off, As typed and Coordinates make no image requests. Editing the dashboard and sending sample notifications never contact Atlas.
 
 A chat line or shout can contain several locations. Discord gets all the coordinates and at most one 512 × 512 JPEG, centered on the first valid ping, covering 64 × 64 game tiles. The image is a snapshot. It can reveal nearby builds, so authorize only an area everyone in the destination channel may see.
 

@@ -210,6 +210,7 @@ export function exportedIconLookup(directory = "static", provider?: GraphicsProv
 				research: tiles?.technology.size ?? 0,
 				achievementIcon: encoded(tiles?.achievement.get(SAMPLE_ACHIEVEMENT_ID)),
 				researchIcon: encoded(tiles?.technology.get(SAMPLE_TECHNOLOGY_ID)),
+				ironPlateIcon: encoded(tiles?.item.get("iron-plate")),
 			};
 		},
 	};

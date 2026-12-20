@@ -114,14 +114,18 @@ describe("Clusterio icon exports", () => {
 		expect(await lookup.preview(pack(1))).toMatchObject({research: 0, achievements: 0});
 		files.set(join("static", spritesheet), PNG.sync.write(sheet));
 		const preview = await lookup.preview(pack(1));
+		expect(preview.ironPlateIcon).toBeUndefined();
 		expect(preview).toMatchObject({research: 1, achievements: 0, researchIcon: expect.any(String)});
 		expect(await lookup.icon(pack(1), "technology", entry.name)).toBe(preview.researchIcon);
 		expect(await lookup.icon(pack(1), "achievement", entry.name)).toBeUndefined();
 		const updated = `metadata.${"c".repeat(40)}.json`;
 		const achievement = [{...entry, icon: {...entry.icon, x: 32}}];
-		files.set(join("static", updated), JSON.stringify({technology, achievement}));
+		const item = [{name: "iron-plate", icon: entry.icon}];
+		files.set(join("static", updated), JSON.stringify({technology, achievement, item}));
 		const next = pack(2, {metadata: updated, spritesheet});
-		expect(await lookup.preview(next)).toMatchObject({research: 1, achievements: 1});
+		const refreshed = await lookup.preview(next);
+		expect(refreshed).toMatchObject({research: 1, achievements: 1, ironPlateIcon: expect.any(String)});
+		expect(refreshed.ironPlateIcon).toBe(await lookup.icon(next, "item", "iron-plate"));
 		expect(await lookup.icon(next, "achievement", entry.name)).not.toBe(preview.researchIcon);
 	});
 

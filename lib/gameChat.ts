@@ -1,6 +1,6 @@
 import {DEFAULT_GAME_PREFIX, sanitiseForFactorio} from "../index.js";
 
-export const MAX_PREFIX_LENGTH = 24;
+export const MAX_PREFIX_LENGTH = 10;
 
 /** A cleared Clusterio string is null. Older configurations have no field at all. */
 export function validateGamePrefix(raw: unknown = DEFAULT_GAME_PREFIX) {

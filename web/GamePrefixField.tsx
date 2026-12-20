@@ -4,12 +4,13 @@ import {DEFAULT_GAME_PREFIX} from "../index.js";
 import {gameChatLine, MAX_PREFIX_LENGTH, validateGamePrefix} from "../lib/gameChat.js";
 
 interface GamePrefixProps {
+	ironPlateIcon?: string;
 	value: string;
 	onChange: (value: string) => void;
 	disabled: boolean;
 }
 
-export function GamePrefixField({value, onChange, disabled}: GamePrefixProps) {
+export function GamePrefixField({ironPlateIcon, value, onChange, disabled}: GamePrefixProps) {
 	const {problem} = validateGamePrefix(value);
 	return <div className="cr-game">
 		<div className="cr-field">
@@ -24,6 +25,10 @@ export function GamePrefixField({value, onChange, disabled}: GamePrefixProps) {
 			</h3>
 			<Space.Compact>
 				<Input id="cr-game-prefix" value={value} placeholder="No prefix" disabled={disabled}
+					count={{
+						max: MAX_PREFIX_LENGTH, strategy: text => Array.from(text).length,
+						exceedFormatter: (text, {max}) => Array.from(text).slice(0, max).join(""),
+					}}
 					allowClear spellCheck={false} onChange={event => onChange(event.target.value)}
 					status={problem ? "error" : undefined} aria-invalid={Boolean(problem)}
 					aria-describedby={problem ? "cr-prefix-error" : undefined} />
@@ -36,7 +41,12 @@ export function GamePrefixField({value, onChange, disabled}: GamePrefixProps) {
 		<div className="cr-field">
 			<label htmlFor="cr-game-line">Factorio preview</label>
 			<output id="cr-game-line" htmlFor="cr-game-prefix" className="cr-game-line">
-				{gameChatLine(value, "Ada", "Anyone have spare iron?")}
+				{gameChatLine(value, "Ada", "Any spare")}{" "}
+				<span className="cr-game-item">
+					{ironPlateIcon && <img src={`data:image/png;base64,${ironPlateIcon}`} width={22} height={22}
+						alt="" title=":iron_plate:" />}
+					iron plates?
+				</span>
 			</output>
 		</div>
 		{problem && <Typography.Text id="cr-prefix-error" role="alert" type="danger">

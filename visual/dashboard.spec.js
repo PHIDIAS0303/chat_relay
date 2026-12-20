@@ -199,24 +199,41 @@ test("renders the game thumbnail when available and tolerates an older controlle
 	await expect(image).toHaveCount(0);
 });
 
+test("the Factorio sample uses an exported iron plate and limits pasted prefixes by character", async ({page}) => {
+	await openDashboard(page, "exported");
+	const field = page.getByLabel("In-game prefix", {exact: true});
+	const preview = page.getByLabel("Factorio preview");
+	const plate = preview.locator('img[title=":iron_plate:"]');
+	await expect(plate).toBeVisible();
+	await expect.poll(() => plate.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+	await field.fill("[Discord🚀]extra");
+	await expect(field).toHaveValue("[Discord🚀]");
+	await expect(preview).toHaveText("[Discord🚀] Ada: Any spare iron plates?");
+});
+
 test("previews the in-game prefix, reviews a clear and saves only on confirmation", async ({page}) => {
 	await openDashboard(page);
 	const field = page.getByLabel("In-game prefix", {exact: true});
 	const preview = page.getByLabel("Factorio preview");
 	const save = page.getByRole("button", {name: "Save changes"});
-	await expect(preview).toHaveText("[DC] Ada: Anyone have spare iron?");
+	await expect(preview).toHaveText("[discord] Ada: Any spare iron plates?");
+	await expect(preview.locator("img")).toHaveCount(0);
 	await field.fill("[Discord]");
-	await expect(preview).toHaveText("[Discord] Ada: Anyone have spare iron?");
-	await page.getByRole("button", {name: "Reset in-game prefix"}).click();
+	await expect(preview).toHaveText("[Discord] Ada: Any spare iron plates?");
+	const reset = page.getByRole("button", {name: "Reset in-game prefix"});
+	await reset.hover();
+	await expect(page.getByRole("tooltip")).toHaveText("Reset prefix to [discord]");
+	await reset.click();
+	await expect(field).toHaveValue("[discord]");
 	await expect(save).toBeDisabled();
-	await field.fill("[color=red]");
+	await field.fill("[gps=1,2]");
 	await expect(page.getByRole("alert")).toContainText("plain text");
 	await expect(save).toBeDisabled();
 	await field.clear();
-	await expect(preview).toHaveText("Ada: Anyone have spare iron?");
+	await expect(preview).toHaveText("Ada: Any spare iron plates?");
 	await save.click();
 	const review = page.getByRole("dialog", {name: "Review 1 change"});
-	await expect(review.getByRole("cell")).toHaveText(['"[DC]"', "No prefix"]);
+	await expect(review.getByRole("cell")).toHaveText(['"[discord]"', "No prefix"]);
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	await review.getByText("Confirm save").click();
 	await expect(page.getByText("All changes saved")).toBeVisible();
@@ -580,6 +597,34 @@ test("pasting another server’s channel exposes stale overrides and allows inde
 	await expect(review.getByRole("row", {name: /Dev One Chat channel/})).toHaveCount(0);
 });
 
+test("template controls and ping guidance collapse together without losing the draft", async ({page}) => {
+	await openDashboard(page);
+	const toggle = page.getByText("Extended preview");
+	const field = page.getByLabel("Message template");
+	const tools = [
+		page.getByRole("button", {name: "{content}", exact: true}),
+		page.getByRole("button", {name: "{instance_name}", exact: true}),
+		page.getByLabel("Timestamp format", {exact: true}),
+		page.getByLabel("Ping coordinates", {exact: true}),
+		page.getByRole("button", {name: "Reset template"}),
+	];
+	await expect(field).toBeVisible();
+	for (const control of tools) { await expect(control).toHaveCount(0); }
+	await toggle.click();
+	for (const control of tools) { await expect(control).toBeVisible(); }
+	await page.getByText("UTC", {exact: true}).click();
+	await page.getByText("Map preview", {exact: true}).click();
+	await expect(page.getByText(/Atlas adds a 64/)).toBeVisible();
+	await toggle.click();
+	for (const control of tools) { await expect(control).toHaveCount(0); }
+	await expect(page.getByText(/Atlas adds a 64/)).toHaveCount(0);
+	await expect(field).toHaveValue("{utctime} - [{instance_name}] {content}");
+	await toggle.click();
+	await expect(page.getByRole("radio", {name: "Map preview"})).toBeChecked();
+	await expect(page.getByRole("radio", {name: "UTC"})).toBeChecked();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
 test("the preview is mounted only while expanded and bold content renders once for every event", async ({page}) => {
 	await openDashboard(page);
 	const toggle = page.getByText("Extended preview");
@@ -600,6 +645,7 @@ test("invalid drafts block save and test, while clearing restores the default", 
 	const field = page.getByLabel("Message template");
 	const save = page.getByRole("button", {name: "Save changes"});
 	await field.fill("{instance_name}");
+	await expect(page.getByRole("alert")).toContainText("Include {content}");
 	await page.getByText("Extended preview").click();
 	const send = page.getByRole("button", {name: /Send test/});
 	await expect(page.getByRole("alert")).toContainText("Include {content}");
@@ -630,6 +676,7 @@ test("saved paired clocks still render and can be replaced with one preset", asy
 
 test("the time guide edits only the intended clock in a pair", async ({page}) => {
 	await openDashboard(page);
+	await page.getByText("Extended preview").click();
 	const guide = page.getByRole("button", {name: "Timestamp formats and examples"});
 	const field = page.getByLabel("Message template");
 	await field.fill("{utctime} UTC - {datetime}\n[{instance_name}] {content}");

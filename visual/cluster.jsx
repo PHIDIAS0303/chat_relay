@@ -48,7 +48,10 @@ const tile = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQ
 function imageExport() {
 	if (outage === "artwork") { throw new Error("Older controller"); }
 	if (outage === "exported") {
-		return {pack: "Space", achievements: 20, research: 303, achievementIcon: tile, researchIcon: tile};
+		return {
+			pack: "Space", achievements: 20, research: 303, achievementIcon: tile, researchIcon: tile,
+			ironPlateIcon: fixture.icons.find(icon => icon.name === "iron-plate").png,
+		};
 	}
 	if (outage === "partial") { return {pack: "Space", achievements: 0, research: 303, researchIcon: tile}; }
 	return {achievements: 0, research: 0};

@@ -150,13 +150,57 @@ describe("Discord server emojis", () => {
 	});
 });
 
-describe("Discord emoji renames", () => {
+describe("Discord emoji edits", () => {
 	const guild = "345678901234567890";
 	function setup() {
-		const client = {get: vi.fn(), post: vi.fn(), patch: vi.fn()};
+		const client = {get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn()};
 		const session = applicationEmojis(id, "fake", client);
 		return {client, session};
 	}
+
+	it.each(["app", "server"])("removes only the requested %s emoji with one bodyless DELETE", async destination => {
+		const {client, session} = setup();
+		client.delete.mockResolvedValueOnce(new ArrayBuffer(0));
+		const app = destination === "app";
+		const result = app ? session.remove!(emoji.id) : session.server!.remove!(guild, emoji.id);
+		await expect(result).resolves.toBeUndefined();
+		const scope = app ? `/applications/${id}` : `/guilds/${guild}`;
+		expect(client.delete).toHaveBeenCalledExactlyOnceWith(`${scope}/emojis/${emoji.id}`);
+		expect(client.patch).not.toHaveBeenCalled();
+		expect(client.post).not.toHaveBeenCalled();
+	});
+
+	it("rejects invalid scopes and emoji IDs before DELETE", async () => {
+		const {client, session} = setup();
+		for (const invalid of ["", "../", "1".repeat(16), "1".repeat(20), Number(id) as unknown as string]) {
+			const other = applicationEmojis(invalid, "fake", client);
+			await expect(other.remove!(emoji.id)).rejects.toThrow("Invalid");
+			await expect(session.remove!(invalid)).rejects.toThrow("Invalid");
+			await expect(session.server!.remove!(invalid, emoji.id)).rejects.toThrow("Invalid");
+			await expect(session.server!.remove!(guild, invalid)).rejects.toThrow("Invalid");
+		}
+		expect(client.delete).not.toHaveBeenCalled();
+	});
+
+	it("redacts uncertain DELETE failures without retrying the request", async () => {
+		const {client, session} = setup();
+		client.delete.mockRejectedValueOnce(new Error("private request"));
+		await expect(session.server!.remove!(guild, emoji.id)).rejects.toThrow(/^Unconfirmed Discord emoji removal$/);
+		expect(client.delete).toHaveBeenCalledOnce();
+	});
+
+	it("preserves the retry delay without replaying a rate-limited DELETE", async () => {
+		const {client, session} = setup();
+		client.delete.mockRejectedValueOnce(new RateLimitError({
+			method: "DELETE", hash: "private", route: "/applications", majorParameter: id,
+			scope: "shared", timeToReset: 250, limit: 1, global: false, retryAfter: 250,
+			sublimitTimeout: 0, url: "private",
+		}));
+		await expect(session.remove!(emoji.id)).rejects.toMatchObject({
+			retryAfterMs: 250, message: "Discord emoji rate limit",
+		});
+		expect(client.delete).toHaveBeenCalledOnce();
+	});
 
 	it.each(["app", "server"])("patches only the name of the selected %s emoji", async destination => {
 		const {client, session} = setup();

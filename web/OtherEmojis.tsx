@@ -1,7 +1,10 @@
-import {useContext, useEffect, useState} from "react";
-import {ControlContext} from "@clusterio/web_ui";
-import {Avatar, Input, Spin} from "antd";
-import {EMOJI_NAME, ExternalEmojisRequest, RenameEmojiRequest, RESERVED_EMOJI_NAME} from "../index.js";
+import {useContext, useEffect, useRef, useState} from "react";
+import {ControlContext, useAccount} from "@clusterio/web_ui";
+import {Avatar, Input, Modal, Spin} from "antd";
+import {
+	EMOJI_NAME, ExternalEmojisRequest, REMOVE_EMOJI_PERMISSION, RemoveEmojiRequest,
+	RenameEmojiRequest, RESERVED_EMOJI_NAME,
+} from "../index.js";
 
 interface Entry {id: string; name: string}
 
@@ -11,6 +14,7 @@ export interface OtherEmojiProps {
 	destination: string;
 	disabled: boolean;
 	onBusy(value: boolean): void;
+	onRemoved(): void;
 }
 
 function EmojiIcon({entry}: {entry: Entry}) {
@@ -20,17 +24,24 @@ function EmojiIcon({entry}: {entry: Entry}) {
 		onError={() => setFailed(true)} src={`https://cdn.discordapp.com/emojis/${entry.id}.png?size=32`} />;
 }
 
-export function OtherEmojis({applicationId, serverId, destination, onBusy, query, setQuery, onEditing}:
-OtherEmojiProps & {
+export function OtherEmojis({
+	applicationId, serverId, destination, disabled, onBusy, onRemoved, query, setQuery, onEditing,
+}: OtherEmojiProps & {
 	query: string; setQuery(query: string): void; onEditing(value: boolean): void;
 }) {
 	const control = useContext(ControlContext);
+	const mayRemove = useAccount().hasPermission(REMOVE_EMOJI_PERMISSION);
 	const [entries, setEntries] = useState<Entry[]>();
 	const [editing, edit] = useState<Entry>();
+	const [removing, confirmRemoval] = useState<Entry>();
+	const removeTrigger = useRef<HTMLButtonElement | null>(null);
+	const submitted = useRef(false);
 	const [name, setName] = useState("");
 	const [notice, setNotice] = useState("");
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
+	// Restoring access must never reopen an old confirmation.
+	if (removing && (!mayRemove || disabled)) { confirmRemoval(undefined); }
 	useEffect(() => {
 		let active = true;
 		void control.send(new ExternalEmojisRequest(serverId)).then(result => {
@@ -53,9 +64,15 @@ OtherEmojiProps & {
 	const search = query.trim().toLowerCase().replace(/^:|:$/g, "");
 	const visible = entries?.filter(entry => entry.name.toLowerCase().includes(search));
 	useEffect(() => {
-		onEditing(Boolean(editing));
+		onEditing(Boolean(editing || removing));
 		return () => onEditing(false);
-	}, [onEditing, editing]);
+	}, [onEditing, editing, removing]);
+	useEffect(() => {
+		if (!removing) {
+			removeTrigger.current?.focus();
+			removeTrigger.current = null;
+		}
+	}, [removing]);
 	const duplicate = entries?.some(entry => (
 		entry.id !== editing?.id && entry.name.toLowerCase() === name.toLowerCase()
 	));
@@ -63,7 +80,7 @@ OtherEmojiProps & {
 	if (!EMOJI_NAME.test(name)) { invalid = "Use 2–32 letters (A–Z, a–z), digits or underscores."; }
 	if (RESERVED_EMOJI_NAME.test(name)) { invalid = "This name is reserved for Chat Relay icons."; }
 	const save = async () => {
-		if (!editing || busy || invalid || name === editing.name || !entries) { return; }
+		if (!editing || busy || disabled || removing || invalid || name === editing.name || !entries) { return; }
 		setBusy(true);
 		onBusy(true);
 		try {
@@ -83,6 +100,28 @@ OtherEmojiProps & {
 			onBusy(false);
 		}
 	};
+	async function remove() {
+		if (!mayRemove || disabled || busy || editing || submitted.current) { return; }
+		if (!removing || !entries?.includes(removing)) { return; }
+		submitted.current = true;
+		setBusy(true);
+		onBusy(true);
+		try {
+			await control.send(new RemoveEmojiRequest(applicationId, removing.id, removing.name,
+				serverId, serverId && destination));
+		} catch {
+			setEntries(undefined);
+			setError("Couldn’t confirm the removal. Refresh to check which emojis remain before trying again.");
+			return;
+		} finally {
+			confirmRemoval(undefined);
+			submitted.current = false;
+			setBusy(false);
+			onBusy(false);
+		}
+		onRemoved();
+	}
+	const blockEdits = Boolean(disabled || busy || editing || removing);
 	return <section className="ir-other" aria-label="Other emojis">
 		{notice && <p role="status">{notice}</p>}
 		{error && <p role="alert">{error}</p>}
@@ -103,14 +142,31 @@ OtherEmojiProps & {
 						{invalid && <span role="alert">{invalid}</span>}
 					</> : <>
 						<span>:{entry.name}:</span>
-						<button disabled={Boolean(editing)} aria-label={`Rename ${entry.name}`}
-							onClick={() => {
+						<div className="ir-other-actions">
+							<button disabled={blockEdits} aria-label={`Rename ${entry.name}`} onClick={() => {
 								setNotice("");
 								setName(entry.name);
 								edit(entry);
 							}}>Rename</button>
+							{mayRemove && <button className="ir-remove" disabled={blockEdits}
+								aria-label={`Remove ${entry.name}`} onClick={event => {
+									removeTrigger.current = event.currentTarget;
+									setNotice("");
+									confirmRemoval(entry);
+								}}>Remove</button>}
+						</div>
 					</>}
 			</div>)}
 		</div>}
+		{mayRemove && !disabled && removing && <Modal open title="Remove emoji?" width={440}
+			onCancel={() => { if (!busy) { confirmRemoval(undefined); } }} onOk={remove}
+			closable={!busy} keyboard={!busy} maskClosable={!busy} confirmLoading={busy}
+			okText="Remove emoji" okButtonProps={{danger: true}} cancelButtonProps={{disabled: busy, autoFocus: true}}>
+			<div className="cr-dialog">
+				<div>This permanently deletes <strong>:{removing.name}:</strong> from the Discord{" "}
+					{serverId ? "server" : "app"} <strong>{destination}</strong> ({serverId ?? applicationId}).</div>
+				<div>Older messages may no longer display this emoji.</div>
+			</div>
+		</Modal>}
 	</section>;
 }

@@ -8,6 +8,7 @@ import {IconRefSchema} from "../index.js";
 
 const digest = Type.String({pattern: "^[a-f0-9]{64}$"});
 const discordId = Type.String({pattern: "^[0-9]{17,19}$"});
+const storedName = Type.String({pattern: "^[a-z0-9_]{2,32}$"});
 export type IconRef = Static<typeof IconRefSchema>;
 
 const schema = Type.Object({
@@ -17,8 +18,10 @@ const schema = Type.Object({
 	// A null ID records a create intent whose result is still unknown.
 	icons: Type.Array(Type.Object({
 		digest, emojiId: Type.Union([discordId, Type.Null()]),
-		// Server names use the first selected prototype, even if later selections use an alias.
-		name: Type.Optional(Type.String({pattern: "^[a-z0-9_]{2,32}$"})),
+		// Legacy app records omit the name and use the image digest. Never infer a new name at lookup.
+		name: Type.Optional(storedName),
+		pendingName: Type.Optional(storedName),
+		migrated: Type.Optional(Type.Literal(true)),
 	}, {additionalProperties: false})),
 	bindings: Type.Array(Type.Object({
 		packId: Type.Integer(), ...IconRefSchema.properties, digest, revision: Type.String({minLength: 1}),
@@ -45,8 +48,8 @@ function validate(data: unknown, applicationId: string, serverId?: string): asse
 	const hashes = new Set(data.icons.map(icon => icon.digest));
 	const ids = data.icons.flatMap(icon => (icon.emojiId === null ? [] : [icon.emojiId]));
 	const keys = new Set(data.bindings.map(ref => bindingKey(ref.packId, ref)));
-	const invalidName = data.icons.some(({name, digest: hash}) => (
-		serverId ? !name?.endsWith(`_${hash.slice(0, 8)}`) : name !== undefined
+	const invalidName = data.icons.some(({name, pendingName, migrated, emojiId}) => (
+		serverId ? !name || migrated || pendingName : (migrated && !name) || (pendingName && !emojiId)
 	));
 	if (hashes.size !== data.icons.length || new Set(ids).size !== ids.length || keys.size !== data.bindings.length
 		|| invalidName || data.bindings.some(ref => !hashes.has(ref.digest))) {

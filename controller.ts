@@ -6,8 +6,8 @@ import type {InstanceView} from "./lib/channels.js";
 import {
 	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
 	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
-	PlanIconSyncRequest, checkIconPlanner,
-	ExternalEmojisRequest, RenameEmojiRequest, checkEmojiRename,
+	AppEmojiNamesRequest, PlanIconSyncRequest, checkIconPlanner,
+	ExternalEmojisRequest, RemoveEmojiRequest, RenameEmojiRequest, checkEmojiRemove, checkEmojiRename,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
@@ -173,21 +173,27 @@ export default async function(context: ControllerPluginContext) {
 		if (!operator) { throw new Error("Missing icon operator"); }
 		return operator;
 	};
-	const renameAccess = (src: lib.Address, serverId?: string) => {
+	const emojiAccess = (src: lib.Address, check: typeof checkEmojiRename, serverId?: string) => {
 		const operator = operatorId(src);
 		return () => {
 			const user = controller.users.get(operator);
 			if (!user || user.isDeleted || operator !== operatorId(src) || shutdown.signal.aborted) {
 				throw new ValidationError("Emoji management unavailable");
 			}
-			checkEmojiRename(user, serverId);
+			check(user, serverId);
 		};
 	};
 	controller.handle(ExternalEmojisRequest, ({serverId}: ExternalEmojisRequest, src: lib.Address) => (
-		icons.external(renameAccess(src, serverId), serverId)
+		icons.external(emojiAccess(src, checkEmojiRename, serverId), serverId)
 	));
 	controller.handle(RenameEmojiRequest, (request: RenameEmojiRequest, src: lib.Address) => (
-		icons.rename(renameAccess(src, request.serverId), request)
+		icons.rename(emojiAccess(src, checkEmojiRename, request.serverId), request)
+	));
+	controller.handle(RemoveEmojiRequest, (request: RemoveEmojiRequest, src: lib.Address) => (
+		icons.remove(emojiAccess(src, checkEmojiRemove, request.serverId), request)
+	));
+	controller.handle(AppEmojiNamesRequest, (request: AppEmojiNamesRequest, src: lib.Address) => (
+		icons.names(emojiAccess(src, checkEmojiRename), request)
 	));
 	controller.handle(PlanIconSyncRequest, async (request: PlanIconSyncRequest, src: lib.Address) => {
 		const operator = operatorId(src);

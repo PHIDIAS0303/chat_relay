@@ -99,6 +99,12 @@ Choose **Add emoji** beside an icon to add just that icon immediately.
 When Discord confirms the emoji, the row shows its actual name between
 colons, for example `:iron_plate:`. Search by that name or filter by **On Discord**.
 
+New app and server emojis use the Factorio prototype ID. For example,
+`iron-ore` becomes `:iron_ore:`. Chat Relay uses lowercase letters, numbers
+and underscores, shortens long IDs to 32 characters and adds a suffix such
+as `_2` if the name is taken. Identical artwork shares one emoji and keeps
+the first name. Chat Relay checks the image digest internally.
+
 For a batch, check individual rows or use **Select all matching**. Unchecking
 a row only changes the selection. It leaves the emoji on Discord and in chat.
 Deselecting matches preserves selections outside the filter. **Selected** shows
@@ -111,6 +117,27 @@ to the app. The **Settings** tab has separate Save and Discard controls.
 The controller checks the bot, pack, registry and Discord inventory before
 applying the selection. If they change, choose **Refresh** and check the list
 before syncing again. If the selection exceeds capacity, choose fewer icons.
+
+## Rename existing app icons
+
+Back up the controller registry as described in [Recovery](#recovery).
+With the same permissions as [Rename other emojis](#rename-other-emojis),
+preview the changes for the intended bot application and mod pack.
+
+```sh
+clusterioctl chat-relay icons names --application <application-id> --pack <mod-pack-id>
+```
+
+Add `--apply` to rename verified legacy app emojis in place. The command
+checks the current export, binding, Discord ID and recorded name. It skips
+server emojis, other emojis, old quality variants and unused artwork.
+The IDs and images stay the same. If interrupted, preview again to check
+the remaining changes before resuming.
+
+Use `--restore` to preview reverting migrated names and `--restore --apply`
+to revert them. This applies to all migrated icons still verified for that pack.
+Revert before downgrading. Older versions may reject registries containing
+readable app names. Keep a matching backup of the plugin and registry.
 
 ## Rename other emojis
 
@@ -131,6 +158,18 @@ The list excludes known Chat Relay uploads, names matching its generated
 patterns and managed or unavailable emojis. Only the name changes. The
 image, roles and occupied slot stay the same. If the result is uncertain,
 refresh before trying again.
+
+## Remove another emoji
+
+In **Other emojis**, choose **Remove** beside an eligible emoji. Check the
+name and destination, then choose **Remove emoji** to delete it from Discord.
+This is permanent and older messages may lose the image. **Cancel** or Escape
+leaves it unchanged. If the result is uncertain, refresh before trying again.
+
+Removal requires the rename permissions above and `chat_relay.emojis.remove`,
+which is off by default. The bot also needs permission to
+[delete the server emoji](https://docs.discord.com/developers/resources/emoji#delete-guild-emoji)
+when the destination is a server. The action never targets registered Chat Relay icons.
 
 ## Recovery
 

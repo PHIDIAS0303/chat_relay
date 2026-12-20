@@ -172,7 +172,7 @@ The config pages show only `Load Plugin` for the plugin.
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
 | Message template | Include `{content}` and press Enter for a new line. Open **Extended preview** to insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
 | Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
-| Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item or location](docs/item-icons.md) or add a selection in one batch. Filter by **Other emojis** to rename eligible ones. These actions take effect immediately. |
+| Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Filter by **Other emojis** to rename or remove eligible emojis. |
 | Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. The send button names the destination channel. Sending posts one message ending in `-test` using the current template. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 **Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
@@ -193,7 +193,8 @@ Permissions
 | `core.mod_pack.list` | List artwork sources and inspect the bot’s emoji inventory with controller read and channel check access. |
 | `core.mod_pack.subscribe` | Open the selected mod pack from the Emojis tab. |
 | `chat_relay.icons.manage` | Sync emojis with controller write access. |
-| `chat_relay.emojis.rename` | Allow icon managers to rename [other emojis](docs/item-icons.md#rename-other-emojis) on the selected app or server. Disabled by default. |
+| `chat_relay.emojis.rename` | Allow icon managers to rename [other emojis](docs/item-icons.md#rename-other-emojis) on the selected app or server and [migrate legacy app names](docs/item-icons.md#rename-existing-app-icons). Disabled by default. |
+| `chat_relay.emojis.remove` | Also allow permanent [removal](docs/item-icons.md#remove-another-emoji) of individual other emojis. Requires rename access. Disabled by default. |
 | `chat_relay.server_emojis.manage` | Also allow icon managers to inspect and add emojis to a Discord server. Disabled by default. |
 | `chat_relay.channel.check` | The bot's status, the dropdowns and the checks. Not granted by default. |
 

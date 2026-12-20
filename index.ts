@@ -14,6 +14,7 @@ export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
 export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
 export const SERVER_EMOJI_PERMISSION = "chat_relay.server_emojis.manage";
 export const RENAME_EMOJI_PERMISSION = "chat_relay.emojis.rename";
+export const REMOVE_EMOJI_PERMISSION = "chat_relay.emojis.remove";
 export {EMOJI_NAME} from "./lib/iconReport.js";
 // Protect generated names even if an old registry is no longer present.
 export const RESERVED_EMOJI_NAME = /^(?:cr_[a-f0-9]{24}|[a-z0-9_]{1,23}_[a-f0-9]{8})$/i;
@@ -269,6 +270,11 @@ export function checkEmojiRename(user: lib.IUser, serverId?: string) {
 	user.checkPermission(RENAME_EMOJI_PERMISSION);
 }
 
+export function checkEmojiRemove(user: lib.IUser, serverId?: string) {
+	checkEmojiRename(user, serverId);
+	user.checkPermission(REMOVE_EMOJI_PERMISSION);
+}
+
 const ExternalEmoji = Type.Object({id: serverIdSchema, name: emojiNameSchema}, {additionalProperties: false});
 const ExternalInventory = Type.Object({
 	applicationId: serverIdSchema, ...serverDestination,
@@ -317,6 +323,65 @@ export class RenameEmojiRequest {
 
 	static fromJSON(json: Static<typeof RenameEmojiRequest.jsonSchema>) {
 		return new this(json.applicationId, json.id, json.oldName, json.name, json.serverId, json.serverName);
+	}
+}
+
+const removalTarget = {applicationId: serverIdSchema, id: serverIdSchema, oldName: emojiNameSchema};
+
+export class RemoveEmojiRequest {
+	declare ["constructor"]: typeof RemoveEmojiRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		checkEmojiRemove(user, requestedServer(message));
+	}
+
+	static jsonSchema = Type.Union([
+		Type.Object(removalTarget, {additionalProperties: false}),
+		Type.Object({
+			...removalTarget, serverId: serverIdSchema, serverName: Type.String({minLength: 1}),
+		}, {additionalProperties: false}),
+	]);
+
+	constructor(
+		public applicationId: string, public id: string, public oldName: string,
+		public serverId?: string, public serverName?: string,
+	) {}
+
+	static fromJSON(json: Static<typeof RemoveEmojiRequest.jsonSchema>) {
+		const server = "serverId" in json ? json : undefined;
+		return new this(json.applicationId, json.id, json.oldName, server?.serverId, server?.serverName);
+	}
+}
+
+const NameChange = Type.Object({
+	id: serverIdSchema, oldName: emojiNameSchema, name: emojiNameSchema,
+}, {additionalProperties: false});
+export type AppNameChange = Static<typeof NameChange>;
+export const NAME_BATCH = 8;
+
+/** App-only. Preview by default. Only controller-computed changes can be applied. */
+export class AppEmojiNamesRequest {
+	declare ["constructor"]: typeof AppEmojiNamesRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser) { checkEmojiRename(user); }
+	static Response = {jsonSchema: Type.Array(NameChange), fromJSON: (result: AppNameChange[]) => result};
+	static jsonSchema = Type.Object({
+		applicationId: serverIdSchema, packId: Type.Integer(), restore: Type.Boolean(),
+		changes: Type.Optional(Type.Array(NameChange, {minItems: 1, maxItems: NAME_BATCH})),
+	}, {additionalProperties: false});
+
+	constructor(
+		public applicationId: string, public packId: number, public restore: boolean, public changes?: AppNameChange[],
+	) {}
+
+	static fromJSON(json: Static<typeof AppEmojiNamesRequest.jsonSchema>) {
+		return new this(json.applicationId, json.packId, json.restore, json.changes);
 	}
 }
 
@@ -976,6 +1041,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.icons.manage": never;
 		"chat_relay.server_emojis.manage": never;
 		"chat_relay.emojis.rename": never;
+		"chat_relay.emojis.remove": never;
 	}
 }
 
@@ -1094,6 +1160,8 @@ export const plugin: lib.PluginDeclaration = {
 		IconPacksRequest,
 		ExternalEmojisRequest,
 		RenameEmojiRequest,
+		RemoveEmojiRequest,
+		AppEmojiNamesRequest,
 		PackIconDoctorRequest,
 		IconThumbnailsRequest,
 		PlanIconSyncRequest,
@@ -1113,9 +1181,15 @@ export const plugin: lib.PluginDeclaration = {
 	],
 	permissions: [
 		{
+			name: REMOVE_EMOJI_PERMISSION,
+			title: "Remove external Discord emojis",
+			description: "Allow managers with rename access to permanently remove individual external emojis.",
+			grantByDefault: false,
+		},
+		{
 			name: RENAME_EMOJI_PERMISSION,
-			title: "Rename external Discord emojis",
-			description: "Allow icon managers to list and rename individual emojis outside the Chat Relay registry.",
+			title: "Rename Discord emojis",
+			description: "Allow icon managers to list and rename other emojis and migrate legacy app emoji names.",
 			grantByDefault: false,
 		},
 		{

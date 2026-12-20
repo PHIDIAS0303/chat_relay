@@ -94,5 +94,9 @@
 .ir-other-list { max-height: 55vh; overflow-y: auto; margin-top: 10px; }
 .ir-other-list .ir-line { padding-block: 8px; border-bottom: 1px solid #333943; }
 .ir-other-list .ir-line > :nth-child(2) { flex: 1 1 115px; min-width: 0; overflow-wrap: anywhere; }
+.ir-other-list .ir-line > span:nth-child(2) { flex-basis: 70px; }
+.ir-other-actions { display: flex; gap: 8px; margin-left: auto; }
+.ir button.ir-remove { color: #ff9b95; border-color: #88433f; }
+.ir button.ir-remove:hover:enabled { border-color: #ff7875; background: #401d21; }
 .ir-other-list .ir-line > :last-child:is(button) { margin-left: auto; }
 .ir-other [role=alert] { flex-basis: 100%; color: #ffc46a; }

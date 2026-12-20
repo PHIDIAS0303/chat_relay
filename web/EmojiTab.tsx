@@ -237,6 +237,7 @@ function Inventory({mayManage, destination, botProps}: {
 	const other = rename && bot?.userId ? {
 		applicationId: bot.userId, serverId: destination.serverId, destination: destination.name,
 		disabled: starting || tokenDraft || !verified || !destination.active, onBusy: setRenaming,
+		onRemoved: () => reload(),
 	} : undefined;
 	return <section className="cr-panel">
 		<div className="cr-between">

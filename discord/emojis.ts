@@ -8,6 +8,7 @@ import type {RestClient} from "./bot.js";
 
 interface EmojiClient extends RestClient {
 	patch?(route: `/${string}`, options: {body: {name: string}}): Promise<unknown>;
+	delete?(route: `/${string}`): Promise<unknown>;
 }
 
 export interface ApplicationEmoji {
@@ -15,7 +16,7 @@ export interface ApplicationEmoji {
 	name: string;
 	/** Unusable emojis still reserve their names. */
 	usable?: boolean;
-	/** App emojis default to editable. Server emojis require explicit permission. */
+	/** Discord uses the same permissions for renames and removals. Server entries require explicit permission. */
 	canRename?: boolean;
 }
 
@@ -36,10 +37,12 @@ export interface EmojiSession {
 	list(): Promise<ApplicationEmoji[]>;
 	create(name: string, png: Buffer): Promise<ApplicationEmoji>;
 	rename?(id: string, name: string): Promise<ApplicationEmoji>;
+	remove?(id: string): Promise<void>;
 	server?: {
 		inventory(id: string): Promise<ServerInventory>;
 		create(id: string, name: string, png: Buffer): Promise<ApplicationEmoji>;
 		rename?(serverId: string, id: string, name: string): Promise<ApplicationEmoji>;
+		remove?(serverId: string, id: string): Promise<void>;
 	};
 }
 
@@ -128,10 +131,24 @@ async function upload(rest: RestClient, route: `/${string}`, name: string, png: 
 	}
 }
 
-async function rename(rest: EmojiClient, route: (scope: string, id: string) => `/${string}`,
-	scope: string, id: string, name: string) {
-	if (typeof scope !== "string" || !isDiscordId(scope) || typeof id !== "string" || !isDiscordId(id)
-		|| typeof name !== "string" || !EMOJI_NAME.test(name)) {
+type EmojiRoute = (scope: string, id: string) => `/${string}`;
+
+function validTarget(scope: string, id: string) {
+	return typeof scope === "string" && isDiscordId(scope) && typeof id === "string" && isDiscordId(id);
+}
+
+async function remove(rest: EmojiClient, route: EmojiRoute, scope: string, id: string): Promise<void> {
+	if (!validTarget(scope, id)) { throw new Error("Invalid Discord emoji removal"); }
+	if (!rest.delete) { throw new Error("Discord emoji removal unavailable"); }
+	try {
+		await rest.delete(route(scope, id));
+	} catch (error) {
+		requestFailure(error, "Unconfirmed Discord emoji removal");
+	}
+}
+
+async function rename(rest: EmojiClient, route: EmojiRoute, scope: string, id: string, name: string) {
+	if (!validTarget(scope, id) || typeof name !== "string" || !EMOJI_NAME.test(name)) {
 		throw new Error("Invalid Discord emoji rename");
 	}
 	if (!rest.patch) { throw new Error("Discord emoji rename unavailable"); }
@@ -160,9 +177,11 @@ export function applicationEmojis(applicationId: string, token: string, client?:
 		},
 		create: (name, png) => upload(rest, route, name, png),
 		rename: (id, name) => rename(rest, Routes.applicationEmoji, applicationId, id, name),
+		remove: id => remove(rest, Routes.applicationEmoji, applicationId, id),
 		server: {
 			inventory: id => serverInventory(rest, applicationId, id),
 			rename: (serverId, id, name) => rename(rest, Routes.guildEmoji, serverId, id, name),
+			remove: (serverId, id) => remove(rest, Routes.guildEmoji, serverId, id),
 			async create(id, name, png) {
 				if (!isDiscordId(id)) { throw new Error("Invalid server ID"); }
 				return upload(rest, Routes.guildEmojis(id), name, png, true);

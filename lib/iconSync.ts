@@ -2,7 +2,11 @@ import {createHash, randomUUID} from "node:crypto";
 import {readdir} from "node:fs/promises";
 import {ValidationError} from "@clusterio/lib";
 import type {ApplicationEmoji, EmojiSession} from "../discord/index.js";
-import {EMOJI_NAME, RESERVED_EMOJI_NAME, type RenameEmojiRequest} from "../index.js";
+import {
+	EMOJI_NAME, NAME_BATCH, RESERVED_EMOJI_NAME, type AppEmojiNamesRequest,
+	type RemoveEmojiRequest, type RenameEmojiRequest,
+} from "../index.js";
+import {appNamePlan, applyAppNames} from "./appEmojiNames.js";
 import {isDiscordId} from "./channels.js";
 import {exportedIconLookup} from "./exportedIcons.js";
 import type {IconPack} from "./iconPack.js";
@@ -80,7 +84,8 @@ async function protectedEmojis(directory: string, applicationId: string, serverI
 		const {icons} = await new IconRegistry(directory, app, serverId).read();
 		for (const icon of icons) {
 			if (icon.emojiId) { ids.add(icon.emojiId); }
-			names.add(icon.name ?? emojiName(icon.digest));
+			names.add((icon.name ?? emojiName(icon.digest)).toLowerCase());
+			if (icon.pendingName) { names.add(icon.pendingName.toLowerCase()); }
 		}
 	}
 	const reserved = (name: string) => names.has(name.toLowerCase()) || RESERVED_EMOJI_NAME.test(name);
@@ -92,6 +97,7 @@ async function renameInventory(session: EmojiSession, serverId?: string) {
 		if (!session.rename) { throw new Error("App emoji rename unavailable"); }
 		return {
 			remote: await session.list(), serverName: undefined, canRename: true, rename: session.rename.bind(session),
+			remove: session.remove?.bind(session),
 		};
 	}
 	if (!isDiscordId(serverId) || !session.server?.rename) { throw new Error("Server emoji rename unavailable"); }
@@ -102,6 +108,7 @@ async function renameInventory(session: EmojiSession, serverId?: string) {
 	return {
 		remote: result.emojis, serverName: result.name, canRename: result.canRename === true,
 		rename: session.server.rename.bind(session.server, serverId),
+		remove: session.server.remove?.bind(session.server, serverId),
 	};
 }
 
@@ -169,6 +176,55 @@ export class IconSync {
 		return report;
 	}
 
+	/** Only a fresh, exact subset of the verified application plan can be applied. */
+	names(checkAccess: () => void, {applicationId, packId, restore, changes}: AppEmojiNamesRequest) {
+		const session = this.context.session();
+		const target = {packId};
+		return this.serial.run(async () => {
+			const pack = this.resolve(target);
+			const revision = this.images.revision(pack);
+			if (!pack || !revision || !session?.rename || session.applicationId !== applicationId) {
+				throw new ValidationError("Check the connected application and mod pack export.");
+			}
+			const check = () => {
+				checkAccess();
+				this.checkSession(session);
+				if (this.images.revision(this.resolve(target)) !== revision) { throw new Error("Export changed"); }
+			};
+			const registry = new IconRegistry(this.context.directory, applicationId);
+			const inventory = () => retryEmojiLimit(() => session.list(), check);
+			try {
+				check();
+				const [data, remote, catalog] = await Promise.all([
+					registry.read(), inventory(), this.images.catalog(pack),
+				]);
+				check();
+				if (catalog?.revision !== revision) { throw new Error("Missing export"); }
+				const plan = appNamePlan(data, remote, catalog.entries, pack.id, restore);
+				if (!changes) { return [...plan.values()]; }
+				const ids = new Set(changes.map(e => e.id));
+				if (!changes.length || changes.length > NAME_BATCH || ids.size !== changes.length
+					|| changes.some(({id, oldName, name}) => {
+						const expected = plan.get(id);
+						return !expected || expected.oldName !== oldName || expected.name !== name;
+					})) {
+					throw new Error("Plan changed");
+				}
+				await applyAppNames(session, registry, data, changes, restore, check);
+				const latest = await inventory();
+				check();
+				const {verified} = compare([], data, latest);
+				const results = new Map([...verified.values()].map(e => [e.id, e.name]));
+				if (changes.some(e => results.get(e.id) !== e.name)) { throw new Error("Unverified rename"); }
+				this.publish(session, data, verified);
+				return changes;
+			} catch {
+				if (changes) { this.verified.delete(undefined); }
+				throw new ValidationError("Could not confirm app emoji names. Preview again before retrying.");
+			}
+		});
+	}
+
 	private async externalSnapshot(session: EmojiSession | undefined, check: () => void, serverId?: string) {
 		check();
 		this.checkSession(session);
@@ -176,7 +232,7 @@ export class IconSync {
 		const {applicationId} = session;
 		const failed = () => { throw new ValidationError("Could not check external emojis. Refresh and try again."); };
 		const verify = () => { check(); this.checkSession(session); };
-		const {remote, canRename, rename, serverName} = await retryEmojiLimit(
+		const {remote, canRename, rename, remove, serverName} = await retryEmojiLimit(
 			() => renameInventory(session, serverId), verify,
 		).catch(failed);
 		const {ids, reserved} = await protectedEmojis(this.context.directory, applicationId, serverId).catch(failed);
@@ -188,7 +244,7 @@ export class IconSync {
 			&& isDiscordId(entry.id) && EMOJI_NAME.test(entry.name) && !ids.has(entry.id) && !reserved(entry.name)
 		)).map(({id, name}) => ({id, name}));
 		const result = {applicationId, serverId, serverName, canRename: canRename || emojis.length > 0, emojis};
-		return {remote, reserved, result, rename};
+		return {remote, reserved, result, rename, remove};
 	}
 
 	external(check: () => void, serverId?: string) {
@@ -196,19 +252,31 @@ export class IconSync {
 		return this.serial.run(async () => (await this.externalSnapshot(session, check, serverId)).result);
 	}
 
+	private async confirmedExternal(session: EmojiSession | undefined, check: () => void,
+		{applicationId, serverId, serverName, id, oldName}: Omit<RemoveEmojiRequest, "constructor">) {
+		if (!session || session.applicationId !== applicationId || typeof id !== "string" || !isDiscordId(id)
+			|| typeof oldName !== "string" || !EMOJI_NAME.test(oldName)
+			|| (serverId !== undefined && (typeof serverId !== "string" || !serverName))) {
+			throw new ValidationError("Invalid emoji target");
+		}
+		const snapshot = await this.externalSnapshot(session, check, serverId);
+		const {result} = snapshot;
+		if (serverName !== result.serverName || !result.emojis.some(e => e.id === id && e.name === oldName)) {
+			throw new ValidationError("Emoji or permissions changed. Refresh and try again.");
+		}
+		return snapshot;
+	}
+
 	/** Re-read both Discord and the journal inside the sync queue. Never repeat an uncertain PATCH. */
-	rename(check: () => void, {applicationId, serverId, serverName, id, oldName, name}: RenameEmojiRequest) {
+	rename(check: () => void, request: RenameEmojiRequest) {
 		const session = this.context.session();
+		const target = {...request};
+		const {id, oldName, name} = target;
 		return this.serial.run(async () => {
-			if (!session || session.applicationId !== applicationId || typeof id !== "string" || !isDiscordId(id)
-				|| typeof name !== "string" || typeof oldName !== "string" || oldName === name
-				|| !EMOJI_NAME.test(name) || !EMOJI_NAME.test(oldName)) {
+			if (typeof name !== "string" || oldName === name || !EMOJI_NAME.test(name)) {
 				throw new ValidationError("Invalid emoji rename");
 			}
-			const {remote, reserved, result, rename} = await this.externalSnapshot(session, check, serverId);
-			if (serverName !== result.serverName || !result.emojis.some(e => e.id === id && e.name === oldName)) {
-				throw new ValidationError("Emoji or permissions changed. Refresh and try again.");
-			}
+			const {remote, reserved, rename} = await this.confirmedExternal(session, check, target);
 			if (reserved(name) || remote.some(e => e.id !== id && e.name.toLowerCase() === name.toLowerCase())) {
 				throw new ValidationError("Choose an unused emoji name.");
 			}
@@ -220,6 +288,23 @@ export class IconSync {
 				return {id, name};
 			} catch {
 				throw new ValidationError("Could not confirm emoji rename. Refresh before trying again.");
+			}
+		});
+	}
+
+	/** Only inventory reads may retry. A failed DELETE may have already taken effect. */
+	remove(check: () => void, request: RemoveEmojiRequest) {
+		const session = this.context.session();
+		const target = {...request};
+		return this.serial.run(async () => {
+			const {remove} = await this.confirmedExternal(session, check, target);
+			if (!remove) { throw new ValidationError("Emoji removal unavailable"); }
+			check();
+			this.checkSession(session);
+			try {
+				await remove(target.id);
+			} catch {
+				throw new ValidationError("Could not confirm emoji removal. Refresh before trying again.");
 			}
 		});
 	}
@@ -396,10 +481,12 @@ export class IconSync {
 				check();
 				let entry = data.icons.find(icon => icon.digest === digest);
 				if (!entry) {
-					entry = {digest, emojiId: null, name: serverId ? name : undefined};
+					entry = {digest, emojiId: null};
 					data.icons.push(entry);
 				}
 				entry.emojiId = null;
+				entry.name = name;
+				delete entry.migrated;
 				await registry.write(data);
 				const emoji = await create(session, snap.inventory, name, uploadPng(image), check, signal)
 					.catch(error => {

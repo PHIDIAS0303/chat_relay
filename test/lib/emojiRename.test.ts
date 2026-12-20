@@ -5,7 +5,8 @@ import {Address, MessageRequest, type IUser} from "@clusterio/lib";
 import {Check as matches} from "@sinclair/typebox/value";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {
-	ExternalEmojisRequest, RenameEmojiRequest, plugin, RENAME_EMOJI_PERMISSION, SERVER_EMOJI_PERMISSION,
+	ExternalEmojisRequest, RemoveEmojiRequest, RenameEmojiRequest, plugin,
+	REMOVE_EMOJI_PERMISSION, RENAME_EMOJI_PERMISSION, SERVER_EMOJI_PERMISSION,
 } from "../../index.js";
 import {EmojiRateLimit} from "../../discord/emojis.js";
 import {IconRegistry} from "../../lib/iconRegistry.js";
@@ -36,6 +37,10 @@ function change(serverId?: string, emoji = external, name = renamed.name) {
 	return new RenameEmojiRequest(app, emoji.id, emoji.name, name, serverId, serverId && "Guild");
 }
 
+function removal(serverId?: string, emoji = external) {
+	return new RemoveEmojiRequest(app, emoji.id, emoji.name, serverId, serverId && "Guild");
+}
+
 async function setup() {
 	const registry = async (applicationId: string, id: string, serverId?: string) => {
 		const file = new IconRegistry(directory, applicationId, serverId);
@@ -60,14 +65,125 @@ async function setup() {
 	const inventory = vi.fn(async () => server);
 	const rename = vi.fn(async (id: string, name: string) => ({id, name}));
 	const renameServer = vi.fn(async (_serverId: string, id: string, name: string) => ({id, name}));
-	const session = {applicationId: app, generation: Symbol("bot"), list, rename, create: vi.fn(),
-		server: {inventory, rename: renameServer, create: vi.fn()}};
+	const remove = vi.fn(async (_id: string) => {});
+	const removeServer = vi.fn(async (_serverId: string, _id: string) => {});
+	const session = {applicationId: app, generation: Symbol("bot"), list, rename, remove, create: vi.fn(),
+		server: {inventory, rename: renameServer, remove: removeServer, create: vi.fn()}};
 	const current = {session};
 	const check = vi.fn();
 	const pack = vi.fn(() => { throw new Error("No artwork"); });
 	const engine = new IconSync({directory, session: () => current.session, pack, packById: pack, mayManage: vi.fn()});
-	return {engine, current, check, list, inventory, rename, renameServer, server, application, pack};
+	return {
+		engine, current, check, list, inventory, rename, renameServer, remove, removeServer, server, application, pack,
+	};
 }
+
+describe("removing one external emoji", () => {
+	it("requires a separate opt-in permission in addition to all rename permissions", () => {
+		expect(plugin.permissions).toContainEqual(expect.objectContaining({
+			name: "chat_relay.emojis.remove", grantByDefault: false,
+		}));
+		expect(plugin.messages).toContain(RemoveEmojiRequest);
+		for (const serverId of [undefined, guild]) {
+			const message = new MessageRequest(1, new Address(Address.control, 1),
+				new Address(Address.controller, 0), "test", {serverId});
+			const checkPermission = vi.fn();
+			const user = {checkPermission} as unknown as IUser;
+			RenameEmojiRequest.permission(user, message);
+			const required = checkPermission.mock.calls.flat();
+			checkPermission.mockClear();
+			RemoveEmojiRequest.permission(user, message);
+			expect(checkPermission.mock.calls.flat()).toEqual([...required, REMOVE_EMOJI_PERMISSION]);
+		}
+	});
+
+	it("requires an exact app or named server and only one ID and old name", () => {
+		for (const serverId of [undefined, guild]) {
+			const json = JSON.parse(JSON.stringify(removal(serverId)));
+			expect(matches(RemoveEmojiRequest.jsonSchema, json)).toBe(true);
+			expect(RemoveEmojiRequest.fromJSON(json)).toEqual(removal(serverId));
+			for (const extra of [{applicationId: ""}, {id: 3}, {oldName: "-"}, {ids: []}, {serverName: ""}]) {
+				expect(matches(RemoveEmojiRequest.jsonSchema, {...json, ...extra})).toBe(false);
+			}
+		}
+		const appOnly = JSON.parse(JSON.stringify(removal()));
+		expect(matches(RemoveEmojiRequest.jsonSchema, {...appOnly, serverId: guild})).toBe(false);
+		expect(matches(RemoveEmojiRequest.jsonSchema, {...appOnly, serverName: "Guild"})).toBe(false);
+	});
+
+	it.each([undefined, guild])("removes only the confirmed external emoji on %s", async serverId => {
+		const {engine, check, remove, removeServer, application, server, pack} = await setup();
+		const write = vi.spyOn(IconRegistry.prototype, "write");
+		for (const entry of (serverId ? server.emojis : application).slice(1)) {
+			await expect(engine.remove(check, removal(serverId, entry))).rejects.toThrow();
+		}
+		for (const changed of [{id: otherBot}, {oldName: "External"}, {applicationId: otherBot},
+			{serverName: "Changed"}, {serverId: otherBot}]) {
+			await expect(engine.remove(check, Object.assign(removal(serverId), changed))).rejects.toThrow();
+		}
+		await expect(engine.remove(check, removal(serverId))).resolves.toBeUndefined();
+		expect(remove.mock.calls).toEqual(serverId ? [] : [[external.id]]);
+		expect(removeServer.mock.calls).toEqual(serverId ? [[guild, external.id]] : []);
+		expect(pack).not.toHaveBeenCalled();
+		expect(write).not.toHaveBeenCalled();
+	});
+
+	it("protects pending app names and other bots' server names even on untracked IDs", async () => {
+		const {engine, check, remove, removeServer, application, server} = await setup();
+		const appFile = new IconRegistry(directory, app);
+		const appData = await appFile.read();
+		appData.icons[0].pendingName = "iron";
+		await appFile.write(appData);
+		const serverFile = new IconRegistry(directory, otherBot, guild);
+		const serverData = await serverFile.read();
+		serverData.icons[0].name = "iron_ore";
+		await serverFile.write(serverData);
+		application[0].name = "IRON";
+		server.emojis[0].name = "Iron_Ore";
+		for (const serverId of [undefined, guild]) {
+			const entry = serverId ? server.emojis[0] : application[0];
+			expect((await engine.external(check, serverId)).emojis).toEqual([]);
+			await expect(engine.remove(check, removal(serverId, entry))).rejects.toThrow();
+			await expect(engine.rename(check, change(serverId, entry))).rejects.toThrow();
+		}
+		expect(remove).not.toHaveBeenCalled();
+		expect(removeServer).not.toHaveBeenCalled();
+	});
+
+	it("rechecks access and session, failing closed on changed permissions and unreadable journals", async () => {
+		const {engine, check, current, inventory, server, removeServer} = await setup();
+		inventory.mockImplementationOnce(async () => {
+			check.mockImplementation(() => { throw new Error("Denied"); });
+			return server;
+		});
+		await expect(engine.remove(check, removal(guild))).rejects.toThrow();
+		check.mockReset();
+		inventory.mockImplementationOnce(async () => {
+			current.session = {...current.session, generation: Symbol("rotated")};
+			return server;
+		});
+		await expect(engine.remove(check, removal(guild))).rejects.toThrow();
+		await writeFile(join(directory, `chat-relay-icons-${otherBot}-${guild}.json`), "{");
+		await expect(engine.remove(check, removal(guild))).rejects.toThrow();
+		expect(removeServer).not.toHaveBeenCalled();
+	});
+
+	it("serializes with renames and never retries an uncertain removal", async () => {
+		const {engine, check, remove, removeServer, rename, application} = await setup();
+		rename.mockImplementationOnce(async () => {
+			application[0].name = renamed.name;
+			return renamed;
+		});
+		const first = engine.rename(check, change());
+		const next = engine.remove(check, removal());
+		await expect(first).resolves.toEqual(renamed);
+		await expect(next).rejects.toThrow("changed");
+		expect(remove).not.toHaveBeenCalled();
+		removeServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		await expect(engine.remove(check, removal(guild))).rejects.toThrow(/^Could not confirm emoji removal/);
+		expect(removeServer).toHaveBeenCalledOnce();
+	});
+});
 
 describe("renaming external emojis", () => {
 	it("uses a separate opt-in permission for both the list and a single rename", () => {

@@ -2,7 +2,7 @@ import {Link as RouterLink} from "react-router-dom";
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	ExternalEmojisRequest, RenameEmojiRequest, PlanIconSyncRequest,
+	ExternalEmojisRequest, RenameEmojiRequest, RemoveEmojiRequest, PlanIconSyncRequest,
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
@@ -97,6 +97,11 @@ const packName = id => (graphics && id === 7 ? "Space Age 2.0" : `Pack ${id}`);
 const synced = new Map();
 const saved = new Map();
 const key = request => `${request.serverId || "app"}/${request.packId}`;
+function freeSlots(request) {
+	const external = otherEmojis.get(request.serverId ?? "app")?.length ?? 2;
+	return (request.serverId ? 34 : 2000) - external - saved.get(key(request)).size;
+}
+
 function iconReport(request) {
 	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
 	const destination = [server, remote].find(s => s.id === request.serverId);
@@ -132,7 +137,7 @@ function iconReport(request) {
 		sheet: outage === "sheet" ? `spritesheet.${"b".repeat(40)}.png` : null,
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
 		qualities: [{id: "legendary", label: "Legendary", ...coord}],
-		usable: rows.length, unique: rows.length, server: guild, remaining: (guild ? 32 : 1998) - saved.get(scope).size,
+		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality]) => ({
 			id, label, category: category(id), state, conflict, quality, ...coord,
@@ -146,7 +151,7 @@ function iconPlan(request) {
 	window.review = request.selection;
 	window.destination = request.serverId;
 	const existing = saved.get(key(request));
-	const remaining = (request.serverId ? 32 : 1998) - existing.size;
+	const remaining = freeSlots(request);
 	const action = id => (existing.has(id) ? "reuse" : "create");
 	window.created = request.selection.filter(row => !existing.has(row.id)).length;
 	return {
@@ -162,7 +167,7 @@ function iconPlan(request) {
 	};
 }
 
-// Two existing app emojis occupy slots before the first sync.
+// Two external emojis occupy slots on each destination before the first edit.
 const otherEmojis = new Map();
 function otherResponse(request) {
 	if (request instanceof ExternalEmojisRequest) {
@@ -184,6 +189,15 @@ function otherResponse(request) {
 		const found = otherEmojis.get(serverId ?? "app").find(emoji => emoji.id === id && emoji.name === oldName);
 		found.name = name;
 		return {...found};
+	}
+	if (request instanceof RemoveEmojiRequest) {
+		(window.removed ??= []).push({...request});
+		const entries = otherEmojis.get(request.serverId ?? "app");
+		const index = entries.findIndex(entry => entry.id === request.id && entry.name === request.oldName);
+		if (index < 0) { throw new Error("Emoji changed"); }
+		entries.splice(index, 1);
+		if (outage === "lost-remove-reply") { throw new Error("Connection closed after removal"); }
+		return Promise.resolve();
 	}
 }
 
@@ -304,14 +318,24 @@ export const ControlContext = createContext({
 		throw new Error("Unexpected request in dashboard fixture");
 	},
 });
-export const useAccount = () => ({
-	hasPermission: permission => !(outage === "reader" && permission === "chat_relay.icons.manage")
-		&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
-		&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
-		&& !(outage === "no-instances" && permission === "core.instance.get_config")
-		&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
-		&& !(outage === "no-access" && permission === "core.mod_pack.list"),
-});
+export function useAccount() {
+	const [canRemove, setCanRemove] = useState(outage !== "no-remove");
+	useEffect(() => {
+		if (outage !== "remove-revoked") { return; }
+		const change = event => setCanRemove(event.detail);
+		window.addEventListener("remove-access", change);
+		return () => window.removeEventListener("remove-access", change);
+	}, []);
+	return {
+		hasPermission: permission => !(outage === "reader" && permission === "chat_relay.icons.manage")
+			&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
+			&& (canRemove || permission !== "chat_relay.emojis.remove")
+			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
+			&& !(outage === "no-instances" && permission === "core.instance.get_config")
+			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
+			&& !(outage === "no-access" && permission === "core.mod_pack.list"),
+	};
+}
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {

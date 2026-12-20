@@ -74,8 +74,11 @@ function settingValue(field: string, raw: unknown, cli: boolean): Value {
 	throw new CommandError(`${field} needs true or false`);
 }
 
-// Older version 1 exports included independent switches for dashboard tests and research artwork.
-const retiredFields = ["chat_relay.notify_debug", "chat_relay.maintenance_debug", "chat_relay.show_research_icons"];
+// Older version 1 exports included switches for dashboard tests and artwork.
+const retiredFields = [
+	"chat_relay.notify_debug", "chat_relay.maintenance_debug",
+	"chat_relay.show_research_icons", "chat_relay.show_quality_badges",
+];
 
 export function parseSettings(owner: Owner, settings: unknown, cli = false): Edit[] {
 	const edits = new Map<string, Edit>();

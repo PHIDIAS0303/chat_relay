@@ -10,12 +10,13 @@ const id = "1234567890123456789";
 const instances = [{id: 2, name: "Dev One"}];
 
 describe("Chat Relay settings transfer", () => {
-	it("loads the research announcement and routing independently of the old icon preference", () => {
+	it("loads the research announcement and routing independently of old icon preferences", () => {
 		class RelayConfig extends ControllerConfig {
 			static override fieldDefinitions = {...ControllerConfig.fieldDefinitions, ...plugin.controllerConfigFields};
 		}
 		const saved = {
-			"chat_relay.show_research_icons": false, "chat_relay.notify_research_finished": true,
+			"chat_relay.show_research_icons": false, "chat_relay.show_quality_badges": false,
+			"chat_relay.notify_research_finished": true,
 			"chat_relay.maintenance_research_finished": true, [DEFAULT_CHANNEL]: id,
 		};
 		const loaded = new RelayConfig("controller", saved);
@@ -25,22 +26,19 @@ describe("Chat Relay settings transfer", () => {
 			notify_research_finished: true, maintenance_research_finished: true, default_channel_id: id,
 		});
 		expect(exported).not.toHaveProperty("show_research_icons");
+		expect(exported).not.toHaveProperty("show_quality_badges");
+		expect(plugin.controllerConfigFields).not.toHaveProperty(["chat_relay.show_quality_badges"]);
 	});
 
-	it.each([true, false])("ignores show_research_icons %s in old seeds only", value => {
-		const controller = {show_research_icons: value, notify_research_finished: false};
+	it.each(["show_research_icons", "show_quality_badges"])("ignores %s in old controller seeds only", field => {
+		const controller = {[field]: false, notify_research_finished: false};
 		expect(parseSeed({version: 1, controller}, [])).toEqual([
 			{owner: null, field: "chat_relay.notify_research_finished", value: false},
 		]);
+		expect(parseSeed({version: 1, controller: {[field]: true}}, [])).toEqual([]);
 		expect(() => parseSettings(null, controller, true)).toThrow(/Unknown/);
+		expect(() => parseSettings(null, {[field.replaceAll("_", "-")]: "on"}, true)).toThrow(/Unknown/);
 		expect(() => parseSettings(2, controller)).toThrow(/Unknown/);
-	});
-
-	it("defaults old configurations to text and round trips the quality badge switch", () => {
-		expect(exportSettings(null, {}).show_quality_badges).toBe(false);
-		const changes = parseSettings(null, {"show-quality-badges": "on"}, true);
-		expect(parseSeed({version: 1, controller: {show_quality_badges: true}}, [])).toEqual(changes);
-		expect(batches(changes).get(null)).toEqual({"chat_relay.show_quality_badges": "true"});
 	});
 
 	it("keeps player deaths and achievements independent across CLI and JSON settings", () => {

@@ -1,13 +1,11 @@
-.cr-emoji-options { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.cr-emoji-options > div { display: grid; gap: 5px; min-width: 0; margin-top: 0; }
-.cr-emoji-options .cr-notice { font-weight: 600; justify-content: space-between; min-height: 24px; }
 .ir, .ir-bar { color-scheme: dark; color: #edf1f7; font: 14px/1.5 "Segoe UI", sans-serif; }
 .ir * { box-sizing: border-box; }
 .ir-line, .ir-toolbar, .ir-bar { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
 .ir-line, .ir-bar { flex-wrap: wrap; }
 .ir-bar { margin: 12px 0 20px; }
-.ir-bar.ir-source { margin: 0; max-width: 100%; }
-.ir-source label { min-width: 0; }
+.ir-bar.ir-source { margin: 14px 0 18px; justify-content: flex-start; gap: 10px 20px; }
+.ir-source .cr-muted { margin-left: auto; }
+.ir-source label { min-width: 0; max-width: 100%; }
 .ir-source select { max-width: 22rem; }
 .ir-bar label { display: inline-flex; align-items: center; gap: 10px; }
 .ir small { display: block; color: #abb9ca; font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
@@ -25,11 +23,19 @@
 	border-radius: 8px; padding: 14px 0; row-gap: 15px; }
 .ir-stats > div { padding: 0 16px; font-size: 22px; font-weight: 600; border-left: 1px solid #393f4b; }
 .ir-stats > div:first-child { border: none; }
-.ir-body { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(274px, 1fr); gap: 22px; }
-.ir-body > * { min-width: 0; }
+.ir-limit { font-size: 14px; font-weight: 400; color: #abb9ca; }
 .ir-toolbar input { flex: 1; }
+.ir-selection { margin-top: 12px; padding: 8px 10px; background: #242932; border-radius: 6px; font-size: 13px; }
+.ir-selection label { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; }
+.ir-selection span { color: #c2cee2; }
+.ir-actions { justify-content: flex-end; margin-top: 14px; }
+.ir input[type=checkbox] { accent-color: #3485f6; }
+.ir-placeholder {
+	display: inline-grid; place-items: center; background: #262c36; color: #a7bad5; font-size: 18px;
+	width: 32px; height: 32px; flex: none; border-radius: 6px; border: 1px solid #3e4858;
+}
 .ir-toolbar select { max-width: 43%; }
-.ir-list { overflow: auto; max-height: clamp(320px, 48vh, 720px); margin-top: 12px; scrollbar-color: #485261 transparent; }
+.ir-list { overflow: auto; max-height: clamp(320px, 48vh, 720px); margin-top: 6px; scrollbar-color: #485261 transparent; }
 .ir-list > :is(label,div) { display: flex; align-items: center; gap: 12px; padding: 9px 10px; overflow-wrap: anywhere;
 	border-bottom: 1px solid #333943; min-height: 58px; }
 .ir-list label:has(input:enabled) { cursor: pointer; }
@@ -41,21 +47,16 @@
 .ir-sprite { position: relative; display: inline-block; flex: none; width: 32px; height: 32px; background: var(--ir-sheet) no-repeat; }
 .ir-badge { position: absolute; bottom: 0; left: 0; width: 32px; height: 32px; background: var(--ir-sheet) no-repeat;
 	transform: scale(.5); transform-origin: bottom left; }
-.ir-example { background: #292e39; border-radius: 8px; padding: 14px; margin-bottom: 18px; }
-.ir-example p { margin: 14px 0; line-height: 1.9; font-size: 16px; overflow-wrap: anywhere; }
-.ir-example label { font-size: 12px; }
-.ir-word { display: inline-block; max-width: 100%; }
-.ir-example .ir-sprite { vertical-align: middle; zoom: .75; margin-right: 4px; }
-.ir aside > small { margin: 8px 0 18px; }
-.ir aside > strong { display: block; margin-bottom: 8px; }
 .ir-footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid #373c45; }
 @container (max-width: 720px) {
-	.cr-emoji-options > div { width: 100%; }
-	.ir-body { grid-template-columns: 1fr; gap: 14px; }
 	.ir-list { max-height: 26vh; }
 	.ir-stats { grid-template-columns: 1fr 1fr; }
 	.ir-stats > div:nth-child(odd) { border: none; }
 	.ir-stats > div { padding: 0 10px; font-size: 18px; }
 	.ir-list > :is(label,div) { gap: 8px; padding: 6px; }
-	.ir-bar select { max-width: 130px; }
+	.ir-bar select { max-width: 160px; }
+	.ir-source .cr-muted { margin-left: 0; }
+	.ir-selection { padding: 8px 6px; gap: 6px; font-size: 12px; }
+	.ir-selection label { gap: 8px; }
+	.ir-actions button { flex: 1; }
 }

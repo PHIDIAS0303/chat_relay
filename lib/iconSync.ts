@@ -1,15 +1,15 @@
 import {createHash, randomUUID} from "node:crypto";
-import {setTimeout as wait} from "node:timers/promises";
 import {ValidationError} from "@clusterio/lib";
-import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
+import type {ApplicationEmoji, EmojiSession} from "../discord/index.js";
+import {isDiscordId} from "./channels.js";
 import {exportedIconLookup} from "./exportedIcons.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from "./iconRegistry.js";
-import {emojiName, uploadPng} from "./iconTiles.js";
+import {uploadPng} from "./iconTiles.js";
 import {Serial} from "./serial.js";
 import {ICON_CAPACITY as CAPACITY, type IconTarget} from "./iconReport.js";
 import {compare} from "./iconDiff.js";
-import {inspectIcons, readInventory} from "./iconDoctor.js";
+import {fetchInventory, inspectIcons, readInventory, retryEmojiLimit, type RemoteInventory} from "./iconDoctor.js";
 
 const REVIEW_MS = 5 * 60_000;
 const INVENTORY_MS = 5 * 60_000;
@@ -19,7 +19,13 @@ interface IconContext {
 	session(): EmojiSession | undefined;
 	pack(instanceId: number): IconPack | undefined;
 	packById(packId: number): IconPack | undefined;
-	mayManage(operator: string, target: IconTarget): boolean;
+	mayManage(operator: string, target: IconTarget, serverId?: string): boolean;
+}
+
+interface VerifiedIcons {
+	generation: symbol;
+	until: number;
+	entries: Map<string, {emoji: ApplicationEmoji; revision: string; digest: string}>;
 }
 
 interface Review {
@@ -28,18 +34,36 @@ interface Review {
 	generation: symbol;
 	target: IconTarget;
 	packId: number;
+	serverId?: string;
+	serverName?: string;
 	selection: IconRef[];
 	expires: number;
 	fingerprint: string;
+}
+
+function inventoryKey({server, used, remote}: RemoteInventory) {
+	const entries = remote.map(({id, name, usable}) => [id, name, usable !== false]).sort();
+	return JSON.stringify([server, used, entries]);
+}
+
+function recordCreated(emoji: ApplicationEmoji, name: string, inventory: RemoteInventory) {
+	if (emoji.name !== name || emoji.usable === false || !isDiscordId(emoji.id)
+		|| inventory.remote.some(item => item.id === emoji.id)) {
+		throw new Error("Unexpected created emoji");
+	}
+	if (inventory.server) {
+		inventory.remote.push({...emoji});
+		inventory.used += 1;
+		inventory.remaining -= 1;
+	}
 }
 
 /** One writer per controller, shared by all future CLI and dashboard requests. */
 export class IconSync {
 	private readonly serial = new Serial();
 	private readonly reviews = new Map<string, Review>();
-	private readonly verified = new Map<string, {emoji: ApplicationEmoji; revision: string; digest: string}>();
-	private generation?: symbol;
-	private verifiedUntil = 0;
+	// Undefined is the bot application. A server check never renews another destination's cache.
+	private readonly verified = new Map<string | undefined, VerifiedIcons>();
 
 	constructor(
 		private readonly context: IconContext,
@@ -47,20 +71,32 @@ export class IconSync {
 	) {}
 
 	/** Synchronous, fail-closed lookup. No inventory or disk reads in the message path. */
-	lookup(instanceId: number, ref: IconRef) {
+	lookup(instanceId: number, ref: IconRef, serverId?: string) {
 		const pack = this.context.pack(instanceId);
-		if (!pack || this.generation !== this.context.session()?.generation
-			|| Date.now() >= this.verifiedUntil) { return undefined; }
-		const found = this.verified.get(bindingKey(pack.id, ref));
-		return found && found.revision === this.images.revision(pack) ? {...found.emoji} : undefined;
+		const session = this.context.session();
+		if (!pack || !session) { return undefined; }
+		const key = bindingKey(pack.id, ref);
+		const find = (id?: string) => {
+			const cache = this.verified.get(id);
+			if (cache?.generation !== session.generation || Date.now() >= cache.until) { return undefined; }
+			const found = cache.entries.get(key);
+			return found && found.revision === this.images.revision(pack) ? {...found.emoji} : undefined;
+		};
+		return serverId ? find(serverId) ?? find() : find();
+	}
+
+	async registeredServers(): Promise<string[]> {
+		const session = this.context.session();
+		if (!session?.server) { return []; }
+		const ids = await IconRegistry.servers(this.context.directory, session.applicationId);
+		return session === this.context.session() ? ids : [];
 	}
 
 	private publish(session: EmojiSession, data: Registry, verified: Map<string, ApplicationEmoji>,
 		revisions = new Map<string, string>(), inspected = new Set<number | undefined>()) {
-		const previous = this.generation === session.generation ? new Map(this.verified) : undefined;
-		this.generation = session.generation;
-		this.verifiedUntil = Date.now() + INVENTORY_MS;
-		this.verified.clear();
+		const cache = this.verified.get(data.serverId);
+		const previous = cache?.generation === session.generation ? cache.entries : undefined;
+		const entries: VerifiedIcons["entries"] = new Map();
 		for (const ref of data.bindings) {
 			const emoji = verified.get(ref.digest);
 			if (!emoji) { continue; }
@@ -68,8 +104,10 @@ export class IconSync {
 			if (inspected.has(ref.packId) && !revisions.has(key)) { continue; }
 			const old = previous?.get(key);
 			const revision = revisions.get(key) ?? (old?.digest === ref.digest ? old.revision : ref.revision);
-			this.verified.set(key, {emoji, revision, digest: ref.digest});
+			entries.set(key, {emoji: {...emoji}, revision, digest: ref.digest});
 		}
+		if (!entries.size) { this.verified.delete(data.serverId); return; }
+		this.verified.set(data.serverId, {generation: session.generation, until: Date.now() + INVENTORY_MS, entries});
 	}
 
 	private resolve(target: IconTarget) {
@@ -78,8 +116,8 @@ export class IconSync {
 		return pack && !pack.isDeleted && pack.id === target.packId ? pack : undefined;
 	}
 
-	async doctor(target: IconTarget) {
-		const [report] = await this.scan([target]);
+	async doctor(target: IconTarget, serverId?: string) {
+		const [report] = await this.scan([target], serverId);
 		return report;
 	}
 
@@ -91,11 +129,17 @@ export class IconSync {
 		return result;
 	}
 
+	private checkSession(session?: EmojiSession) {
+		if (session !== this.context.session()) { throw new Error("Bot changed during check"); }
+	}
+
 	/** Read the inventory once per pass, even when many instances share a pack. */
-	scan(targets: IconTarget[]) {
+	scan(targets: IconTarget[], serverId?: string) {
+		const session = this.context.session();
 		return this.serial.run(async () => {
-			const session = this.context.session();
-			const inventory = await readInventory(this.context.directory, session);
+			const check = () => this.checkSession(session);
+			check();
+			const inventory = await readInventory(this.context.directory, session, serverId, check);
 			const reports = [];
 			const seen = new Set<number | undefined>();
 			const revisions = new Map<string, string>();
@@ -119,58 +163,68 @@ export class IconSync {
 					}
 				}
 			}
-			if (session !== this.context.session()) { throw new Error("Bot changed during check"); }
+			check();
 			const {data, remote} = inventory;
 			if (session && data && remote) {
 				this.publish(session, data, compare([], data, remote).verified, revisions, seen);
 			} else {
-				this.verified.clear();
+				this.verified.delete(serverId);
 			}
 			return reports;
 		});
 	}
 
 	/** Rebuild the verified cache after a restart. No review, upload or registry mutation. */
-	refresh() {
+	refresh(serverId?: string) {
+		const session = this.context.session();
 		return this.serial.run(async () => {
-			this.verified.clear();
-			const session = this.context.session();
+			const check = () => this.checkSession(session);
+			check();
+			this.verified.delete(serverId);
 			if (!session) { return; }
-			const data = await new IconRegistry(this.context.directory, session.applicationId).read();
-			const {verified} = compare([], data, await session.list());
+			const data = await new IconRegistry(this.context.directory, session.applicationId, serverId).read();
+			const {remote} = await retryEmojiLimit(() => fetchInventory(session, serverId), check);
+			const {verified} = compare([], data, remote);
 			if (session === this.context.session()) { this.publish(session, data, verified); }
 		});
 	}
 
-	private check(operator: string, session: EmojiSession, target: IconTarget, revision: string) {
-		if (!this.context.mayManage(operator, target)) { throw new Error("Icon management denied"); }
+	private check(operator: string, session: EmojiSession, target: IconTarget, revision: string, serverId?: string) {
+		if (!this.context.mayManage(operator, target, serverId)) { throw new Error("Icon management denied"); }
 		if (this.context.session() !== session || this.images.revision(this.resolve(target)) !== revision) {
 			throw new Error("Bot or export changed");
 		}
 	}
 
-	private async snapshot(operator: string, session: EmojiSession, target: IconTarget, selection: IconRef[]) {
+	private async snapshot(operator: string, session: EmojiSession, target: IconTarget, selection: IconRef[],
+		serverId?: string, signal?: AbortSignal) {
 		const pack = this.resolve(target);
 		const revision = this.images.revision(pack);
 		if (!pack || !revision) { throw new Error("Missing icon export"); }
-		const check = () => this.check(operator, session, target, revision);
+		const check = () => this.check(operator, session, target, revision, serverId);
 		check();
-		const registry = new IconRegistry(this.context.directory, session.applicationId);
+		const registry = new IconRegistry(this.context.directory, session.applicationId, serverId);
 		const [data, inventory, tiles] = await Promise.all([
-			registry.read(), session.list(), this.images.selection(pack, selection, revision),
-		]);
+			registry.read(), retryEmojiLimit(() => fetchInventory(session, serverId), check, signal),
+			this.images.selection(pack, selection, revision),
+		]).catch(error => {
+			this.verified.delete(serverId);
+			throw error;
+		});
 		check();
-		const diff = compare(tiles, data, inventory);
-		const remote = inventory.map(({id, name}) => [id, name]).sort();
-		const fingerprint = createHash("sha256").update(JSON.stringify([
-			revision, data, remote, tiles.map(tile => tile.digest),
-		])).digest("hex");
+		const diff = compare(tiles, data, inventory.remote, inventory.remaining);
 		this.publish(session, data, diff.verified);
-		return {...diff, data, registry, tiles, fingerprint, check, revision, packId: pack.id};
+		if (inventory.server && !inventory.server.canCreate) {
+			throw new Error("Missing Create Expressions permission");
+		}
+		const fingerprint = createHash("sha256").update(JSON.stringify([
+			revision, data, inventoryKey(inventory), tiles.map(tile => tile.digest),
+		])).digest("hex");
+		return {...diff, data, registry, tiles, fingerprint, check, revision, packId: pack.id, inventory};
 	}
 
 	/** A plan is kept only in memory. The caller never supplies bytes, credentials or remote IDs. */
-	plan(operator: string, source: IconTarget, refs: IconRef[]) {
+	plan(operator: string, source: IconTarget, refs: IconRef[], serverId?: string) {
 		if (!refs.length || refs.length > CAPACITY) { throw new Error("Invalid icon selection size"); }
 		const target = typeof source === "number" ? source : {packId: source.packId};
 		const unique = new Map<string, IconRef>();
@@ -179,10 +233,12 @@ export class IconSync {
 			unique.set(bindingKey(typeof target === "number" ? target : target.packId, ref), {...ref});
 		}
 		const selection = [...unique.values()];
+		const session = this.context.session();
 		return this.serial.run(async () => {
-			const session = this.context.session();
 			if (!session) { throw new Error("Disconnected bot"); }
-			const snap = await this.snapshot(operator, session, target, selection);
+			if (session !== this.context.session()) { throw new Error("Bot changed before review"); }
+			const snap = await this.snapshot(operator, session, target, selection, serverId);
+			const serverName = snap.inventory.server?.name;
 			const id = randomUUID();
 			const expires = Date.now() + REVIEW_MS;
 			for (const [owner, review] of this.reviews) {
@@ -190,11 +246,12 @@ export class IconSync {
 			}
 			const {generation} = session;
 			this.reviews.set(operator, {
-				id, generation, target, packId: snap.packId, selection, expires,
+				id, generation, target, packId: snap.packId, selection, expires, serverId, serverName,
 				fingerprint: snap.fingerprint, total: snap.creates.size,
 			});
 			return {
 				id, expires, applicationId: session.applicationId, packId: snap.packId, revision: snap.revision,
+				serverId, serverName,
 				rows: snap.rows, creates: snap.creates.size, remaining: snap.remaining,
 			};
 		});
@@ -203,8 +260,8 @@ export class IconSync {
 	pending(operator: string, reviewId: string) {
 		const review = this.reviews.get(operator);
 		if (!review || review.id !== reviewId) { throw new Error("Unknown icon review"); }
-		const {target, packId, total} = review;
-		return typeof target === "number" ? {packId, total, instanceId: target} : {packId, total};
+		const {target, packId, total, serverId, serverName} = review;
+		return {packId, total, serverId, serverName, ...(typeof target === "number" ? {instanceId: target} : {})};
 	}
 
 	apply(operator: string, reviewId: string, signal?: AbortSignal, onCreated?: () => void) {
@@ -214,33 +271,39 @@ export class IconSync {
 			this.reviews.delete(operator);
 			signal?.throwIfAborted();
 			if (review.expires <= Date.now()) { throw new Error("Expired icon review"); }
-			const {target, selection} = review;
+			const {target, selection, serverId} = review;
 			const session = this.context.session();
 			if (session?.generation !== review.generation) { throw new Error("Bot changed"); }
-			const snap = await this.snapshot(operator, session, target, selection);
+			const snap = await this.snapshot(operator, session, target, selection, serverId, signal);
 			if (review.packId !== snap.packId || review.fingerprint !== snap.fingerprint
 				|| review.expires <= Date.now()) {
 				throw new Error("Stale icon review");
 			}
-			if (snap.creates.size > snap.remaining) { throw new Error("Insufficient application emoji capacity"); }
+			if (snap.creates.size > snap.remaining) { throw new Error("Insufficient emoji capacity"); }
+			if (serverId && snap.rows.some(row => row.action === "conflict" || row.action === "unavailable")) {
+				throw new Error("Blocked server emoji selection");
+			}
 			const check = () => {
 				signal?.throwIfAborted();
 				snap.check();
 			};
 			const {registry, data, packId} = snap;
-			for (const [digest, {image}] of snap.creates) {
+			for (const [digest, {image, name}] of snap.creates) {
 				if (!image) { throw new Error("Missing image"); }
 				check();
 				let entry = data.icons.find(icon => icon.digest === digest);
 				if (!entry) {
-					entry = {digest, emojiId: null};
+					entry = {digest, emojiId: null, name: serverId ? name : undefined};
 					data.icons.push(entry);
 				}
 				entry.emojiId = null;
 				await registry.write(data);
-				const name = emojiName(digest);
-				const emoji = await create(session, name, uploadPng(image), check, signal);
-				if (emoji.name !== name) { throw new Error("Unexpected created emoji name"); }
+				const emoji = await create(session, snap.inventory, name, uploadPng(image), check, signal)
+					.catch(error => {
+						if (serverId) { this.verified.delete(serverId); }
+						throw error;
+					});
+				recordCreated(emoji, name, snap.inventory);
 				entry.emojiId = emoji.id;
 				await registry.write(data);
 				snap.verified.set(digest, emoji);
@@ -268,17 +331,19 @@ export class IconSync {
 	}
 }
 
-async function create(session: EmojiSession, name: string, png: Buffer, check: () => void, signal?: AbortSignal) {
-	for (let attempt = 0; ; attempt++) {
-		check();
-		try {
-			return await session.create(name, png);
-		} catch (err) {
-			if (!(err instanceof EmojiRateLimit) || attempt >= 2
-				|| !(err.retryAfterMs >= 0 && err.retryAfterMs <= 30_000)) {
-				throw err;
+async function create(session: EmojiSession, expected: RemoteInventory, name: string, png: Buffer,
+	check: () => void, signal?: AbortSignal) {
+	return retryEmojiLimit(async () => {
+		const server = expected.server;
+		if (server) {
+			// Recheck every attempt, including after a wait. Only our own confirmed creates may have changed.
+			const live = await fetchInventory(session, server.id);
+			if (!live.server?.canCreate || !live.remaining || inventoryKey(live) !== inventoryKey(expected)) {
+				throw new Error("Server inventory changed");
 			}
-			await wait(err.retryAfterMs, undefined, {signal});
+			check();
+			return session.server!.create(server.id, name, png);
 		}
-	}
+		return session.create(name, png);
+	}, check, signal);
 }

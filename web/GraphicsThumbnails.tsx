@@ -1,5 +1,6 @@
 import {createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from "react";
 import {ControlContext} from "@clusterio/web_ui";
+import {PictureOutlined} from "@ant-design/icons";
 import {IconThumbnailsRequest, THUMBNAIL_BATCH} from "../index.js";
 import {GRAPHICS_REVISION, type IconReport, type ReportRow} from "../lib/iconReport.js";
 
@@ -66,6 +67,10 @@ export function GraphicsThumbnails({report, children}: {report: IconReport; chil
 	</ThumbnailContext.Provider>;
 }
 
+export function IconPlaceholder() {
+	return <span className="ir-placeholder" aria-hidden><PictureOutlined /></span>;
+}
+
 export function GraphicsSprite({row, observe}: {row: ReportRow; observe: Observe}) {
 	const element = useRef<HTMLSpanElement>(null);
 	const [image, show] = useState("");
@@ -74,6 +79,7 @@ export function GraphicsSprite({row, observe}: {row: ReportRow; observe: Observe
 		if (element.current) { return observe(element.current, {category, id, quality}, show); }
 	}, [observe, category, id, quality]);
 	return <span ref={element} aria-hidden className="ir-sprite">
-		{image && <img src={`data:image/png;base64,${image}`} alt="" width={32} height={32} />}
+		{image ? <img src={`data:image/png;base64,${image}`} alt="" width={32} height={32}
+			onError={() => show("")} /> : <IconPlaceholder />}
 	</span>;
 }

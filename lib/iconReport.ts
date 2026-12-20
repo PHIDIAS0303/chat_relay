@@ -2,6 +2,7 @@ import {Type, type Static} from "@sinclair/typebox";
 import type {IUser} from "@clusterio/lib";
 
 export const ICON_CAPACITY = 2000;
+export const serverIdSchema = Type.String({pattern: "^[0-9]{17,19}$"});
 export const GRAPHICS_REVISION = /^graphics:[a-f0-9]{64}$/;
 export const IconCategory = Type.Union([Type.Literal("item"), Type.Literal("quality"), Type.Literal("space-location")]);
 export type IconCategory = Static<typeof IconCategory>;
@@ -15,6 +16,9 @@ const nullableText = Type.Union([Type.String(), Type.Null()]);
 export type IconTarget = number | {packId: number};
 
 export const IconReportSchema = Type.Object({
+	server: Type.Optional(Type.Object({
+		id: serverIdSchema, name: Type.String(), capacity: count, canCreate: Type.Boolean(),
+	}, {additionalProperties: false})),
 	instanceId: Type.Optional(Type.Integer()),
 	packId: Type.Union([Type.Integer(), Type.Null()]),
 	packName: nullableText,

@@ -1,4 +1,4 @@
-import {readFile} from "node:fs/promises";
+import {readdir, readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {atomicOverwriteFile} from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
@@ -13,9 +13,12 @@ export type IconRef = Static<typeof IconRefSchema>;
 const schema = Type.Object({
 	version: Type.Literal(1),
 	applicationId: discordId,
+	serverId: Type.Optional(discordId),
 	// A null ID records a create intent whose result is still unknown.
 	icons: Type.Array(Type.Object({
 		digest, emojiId: Type.Union([discordId, Type.Null()]),
+		// Server names use the first selected prototype, even if later selections use an alias.
+		name: Type.Optional(Type.String({pattern: "^[a-z0-9_]{2,32}$"})),
 	}, {additionalProperties: false})),
 	bindings: Type.Array(Type.Object({
 		packId: Type.Integer(), ...IconRefSchema.properties, digest, revision: Type.String({minLength: 1}),
@@ -35,15 +38,18 @@ export function validateRef(ref: IconRef) {
 	}
 }
 
-function validate(data: unknown, applicationId: string): asserts data is Registry {
-	if (!matches(schema, data) || data.applicationId !== applicationId) {
-		throw new Error("Invalid icon registry or application");
+function validate(data: unknown, applicationId: string, serverId?: string): asserts data is Registry {
+	if (!matches(schema, data) || data.applicationId !== applicationId || data.serverId !== serverId) {
+		throw new Error("Invalid icon registry or destination");
 	}
 	const hashes = new Set(data.icons.map(icon => icon.digest));
 	const ids = data.icons.flatMap(icon => (icon.emojiId === null ? [] : [icon.emojiId]));
 	const keys = new Set(data.bindings.map(ref => bindingKey(ref.packId, ref)));
+	const invalidName = data.icons.some(({name, digest: hash}) => (
+		serverId ? !name?.endsWith(`_${hash.slice(0, 8)}`) : name !== undefined
+	));
 	if (hashes.size !== data.icons.length || new Set(ids).size !== ids.length || keys.size !== data.bindings.length
-		|| data.bindings.some(ref => !hashes.has(ref.digest))) {
+		|| invalidName || data.bindings.some(ref => !hashes.has(ref.digest))) {
 		throw new Error("Inconsistent icon registry");
 	}
 }
@@ -52,9 +58,21 @@ function validate(data: unknown, applicationId: string): asserts data is Registr
 export class IconRegistry {
 	private readonly file: string;
 
-	constructor(directory: string, private readonly applicationId: string) {
+	constructor(directory: string, private readonly applicationId: string, private readonly serverId?: string) {
 		if (!isDiscordId(applicationId)) { throw new Error("Invalid application ID"); }
-		this.file = join(directory, `chat-relay-icons-${applicationId}.json`);
+		if (serverId !== undefined && !isDiscordId(serverId)) { throw new Error("Invalid server ID"); }
+		const suffix = serverId ? `-${serverId}` : "";
+		this.file = join(directory, `chat-relay-icons-${applicationId}${suffix}.json`);
+	}
+
+	static async servers(directory: string, applicationId: string) {
+		const ids: string[] = [];
+		const files = await readdir(directory, {withFileTypes: true});
+		for (const file of files) {
+			const match = /^chat-relay-icons-(\d{17,19})-(\d{17,19})\.json$/.exec(file.name);
+			if (file.isFile() && match?.[1] === applicationId) { ids.push(match[2]); }
+		}
+		return ids.sort();
 	}
 
 	async read(): Promise<Registry> {
@@ -63,7 +81,7 @@ export class IconRegistry {
 			json = await readFile(this.file, "utf8");
 		} catch (err) {
 			if ((err as NodeJS.ErrnoException).code !== "ENOENT") { throw err; }
-			return {version: 1, applicationId: this.applicationId, icons: [], bindings: []};
+			return {version: 1, applicationId: this.applicationId, serverId: this.serverId, icons: [], bindings: []};
 		}
 		let data: unknown;
 		try {
@@ -71,12 +89,12 @@ export class IconRegistry {
 		} catch {
 			throw new Error("Unreadable icon registry");
 		}
-		validate(data, this.applicationId);
+		validate(data, this.applicationId, this.serverId);
 		return data;
 	}
 
 	async write(data: Registry) {
-		validate(data, this.applicationId);
+		validate(data, this.applicationId, this.serverId);
 		await atomicOverwriteFile(this.file, JSON.stringify(data), {mode: 0o600});
 	}
 }

@@ -169,13 +169,32 @@ test("Pings Off keeps the chat text and leaves the timestamp choice alone", asyn
 	await expect(pings.getByRole("radio", {name: "Off"})).toBeChecked();
 });
 
+test("image status links to the enhanced images guide without changing settings", async ({page}) => {
+	for (const [outage, status] of [
+		["", "No exported images"], ["partial", "Partial image export"],
+		["exported", "Images available"], ["artwork", "Images unknown"],
+	]) {
+		await openDashboard(page, outage);
+		const line = page.locator(".cr-status");
+		await expect(line).toContainText(status);
+		const guide = line.getByRole("link", {name: "Enhanced images guide"});
+		await expect(guide).toBeVisible();
+		await expect(guide).toHaveAttribute("href",
+			"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics");
+		await expect(guide).toHaveAttribute("target", "_blank");
+		await expect(guide).toHaveAttribute("rel", /noreferrer/);
+		await guide.focus();
+		await expect(guide).toBeFocused();
+		expect(await page.evaluate(() => window.controllerWrites ?? window.applied)).toBeUndefined();
+	}
+});
+
 test("reports partial exports and ignores the retired research artwork preference", async ({page}) => {
 	await openDashboard(page, "partial");
 	await page.getByRole("button", {name: "Partial image export"}).focus();
 	const tip = page.getByRole("tooltip");
 	await expect(tip).toContainText("Space");
-	await expect(tip).toContainText("Research icons · 303");
-	await expect(tip).toContainText("Achievement icons · 0");
+	await expect(tip).not.toContainText(/Research icons|Achievement icons|303/);
 	await page.getByText("Extended preview").click();
 	const row = page.getByRole("row", {name: /Research Complete/});
 	await expect(row.locator("img")).toHaveJSProperty("naturalWidth", 1);
@@ -432,6 +451,13 @@ test("bot actions and notification guidance are available on demand", async ({pa
 	await expect(page.getByRole("tooltip")).toContainText("filename");
 });
 
+const allMatches = tab => tab.getByRole("checkbox", {name: /Select all matching|Deselect all matching/});
+
+async function selectItems(tab) {
+	await tab.getByLabel("Filter icons").selectOption("item");
+	await allMatches(tab).check();
+}
+
 async function openIcons(page, outage) {
 	await openDashboard(page, outage);
 	expect(await page.evaluate(() => window.packReads)).toBeUndefined();
@@ -473,7 +499,7 @@ test("keyboard navigation keeps focus on the artwork source", async ({page}) => 
 test("a token draft pauses approval without discarding the artwork source or review", async ({page}) => {
 	const tab = await openIcons(page, "multiple-packs");
 	await tab.getByLabel("Artwork source").selectOption("12");
-	await tab.getByText("Select pilot").click();
+	await selectItems(tab);
 	await tab.getByText("Review selection").click();
 	const confirm = tab.getByText(/Confirm sync/);
 	await expect(confirm).toBeEnabled();
@@ -495,8 +521,31 @@ test("without mod pack access the tab makes no inventory requests", async ({page
 	await openDashboard(page, "no-access");
 	await page.getByRole("tab", {name: "Emojis"}).click();
 	await expect(page.getByText(/Viewing emojis requires/)).toBeVisible();
-	await expect(page.getByRole("switch", {name: "Show quality badges"})).toBeVisible();
+	await expect(page.getByRole("switch", {name: "Show quality badges"})).toHaveCount(0);
 	expect(await page.evaluate(() => window.packReads)).toBeUndefined();
+});
+
+test("missing and failed legacy sheets use a fallback icon in the list and review", async ({page}) => {
+	for (const outage of ["", "sheet"]) {
+		const tab = await openIcons(page, outage);
+		await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
+		await selectItems(tab);
+		await tab.getByText("Review selection").click();
+		await expect(tab.locator(".ir-placeholder")).toHaveCount(2);
+		expect(await page.evaluate(() => window.applied)).toBeUndefined();
+	}
+});
+
+test("a loaded legacy sheet replaces the fallback icon and shows the selected badge", async ({page}) => {
+	await openDashboard(page, "sheet");
+	await page.route("**/static/spritesheet.*.png", route => route.fulfill({
+		body: Buffer.from(png, "base64"), contentType: "image/png",
+	}));
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	const tab = page.getByRole("tabpanel", {name: "Emojis"});
+	await tab.getByLabel("Item quality").selectOption("legendary");
+	await expect(tab.locator(".ir-badge")).toHaveCount(2);
+	await expect(tab.locator(".ir-placeholder")).toHaveCount(0);
 });
 
 test("stale Graphics thumbnails offer a refresh without submitting an upload", async ({page}) => {
@@ -515,8 +564,9 @@ for (const width of [1040, 390]) {
 		await tab.getByRole("searchbox").fill("plate");
 		await tab.getByRole("checkbox", {name: "Iron plate"}).check();
 		await expect(tab.locator(".ir-sprite img").first()).toBeVisible();
-		await tab.locator(".ir-example").scrollIntoViewIfNeeded();
-		await expect(tab.locator(".ir-example img")).toBeVisible();
+		await expect(tab.getByText("Chat preview")).toHaveCount(0);
+		await expect(tab.getByText("Free app emoji slots")).toBeVisible();
+		await expect(tab.locator(".ir-stats")).toContainText("2,000 / 2,000");
 		await tab.getByRole("searchbox").blur();
 		await expect(tab.getByRole("combobox", {name: "Instance"})).toHaveCount(0);
 		await page.mouse.move(0, 0);
@@ -538,7 +588,7 @@ for (const width of [1040, 390]) {
 		expect(await icon.getAttribute("src")).not.toBe(base);
 		await item.check();
 		await dialog.getByText("Review selection").click();
-		await expect(dialog.getByText("Confirm sync (1 uploads)")).toBeVisible();
+		await expect(dialog.getByText("Confirm sync (1 upload)")).toBeVisible();
 		await expect(dialog.locator(".ir-list .ir-sprite img")).toHaveAttribute("src", /^data:image\/png;base64,/);
 		expect((await seen()).filter(ref => ref.id === "iron-plate" && ref.quality)).toHaveLength(1);
 		expect(await page.evaluate(() => window.thumbnails.every(r => r.selection.length <= 16))).toBe(true);
@@ -559,14 +609,9 @@ for (const width of [1040, 390]) {
 		await dialog.getByRole("searchbox").fill("processing-unit");
 		await expect(dialog.getByRole("checkbox", {name: "Processing unit"})).toBeVisible();
 		await dialog.getByRole("searchbox").clear();
-		await dialog.getByText("Select pilot").press("Enter");
+		await selectItems(dialog);
 		await expect(dialog.getByText("2 selected")).toBeVisible();
 		await expect(dialog.getByLabel("Item quality")).toBeDisabled();
-		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(2);
-		await expect(dialog.locator(".ir-example")).not.toContainText("Legendary");
-		await dialog.getByLabel("Text only").check();
-		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(0);
-		await expect(dialog.locator(".ir-example")).not.toContainText("Legendary");
 		await dialog.getByText("Review selection").click();
 		await expect(dialog.getByText(/2 uploads · 0 reused/)).toBeVisible();
 		expect(await page.evaluate(() => window.iconPack)).toBe(12);
@@ -582,50 +627,127 @@ for (const width of [1040, 390]) {
 }
 
 for (const width of [1040, 390]) {
-	test(`select all covers eligible items across filters and waits for confirmation at ${width}px`, async ({page}) => {
+	test(`bulk checkbox only toggles matching eligible icons at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 850});
-		const dialog = await openIcons(page, "mixed-icons");
-		await dialog.getByRole("searchbox").fill("wire");
-		await dialog.getByText("Select all items").press("Enter");
-		await expect(dialog.getByText("4 selected · 4 eligible in Items")).toBeVisible();
-		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-		expect(await page.evaluate(() => window.review)).toBeUndefined();
-		await dialog.getByLabel("Filter icons").selectOption("selected");
-		await expect(dialog.getByRole("group").getByRole("checkbox", {checked: true})).toHaveCount(4);
-		await dialog.getByText("Review selection").click();
-		expect(await page.evaluate(() => window.review)).toEqual(
-			["iron-plate", "processing-unit", "copper-plate", "wire"].map(id => ({category: "item", id})),
-		);
-		await dialog.getByText("Back", {exact: true}).click();
-		await dialog.getByText("Clear", {exact: true}).click();
-		await expect(dialog.getByText("Review selection")).toBeDisabled();
-		await dialog.getByText("Select all items").click();
-		await dialog.getByText("Review selection").click();
-		await expect(dialog.getByText(/4 uploads · 0 reused/)).toBeVisible();
+		const tab = await openIcons(page, "mixed-icons");
+		const box = allMatches(tab);
+		const list = tab.getByRole("group", {name: "Exported icons"});
+		await expect(tab.getByText("Select pilot")).toHaveCount(0);
+		await expect(tab.getByText("Chat preview")).toHaveCount(0);
+		await expect(list.getByLabel("Broken").locator("..").locator(".ir-placeholder")).toBeVisible();
+		await tab.getByLabel("Nauvis", {exact: true}).check();
+		await expect(box).toHaveJSProperty("indeterminate", true);
+		const search = tab.getByRole("searchbox");
+		await search.fill("wire");
+		await expect(box).not.toBeChecked();
+		await box.press("Space");
+		await expect(box).toBeChecked();
+		await expect(tab.getByText("2 selected", {exact: true})).toBeVisible();
+		await search.fill("no-such-icon");
+		await expect(box).toBeDisabled();
+		await search.clear();
+		await tab.getByLabel("Filter icons").selectOption("item");
+		await expect(box).toHaveJSProperty("indeterminate", true);
+		await box.check();
+		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(4);
+		await expect(tab.getByText("5 selected", {exact: true})).toBeVisible();
+		await box.uncheck();
+		await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
+		await tab.getByLabel("Filter icons").selectOption("selected");
+		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(1);
+		await expect(list).toContainText("Nauvis");
+		await tab.getByRole("button", {name: "Clear selection"}).click();
+		await expect(tab.getByText("Review selection")).toBeDisabled();
+		await expect(tab.getByLabel("Filter icons")).toHaveValue("all");
+		await expect(list.getByLabel("Nauvis")).toBeVisible();
+		await selectItems(tab);
+		await tab.getByText("Review selection").click();
+		expect(await page.evaluate(() => window.review.map(r => r.id).sort())).toEqual(
+			["copper-plate", "iron-plate", "processing-unit", "wire"]);
 		expect(await page.evaluate(() => window.applied)).toBeUndefined();
-		await dialog.getByText("Confirm sync (4 uploads)").click();
-		await expect(dialog.getByText(/Created 4 icons/)).toBeVisible();
+		await tab.getByText("Back", {exact: true}).click();
+		await expect(allMatches(tab)).toBeChecked();
+		await tab.getByText("Review selection").click();
+		await tab.getByText("Confirm sync (4 uploads)").click();
+		await expect(tab.getByText(/Created 4 icons/)).toBeVisible();
+	});
+
+	test(`server destination has its own capacity and confirmation at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 850});
+		const tab = await openIcons(page, "no-instances");
+		const destination = tab.getByRole("combobox", {name: "Destination"});
+		await expect(destination).toHaveValue("");
+		await tab.getByLabel("Iron plate", {exact: true}).check();
+		await destination.selectOption({label: "Server · Solar"});
+		await expect(tab.getByText("Free server emoji slots")).toBeVisible();
+		await expect(tab.locator(".ir-footer")).toContainText("Server 100000000000000001");
+		await expect(tab.locator(".ir-stats")).toContainText("32 / 50");
+		await expect(tab.getByLabel("Iron plate", {exact: true})).not.toBeChecked();
+		await tab.getByLabel("Item quality").selectOption("legendary");
+		await tab.getByLabel("Iron plate", {exact: true}).check();
+		await tab.getByText("Review selection").click();
+		await expect(tab.getByText(/Server Solar .*Pack 7/)).toBeVisible();
+		await expect(tab.getByText(/31 server emoji slots left/)).toBeVisible();
+		await expect(tab.getByText(/everyone on Solar/)).toBeVisible();
+		expect(await page.evaluate(() => window.destination)).toBe("100000000000000001");
+		expect(await page.evaluate(() => window.review[0].quality)).toBe("legendary");
+		expect(await page.evaluate(() => window.applied)).toBeUndefined();
+		expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+		await destination.selectOption("");
+		await expect(tab.getByText(/Add to Solar/)).toHaveCount(0);
+		await expect(tab.getByText("Free app emoji slots")).toBeVisible();
+		await destination.selectOption({label: "Server · Lunar"});
+		await tab.getByLabel("Processing unit", {exact: true}).check();
+		await tab.getByText("Review selection").click();
+		await tab.getByRole("button", {name: /Add to Lunar/}).click();
+		await expect(tab.getByText(/Created 1 icon/)).toBeVisible();
+		expect(await page.evaluate(() => window.job.serverId)).toBe("200000000000000001");
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	});
 }
 
-test("select all items ignores unsynced locations and quality", async ({page}) => {
-	const dialog = await openIcons(page, "synced");
-	await expect(dialog.getByText("Select all items")).toBeDisabled();
-	await expect(dialog.getByText("Review selection")).toBeDisabled();
+test("the app remains available when server management is not granted", async ({page}) => {
+	const tab = await openIcons(page, "app-only");
+	await expect(tab.getByRole("combobox", {name: "Destination"})).toHaveCount(0);
+	await expect(tab.getByText("Free app emoji slots")).toBeVisible();
+	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeEnabled();
 });
 
-test("quality badges default off and save through settings review without syncing", async ({page}) => {
-	await openIcons(page);
-	const toggle = page.getByRole("switch", {name: "Show quality badges"});
-	await expect(toggle).not.toBeChecked();
-	await toggle.click();
-	await page.getByRole("button", {name: "Save changes"}).click();
-	await expect(page.getByRole("row", {name: "Controller Show quality badges Off On"})).toBeVisible();
-	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
-		"chat_relay.show_quality_badges": "true",
-	});
-	expect(await page.evaluate(() => window.applied)).toBeUndefined();
+test("a missing Graphics thumbnail uses a placeholder instead of unrelated artwork", async ({page}) => {
+	const tab = await openIcons(page, "graphics");
+	await tab.getByRole("searchbox").fill("sample-0");
+	const row = tab.locator(".ir-list label").filter({hasText: "Sample 0"});
+	await expect.poll(() => page.evaluate(() => window.thumbnails.flatMap(r => r.selection)
+		.some(r => r.id === "sample-0"))).toBe(true);
+	await expect(row.locator(".ir-placeholder")).toBeVisible();
+	await expect(row.locator("img")).toHaveCount(0);
+});
+
+test("unavailable servers and missing permissions never substitute app slots", async ({page}) => {
+	for (const reason of ["cannot-create", "missing-server", "other-server"]) {
+		const tab = await openIcons(page, reason);
+		await tab.getByLabel("Destination").selectOption({label: "Server · Solar"});
+		if (reason === "other-server") {
+			await selectItems(tab);
+			await tab.getByText("Review selection").click();
+		}
+		await expect(tab.getByRole("alert")).toContainText(/Create Expressions|server emojis|Refresh and review/);
+		await expect(tab.getByText(/Free app emoji slots/)).toHaveCount(0);
+		await expect(tab.getByRole("button", {name: /Add to Solar|Confirm sync/})).toHaveCount(0);
+		expect(await page.evaluate(() => window.applied)).toBeUndefined();
+	}
+});
+
+test("quality is an upload choice only and synced variants need no switch", async ({page}) => {
+	const tab = await openIcons(page, "badged");
+	await tab.getByLabel("Filter icons").selectOption("item");
+	await expect(allMatches(tab)).toBeDisabled();
+	await tab.getByLabel("Item quality").selectOption("legendary");
+	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeDisabled();
+	await expect(tab.getByLabel("Processing unit", {exact: true})).toBeEnabled();
+	await expect(tab.getByRole("switch", {name: "Show quality badges"})).toHaveCount(0);
+	await expect(page.getByRole("button", {name: "Save changes"})).toBeDisabled();
+	expect(await page.evaluate(() => window.controllerWrites ?? window.review ?? window.applied)).toBeUndefined();
 });
 
 for (const width of [1040, 390]) {
@@ -635,15 +757,12 @@ for (const width of [1040, 390]) {
 		const filter = dialog.getByLabel("Filter icons");
 		await dialog.getByLabel("Item quality").selectOption("legendary");
 		await filter.selectOption("space-location");
-		await dialog.getByText("Select all planets & locations").click();
+		await allMatches(dialog).check();
 		await expect(dialog.getByText(/1 selected/)).toBeVisible();
 		await filter.selectOption("item");
 		await dialog.getByLabel("Processing unit", {exact: true}).check();
-		await expect(dialog.getByText("Turn on Show quality badges to use these variants in chat.")).toBeVisible();
-		await expect(dialog.locator(".ir-example")).toContainText("Nauvis (12, 34)");
-		await expect(dialog.locator(".ir-example .ir-sprite")).toHaveCount(2);
-		await expect(dialog.locator(".ir-example .ir-badge")).toHaveCount(1);
-		await expect(dialog.locator(".ir-example")).not.toContainText("Legendary");
+		await expect(dialog).not.toContainText("Show quality badges");
+		await expect(dialog.locator(".ir-picked").filter({hasText: "Legendary"})).toHaveCount(1);
 		await dialog.getByText("Review selection").click();
 		await expect(dialog.getByText(/2 uploads · 0 reused/)).toBeVisible();
 		expect(await page.evaluate(() => window.review)).toEqual([
@@ -656,7 +775,7 @@ for (const width of [1040, 390]) {
 
 test("a bulk review exceeding available slots cannot be confirmed", async ({page}) => {
 	const dialog = await openIcons(page, "capacity");
-	await dialog.getByText("Select all items").click();
+	await selectItems(dialog);
 	await dialog.getByText("Review selection").click();
 	await expect(dialog.getByText(/Short by 1/)).toBeVisible();
 	await expect(dialog.getByText(/Confirm sync/)).toBeDisabled();
@@ -665,7 +784,7 @@ test("a bulk review exceeding available slots cannot be confirmed", async ({page
 
 test("a partial bulk review cannot be approved", async ({page}) => {
 	const dialog = await openIcons(page, "mismatch");
-	await dialog.getByText("Select all items").click();
+	await selectItems(dialog);
 	await dialog.getByText("Review selection").click();
 	await expect(dialog.getByRole("alert")).toContainText("Refresh and review");
 	await expect(dialog.getByText(/Confirm sync/)).toHaveCount(0);
@@ -675,16 +794,37 @@ test("read-only operators can inspect icons without starting a review", async ({
 	const dialog = await openIcons(page, "reader");
 	await expect(dialog.getByText("Read only")).toBeVisible();
 	await expect(dialog.getByText("Select pilot")).toHaveCount(0);
-	await expect(dialog.getByText("Select all items")).toHaveCount(0);
+	await expect(allMatches(dialog)).toHaveCount(0);
 	await dialog.getByLabel("Item quality").selectOption("legendary");
 	const list = dialog.getByRole("group", {name: "Exported icons"});
 	await expect(list).toContainText("Legendary");
 	await expect(list).toContainText("Iron plate");
 });
 
+test("a recovered server job keeps the correct destination and artwork source after stopping", async ({page}) => {
+	await openDashboard(page, "multiple-packs");
+	await page.evaluate(() => {
+		window.job = {
+			id: "job", state: "running", serverId: "200000000000000001", serverName: "Lunar",
+			packId: 12, total: 2, created: 1,
+		};
+	});
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	const tab = page.getByRole("tabpanel", {name: "Emojis"});
+	await tab.getByText("Stop after current icon").click();
+	await expect(tab.getByText(/Sync stopped after 1/)).toBeVisible();
+	await expect(tab.getByLabel("Destination")).toHaveValue("200000000000000001");
+	await expect(tab.getByLabel("Artwork source")).toHaveValue("12");
+	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
+	await selectItems(tab);
+	await tab.getByText("Review selection").click();
+	await expect(tab.getByText(/Server Lunar .*Pack 12/)).toBeVisible();
+	expect(await page.evaluate(() => window.applied)).toBeUndefined();
+});
+
 test("a sync can be re-opened and stopped between uploads during a token draft", async ({page}) => {
 	const dialog = await openIcons(page, "progress");
-	await dialog.getByText("Select pilot").click();
+	await selectItems(dialog);
 	await dialog.getByText("Review selection").click();
 	await dialog.getByText(/Confirm sync/).click();
 	await expect(dialog.getByText(/1 of 2 uploaded/)).toBeVisible();
@@ -696,7 +836,7 @@ test("a sync can be re-opened and stopped between uploads during a token draft",
 	await expect(dialog.getByText(/1 of 2 uploaded/)).toBeVisible();
 	await dialog.getByText("Stop after current icon").click();
 	await expect(dialog.getByText(/Sync stopped after 1/)).toBeVisible();
-	await dialog.getByText("Select pilot").click();
+	await selectItems(dialog);
 	await expect(dialog.getByText("Review selection")).toBeDisabled();
 	await page.getByRole("button", {name: "Discard changes"}).click();
 	await expect(dialog.getByText("Review selection")).toBeEnabled();
@@ -704,7 +844,7 @@ test("a sync can be re-opened and stopped between uploads during a token draft",
 
 test("expired icon reviews cannot be submitted", async ({page}) => {
 	const dialog = await openIcons(page);
-	await dialog.getByText("Select pilot").click();
+	await selectItems(dialog);
 	await dialog.getByText("Review selection").click();
 	await expect(dialog.getByText(/Confirm sync/)).toBeEnabled();
 	await page.clock.fastForward(301000);
@@ -714,7 +854,7 @@ test("expired icon reviews cannot be submitted", async ({page}) => {
 
 test("a changed export blocks approval", async ({page}) => {
 	const dialog = await openIcons(page, "stale");
-	await dialog.getByText("Select pilot").click();
+	await selectItems(dialog);
 	await dialog.getByText("Review selection").click();
 	await expect(dialog.getByRole("alert")).toContainText("Refresh and review");
 	await expect(dialog.getByText(/Confirm sync/)).toHaveCount(0);

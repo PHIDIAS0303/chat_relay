@@ -34,7 +34,7 @@ export function itemLabel(names: ItemAssets["names"], category: IconCategory, id
 /** Only verified icons supply markup. A missing variant falls back to the base item, then plain text. */
 export function formatItems(
 	message: string, names: ItemAssets["names"], lookup?: EmojiLookup,
-	options: {qualityBadges?: boolean; locationsOnly?: boolean} = {},
+	options: {locationsOnly?: boolean} = {},
 ) {
 	const author = /^\*\*`[^`]*`\*\*(?::)? /.exec(message)?.[0] ?? "";
 	const body = message.slice(author.length);
@@ -45,8 +45,7 @@ export function formatItems(
 		const id = rawId.replaceAll("\\_", "_");
 		const tier = rawTier?.replaceAll("\\_", "_");
 		const name = escapeMarkup(itemLabel(names, category, id));
-		const variant = tier && tier !== "normal" && options.qualityBadges
-			? lookup?.("item", id, tier) : undefined;
+		const variant = tier && tier !== "normal" ? lookup?.("item", id, tier) : undefined;
 		const emoji = emojiText(variant ?? lookup?.(category, id));
 		const space = end === start ? " " : "";
 		end = start + tag.length;

@@ -13,6 +13,24 @@ function chat(text: string) {
 }
 
 describe("Factorio item links in Discord chat", () => {
+	it("uses only the exact synced tier, then the base item or just the name in a shout", () => {
+		const line = actionLine("SHOUT", "Ada: [item=gear,quality=super_rare][item=gear,quality=rare]" +
+			"[item=processing-unit,quality=legendary]", new Set())!;
+		const lookups: [string, string | undefined][] = [];
+		const text = formatItems(line.message, names, (_category, id, tier) => {
+			lookups.push([id, tier]);
+			if (id !== "gear") { return undefined; }
+			if (tier === "super_rare") { return {name: "special", id: "123456789012345678"}; }
+			return tier ? undefined : {name: "base", id: "123456789012345679"};
+		});
+		expect(text).toBe("**`Ada`**: <:special:123456789012345678> Gear " +
+			"<:base:123456789012345679> Gear Processing unit");
+		expect(lookups).toEqual([
+			["gear", "super_rare"], ["gear", "rare"], ["gear", undefined],
+			["processing-unit", "legendary"], ["processing-unit", undefined],
+		]);
+	});
+
 	it("uses one verified composite, with the base icon for omitted, normal and unknown tiers", () => {
 		const line = chat("[item=gear][item=gear,quality=normal][item=gear,quality=rare][item=gear,quality=other]");
 		const base = {name: "gear", id: "123456789012345678"};
@@ -22,7 +40,7 @@ describe("Factorio item links in Discord chat", () => {
 			expect(quality).not.toBe("normal");
 			if (!quality) { return base; }
 			return quality === "rare" ? rare : undefined;
-		}, {qualityBadges: true});
+		});
 		const plain = "<:gear:123456789012345678> Gear";
 		expect(shown).toBe(["**`Ada`**:", plain, plain, "<:rare:123456789012345679> Gear", plain].join(" "));
 		expect(formatItems(line, names)).toBe("**`Ada`**: Gear Gear Gear Gear");
@@ -34,17 +52,14 @@ describe("Factorio item links in Discord chat", () => {
 		expect(formatItems(line, locale)).toBe("**`Ada`**: \\*\\*Base\\*\\* Gleba " +
 			"\\[\\[planet=gleba\\] \\[planet=foo,quality=rare\\]");
 	});
-	it("keeps the whole sentence, including adjacent links with badges disabled", () => {
+	it("keeps the whole sentence when a neighboring item has no synced icon", () => {
 		const message = chat("Bring [item=iron-plate][item=processing-unit,quality=legendary] please!");
-		const ids: string[] = [];
-		const result = formatItems(message, names, (_category, id) => {
-			ids.push(id);
-			return id === "iron-plate" ? {id: "123456789012345678", name: "cr_fe"} : undefined;
-		});
+		const result = formatItems(message, names, (_category, id) => (
+			id === "iron-plate" ? {id: "123456789012345678", name: "cr_fe"} : undefined
+		));
 		expect(result).toBe(
 			"**`Ada`**: Bring <:cr_fe:123456789012345678> Iron plate Processing unit please!"
 		);
-		expect(ids).toEqual(["iron-plate", "processing-unit"]);
 	});
 
 	it("uses entity translations and hides tier labels for all variants", () => {

@@ -1,4 +1,4 @@
-import {GRAPHICS_REVISION, IconCategory, IconDoctorRequest, type IconTarget} from "./lib/iconReport.js";
+import {GRAPHICS_REVISION, IconCategory, IconDoctorRequest, serverIdSchema, type IconTarget} from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
 import {Type, type Static, type TProperties} from "@sinclair/typebox";
@@ -10,6 +10,7 @@ import {Type, type Static, type TProperties} from "@sinclair/typebox";
 
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
 export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
+export const SERVER_EMOJI_PERMISSION = "chat_relay.server_emojis.manage";
 export const MAX_TEMPLATE_LENGTH = 200;
 export const DEFAULT_GAME_PREFIX = "[discord]";
 
@@ -134,20 +135,35 @@ export class IconPacksRequest {
 	static Response = {jsonSchema: IconPacks, fromJSON: (packs: Static<typeof IconPacks>) => packs};
 }
 
+function requestedServer(message?: lib.MessageRequest) {
+	const data = message?.data;
+	return typeof data === "object" && data !== null && "serverId" in data && typeof data.serverId === "string"
+		? data.serverId : undefined;
+}
+
 export class PackIconDoctorRequest {
 	declare ["constructor"]: typeof PackIconDoctorRequest;
 	static type = "request" as const;
 	static src = "control" as const;
 	static dst = "controller" as const;
 	static plugin = "chat_relay" as const;
-	static permission = checkPackReader;
-	static Response = IconDoctorRequest.Response;
-	static jsonSchema = Type.Object({packId: Type.Integer()}, {additionalProperties: false});
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		checkPackReader(user);
+		if (requestedServer(message) !== undefined) {
+			checkIconManager(user);
+			user.checkPermission(SERVER_EMOJI_PERMISSION);
+		}
+	}
 
-	constructor(public packId: number) {}
+	static Response = IconDoctorRequest.Response;
+	static jsonSchema = Type.Object({
+		packId: Type.Integer(), serverId: Type.Optional(serverIdSchema),
+	}, {additionalProperties: false});
+
+	constructor(public packId: number, public serverId?: string) {}
 
 	static fromJSON(json: Static<typeof PackIconDoctorRequest.jsonSchema>) {
-		return new this(json.packId);
+		return new this(json.packId, json.serverId);
 	}
 }
 
@@ -208,13 +224,16 @@ const IconRows = Type.Array(Type.Object({
 	action: Type.Union(["create", "retry", "reuse", "conflict", "unavailable"].map(action => Type.Literal(action))),
 }));
 
+const serverDestination = {serverId: Type.Optional(serverIdSchema), serverName: Type.Optional(Type.String())};
 const IconPlan = Type.Object({
+	...serverDestination,
 	revision: Type.String(),
 	id: Type.String(), expires: Type.Integer(), applicationId: Type.String(), packId: Type.Integer(),
 	rows: IconRows, creates: Type.Integer(), remaining: Type.Integer(),
 });
 export type IconReview = Static<typeof IconPlan>;
 const IconResult = Type.Object({
+	...serverDestination,
 	id: Type.String(), packId: Type.Integer(), instanceId: Type.Optional(Type.Integer()),
 	created: Type.Integer(), total: Type.Integer(),
 	state: Type.Union(["running", "stopping", "cancelled", "complete", "failed"].map(s => Type.Literal(s))),
@@ -226,23 +245,30 @@ export function checkIconManager(user: lib.IUser) {
 	user.checkPermission(MANAGE_ICONS_PERMISSION);
 }
 
-export function checkIconPlanner(user: lib.IUser, byPack: boolean) {
+export function checkIconPlanner(user: lib.IUser, byPack: boolean, serverId?: string) {
 	checkIconManager(user);
 	if (byPack) { user.checkPermission("core.mod_pack.list"); }
+	if (serverId !== undefined) { user.checkPermission(SERVER_EMOJI_PERMISSION); }
 }
 
 /** Only prototype references cross the control link. The controller selects the export and bot. */
 export class PlanIconSyncRequest extends IconSelection {
 	declare ["constructor"]: typeof PlanIconSyncRequest;
 	static permission(user: lib.IUser, message?: lib.MessageRequest) {
-		checkIconPlanner(user, targetsPack(message));
+		checkIconPlanner(user, targetsPack(message), requestedServer(message));
 	}
 
 	static Response = {jsonSchema: IconPlan, fromJSON: (result: Static<typeof IconPlan>) => result};
-	static jsonSchema = selectionSchema({selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: 2000})});
+	static jsonSchema = selectionSchema({
+		selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: 2000}), serverId: Type.Optional(serverIdSchema),
+	});
+
+	constructor(target: IconTarget, selection: Static<typeof IconRefSchema>[], public serverId?: string) {
+		super(target, selection);
+	}
 
 	static fromJSON(json: Static<typeof PlanIconSyncRequest.jsonSchema>) {
-		return new this("instanceId" in json ? json.instanceId : json, json.selection);
+		return new this("instanceId" in json ? json.instanceId : json, json.selection, json.serverId);
 	}
 }
 
@@ -868,7 +894,6 @@ declare module "@clusterio/lib" {
 		"chat_relay.discord_invite": string | null;
 		"chat_relay.in_game_prefix": string | null;
 		"chat_relay.ping_coordinates": PingMode;
-		"chat_relay.show_quality_badges": boolean;
 		"chat_relay.message_template": string;
 	}
 
@@ -880,6 +905,7 @@ declare module "@clusterio/lib" {
 	interface Permissions {
 		"chat_relay.channel.check": never;
 		"chat_relay.icons.manage": never;
+		"chat_relay.server_emojis.manage": never;
 	}
 }
 
@@ -972,13 +998,6 @@ export const plugin: lib.PluginDeclaration = {
 			initialValue: DEFAULT_PING_MODE,
 			hidden: true,
 		},
-		"chat_relay.show_quality_badges": {
-			title: "Show quality badges",
-			description: "Use a synced item icon with the quality badge in its corner when available.",
-			type: "boolean",
-			initialValue: false,
-			hidden: true,
-		},
 		...noticeFields(),
 	},
 	instanceConfigFields: {
@@ -1021,6 +1040,12 @@ export const plugin: lib.PluginDeclaration = {
 		TestNotificationRequest,
 	],
 	permissions: [
+		{
+			name: SERVER_EMOJI_PERMISSION,
+			title: "Manage Discord server emojis",
+			description: "Allow icon managers to review and add emojis for everyone on a selected Discord server.",
+			grantByDefault: false,
+		},
 		{
 			name: MANAGE_ICONS_PERMISSION,
 			title: "Manage Discord application icons",

@@ -64,17 +64,18 @@ function setup() {
 		pack: {...pack}, allowed: true,
 	};
 	const instancePack = vi.fn((id: number) => (id === 1 ? state.pack : {...pack, id: 88}));
+	const mayManage = vi.fn((operator: string) => state.allowed && operator === admin);
 	const packs = new Map([[77, state.pack], [88, {...pack, id: 88}]]);
 	const restart = () => new IconSync({
 		directory,
 		session: () => state.session,
 		pack: instancePack,
 		packById: id => packs.get(id),
-		mayManage: operator => state.allowed && operator === admin,
+		mayManage,
 	}, exportedIconLookup(directory));
 	const engine = restart();
 	const registry = new IconRegistry(directory, app);
-	return {inventory, create, list, state, restart, engine, registry, instancePack, packs};
+	return {inventory, create, list, state, restart, engine, registry, instancePack, packs, mayManage};
 }
 
 describe("Application emoji registry and synchronization", () => {
@@ -657,5 +658,272 @@ describe("Application emoji registry and synchronization", () => {
 		await expect(engine.plan(admin, 1, pilot)).rejects.toThrow("registry");
 		expect(await readFile(path, "utf8")).toBe("damaged");
 		expect(create).not.toHaveBeenCalled();
+	});
+});
+
+const serverId = "223456789012345678";
+const elsewhere = "323456789012345678";
+const target = {packId: pack.id};
+const variant = {...unit, quality: "legendary"};
+
+function withServer() {
+	const mocks = setup();
+	const server = {
+		id: serverId, name: "Factory", applicationId: app, capacity: 50, used: 48, canCreate: true,
+		emojis: [] as ApplicationEmoji[],
+	};
+	const listServer = vi.fn(async (id: string) => {
+		expect(id).toBe(serverId);
+		return structuredClone(server);
+	});
+	const upload = vi.fn(async (id: string, name: string, png: Buffer) => {
+		expect(id).toBe(serverId);
+		expect(PNG.sync.read(png).width).toBe(128);
+		expect(name).toMatch(/^[a-z0-9_]{2,32}$/);
+		const emoji = {id: String(700000000000000000n + BigInt(server.used)), name};
+		server.used += 1;
+		server.emojis.push(emoji);
+		return emoji;
+	});
+	mocks.state.session = {...mocks.state.session, server: {inventory: listServer, create: upload}};
+	return {...mocks, server, listServer, upload};
+}
+
+describe("Server emoji synchronization", () => {
+	it("reviews export pixels directly, deduplicates and restores the server journal independently", async () => {
+		const {engine, create, list, server, upload, restart, registry, instancePack, mayManage} = withServer();
+		const report = await engine.doctor(target, serverId);
+		expect(report).toMatchObject({server: {id: serverId, name: "Factory", capacity: 50, canCreate: true},
+			remaining: 2, used: 48, counts: {new: 5}});
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		const refs = [plate, {...plate, id: "copy"}, variant];
+		const plan = await engine.plan(admin, target, refs, serverId);
+		expect(plan).toMatchObject({serverId, serverName: "Factory", creates: 2, remaining: 2});
+		expect(plan.rows.map(r => r.action)).toEqual(["create", "reuse", "create"]);
+		expect(mayManage).toHaveBeenCalledWith(admin, target, serverId);
+		expect(upload).not.toHaveBeenCalled();
+		expect(await readdir(directory)).toHaveLength(2);
+		const jobs = new IconJobs(engine, vi.fn());
+		const job = jobs.start(admin, plan.id);
+		expect(job).toMatchObject({serverId, serverName: "Factory", total: 2});
+		await vi.waitFor(() => expect(jobs.status(admin)).toMatchObject({state: "complete", created: 2}));
+		expect(instancePack).not.toHaveBeenCalled();
+		expect(server.emojis[0].name).toContain("iron_plate");
+		expect(server.emojis[1].name).toContain("legendary");
+		expect(list).not.toHaveBeenCalled();
+		expect(create).not.toHaveBeenCalled();
+		expect((await registry.read()).bindings).toEqual([]);
+		expect(engine.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
+		expect(engine.lookup(1, variant, serverId)).toEqual(server.emojis[1]);
+		expect(engine.lookup(1, variant)).toBeUndefined();
+		expect(engine.lookup(1, plate, elsewhere)).toBeUndefined();
+		const next = restart();
+		expect(await next.registeredServers()).toEqual([serverId]);
+		expect((await next.scan([1, 2], serverId))[0]).toMatchObject({counts: {unchanged: 3}, remaining: 0});
+		expect(next.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
+		expect(next.lookup(2, plate, serverId)).toBeUndefined();
+		const again = await next.plan(admin, target, refs, serverId);
+		expect(again.creates).toBe(0);
+		await next.apply(admin, again.id);
+		expect(upload).toHaveBeenCalledTimes(2);
+	});
+
+	it("prefers the server in its own guild, falling back to the independently verified app", async () => {
+		const {engine, server, inventory, listServer, state} = withServer();
+		await engine.apply(admin, (await engine.plan(admin, target, [plate])).id);
+		await engine.apply(admin, (await engine.plan(admin, target, [plate], serverId)).id);
+		expect(engine.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
+		expect(engine.lookup(1, plate, elsewhere)).toEqual(inventory[0]);
+		await engine.refresh();
+		expect(engine.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
+		server.emojis[0].usable = false;
+		const report = await engine.doctor(target, serverId);
+		expect(report.rows[0]).toMatchObject({conflict: true, state: "missing"});
+		expect(engine.lookup(1, plate, serverId)).toEqual(inventory[0]);
+		server.emojis[0].usable = true;
+		await engine.scan([1], serverId);
+		expect(engine.lookup(1, plate, serverId)?.id).toEqual(server.emojis[0].id);
+		listServer.mockRejectedValueOnce(new Error("private"));
+		const failure = await engine.doctor(target, serverId);
+		expect(failure).toMatchObject({counts: null, remaining: null, exitCode: 2});
+		expect(JSON.stringify(failure)).not.toContain("private");
+		expect(engine.lookup(1, plate, serverId)).toEqual(inventory[0]);
+		state.session = {...state.session, generation: Symbol("replacement")};
+		expect(engine.lookup(1, plate, serverId)).toBeUndefined();
+	});
+
+	it("does not adopt a server emoji by name after an uncertain result, including from another alias", async () => {
+		const {engine, upload, restart, server} = withServer();
+		const create = upload.getMockImplementation()!;
+		upload.mockImplementationOnce(async (...args) => {
+			await create(...args);
+			throw new Error("lost response");
+		});
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("lost response");
+		const next = restart();
+		const review = await next.plan(admin, target, [{...plate, id: "copy"}], serverId);
+		expect(review.rows[0].action).toBe("conflict");
+		expect(next.lookup(1, plate, serverId)).toBeUndefined();
+		server.emojis[0].name = server.emojis[0].name.toUpperCase();
+		server.emojis[0].usable = false;
+		const reserved = await next.plan(admin, target, [plate], serverId);
+		expect(reserved.rows[0].action).toBe("conflict");
+		await expect(next.apply(admin, reserved.id)).rejects.toThrow("Blocked");
+		expect(upload).toHaveBeenCalledOnce();
+	});
+
+	it("drops stale server lookups when inventory fails during review and keeps the app fallback", async () => {
+		const {engine, inventory, listServer} = withServer();
+		await engine.apply(admin, (await engine.plan(admin, target, [plate])).id);
+		await engine.apply(admin, (await engine.plan(admin, target, [plate], serverId)).id);
+		listServer.mockRejectedValueOnce(new Error("offline"));
+		await expect(engine.plan(admin, target, [plate], serverId)).rejects.toThrow();
+		expect(engine.lookup(1, plate, serverId)).toEqual(inventory[0]);
+	});
+
+	it("does not scan a previous bot's server through a new authenticated session", async () => {
+		const {engine, state, listServer} = withServer();
+		const scan = engine.scan([1], serverId);
+		state.session = {...state.session, generation: Symbol("new bot")};
+		await expect(scan).rejects.toThrow("Bot changed");
+		expect(listServer).not.toHaveBeenCalled();
+	});
+
+	it("stops between uploads if a server changes and reuses confirmed creates on the next review", async () => {
+		const {engine, server, upload} = withServer();
+		const plan = await engine.plan(admin, target, [plate, unit], serverId);
+		const send = upload.getMockImplementation()!;
+		upload.mockImplementationOnce(async (...args) => {
+			server.name = "New name";
+			return send(...args);
+		});
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Server inventory changed");
+		expect(upload).toHaveBeenCalledOnce();
+		const retry = await engine.plan(admin, target, [plate, unit], serverId);
+		expect(retry).toMatchObject({serverName: "New name", creates: 1, remaining: 1});
+		await engine.apply(admin, retry.id);
+		expect(upload).toHaveBeenCalledTimes(2);
+	});
+
+	it.each(["id", "app", "rename", "access", "permission", "capacity", "inventory", "bot"])(
+		"refuses server review after a change to %s", async change => {
+			const {engine, state, server, upload, create} = withServer();
+			const plan = await engine.plan(admin, target, [plate], serverId);
+			if (change === "id") { server.id = elsewhere; }
+			if (change === "app") { server.applicationId = elsewhere; }
+			if (change === "rename") { server.name = "Different"; }
+			if (change === "access") { server.canCreate = false; }
+			if (change === "permission") { state.allowed = false; }
+			if (change === "capacity") { server.capacity += 1; }
+			if (change === "inventory") { server.emojis.push({name: "manual", id: elsewhere}); }
+			if (change === "bot") { state.session = {...state.session, generation: Symbol("new bot")}; }
+			await expect(engine.apply(admin, plan.id)).rejects.toThrow();
+			expect(upload).not.toHaveBeenCalled();
+			expect(create).not.toHaveBeenCalled();
+			expect(await readdir(directory)).toHaveLength(2);
+		},
+	);
+
+	it("keeps inspection read-only without create access and refuses an oversized job before writing", async () => {
+		const {engine, server, upload} = withServer();
+		server.canCreate = false;
+		expect((await engine.doctor(target, serverId)).server?.canCreate).toBe(false);
+		await expect(engine.plan(admin, target, [plate], serverId)).rejects.toThrow();
+		server.canCreate = true;
+		const plan = await engine.plan(admin, target, pilot, serverId);
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("capacity");
+		expect(upload).not.toHaveBeenCalled();
+		expect(await readdir(directory)).toHaveLength(2);
+	});
+
+	it("retries a limited second preflight without replaying the first upload or leaving pending entries", async () => {
+		const {engine, upload, listServer} = withServer();
+		const plan = await engine.plan(admin, target, [plate, unit], serverId);
+		const send = upload.getMockImplementation()!;
+		upload.mockImplementationOnce(async (...args) => {
+			const emoji = await send(...args);
+			listServer.mockRejectedValueOnce(new EmojiRateLimit(2));
+			return emoji;
+		});
+		await expect(engine.apply(admin, plan.id)).resolves.toMatchObject({created: 2});
+		expect(upload).toHaveBeenCalledTimes(2);
+		const data = await new IconRegistry(directory, app, serverId).read();
+		expect(data.bindings).toHaveLength(2);
+		expect(data.icons.every(entry => entry.emojiId)).toBe(true);
+	});
+
+	it("recovers from rate limits on dashboard, review and apply inventory reads", async () => {
+		const {engine, listServer, upload} = withServer();
+		listServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		expect((await engine.doctor(target, serverId)).server?.id).toBe(serverId);
+		listServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		expect(upload).not.toHaveBeenCalled();
+		listServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		await engine.apply(admin, plan.id);
+		expect(upload).toHaveBeenCalledOnce();
+	});
+
+	it("stops an apply inventory retry immediately when cancelled", async () => {
+		const {engine, listServer, upload} = withServer();
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		const controller = new AbortController();
+		listServer.mockClear().mockImplementationOnce(async () => {
+			setTimeout(() => controller.abort(), 5);
+			throw new EmojiRateLimit(1000);
+		});
+		await expect(engine.apply(admin, plan.id, controller.signal)).rejects.toMatchObject({name: "AbortError"});
+		expect(listServer).toHaveBeenCalledOnce();
+		expect(upload).not.toHaveBeenCalled();
+	});
+
+	it("honors lost permissions when retrying a server preflight", async () => {
+		const {engine, listServer, server, upload} = withServer();
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		listServer.mockImplementationOnce(listServer.getMockImplementation()!).mockImplementationOnce(async () => {
+			server.canCreate = false;
+			throw new EmojiRateLimit(1);
+		});
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Server inventory changed");
+		expect(upload).not.toHaveBeenCalled();
+	});
+
+	it("shares one bounded retry budget across preflight and create", async () => {
+		const {engine, listServer, upload} = withServer();
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		listServer.mockImplementationOnce(listServer.getMockImplementation()!)
+			.mockRejectedValueOnce(new EmojiRateLimit(1));
+		upload.mockRejectedValue(new EmojiRateLimit(1));
+		await expect(engine.apply(admin, plan.id)).rejects.toBeInstanceOf(EmojiRateLimit);
+		expect(upload).toHaveBeenCalledTimes(2);
+	});
+
+	it("revalidates Discord permissions after rate limiting before retrying a create", async () => {
+		const {engine, upload, server} = withServer();
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		upload.mockImplementationOnce(async () => {
+			server.canCreate = false;
+			throw new EmojiRateLimit(1);
+		});
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow();
+		expect(upload).toHaveBeenCalledOnce();
+	});
+
+	it("rejects unsafe filenames and foreign registries without crossing server or bot boundaries", async () => {
+		const {engine, listServer, state} = withServer();
+		expect(() => new IconRegistry(directory, app, "../bad")).toThrow();
+		await engine.apply(admin, (await engine.plan(admin, target, [plate], serverId)).id);
+		const file = join(directory, `chat-relay-icons-${app}-${serverId}.json`);
+		const data = await readFile(file, "utf8");
+		await writeFile(`${file}.backup`, data);
+		await writeFile(join(directory, `chat-relay-icons-${elsewhere}-${serverId}.json`), data);
+		expect(await engine.registeredServers()).toEqual([serverId]);
+		await writeFile(file, JSON.stringify({...JSON.parse(data), serverId: elsewhere}));
+		await expect(engine.plan(admin, target, [plate], serverId)).rejects.toThrow("registry");
+		state.session = {...state.session, applicationId: "423456789012345678", generation: Symbol("other app")};
+		listServer.mockClear();
+		expect(await engine.registeredServers()).toEqual([]);
+		expect(listServer).not.toHaveBeenCalled();
 	});
 });

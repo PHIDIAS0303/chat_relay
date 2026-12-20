@@ -158,7 +158,9 @@ export default function RelayPage() {
 			</div>
 		</LookupContext.Provider>
 	);
-	const emojis = <EmojiTab botProps={botProps} settings={settings} canAskBot={canAskBot} />;
+	const emojis = <LookupContext.Provider value={lookups}>
+		<EmojiTab botProps={botProps} canAskBot={canAskBot} />
+	</LookupContext.Provider>;
 	return <PageLayout nav={[{name: "Chat Relay"}]}>
 		<PageHeader title="Chat Relay" extra={shown ? actions : undefined} />
 		{!settings.loaded && <Spin />}

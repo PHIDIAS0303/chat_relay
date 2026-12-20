@@ -73,7 +73,8 @@ export function batches(edits: Iterable<Edit>) {
 export function describeValue(field: string, value: unknown): string {
 	if (field === TOKEN || field === INVITE) { return value ? "Configured" : "Empty"; }
 	if (field === GAME_PREFIX) {
-		const {effective} = validateGamePrefix(value);
+		const {effective, problem} = validateGamePrefix(value);
+		if (problem) { return `Invalid prefix (using ${JSON.stringify(effective)})`; }
 		return effective ? JSON.stringify(effective) : "No prefix";
 	}
 	if (field === PING_COORDINATES) { return PING_LABELS[parsePingMode(value) ?? DEFAULT_PING_MODE]; }

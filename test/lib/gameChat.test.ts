@@ -32,6 +32,11 @@ describe("Discord messages in Factorio", () => {
 			.toMatchObject({before: "No prefix", after: '"No prefix"'});
 	});
 
+	it("distinguishes a legacy prefix using the fallback from an explicit reset in the log", () => {
+		expect(JSON.parse(auditChange("Controller", GAME_PREFIX, "[discord]", "[Our Discord]")!))
+			.toMatchObject({before: 'Invalid prefix (using "[discord]")', after: '"[discord]"'});
+	});
+
 	it("uses the same spacing in a preview and a saved prefix", () => {
 		const raw = "  [Our  Chat] ";
 		const saved = batches(parseSettings(null, {"in-game-prefix": raw}, true)).get(null)!;

@@ -211,6 +211,46 @@ test("the Factorio sample uses an exported iron plate and limits pasted prefixes
 	await expect(preview).toHaveText("[Discord🚀] Ada: Any spare iron plates?");
 });
 
+test("an item-only export shows a partial status alongside the iron plate", async ({page}) => {
+	await openDashboard(page, "item-only");
+	await expect(page.getByLabel("Factorio preview").locator("img")).toBeVisible();
+	await page.getByRole("button", {name: "Partial image export"}).focus();
+	await expect(page.getByRole("tooltip")).toContainText("Iron plate preview available");
+});
+
+test("inserting at the prefix limit preserves the suffix and handles padded pastes like the CLI", async ({page}) => {
+	await openDashboard(page);
+	const field = page.getByLabel("In-game prefix", {exact: true});
+	await field.fill("  [Our  Chat] ");
+	await expect(field).toHaveValue("[Our Chat]");
+	await field.press("End");
+	await field.press("ArrowLeft");
+	await page.keyboard.insertText("!");
+	await expect(field).toHaveValue("[Our Chat]");
+	await field.fill("[discord]");
+	await field.press("End");
+	await field.press("ArrowLeft");
+	await page.keyboard.insertText("🚀!");
+	await expect(field).toHaveValue("[discord🚀]");
+});
+
+test("a legacy prefix shows its fallback until an operator confirms a reset", async ({page}) => {
+	await openDashboard(page, "legacy-prefix");
+	const field = page.getByLabel("In-game prefix", {exact: true});
+	await expect(field).toHaveValue("[Our Discord]");
+	await expect(page.getByRole("alert")).toContainText("Use at most 10 characters");
+	await expect(page.getByLabel("Factorio preview")).toContainText("[discord] Ada");
+	await page.getByRole("button", {name: "Reset in-game prefix"}).click();
+	await expect(field).toHaveValue("[discord]");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog").getByRole("cell"))
+		.toHaveText(['Invalid prefix (using "[discord]")', '"[discord]"']);
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.in_game_prefix"]))
+		.toBe("[discord]");
+});
+
 test("previews the in-game prefix, reviews a clear and saves only on confirmation", async ({page}) => {
 	await openDashboard(page);
 	const field = page.getByLabel("In-game prefix", {exact: true});

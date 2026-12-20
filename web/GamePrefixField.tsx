@@ -10,6 +10,19 @@ interface GamePrefixProps {
 	disabled: boolean;
 }
 
+// Ant calls this only on overflow. Preserve the untouched end of a label when inserting
+// in the middle, including closing brackets. Count Unicode code points like the validator.
+function limitPrefixEdit(previous: string, next: string) {
+	const {problem, effective} = validateGamePrefix(next);
+	if (!problem) { return effective; }
+	const before = Array.from(previous);
+	const after = Array.from(next);
+	let keep = 0;
+	while (keep < MAX_PREFIX_LENGTH && before.at(-1 - keep) === after.at(-1 - keep)) { keep += 1; }
+	after.splice(MAX_PREFIX_LENGTH - keep, after.length - MAX_PREFIX_LENGTH);
+	return after.join("");
+}
+
 export function GamePrefixField({ironPlateIcon, value, onChange, disabled}: GamePrefixProps) {
 	const {problem} = validateGamePrefix(value);
 	return <div className="cr-game">
@@ -27,7 +40,7 @@ export function GamePrefixField({ironPlateIcon, value, onChange, disabled}: Game
 				<Input id="cr-game-prefix" value={value} placeholder="No prefix" disabled={disabled}
 					count={{
 						max: MAX_PREFIX_LENGTH, strategy: text => Array.from(text).length,
-						exceedFormatter: (text, {max}) => Array.from(text).slice(0, max).join(""),
+						exceedFormatter: text => limitPrefixEdit(value, text),
 					}}
 					allowClear spellCheck={false} onChange={event => onChange(event.target.value)}
 					status={problem ? "error" : undefined} aria-invalid={Boolean(problem)}

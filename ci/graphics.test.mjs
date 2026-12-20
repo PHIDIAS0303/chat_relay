@@ -1,6 +1,6 @@
 // Optional local test across both built plugins. Public CI uses the portable synthetic fixture.
 import assert from "node:assert/strict";
-import {mkdir, mkdtemp, rm} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {test} from "node:test";
@@ -16,6 +16,14 @@ assert.ok(checkout, "Set GRAPHICS_CHECKOUT to the Clusterio Graphics checkout");
 const graphicsFile = name => pathToFileURL(resolve(checkout, name)).href;
 const {buildFixture} = await import(graphicsFile("test/fixtures/open-chat-relay.mjs"));
 const {describePack} = await import(graphicsFile("packages/plugin/pack.js"));
+
+test("the standalone core matches the shared Graphics source and declarations", async () => {
+	for (const file of ["core.js", "core.d.ts"]) {
+		const bundled = await readFile(new URL(`../vendor/graphics/${file}`, import.meta.url));
+		const shared = await readFile(resolve(checkout, "packages/catalog", file));
+		assert.ok(bundled.equals(shared), `Review and update vendor/graphics/${file} from Graphics`);
+	}
+});
 
 test("both controller plugins exchange a validated catalog and serve a scoped preview over a virtual link", async t => {
 	const directory = await mkdtemp(join(tmpdir(), "relay-controllers-"));
@@ -61,6 +69,10 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 	try {
 		const provider = loaded.get(infos.find(info => info.name === "graphics"));
 		await t.waitFor(() => assert.ok(provider.catalog(pack.id)));
+		const reader = await provider.openReader(provider.catalog(pack.id));
+		const rows = reader.inventoryV1(["item"]);
+		assert.equal(rows.length, 3);
+		assert.equal(new Set(rows.map(row => row.digest)).size, 2);
 		const preview = await control.send(new ImageExportRequest());
 		assert.equal(preview.achievements, 1);
 		assert.equal(preview.research, 1);
@@ -79,6 +91,7 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 		pack.isDeleted = true;
 		await hooks.modPacksUpdated.invoke([pack]);
 		assert.equal(provider.catalog(pack.id), undefined);
+		assert.throws(() => reader.inventoryV1(["item"]), /Stale/);
 		assert.equal((await control.send(new ImageExportRequest())).achievements, 0);
 		await assert.rejects(control.send(query), /Export changed/);
 	} finally {

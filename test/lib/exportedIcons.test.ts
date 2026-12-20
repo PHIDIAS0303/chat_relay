@@ -23,6 +23,30 @@ function pack(key: number, assets = {metadata, spritesheet}): IconPack {
 describe("Clusterio icon exports", () => {
 	beforeEach(() => files.clear());
 
+	it("keeps usable legacy neighbors, missing labels and planet coordinates without Graphics", async () => {
+		const sheet = new PNG({width: 64, height: 32, fill: true});
+		const gear = {name: "gear", type: "item", icon: {x: 0, y: 0, size: 32}};
+		const planet = {name: "nauvis", icon: {...gear.icon, x: 32}};
+		files.set(join("static", metadata), JSON.stringify({
+			item: [
+				gear, null, {name: "missing"}, {name: "bad", icon: {...gear.icon, x: 64}},
+				{...gear, name: "ambiguous"}, {...gear, name: "ambiguous", type: "tool"},
+			],
+			planet: [planet],
+		}));
+		files.set(join("static", spritesheet), PNG.sync.write(sheet));
+		const lookup = exportedIconLookup();
+		const catalog = await lookup.catalog(pack(1));
+		expect(catalog?.entries.map(({ref, x, y, digest}) => [ref.id, x, y, Boolean(digest)])).toEqual([
+			["gear", 0, 0, true], ["missing", undefined, undefined, false],
+			["bad", undefined, undefined, false], ["nauvis", 32, 0, true],
+		]);
+		expect(await lookup.icon(pack(1), "item", "ambiguous")).toBeUndefined();
+		const newer = `metadata.${"e".repeat(40)}.json`;
+		files.set(join("static", newer), JSON.stringify({"space-location": [], planet: [planet]}));
+		expect(await lookup.catalog(pack(1, {metadata: newer, spritesheet}))).toBeUndefined();
+	});
+
 	it("reads an item-only pack, separates quality tiles and reloads names independently", async () => {
 		const lookup = exportedIconLookup();
 		const sheet = new PNG({width: 64, height: 32, fill: true});

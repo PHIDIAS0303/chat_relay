@@ -5,12 +5,14 @@ import {pathToFileURL} from "node:url";
 import {Check as matches} from "@sinclair/typebox/value";
 import {PNG} from "pngjs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
 import type {ApplicationEmoji} from "../../discord/index.js";
 import {IconThumbnailsRequest, plugin, THUMBNAIL_BATCH} from "../../index.js";
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
 import {type GraphicsReader} from "../../lib/graphics.js";
 import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
 import {IconSync} from "../../lib/iconSync.js";
+import {exportKey, pixelDigest} from "../../lib/iconTiles.js";
 import {decode, pack, planet, plate, publishing, replay, snapshot, variant, writeLegacy} from "./graphicsFixture.js";
 
 let directory: string;
@@ -40,6 +42,17 @@ function harness(reader = replay()) {
 		directory, session: () => session, pack: () => active, mayManage: id => id === "operator",
 	}, images);
 	return {...control, engine, images, create, session, reassign() { active = {...pack, id: 43}; }};
+}
+
+function batchReader() {
+	const reader = replay();
+	const rows = fixture.icons.map(({category, type, name, png}) => ({
+		category, type, name, digest: pixelDigest(decode(png)),
+	}));
+	return {
+		getIcon: vi.fn(reader.getIcon), listIcons: vi.fn(reader.listIcons),
+		inventoryV1: vi.fn((categories: readonly string[]) => rows.filter(row => categories.includes(row.category))),
+	};
 }
 
 async function checkContract(reader: GraphicsReader) {
@@ -86,6 +99,89 @@ async function checkContract(reader: GraphicsReader) {
 describe("Graphics inventory and operator approval", () => {
 	it("replays the provider's portable contract with no private package", async () => {
 		await checkContract(replay());
+	});
+
+	it("uses one inventory across previews, review and sync with the same results as older readers", async () => {
+		const reader = batchReader();
+		await checkContract(reader);
+		expect(reader.inventoryV1).toHaveBeenCalledOnce();
+		expect(reader.listIcons).not.toHaveBeenCalled();
+	});
+
+	it("enumerates 412 aliases without requesting any pixels until selection", async () => {
+		const reader = batchReader();
+		const [first] = reader.inventoryV1(["item"]);
+		reader.inventoryV1.mockReset().mockReturnValue(Array.from({length: 412}, (_, i) => ({
+			...first, name: i ? `alias-${i}` : plate.id,
+		})));
+		const {images} = harness(reader);
+		const only = {...pack, exportManifest: undefined};
+		const catalog = await images.catalog(only);
+		expect(catalog?.entries).toHaveLength(412);
+		expect(new Set(catalog!.entries.map(entry => entry.digest))).toEqual(new Set([first.digest]));
+		expect(reader.inventoryV1).toHaveBeenCalledOnce();
+		expect(reader.getIcon).not.toHaveBeenCalled();
+		const [selected] = await images.selection(only, [plate], catalog!.revision!);
+		expect(selected.digest).toBe(first.digest);
+		expect(reader.getIcon).toHaveBeenCalledExactlyOnceWith("item", plate.id);
+	});
+
+	it("discards a batch revoked during enumeration and retains the ordinary export", async () => {
+		const reader = batchReader();
+		const {images, current} = harness(reader);
+		const rows = reader.inventoryV1(["item"]);
+		reader.inventoryV1.mockImplementationOnce(() => {
+			current.clear();
+			return rows;
+		});
+		expect((await images.catalog(pack))?.revision).toBe(exportKey(pack));
+		expect(decode((await images.icon(pack, "item", plate.id))!).width).toBe(32);
+		expect(reader.getIcon).not.toHaveBeenCalled();
+	});
+
+	it("rejects duplicate or invalid batch records without binding them to a Graphics revision", async () => {
+		const reader = batchReader();
+		const [first] = reader.inventoryV1(["item"]);
+		const {images} = harness(reader);
+		for (const extra of [{...first, type: "tool"}, {...first, digest: "bad"}, {...first, category: "__proto__"}]) {
+			reader.inventoryV1.mockReturnValueOnce([first, extra]);
+			expect((await images.catalog(pack))?.revision).toBe(exportKey(pack));
+		}
+		expect((await images.catalog(pack))?.revision).toMatch(/^graphics:/);
+	});
+
+	it.each([
+		{ref: plate, changed: "item"}, {ref: variant, changed: "quality"},
+	])("blocks uploads if reviewed $changed pixels change", async ({ref, changed}) => {
+		const reader = batchReader();
+		const {engine, create} = harness(reader);
+		const plan = await engine.plan("operator", 1, [ref]);
+		expect(plan.creates).toBe(1);
+		const original = replay();
+		reader.getIcon.mockImplementation((type, name) => (type === changed
+			? original.getIcon("item", "shared") : original.getIcon(type, name)));
+		expect(await engine.thumbnails(1, [ref], plan.revision)).toEqual([null]);
+		await expect(engine.apply("operator", plan.id)).rejects.toThrow("Stale icon review");
+		expect(create).not.toHaveBeenCalled();
+	});
+
+	it("reuses the existing emoji when switching to batches with different invisible RGB", async () => {
+		const {engine, create, publish, openReader} = harness();
+		await engine.apply("operator", (await engine.plan("operator", 1, [plate])).id);
+		const original = engine.lookup(1, plate);
+		expect(original).toBeDefined();
+		const reader = batchReader();
+		const image = PNG.sync.read(reader.getIcon("item", plate.id)!.png);
+		const offset = (3 * image.width + 3) * 4;
+		expect(image.data[offset + 3]).toBe(0);
+		image.data[offset] ^= 255;
+		reader.getIcon.mockReturnValue({width: image.width, height: image.height, png: PNG.sync.write(image)});
+		openReader.mockResolvedValueOnce(reader);
+		publish({...snapshot, fingerprint: "d".repeat(64)});
+		expect((await engine.doctor(1)).counts?.unchanged).toBe(1);
+		expect(engine.lookup(1, plate)).toEqual(original);
+		expect((await engine.plan("operator", 1, [plate])).creates).toBe(0);
+		expect(create).toHaveBeenCalledOnce();
 	});
 
 	it("falls back on an unreadable catalog without approving ordinary artwork as Graphics", async () => {
@@ -199,7 +295,9 @@ if (root) {
 		const reader = await openChatRelayFixture();
 		expect(reader.fingerprint).toBe(snapshot.fingerprint);
 		const png = vi.spyOn(reader, "getIcon");
+		const batch = vi.spyOn(reader, "inventoryV1");
 		await checkContract(reader);
+		expect(batch).toHaveBeenCalledOnce();
 		expect(png).not.toHaveBeenCalled();
 	});
 }

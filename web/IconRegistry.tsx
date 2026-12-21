@@ -1,4 +1,5 @@
 import {createContext, useContext, useEffect, useState, type CSSProperties} from "react";
+import {Modal} from "antd";
 import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
 import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
 import {Link, useAccount} from "@clusterio/web_ui";
@@ -34,6 +35,7 @@ interface Props {
 	setOtherQuery(text: string): void;
 	busy: boolean;
 	keep?: Set<string>;
+	remove?(row: ReportRow, keep: Set<string>): Promise<void>;
 	sync?(rows: ReportRow[], keep?: Set<string>): Promise<string | undefined>;
 }
 
@@ -57,11 +59,33 @@ function rowStatus(row: ReportRow) {
 	return states[row.state];
 }
 
-function Catalog({rows, selected, choose, busy, filter, query, actions, add, blocked}: {
+function RemovalDialog({row, name, busy, close, confirm}: {
+	row: ReportRow; name: string; busy: boolean; close(): void; confirm(): void;
+}) {
+	const impact = row.removal;
+	if (!impact) { return null; }
+	const entries = impact.entries === 1 ? "1 entry" : `${number(impact.entries)} entries`;
+	const packs = impact.packs === 1 ? "1 mod pack" : `${number(impact.packs)} mod packs`;
+	return <Modal open title="Remove app emoji?" width={440} onOk={confirm}
+		onCancel={() => { if (!busy) { close(); } }} keyboard={!busy} maskClosable={!busy} closable={!busy}
+		confirmLoading={busy} okText="Remove emoji" okButtonProps={{danger: true}}
+		cancelButtonProps={{disabled: busy, autoFocus: true}}>
+		<div className="cr-dialog">
+			<div>Permanently delete <strong>:{row.emojiName}:</strong> from <strong>{name}</strong>?</div>
+			<div>This frees one app emoji slot and removes the emoji from {entries} across {packs}.
+				{" "}Older messages may lose the image.</div>
+		</div>
+	</Modal>;
+}
+
+function Catalog({rows, selected, choose, busy, filter, query, actions, add, blocked, remove, name}: {
+	remove?: Props["remove"]; name: string;
 	actions: React.ReactNode; add(row: ReportRow): void; blocked: boolean;
 	rows: ReportRow[]; selected: Set<string>; choose?: (ids: Set<string>) => void;
 	filter: string; busy: boolean; query: string;
 }) {
+	const [removing, setRemoving] = useState<ReportRow>();
+	if (removing && (!remove || !rows.includes(removing))) { setRemoving(undefined); }
 	const search = query.trim().toLowerCase();
 	const visible = rows.filter(row => {
 		if (filter === "selected") { return selected.has(keyOf(row)); }
@@ -106,12 +130,21 @@ function Catalog({rows, selected, choose, busy, filter, query, actions, add, blo
 				{(row.conflict || row.state !== "new") && <span className={`ir-state ir-${row.state}`}>
 					{rowStatus(row)}
 				</span>}
+				{remove && row.removal && row.state === "unchanged" && !row.conflict && <button
+					className="ir-remove" disabled={busy} aria-label={`Remove emoji for ${row.label}`}
+					onClick={() => setRemoving(row)}>Remove</button>}
 				{choose && addable(row) && <button className="ir-add" disabled={busy || blocked}
 					aria-label={`Add emoji for ${row.label}`} onClick={() => add(row)}>
 					<PlusOutlined aria-hidden /> Add emoji</button>}
 			</div>)}
 			{!visible.length && <p>No matching icons</p>}
 		</div>
+		{removing && remove && <RemovalDialog row={removing} name={name} busy={busy}
+			close={() => setRemoving(undefined)} confirm={() => {
+				const keep = new Set(rows.filter(row => selected.has(keyOf(row))
+					&& row.emojiId !== removing.emojiId).map(keyOf));
+				void remove(removing, keep).finally(() => setRemoving(undefined));
+			}} />}
 	</>;
 }
 
@@ -135,7 +168,7 @@ function activeFilter(filter: string, selected: number, other?: OtherEmojiProps)
 	return filter;
 }
 
-function Selection({report, sync, name, busy, tokenDraft, query, setQuery, filter, setFilter, other, keep,
+function Selection({report, sync, remove, name, busy, tokenDraft, query, setQuery, filter, setFilter, other, keep,
 	otherQuery, setOtherQuery}: Props) {
 	const [selected, setSelected] = useState(() => new Set(
 		report?.rows.filter(row => selectable(row) && keep?.has(keyOf(row))).map(keyOf)
@@ -198,7 +231,8 @@ function Selection({report, sync, name, busy, tokenDraft, query, setQuery, filte
 			{tooMany && <p role="alert">Add up to {number(ICON_CAPACITY)} entries at a time.
 				{" "}Deselect some icons to continue.</p>}
 			{error && <p role="alert">{error}</p>}
-			<Catalog rows={rows} selected={selected} filter={current} actions={actions} blocked={Boolean(tokenDraft)}
+			<Catalog rows={rows} name={name} remove={remove} selected={selected} filter={current}
+				actions={actions} blocked={Boolean(tokenDraft)}
 				add={add} query={query} busy={busy} choose={sync ? choose : undefined} />
 			{!sync && <small>Read only</small>}
 		</>}

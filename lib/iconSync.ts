@@ -4,7 +4,7 @@ import {ValidationError} from "@clusterio/lib";
 import type {ApplicationEmoji, EmojiSession} from "../discord/index.js";
 import {
 	EMOJI_NAME, NAME_BATCH, RESERVED_EMOJI_NAME, type AppEmojiNamesRequest,
-	type RemoveEmojiRequest, type RenameEmojiRequest,
+	type RemoveAppIconRequest, type RemoveEmojiRequest, type RenameEmojiRequest,
 } from "../index.js";
 import {appNamePlan, applyAppNames} from "./appEmojiNames.js";
 import {isDiscordId} from "./channels.js";
@@ -15,7 +15,9 @@ import {emojiName, uploadPng} from "./iconTiles.js";
 import {Serial} from "./serial.js";
 import {ICON_CAPACITY as CAPACITY, type IconTarget} from "./iconReport.js";
 import {compare, isBaseIcon} from "./iconDiff.js";
-import {fetchInventory, inspectIcons, readInventory, retryEmojiLimit, type RemoteInventory} from "./iconDoctor.js";
+import {
+	appRemovalImpacts, fetchInventory, inspectIcons, readInventory, retryEmojiLimit, type RemoteInventory,
+} from "./iconDoctor.js";
 
 const REVIEW_MS = 5 * 60_000;
 const INVENTORY_MS = 5 * 60_000;
@@ -288,6 +290,61 @@ export class IconSync {
 				return {id, name};
 			} catch {
 				throw new ValidationError("Could not confirm emoji rename. Refresh before trying again.");
+			}
+		});
+	}
+
+	/** Delete one verified app slot, including its aliases. Never infer ownership from the name. */
+	removeAppIcon(checkAccess: () => void, request: RemoveAppIconRequest) {
+		const session = this.context.session();
+		const {applicationId, id, oldName, packId, fingerprint} = request;
+		const ref = {...request.ref};
+		const target = {packId};
+		return this.serial.run(async () => {
+			const check = () => { checkAccess(); this.checkSession(session); };
+			check();
+			validateSelection(ref);
+			const pack = this.resolve(target);
+			if (!session?.remove || session.applicationId !== applicationId || !pack || !isDiscordId(id)
+				|| !EMOJI_NAME.test(oldName) || "serverId" in request) {
+				throw new ValidationError("Invalid app emoji target");
+			}
+			const registry = new IconRegistry(this.context.directory, applicationId);
+			const revision = await this.images.prepare(pack);
+			if (!revision) { throw new ValidationError("Refresh the mod pack export."); }
+			const [data, remote, [tile]] = await Promise.all([
+				registry.read(), retryEmojiLimit(() => session.list(), check),
+				this.images.selection(pack, [ref], revision),
+			]).catch(() => { throw new ValidationError("Could not verify the app emoji. Refresh and try again."); });
+			const digest = tile?.digest;
+			if (!digest) { throw new ValidationError("Missing artwork"); }
+			const emoji = compare([], data, remote).verified.get(digest);
+			const key = bindingKey(packId, ref);
+			const bound = data.bindings.some(b => b.digest === digest && bindingKey(b.packId, b) === key);
+			if (!bound || emoji?.id !== id || emoji.name !== oldName
+				|| this.images.revision(this.resolve(target)) !== revision
+				|| appRemovalImpacts(data, remote).get(id)?.fingerprint !== fingerprint) {
+				throw new ValidationError("App emoji or shared entries changed. Refresh before removing it.");
+			}
+			check();
+			// A lost Discord reply can still mean success. Stop using the ID before sending the only DELETE.
+			const entries = this.verified.get(undefined)?.entries;
+			if (entries) {
+				for (const [cacheKey, entry] of entries) {
+					if (entry.emoji.id === id) { entries.delete(cacheKey); }
+				}
+			}
+			try {
+				await session.remove(id);
+			} catch {
+				throw new ValidationError("Could not confirm app emoji removal. Refresh before trying again.");
+			}
+			data.icons = data.icons.filter(icon => icon.digest !== digest);
+			data.bindings = data.bindings.filter(binding => binding.digest !== digest);
+			try {
+				await registry.write(data);
+			} catch {
+				throw new ValidationError("Emoji removed. Failed to update the registry. Refresh the list.");
 			}
 		});
 	}

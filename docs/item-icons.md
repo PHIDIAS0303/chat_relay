@@ -122,6 +122,14 @@ The controller checks the bot, pack, registry and Discord inventory before
 applying the selection. If they change, choose **Refresh** and check the list
 before syncing again. If the selection exceeds capacity, choose fewer icons.
 
+## Remove an app icon
+
+Choose the bot’s **App** destination and filter by **On Discord**. Choose **Remove** beside the emoji name. Check the bot, emoji name and number of affected entries and mod packs, then choose **Remove emoji**. Cancel or press Escape to leave it unchanged.
+
+This permanently deletes one Discord app emoji and frees one slot. All entries sharing that emoji lose their app binding, even in other packs. Server emojis and source artwork stay intact. Older messages may lose the image. To use the artwork again, choose **Add emoji** for the entries you want. The replacement has a new Discord ID.
+
+Removal requires the usual icon management and pack access plus `chat_relay.icons.remove`, disabled by default. The separate permission for **Other emojis** does not grant this access. Chat Relay checks the current artwork, bindings and Discord inventory again before deleting. If confirmation fails, check the refreshed inventory before acting. An interrupted removal can leave an entry marked **Missing**. You can add it again.
+
 ## Rename existing app icons
 
 Back up the controller registry as described in [Recovery](#recovery).

@@ -51,6 +51,10 @@ export const IconReportSchema = Type.Object({
 		conflict: Type.Boolean(),
 		emojiId: Type.Optional(Type.String({pattern: "^[0-9]{17,19}$"})),
 		emojiName: Type.Optional(emojiNameSchema),
+		removal: Type.Optional(Type.Object({
+			entries: Type.Integer({minimum: 1}), packs: Type.Integer({minimum: 1}),
+			fingerprint: Type.String({pattern: "^[a-f0-9]{64}$"}),
+		}, {additionalProperties: false})),
 		x: Type.Optional(count), y: Type.Optional(count),
 	})),
 });

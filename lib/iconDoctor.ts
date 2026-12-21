@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
 import type {CatalogTile} from "./exportedIcons.js";
@@ -102,6 +103,39 @@ function inventorySheet(pack: IconPack, revision?: string) {
 	return revision && GRAPHICS_REVISION.test(revision) ? null : pack.exportManifest?.assets.spritesheet ?? null;
 }
 
+/** One Discord slot can back several prototypes across packs, including older bindings. */
+export function appRemovalImpacts(data: Registry, remote: ApplicationEmoji[]) {
+	const writable = new Map<string, boolean>();
+	for (const entry of remote) {
+		writable.set(entry.id, !writable.has(entry.id) && entry.canRename !== false);
+	}
+	const groups = new Map<string, Registry["bindings"]>();
+	for (const binding of data.bindings) {
+		const group = groups.get(binding.digest) ?? [];
+		group.push(binding);
+		groups.set(binding.digest, group);
+	}
+	const impacts = new Map<string, NonNullable<IconReport["rows"][number]["removal"]>>();
+	for (const {digest, emojiId, pendingName} of data.icons) {
+		const group = groups.get(digest);
+		if (!emojiId || pendingName || !group || !writable.get(emojiId)) { continue; }
+		const keys = group.map(row => bindingKey(row.packId, row)).sort();
+		impacts.set(emojiId, {
+			entries: group.length, packs: new Set(group.map(row => row.packId)).size,
+			fingerprint: createHash("sha256").update(JSON.stringify([digest, keys])).digest("hex"),
+		});
+	}
+	return impacts;
+}
+
+function addRemovalImpacts(report: IconReport, {data, remote}: Inventory) {
+	if (report.instanceId !== undefined || !data || data.serverId || !remote) { return; }
+	const impacts = appRemovalImpacts(data, remote);
+	for (const row of report.rows) {
+		if (row.emojiId) { row.removal = impacts.get(row.emojiId); }
+	}
+}
+
 export function inspectIcons(instanceId: number | undefined, pack: IconPack | undefined,
 	tiles: CatalogTile[] | undefined, inventory: Inventory, revision: string | undefined): IconReport {
 	const report = baseReport(instanceId, pack, inventory);
@@ -135,6 +169,7 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 			conflict: diff?.rows[i].action === "conflict"});
 	}
 	if (!diff || !usable.length) { return report; }
+	addRemovalImpacts(report, inventory);
 	for (const {category, id} of bindings.values()) {
 		report.rows.push({category, id,
 			label: itemLabel(new Map(), category, id), state: "unused", conflict: false});

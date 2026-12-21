@@ -57,7 +57,7 @@ function useChannelChoices(row: RowChannel, chat?: RowChannel) {
 		const {channelName, kind} = match.place;
 		options.unshift({value: match.id, name: channelName, label: channelLabel(channelName, kind)});
 	}
-	const unavailable = !available || Boolean(chat && !chat.channel);
+	const unavailable = !available || Boolean(chat?.incomplete);
 	return {options, shown, searchProps, unavailable, loading: row.loading || list?.state === "asking"};
 }
 
@@ -82,12 +82,12 @@ export function ChannelSelect({name, disabled, row, issue, chat, override, onCha
 	const {options, shown, searchProps, unavailable, loading} = useChannelChoices(row, chat);
 	const label = `${chat ? "Maintenance" : "Discord"} channel for ${name}`;
 	const hiddenOverride = override && !shown && !loading;
-	const clearOverride = !disabled && hiddenOverride;
+	const clearOverride = !disabled && override;
+	const clear = chat ? "Clear maintenance override" : "Clear regular channel";
 	const placeholder = hiddenOverride ? "Unavailable override" : channelPlaceholder(row, issue);
 
 	const select = <Select
 		aria-label={label}
-		allowClear={Boolean(chat)}
 		{...searchProps}
 		options={options}
 		value={row.inherited ? undefined : shown}
@@ -102,8 +102,8 @@ export function ChannelSelect({name, disabled, row, issue, chat, override, onCha
 	const detail = issue && row.channel && !row.place ? `Channel ${row.channel}. ${issue.text}` : issue?.text;
 	return <div className="cr-channel-control">
 		{select}
-		{clearOverride && <Tooltip title="Clear maintenance override">
-			<button type="button" className="cr-info" aria-label={`Clear maintenance override for ${name}`}
+		{clearOverride && <Tooltip title={clear}>
+			<button type="button" className="cr-info" aria-label={`${clear} for ${name}`}
 				onClick={() => onChange(null)}>
 				<CloseCircleOutlined />
 			</button>

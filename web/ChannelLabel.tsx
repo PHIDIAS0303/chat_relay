@@ -1,7 +1,8 @@
-import {AudioOutlined, NotificationOutlined, SoundOutlined} from "@ant-design/icons";
+import {CommentOutlined, AudioOutlined, NotificationOutlined, SoundOutlined} from "@ant-design/icons";
 import type {ChannelKind} from "../index.js";
 
 const icons = {
+	thread: {Icon: CommentOutlined, label: "Thread"},
 	voice: {Icon: SoundOutlined, label: "Voice channel"},
 	announcement: {Icon: NotificationOutlined, label: "Announcement channel"},
 	stage: {Icon: AudioOutlined, label: "Stage channel"},

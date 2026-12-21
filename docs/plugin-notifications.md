@@ -95,10 +95,11 @@ current base-icon policy. No quality artwork is provisioned.
    Find **Surface export finished** under **surface_export**. New events start off.
 2. Open **Extended preview** to see the sample with the draft message template.
    Viewing the sample does not contact Discord or emit an event.
-3. Enable the event and optionally choose **Maintenance Only** when separate
-   routing is enabled. Review the change and save. Off, missing or invalid
-   routes suppress delivery. A maintenance destination must be distinct and
-   verified on the same server as the instance's chat channel.
+3. Enable the event. With separate routing, choose **Regular**, **Maintenance**
+   or **Both**. Review and save. Off and invalid assignments suppress delivery.
+   Maintenance must be distinct and verified on the same server as the
+   instance’s regular channel or, if empty, the saved default server.
+   For both destinations, set `maintenance` and `both` to true in the event entry.
 
 The existing controller config read and update permissions apply. Disabled
 or removed providers disappear on reload. Their saved settings remain
@@ -106,7 +107,7 @@ available for a later reinstall. Disabling the controller or instance provider
 stops delivery. Enabling a previously unloaded plugin requires a restart.
 The dashboard saves only the changed event keys. With single-channel routing,
 enabled events use chat and the maintenance preference is remembered.
-To free one of the 256 saved slots, turn off both switches for an event
+To free one of the 256 saved slots, disable the event and select **Regular**
 or remove an obsolete entry from a fresh settings export and import it again.
 Invalid saved maps are reset to all off when Clusterio loads its config.
 

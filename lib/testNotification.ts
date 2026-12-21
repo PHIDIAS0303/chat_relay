@@ -19,6 +19,20 @@ async function sampleCard(kind: TestKind, load?: SampleIcon): Promise<Notificati
 	return undefined;
 }
 
+function testTargets({chat, maintenance, both}: TestNotificationRequest) {
+	const target = parseChannelSetting(maintenance ?? chat);
+	if (target.kind !== "channel" || (chat !== null && !isDiscordId(chat))
+		|| target.id !== (maintenance ?? chat) || chat === maintenance) {
+		throw new ValidationError("Choose a valid destination before testing.");
+	}
+	if (!both) { return [target.id]; }
+	const first = parseChannelSetting(chat);
+	if (first.kind !== "channel" || !maintenance) {
+		throw new ValidationError("Both saved channels are required for this test.");
+	}
+	return [first.id, target.id];
+}
+
 export async function sendTestNotification(
 	bot: Pick<DiscordBot, "checkChannel" | "send">, request: TestNotificationRequest, name: string,
 	savedRoute: () => ReturnType<typeof sampleRoute>,
@@ -28,21 +42,19 @@ export async function sendTestNotification(
 	if (kind === "HOST" && request.instanceId !== null) {
 		throw new ValidationError("Host tests use the Default row.");
 	}
-	const target = parseChannelSetting(maintenance ?? chat);
-	if (target.kind !== "channel" || !isDiscordId(chat)
-		|| target.id !== (maintenance ?? chat) || chat === maintenance) {
-		throw new ValidationError("Choose a valid destination before testing.");
-	}
+	const targets = testTargets(request);
 	const format = MessageTemplate.parse(template, {hostName});
 	if (format.problem) { throw new ValidationError(format.problem); }
 	const verifyRoute = () => {
 		const route = savedRoute();
-		if (!route || route.chat !== chat || route.maintenance !== maintenance) {
+		if (!route || route.chat !== chat || route.maintenance !== maintenance
+			|| Boolean(route.both) !== Boolean(request.both) || (!chat && route.server !== server)) {
 			throw new ValidationError("The saved route is missing or has changed. Refresh Chat Relay and try again.");
 		}
 	};
 	verifyRoute();
 	for (const id of maintenance ? [chat, maintenance] : [chat]) {
+		if (!id) { continue; }
 		const check = await bot.checkChannel(id);
 		if (check.verdict !== "ok" || !sameServer(check.place?.guildId, server)) {
 			throw new ValidationError("Check the selected server and the bot’s channel permissions.");
@@ -55,9 +67,11 @@ export async function sendTestNotification(
 	}
 	const card = await sampleCard(kind, sampleIcon);
 	// The route can change while waiting for Discord or the optional thumbnail.
-	verifyRoute();
-	const result = card ? await bot.send(target.id, line, card) : await bot.send(target.id, line);
-	if (result.sent !== 1 || result.stopped) {
-		throw new ValidationError("Discord did not confirm the test. Check the channel before retrying.");
+	for (const id of targets) {
+		verifyRoute();
+		const result = card ? await bot.send(id, line, card) : await bot.send(id, line);
+		if (result.sent !== 1 || result.stopped) {
+			throw new ValidationError("Discord did not confirm the test. Check the channel before retrying.");
+		}
 	}
 }

@@ -38,7 +38,10 @@ export function ChannelCells(props: ChannelCellProps) {
 	const {channels} = useLookups();
 	const {assignment, id} = props.selection;
 	const lookup = useLookup(channels, id);
-	const row = useDisplayPlace(rowChannel(props.selection, lookup));
+	const selected = rowChannel(props.selection, lookup);
+	const useServer = assignment === "unset" && Boolean(props.defaultServer);
+	const row = useDisplayPlace(useServer
+		? {...selected, server: props.defaultServer, inherited: !props.shared} : selected);
 	const issue = channelIssue(assignment === "invalid", lookup)
 		?? (row.incomplete ? {status: "warning" as const, text: "Select a channel to save."} : undefined);
 	return <>
@@ -46,7 +49,8 @@ export function ChannelCells(props: ChannelCellProps) {
 		<td>
 			<span>Channel</span>
 			<ChannelSelect name={props.name} disabled={props.disabled} row={row} issue={issue}
-				onChange={value => { if (value) { props.onChoose(value, row.server); } }} />
+				override={props.selection.setting.kind === "channel"}
+				onChange={value => (value ? props.onChoose(value, row.server) : props.clearChannel(row.server))} />
 		</td>
 		{props.maintenance && <MaintenanceCell {...props.maintenance} chat={row}
 			name={props.name} disabled={props.disabled} shared={props.shared} />}
@@ -58,11 +62,11 @@ type MaintenanceProps = NonNullable<ChannelCellProps["maintenance"]>
 
 function MaintenanceCell({selection, chat, name, disabled, shared, needed, onChange}: MaintenanceProps) {
 	const {channels} = useLookups();
-	const lookup = useLookup(channels, chat.channel ? selection.id : null);
+	const lookup = useLookup(channels, chat.server && chat.server !== "off" ? selection.id : null);
 	const row = useDisplayPlace(maintenanceRow(chat, selection, lookup));
 	const own = selection.setting.kind !== "unset";
 	let issue = channelIssue(selection.assignment === "invalid", lookup);
-	if (!issue && chat.server && chat.channel && !row.channel && (needed || own)) {
+	if (!issue && chat.server && chat.server !== "off" && !row.channel && (needed || own)) {
 		const place = lookup?.state === "answered" && lookup.result.place;
 		let text = "Choose a separate maintenance channel on this server. Otherwise these alerts are skipped.";
 		if (own && place && place.guildId !== chat.server) {

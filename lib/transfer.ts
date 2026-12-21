@@ -3,7 +3,7 @@ import {CommandError} from "@clusterio/lib";
 import {parseChannelSetting} from "./channels.js";
 import {parseInviteSetting} from "./invites.js";
 import {
-	INSTANCE_CHANNEL, INVITE, PING_COORDINATES, isChannelField, messageSetting,
+	DEFAULT_SERVER, INSTANCE_CHANNEL, INVITE, PING_COORDINATES, isChannelField, messageSetting,
 	fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
 import {choices, type Choices, PLUGIN_NOTIFICATIONS} from "./pluginSettings.js";
@@ -56,11 +56,12 @@ function settingValue(field: string, raw: unknown, cli: boolean): Value {
 		try { return JSON.stringify(choices(raw)); } catch { throw new CommandError("Invalid plugin notifications"); }
 	}
 	if (field === PING_COORDINATES) { return pingSetting(raw, cli); }
-	if (isChannelField(field)) {
+	if (field === DEFAULT_SERVER || isChannelField(field)) {
 		const channel = parseChannelSetting(raw);
 		if (channel.kind === "unset") { return null; }
 		if (channel.kind === "channel") { return channel.id; }
 		if (channel.kind === "off" && field === INSTANCE_CHANNEL) { return "off"; }
+		if (field === DEFAULT_SERVER) { throw new CommandError("Expected a quoted Discord server ID or null"); }
 		throw new CommandError(`${field} needs a quoted Discord channel ID or null`);
 	}
 	if (field === INVITE) {

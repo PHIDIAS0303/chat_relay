@@ -13,7 +13,7 @@ import {EmojiTab} from "./EmojiTab.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	GAME_PREFIX, INVITE, PING_COORDINATES, PLAYER_CHAT, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, PING_COORDINATES, PLAYER_CHAT, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {isDiscordId} from "../lib/channels.js";
 import {useLookup} from "./SelectById.js";
@@ -207,6 +207,19 @@ export default function RelayPage() {
 
 				{canReadController && <>
 					<section className="cr-panel">
+						<div className="cr-chat-direction">
+							<h3><MessageOutlined />Player chat</h3>
+							{[
+								[TO_DISCORD, "Factorio to Discord"], [TO_GAME, "Discord to Factorio"],
+							].map(([field, label]) => (
+								<div key={field}>
+									<label htmlFor={field}>{label}</label>
+									<Switch id={field} aria-label={label} disabled={!canWriteController}
+										checked={settings.get(null, field) !== false}
+										onChange={value => set(null, field, value)} />
+								</div>
+							))}
+						</div>
 						<GamePrefixField
 							ironPlateIcon={images?.ironPlateIcon}
 							value={text(null, GAME_PREFIX) ?? ""}
@@ -248,6 +261,12 @@ export default function RelayPage() {
 	</PageLayout>;
 }
 
+type Destination = "regular" | "maintenance" | "both";
+interface Routing {
+	value: Destination | "mixed";
+	update(value: Destination): void;
+}
+
 interface Choice {
 	checked: boolean;
 	mixed?: boolean;
@@ -264,7 +283,18 @@ function Notifications({settings, separate, canWriteController, events, preferen
 		const label = paired ? "Player joins and leaves" : item.label;
 		const description = paired ? "Post arrivals and departures with the online count. Mixed settings stay " +
 			"unchanged until you select a shared value." : item.description;
-		const choice = (key: "field" | "maintenanceField") => {
+		const targets = paired ? [item, NOTICES.LEAVE] : [item];
+		const destinations = targets.map(target => {
+			if (!get(null, target.maintenanceField)) { return "regular"; }
+			return get(null, target.bothField) ? "both" : "maintenance";
+		});
+		const route: Routing = {
+			value: destinations.every(value => value === destinations[0]) ? destinations[0] : "mixed",
+			update: value => setMany(null, Object.fromEntries(targets.flatMap(target => [
+				[target.maintenanceField, value !== "regular"], [target.bothField, value === "both"],
+			]))),
+		};
+		const choice = (key: "field") => {
 			const fields = paired ? [item[key], NOTICES.LEAVE[key]] : [item[key]];
 			const checked = get(null, fields[0]) === true;
 			const mixed = fields.some(field => (get(null, field) === true) !== checked);
@@ -273,22 +303,24 @@ function Notifications({settings, separate, canWriteController, events, preferen
 				update: (value: boolean) => setMany(null, Object.fromEntries(fields.map(field => [field, value]))),
 			};
 		};
-		return row({...item, label, description}, choice("field"), choice("maintenanceField"));
+		return row({...item, label, description}, choice("field"), route);
 	};
 	const full = Object.keys(preferences).length >= MAX_PLUGIN_NOTICES;
 	const pluginNotice = ({key, label, description}: PluginNotice) => {
 		const value = preferences[key] ?? disabled;
-		const choice = (option: keyof typeof value) => ({
-			checked: value[option],
-			update: (checked: boolean) => {
-				const next = choices({...preferences, [key]: {...value, [option]: checked}});
-				settings.set(null, PLUGIN_NOTIFICATIONS, JSON.stringify(next));
-			},
-		});
-		return row({field: key, label, description}, choice("enabled"), choice("maintenance"),
-			full && !preferences[key]);
+		const update = (change: Partial<typeof value>) => {
+			const next = choices({...preferences, [key]: {...value, ...change}});
+			settings.set(null, PLUGIN_NOTIFICATIONS, JSON.stringify(next));
+		};
+		const single = value.maintenance ? "maintenance" : "regular";
+		return row({field: key, label, description}, {
+			checked: value.enabled, update: enabled => update({enabled}),
+		}, {
+			value: value.both ? "both" : single,
+			update: mode => update({maintenance: mode !== "regular", both: mode === "both"}),
+		}, full && !preferences[key]);
 	};
-	function row(item: {field: string; label: string; description: string}, enabled: Choice, route: Choice,
+	function row(item: {field: string; label: string; description: string}, enabled: Choice, route: Routing,
 		atLimit = false) {
 		const {label, description} = item;
 		return <div className="cr-notice" key={item.field}>
@@ -300,13 +332,14 @@ function Notifications({settings, separate, canWriteController, events, preferen
 					</button>
 				</Tooltip>
 			</div>
-			{separate && <Checkbox
-				aria-label={`Maintenance Only for ${label}`}
-				checked={route.checked}
-				indeterminate={route.mixed}
-				disabled={!canWriteController || atLimit}
-				onChange={event => route.update(event.target.checked)}
-			>Maintenance Only</Checkbox>}
+			{separate && <select className="cr-destination" aria-label={`Destination for ${label}`}
+				value={route.value} disabled={!canWriteController || atLimit}
+				onChange={event => route.update(event.target.value as Destination)}>
+				{route.value === "mixed" && <option value="mixed" disabled>Mixed</option>}
+				<option value="regular">Regular</option>
+				<option value="maintenance">Maintenance</option>
+				<option value="both">Both</option>
+			</select>}
 			{enabled.mixed ? <Checkbox id={item.field} aria-label={label} indeterminate
 				disabled={!canWriteController} onChange={event => enabled.update(event.target.checked)}>
 				Mixed
@@ -323,14 +356,13 @@ function Notifications({settings, separate, canWriteController, events, preferen
 	return <section className="cr-panel">
 		<h3><BellOutlined />Notifications</h3>
 		{separate && <p className="cr-muted">
-			Select Maintenance Only to send alerts exclusively to the maintenance channel.
-			{" "}If it’s unavailable, the relay skips the alert.
+			Choose Regular, Maintenance or Both for each alert. Missing destinations are skipped.
 		</p>}
 		<div className="cr-notices">
 			{notifications.map(notice)}
 		</div>
 		{full && events.some(({key}) => !preferences[key]) && <Paragraph type="warning" role="alert">
-			{MAX_PLUGIN_NOTICES} saved plugin notifications. Clear both switches on an existing event or remove
+			{MAX_PLUGIN_NOTICES} saved plugin notifications. Turn off an event and choose Regular or remove
 			unused entries with the CLI before adding another.
 		</Paragraph>}
 		{[...new Set(events.map(event => event.owner))].map(owner => (

@@ -132,6 +132,59 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
+describe("Independent Discord routing", () => {
+	const guild = "333333333333333333";
+	const maintenance = {defaultChannel: OTHER, selected: mapNotices(() => true)};
+	it("keeps legacy chat on in both directions and sends notices once", async () => {
+		const {relay, world, bot} = setup(undefined, {maintenance});
+		await relay.chat(world.instances[0], 123, "hello");
+		await relay.receive({channelId: DEFAULT, authorName: "Ada", content: "hi"});
+		bot.servers.set(DEFAULT, guild).set(OTHER, guild);
+		await relay.chat(world.instances[0], 123, "joined", "JOIN");
+		expect(world.printed).toHaveLength(1);
+		expect(bot.sent.map(line => line.channelId)).toEqual([DEFAULT, OTHER]);
+	});
+
+	it.each([null, "off"])("allows maintenance with default %s but honors instance Off", async defaultChannel => {
+		const {relay, world, bot} = setup([instance(1, "One"), instance(2, "Two", "off")], {
+			defaultChannel, defaultServer: guild, maintenance,
+		});
+		bot.servers.set(OTHER, guild);
+		for (const game of world.instances) { await relay.chat(game, 123, "joined", "JOIN"); }
+		relay.hostEvent("Host", "connect");
+		await settle();
+		expect(bot.sent.map(line => line.channelId)).toEqual([OTHER, OTHER]);
+	});
+
+	it("blocks a maintenance-only destination in another server", async () => {
+		const {relay, world, bot} = setup(undefined, {defaultChannel: null, defaultServer: guild, maintenance});
+		bot.servers.set(OTHER, "other");
+		await relay.chat(world.instances[0], 123, "joined", "JOIN");
+		expect(bot.sent).toHaveLength(0);
+	});
+
+	it.each([[true, false], [false, true], [false, false]])("gates chat independently %s %s",
+		async (toDiscord, toGame) => {
+			const {relay, world, bot} = setup(undefined, {toDiscord, toGame});
+			await relay.chat(world.instances[0], 123, "hello");
+			await relay.receive({channelId: DEFAULT, authorName: "Ada", content: "hi"});
+			await relay.chat(world.instances[0], 123, "joined", "JOIN");
+			expect(world.printed).toHaveLength(Number(toGame));
+			expect(bot.sent).toHaveLength(1 + Number(toDiscord));
+		});
+
+	it("sends both built-in and plugin alerts to both channels without duplicating chat", async () => {
+		const {relay, world, bot} = setup(undefined, {
+			maintenance: {...maintenance, both: {JOIN: true}},
+			pluginNotices: {"demo.done": {enabled: true, maintenance: true, both: true}},
+		});
+		bot.servers.set(DEFAULT, guild).set(OTHER, guild);
+		await relay.chat(world.instances[0], 123, "joined", "JOIN");
+		await relay.pluginNotice(world.instances[0], "demo.done", "done", () => true);
+		expect(bot.sent.map(line => line.channelId)).toEqual([DEFAULT, OTHER, DEFAULT, OTHER]);
+	});
+});
+
 describe("Provider notifications", () => {
 	const key = "surface_export.export_finished";
 	const active = () => true;
@@ -443,7 +496,9 @@ describe("Relay: game to Discord", () => {
 		};
 		await relay.chat(instance(1, "Nauvis"), 100, `${prefix}\\[gps=1,2\\]`, "CHAT", undefined, load);
 		if (prefix) {
-			expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] Meet here", undefined, undefined);
+			expect(send).toHaveBeenCalledExactlyOnceWith(
+				DEFAULT, "[Nauvis] Meet here", undefined, expect.any(Function),
+			);
 		} else {
 			expect(send).not.toHaveBeenCalled();
 		}
@@ -1187,6 +1242,20 @@ describe("Relay: the connection", () => {
 			"connect token-one", "listen true", "markConnecting", "connect token-two", "listen true",
 		]);
 		expect(bot.inspected).toEqual([DEFAULT, DEFAULT]);
+	});
+
+	it("opens and closes the gateway independently of outbound chat", async () => {
+		const {bot, relay, world} = setup(undefined, {toGame: false});
+		await relay.start();
+		expect(bot.calls.at(-1)).toBe("listen false");
+		await relay.chat(world.instances[0], 123, "hello");
+		expect(bot.sent).toHaveLength(1);
+		for (const toGame of [true, false]) {
+			world.config = {...world.config, toGame, toDiscord: false};
+			relay.channelsChanged();
+			await settle();
+			expect(bot.calls.at(-1)).toBe(`listen ${toGame}`);
+		}
 	});
 
 	it("opens or closes the gateway to match when channels change", async () => {

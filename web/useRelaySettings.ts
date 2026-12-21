@@ -1,10 +1,19 @@
 import {useCallback, useContext, useEffect, useState} from "react";
 import * as lib from "@clusterio/lib";
 import {ControlContext, notifyErrorHandler} from "@clusterio/web_ui";
+import {NOTICES} from "../index.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {
 	TOKEN, batches, keyOf, valuesOf, withEdit, withoutStored, type Edit, type Owner, type Value,
 } from "../lib/settings.js";
+
+// A destination is reviewed as one choice even though older configs store the
+// maintenance flag separately. Keep both fields together across refresh and save.
+const routePairs = Object.values(NOTICES).map(({maintenanceField, bothField}) => [maintenanceField, bothField]);
+
+function reviewedRoutes(edits: ReadonlyMap<string, Edit>): string[] {
+	return routePairs.filter(pair => pair.some(field => edits.has(keyOf(null, field)))).flat();
+}
 
 /** What a save is told by the page that asks for it. */
 export interface SaveOptions {
@@ -47,6 +56,8 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const [unread, setUnread] = useState<ReadonlySet<Owner>>(new Set());
 	const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
 	const [noticeBase, setNoticeBase] = useState<Value>(null);
+	const [routeBase, setRouteBase] = useState(new Map<string, Value>());
+	const pending = reviewedRoutes(edits);
 	const [saving, setSaving] = useState(false);
 	const [asked, setAsked] = useState(0);
 	const ids = instanceIds.join(",");
@@ -95,6 +106,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		const key = keyOf(owner, field);
 		// A changed instance list reloads controller settings too. Preserve the reviewed event delta.
 		if (field === PLUGIN_NOTIFICATIONS && edits.has(key)) { return noticeBase; }
+		if (owner === null && pending.includes(field)) { return routeBase.get(field) ?? null; }
 		return saved?.get(key) ?? null;
 	};
 	const get = (owner: Owner, field: string): Value => {
@@ -103,6 +115,12 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	};
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
 		if (PLUGIN_NOTIFICATIONS in fields) { setNoticeBase(savedOf(null, PLUGIN_NOTIFICATIONS)); }
+		const routes = routePairs.filter(pair => pair.some(field => field in fields)).flat();
+		if (routes.length) {
+			const base = new Map(routeBase);
+			for (const field of routes) { base.set(field, savedOf(null, field)); }
+			setRouteBase(base);
+		}
 		setEdits(before => Object.entries(fields).reduce(
 			(next, [field, value]) => withEdit(next, savedOf(owner, field), {owner, field, value}), before,
 		));
@@ -127,8 +145,16 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			const noticeDraft = writes.get(null)?.[PLUGIN_NOTIFICATIONS];
 			const patch = noticeDraft && changedChoices(noticeBase, noticeDraft);
 			let mergedNotices: string | undefined;
+			const fresh = patch || pending.length ? await control.send(new lib.ControllerConfigGetRequest()) : {};
+			const latestRoutes = new Map(valuesOf(null, fresh));
+			const destinations: Record<string, string> = {};
+			for (const field of pending) {
+				if (latestRoutes.get(keyOf(null, field)) !== savedOf(null, field)) {
+					throw new Error("Notification routing changed. Reload the dashboard and review again.");
+				}
+				destinations[field] = String(get(null, field) === true);
+			}
 			if (patch) {
-				const fresh = await control.send(new lib.ControllerConfigGetRequest());
 				const latest = choices(fresh[PLUGIN_NOTIFICATIONS]);
 				const concurrent = changedChoices(noticeBase, latest);
 				if (Object.keys(patch).some(key => key in concurrent)) {
@@ -138,7 +164,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			}
 			for (const [owner, fields] of writes) {
 				if (owner === null) {
-					const update = patch ? {...fields, [PLUGIN_NOTIFICATIONS]: patch} : fields;
+					const update = {...fields, ...destinations, ...patch && {[PLUGIN_NOTIFICATIONS]: patch}};
 					await control.send(new lib.ControllerConfigSetRequest(update));
 				} else {
 					await control.send(new lib.InstanceConfigSetRequest(owner, fields));

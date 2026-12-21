@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from "vitest";
-import {TestNotificationRequest, MAINTENANCE_FIELDS, MAX_TEMPLATE_LENGTH, type TestKind} from "../../index.js";
+import {TestNotificationRequest, NOTICES, MAINTENANCE_FIELDS, MAX_TEMPLATE_LENGTH, type TestKind} from "../../index.js";
 import {parseMarkup} from "../../lib/markup.js";
 import {exampleMessage, previewEvents, sampleRoute} from "../../lib/samples.js";
 import {MessageTemplate} from "../../lib/messages.js";
@@ -33,6 +33,36 @@ function botWith(secondServer = server) {
 }
 
 describe("Dashboard test notifications", () => {
+	it("allows a saved maintenance channel with only a default server", async () => {
+		const bot = botWith();
+		const test = new TestNotificationRequest("AUTOSAVE", 1, null, maintenance, server, template);
+		const route = () => sampleRoute("AUTOSAVE", field => {
+			if (field === "chat_relay.default_channel_id") { return null; }
+			if (field === "chat_relay.default_server_id") { return server; }
+			return saved(true)(field);
+		});
+		await sendTestNotification(bot, test, "Dev One", route);
+		expect(bot.checkChannel).toHaveBeenCalledExactlyOnceWith(maintenance);
+		expect(bot.send).toHaveBeenCalledExactlyOnceWith(maintenance, expect.stringContaining("-test"));
+	});
+
+	it("checks both channels before sending and refuses a stale second destination", async () => {
+		const test = new TestNotificationRequest("AUTOSAVE", 1, chat, maintenance, server, template, true);
+		const route = () => sampleRoute("AUTOSAVE", field => (
+			field === NOTICES.AUTOSAVE.bothField ? true : saved(true)(field)
+		));
+		const bot = botWith();
+		await sendTestNotification(bot, test, "Dev One", route);
+		expect(bot.send.mock.calls).toEqual([[chat, expect.any(String)], [maintenance, expect.any(String)]]);
+		const wrong = botWith("444444444444444444");
+		await expect(sendTestNotification(wrong, test, "Dev One", route)).rejects.toThrow(/permissions/);
+		expect(wrong.send).not.toHaveBeenCalled();
+		const changed = botWith();
+		const stale = () => (changed.send.mock.calls.length ? live(true)() : route());
+		await expect(sendTestNotification(changed, test, "Dev One", stale)).rejects.toThrow(/changed/);
+		expect(changed.send).toHaveBeenCalledExactlyOnceWith(chat, expect.any(String));
+	});
+
 	it("uses the selected instance’s host when testing a shared template", async () => {
 		const bot = botWith();
 		const test = request(null);

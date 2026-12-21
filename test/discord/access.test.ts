@@ -109,6 +109,27 @@ describe("usableChannels", () => {
 		expect(usableChannels(listed, guild(ViewChannel), member)).toEqual([]);
 	});
 
+	it("lists active writable threads by parent, including forum posts, without exposing hidden threads", async () => {
+		const discord: RestReader = {
+			get: async route => {
+				if (route === "/guilds/g") { return guild(ViewChannel | SendMessagesInThreads); }
+				if (route === "/guilds/g/members/bot") { return {roles: []}; }
+				if (route === "/guilds/g/channels") { return listed; }
+				if (route === "/guilds/g/threads/active") {
+					const item = {id: "t", type: 11, name: "Build", parent_id: "2", guild_id: "g"};
+					return {threads: [
+						item, {...item, id: "u", parent_id: "5"}, {...item, id: "v", thread_metadata: {archived: true}},
+						{...item, id: "w", type: 12}, {...item, id: "x", guild_id: "different"},
+					]};
+				}
+				throw new Error("Unexpected request");
+			},
+		};
+		expect(await new ChannelInspector(discord, "bot").usableChannels("g")).toEqual([
+			{id: "t", kind: "thread", name: "Build", category: "Threads in #forum"},
+		]);
+	});
+
 	it("is read by the inspector from the server's channel list", async () => {
 		const discord: RestReader = {
 			get: async (route) => {

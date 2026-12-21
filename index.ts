@@ -612,6 +612,7 @@ export class ChatEvent {
 
 const channelKind = Type.Union([
 	Type.Literal("text"), Type.Literal("voice"), Type.Literal("announcement"), Type.Literal("stage"),
+	Type.Literal("thread"),
 ]);
 export type ChannelKind = Static<typeof channelKind>;
 
@@ -1020,6 +1021,7 @@ function notice<S extends string>(
 	return {
 		label, description, enabled, maintenance,
 		field: `chat_relay.notify_${suffix}` as const,
+		bothField: `chat_relay.both_${suffix}` as const,
 		maintenanceField: `chat_relay.maintenance_${suffix}` as const,
 		templateField: `chat_relay.template_${suffix}` as const,
 	};
@@ -1053,7 +1055,7 @@ export function mapNotices<T>(select: (notice: Notice) => T): Record<NoticeKind,
 
 export const MAINTENANCE_FIELDS = mapNotices(item => item.maintenanceField);
 
-type NoticeFields = Record<Notice["field" | "maintenanceField"], boolean>
+type NoticeFields = Record<Notice["field" | "maintenanceField" | "bothField"], boolean>
 	& Record<Notice["templateField"], string | null>;
 
 function noticeFields() {
@@ -1068,6 +1070,8 @@ function noticeFields() {
 				description: `Format for ${name}. Include {content} or leave empty to use the shared template.`,
 			}],
 			[item.field, flag(`Notify ${item.label}`, item.description, item.enabled)],
+			[item.bothField, flag(`Both channels for ${name}`,
+				`Also send ${name} to the regular channel when routed to maintenance.`, false)],
 			[item.maintenanceField, flag(`Maintenance channel for ${name}`,
 				`Route ${name} to the maintenance channel when separate routing is enabled.`, item.maintenance)],
 		] as const;
@@ -1089,16 +1093,18 @@ export class TestNotificationRequest {
 	constructor(
 		public kind: TestKind,
 		public instanceId: number | null,
-		public chat: string,
+		public chat: string | null,
 		public maintenance: string | null,
 		public server: string,
 		public template: string,
+		public both?: boolean,
 	) {}
 
 	static jsonSchema = Type.Object({
 		kind: Type.Union(NOTICE_KINDS.map(kind => Type.Literal(kind))),
 		instanceId: Type.Union([Type.Integer(), Type.Null()]),
-		chat: Type.String({maxLength: 19}),
+		chat: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
+		both: Type.Optional(Type.Boolean()),
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
 		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
@@ -1107,7 +1113,7 @@ export class TestNotificationRequest {
 	});
 
 	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {
-		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template);
+		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template, json.both);
 	}
 }
 
@@ -1116,6 +1122,9 @@ declare module "@clusterio/lib" {
 		[PLUGIN_NOTIFICATIONS]: Choices;
 		"chat_relay.discord_bot_token": string | null;
 		"chat_relay.default_channel_id": string | null;
+		"chat_relay.default_server_id": string | null;
+		"chat_relay.factorio_to_discord": boolean;
+		"chat_relay.discord_to_factorio": boolean;
 		"chat_relay.separate_maintenance_channel": boolean;
 		"chat_relay.default_maintenance_channel_id": string | null;
 		"chat_relay.discord_invite": string | null;
@@ -1183,6 +1192,18 @@ export const plugin: lib.PluginDeclaration = {
 			type: "string",
 			optional: true,
 			hidden: true,
+		},
+		"chat_relay.default_server_id": {
+			title: "Default Discord server", type: "string", optional: true, hidden: true,
+			description: "Server ID for the channel picker and maintenance routing without a regular channel.",
+		},
+		"chat_relay.factorio_to_discord": {
+			title: "Factorio to Discord", type: "boolean", initialValue: true, hidden: true,
+			description: "Relay player chat and shouts to Discord.",
+		},
+		"chat_relay.discord_to_factorio": {
+			title: "Discord to Factorio", type: "boolean", initialValue: true, hidden: true,
+			description: "Relay messages from the regular Discord channel to running games.",
 		},
 		"chat_relay.separate_maintenance_channel": {
 			title: "Separate maintenance channel",

@@ -101,19 +101,20 @@ const AchievementSchema = Type.Object({
 	id: Type.Optional(Type.String({minLength: 1, maxLength: 200})),
 	title: Type.String({minLength: 1, maxLength: 200}),
 	description: Type.Optional(Type.String({maxLength: 1000})),
-	icon: Type.Optional(Type.String({maxLength: 131072})),
-});
+}, {additionalProperties: false});
 export type Achievement = Static<typeof AchievementSchema>;
 
-export type NotificationCard = Achievement | {researchIcon: string} | {mapJpeg: Uint8Array};
+// The controller adds catalog artwork after it receives the instance event.
+export type NotificationCard = (Achievement & {icon?: string}) | {researchIcon: string} | {mapJpeg: Uint8Array};
+const PreviewIcon = Type.Optional(Type.String({maxLength: 131072}));
 
 const ImageExportSchema = Type.Object({
 	pack: Type.Optional(Type.String()),
 	research: Type.Integer({minimum: 0}),
 	achievements: Type.Integer({minimum: 0}),
-	researchIcon: AchievementSchema.properties.icon,
-	achievementIcon: AchievementSchema.properties.icon,
-	ironPlateIcon: AchievementSchema.properties.icon,
+	researchIcon: PreviewIcon,
+	achievementIcon: PreviewIcon,
+	ironPlateIcon: PreviewIcon,
 });
 export type ImageExport = Static<typeof ImageExportSchema>;
 
@@ -500,7 +501,7 @@ export class PluginNoticesRequest {
 	};
 }
 
-// Only expose the two fixed samples and counts from the preview pack.
+// Only expose fixed samples and counts from the preview pack.
 export class ImageExportRequest {
 	declare ["constructor"]: typeof ImageExportRequest;
 	static type = "request" as const;
@@ -511,20 +512,6 @@ export class ImageExportRequest {
 	static Response = {
 		jsonSchema: ImageExportSchema,
 		fromJSON: (result: ImageExport) => result,
-	};
-}
-
-// Only the fixed preview icon can be requested. Callers cannot supply a path or prototype.
-export class AchievementPreviewRequest {
-	declare ["constructor"]: typeof AchievementPreviewRequest;
-	static type = "request" as const;
-	static src = ["control", "controller"] as const;
-	static dst = ["controller", "instance"] as const;
-	static plugin = "chat_relay" as const;
-	static permission = "core.controller.get_config" as const;
-	static Response = {
-		jsonSchema: Type.Object({icon: AchievementSchema.properties.icon}),
-		fromJSON: (result: {icon?: string}) => result,
 	};
 }
 
@@ -1244,7 +1231,6 @@ export const plugin: lib.PluginDeclaration = {
 		ApplyIconSyncRequest,
 		IconJobRequest,
 		ImageExportRequest,
-		AchievementPreviewRequest,
 		BotStatusRequest,
 		ChatEvent,
 		ChatFromDiscordEvent,

@@ -11,15 +11,15 @@ import {IconThumbnailsRequest, plugin, THUMBNAIL_BATCH} from "../../index.js";
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
 import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
 import {IconSync} from "../../lib/iconSync.js";
-import {exportKey, pixelDigest} from "../../lib/iconTiles.js";
+import {pixelDigest} from "../../lib/iconTiles.js";
 import {
-	decode, pack, planet, plate, publishing, replay, variant, writeCatalog, writeLegacy,
+	decode, pack, planet, plate, publishing, replay, variant, writeCatalog, writeLocale,
 } from "./graphicsFixture.js";
 
 let directory: string;
 beforeEach(async () => {
 	directory = await mkdtemp(join(tmpdir(), "chat-relay-contract-"));
-	await writeLegacy(directory);
+	await writeLocale(directory);
 });
 afterEach(async () => {
 	await rm(directory, {recursive: true, force: true});
@@ -50,9 +50,9 @@ async function checkContract(reader: AssetSnapshot) {
 	const {engine, create, images, open} = harness(reader);
 	const report = await engine.doctor(1);
 	expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
-	expect(report).toMatchObject({sheet: null, usable: 5, unique: 4, creates: 4, exitCode: 0});
+	expect(report).toMatchObject({usable: 5, unique: 4, creates: 4, exitCode: 0});
 	expect(formatDoctor(report)).toContain("Graphics • Usable 5");
-	expect(formatDoctor({...report, exportedAt: "2026-01-01"})).toContain("Graphics · Clusterio export 2026-01-01");
+	expect(report).not.toHaveProperty("exportedAt");
 	expect(report.qualities).toEqual([]);
 	expect(report.rows.map(row => row.id).sort()).toEqual(["iron-plate", "nauvis", "orbit", "plate-alias", "shared"]);
 	expect(JSON.stringify(report)).not.toMatch(/private|catalog|iVBOR|"x":|"y":/);
@@ -71,7 +71,7 @@ async function checkContract(reader: AssetSnapshot) {
 	expect(plan.creates).toBe(2);
 	expect(plan.rows.filter(row => row.action === "reuse")).toHaveLength(1);
 	expect(create).not.toHaveBeenCalled();
-	expect(await readdir(directory)).toHaveLength(3);
+	expect(await readdir(directory)).toHaveLength(1);
 	expect(open).toHaveBeenCalledOnce();
 	await engine.apply("operator", plan.id);
 	expect(create).toHaveBeenCalledTimes(2);
@@ -110,34 +110,17 @@ describe("public Asset Library snapshots", () => {
 		expect(getIcon).toHaveBeenCalledWith({type: "item", name: plate.id, source: "enhanced"});
 	});
 
-	it("matches standard crops and digests without a Graphics provider", async () => {
-		const reader = await AssetLibrary.openStandard({
-			metadata: fixture.legacy.metadata, spritesheet: Buffer.from(fixture.legacy.png, "base64"), tolerant: true,
-		});
-		const images = exportedIconLookup(directory);
-		const catalog = await images.catalog(pack);
-		expect(catalog?.revision).toBe(exportKey(pack));
-		expect(catalog?.entries).toHaveLength(3);
-		for (const {ref, digest} of catalog!.entries) {
-			const expected = await reader.getIcon({category: ref.category, name: ref.id});
-			const icon = decode((await images.icon(pack, ref.category, ref.id))!);
-			expect(icon.data).toEqual(await expected?.toRGBA());
-			const rows = await reader.getInventory([ref.category]);
-			expect(rows).toContainEqual(expect.objectContaining({name: ref.id, digest}));
-		}
-	});
-
-	it("uses only the ordinary export when the published fingerprint is stale", async () => {
+	it("returns no artwork when the published fingerprint is stale", async () => {
 		const scope = await writeCatalog();
 		const {images, open} = harness();
 		open.mockImplementation(async () => (await AssetLibrary.openCatalog({...scope, fingerprint: "0".repeat(64)}))
 			.snapshot());
-		expect((await images.catalog(pack))?.revision).toBe(exportKey(pack));
-		expect(decode((await images.icon(pack, plate.category, plate.id))!).width).toBe(32);
+		expect(await images.catalog(pack)).toBeUndefined();
+		expect(await images.icon(pack, plate.category, plate.id)).toBeUndefined();
 		expect(open).toHaveBeenCalled();
 	});
 
-	it("keeps ambiguous names out of the selection even when a standard name exists", async () => {
+	it("keeps ambiguous names out of the selection when catalog types conflict", async () => {
 		const iron = fixture.icons.find(row => row.name === plate.id && row.category === plate.category)!;
 		const scope = await writeCatalog([...fixture.icons, {...iron, type: "tool"}]);
 		const {images} = harness(await (await AssetLibrary.openCatalog(scope)).snapshot());
@@ -155,14 +138,13 @@ describe("Graphics inventory and operator approval", () => {
 			...scope, onChange() { throw new Error("Provider unavailable"); },
 		});
 		const images = exportedIconLookup(directory, provider);
-		const ordinary = await exportedIconLookup(directory).icon(pack, "item", plate.id);
-		expect(await images.icon(pack, "item", plate.id)).toBe(ordinary);
-		expect(images.revision(pack)).toBe(exportKey(pack));
+		expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
+		expect(images.revision(pack)).toBeUndefined();
 		expect(await images.prepare(pack)).toMatch(/^graphics:/);
 		expect(listeners.size).toBe(1);
 		publish();
 		expect(images.revision(pack)).toBeUndefined();
-		expect(await images.icon(pack, "item", plate.id)).toBe(ordinary);
+		expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
 		await images.close();
 		expect(listeners.size).toBe(0);
 	});
@@ -202,7 +184,7 @@ describe("Graphics inventory and operator approval", () => {
 		expect(reader.getIcon).toHaveBeenCalledExactlyOnceWith({type: "item", name: plate.id, source: "enhanced"});
 	});
 
-	it("discards a batch revoked during enumeration and retains the ordinary export", async () => {
+	it("discards a batch revoked during enumeration without substituting other artwork", async () => {
 		const reader = replay();
 		const {images, publish} = harness(reader);
 		const rows = await reader.getInventory(["item"]);
@@ -210,8 +192,8 @@ describe("Graphics inventory and operator approval", () => {
 			publish();
 			return rows;
 		});
-		expect((await images.catalog(pack))?.revision).toBe(exportKey(pack));
-		expect(decode((await images.icon(pack, "item", plate.id))!).width).toBe(32);
+		expect(await images.catalog(pack)).toBeUndefined();
+		expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
 		expect(reader.getIcon).not.toHaveBeenCalled();
 	});
 
@@ -221,7 +203,7 @@ describe("Graphics inventory and operator approval", () => {
 		const {images} = harness(reader);
 		for (const extra of [{...first, type: "tool"}, {...first, digest: "bad"}, {...first, category: "__proto__"}]) {
 			reader.getInventory.mockResolvedValueOnce([first, extra]);
-			expect((await images.catalog(pack))?.revision).toBe(exportKey(pack));
+			expect(await images.catalog(pack)).toBeUndefined();
 		}
 		expect((await images.catalog(pack))?.revision).toMatch(/^graphics:/);
 	});
@@ -261,16 +243,15 @@ describe("Graphics inventory and operator approval", () => {
 		expect(create).toHaveBeenCalledOnce();
 	});
 
-	it("falls back on an unreadable catalog without approving ordinary artwork as Graphics", async () => {
+	it("reports no artwork on failed reads and retries the catalog before a review", async () => {
 		const {engine, open, create} = harness();
 		open.mockRejectedValueOnce(new Error("invalid sheet"));
-		const legacy = await engine.doctor(1);
-		expect(legacy.sheet).toBe(pack.exportManifest!.assets.spritesheet);
-		expect(legacy.usable).toBe(2);
-		expect(formatDoctor(legacy)).not.toContain("Graphics");
-		await expect(engine.plan("operator", 1, [plate])).rejects.toThrow("Export changed");
+		const missing = await engine.doctor(1);
+		expect(missing.revision).toBeNull();
+		expect(missing.usable).toBeNull();
+		expect(formatDoctor(missing)).toContain("No catalog");
 		const recovered = await engine.doctor(1);
-		expect(recovered.revision).not.toBe(legacy.revision);
+		expect(recovered.revision).toMatch(/^graphics:/);
 		expect(recovered.usable).toBe(5);
 		expect(create).not.toHaveBeenCalled();
 	});
@@ -304,7 +285,7 @@ describe("Graphics inventory and operator approval", () => {
 		await expect(engine.thumbnails(target, [plate], plan.revision)).rejects.toThrow("Export changed");
 		await expect(engine.apply("operator", plan.id)).rejects.toThrow("Stale icon review");
 		expect(create).not.toHaveBeenCalled();
-		expect(await readdir(directory)).toHaveLength(3);
+		expect(await readdir(directory)).toHaveLength(1);
 	});
 
 	it("discards an inventory if the instance switches packs during catalog loading", async () => {
@@ -356,7 +337,8 @@ describe("Graphics inventory and operator approval", () => {
 		expect((await engine.doctor(1)).counts?.changed).toBe(1);
 		expect(engine.lookup(1, plate)).toBeUndefined();
 		publish();
-		expect((await engine.doctor(1)).counts?.changed).toBe(1);
+		expect((await engine.doctor(1)).counts).toBeNull();
+		expect(engine.lookup(1, plate)).toBeUndefined();
 		expect(create).toHaveBeenCalledOnce();
 	});
 });

@@ -239,7 +239,7 @@ test("Pings Off keeps the chat text and leaves the timestamp choice alone", asyn
 	await expect(pings.getByRole("radio", {name: "Off"})).toBeChecked();
 });
 
-test("image status links to the enhanced images guide without changing settings", async ({page}) => {
+test("image status links to the Asset Library guide without changing settings", async ({page}) => {
 	for (const [outage, status] of [
 		["", "No exported images"], ["partial", "Partial image export"],
 		["exported", "Images available"], ["artwork", "Images unknown"],
@@ -247,7 +247,7 @@ test("image status links to the enhanced images guide without changing settings"
 		await openDashboard(page, outage);
 		const line = page.locator(".cr-status");
 		await expect(line).toContainText(status);
-		const guide = line.getByRole("link", {name: "Enhanced images guide"});
+		const guide = line.getByRole("link", {name: "Asset Library guide"});
 		await expect(guide).toBeVisible();
 		await expect(guide).toHaveAttribute("href",
 			"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics");
@@ -299,32 +299,12 @@ test("uses an exported achievement directly without requesting the host thumbnai
 	expect(await page.evaluate(() => window.previewRequests ?? 0)).toBe(0);
 });
 
-test("an open preview recovers installed artwork after host startup", async ({page}) => {
-	await openDashboard(page, "startup");
-	await page.getByText("Extended preview").click();
-	await expect.poll(() => page.evaluate(() => window.previewRequests)).toBe(1);
-	const image = page.locator(".cr-achievement img");
-	await expect(image).toHaveCount(0);
-	await page.evaluate(icon => {
-		window.previewIcon = icon;
-		window.dispatchEvent(new Event("game-started"));
-	}, png);
-	await expect(image).toHaveJSProperty("naturalWidth", 1);
-	await expect(page.getByText("All changes saved")).toBeVisible();
-});
-
-test("renders the game thumbnail when available and tolerates an older controller", async ({page}) => {
-	await page.addInitScript(icon => { window.previewIcon = icon; }, png);
-	await openDashboard(page);
+test("a missing catalog leaves a text-only achievement without a host request", async ({page}) => {
+	await openDashboard(page, "artwork");
 	await page.getByText("Extended preview").click();
 	const card = page.locator(".cr-achievement");
-	const image = card.locator("img");
-	await expect(image).toHaveAttribute("src", `data:image/png;base64,${png}`);
-	await expect(image).toHaveJSProperty("naturalWidth", 1);
-	await page.goto("/?outage=artwork");
-	await page.getByText("Extended preview").click();
 	await expect(card).toContainText("Getting on track");
-	await expect(image).toHaveCount(0);
+	await expect(card.locator("img")).toHaveCount(0);
 });
 
 test("the Factorio sample uses an exported iron plate and limits pasted prefixes by character", async ({page}) => {
@@ -1116,30 +1096,26 @@ test("without mod pack access the tab makes no inventory requests", async ({page
 	expect(await page.evaluate(() => window.packReads)).toBeUndefined();
 });
 
-test("missing and failed legacy sheets use a fallback icon before and after sync", async ({page}) => {
-	for (const outage of ["", "sheet"]) {
-		const tab = await openIcons(page, outage);
-		await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
-		await selectItems(tab);
-		await syncAction(tab).click();
-		await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
-		await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
-		await expect(tab.locator(".ir-placeholder")).toHaveCount(2);
-		await tab.getByLabel("Filter icons").selectOption("all");
-		await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
-	}
+test("missing thumbnails use a placeholder before and after sync", async ({page}) => {
+	const tab = await openIcons(page, "");
+	await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
+	await selectItems(tab);
+	await syncAction(tab).click();
+	await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
+	await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
+	await expect(tab.locator(".ir-placeholder")).toHaveCount(2);
+	await tab.getByLabel("Filter icons").selectOption("all");
+	await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
 });
 
-test("a loaded legacy sheet replaces the fallback icon without a badge", async ({page}) => {
-	await openDashboard(page, "sheet");
-	await page.route("**/static/spritesheet.*.png", route => route.fulfill({
-		body: Buffer.from(png, "base64"), contentType: "image/png",
-	}));
-	await page.getByRole("tab", {name: "Emojis"}).click();
-	const tab = page.getByRole("tabpanel", {name: "Emojis"});
-	await expect(tab.locator(".ir-sprite")).toHaveCount(3);
-	await expect(tab.locator(".ir-badge")).toHaveCount(0);
-	await expect(tab.locator(".ir-placeholder")).toHaveCount(0);
+test("catalog previews never fetch the Clusterio spritesheet", async ({page}) => {
+	const sheets = [];
+	page.on("request", request => {
+		if (request.url().includes("/static/spritesheet.")) { sheets.push(request.url()); }
+	});
+	const tab = await openIcons(page, "graphics");
+	await expect(tab.locator(".ir-sprite img").first()).toBeVisible();
+	expect(sheets).toEqual([]);
 });
 
 test("stale Graphics thumbnails offer a refresh without submitting an upload", async ({page}) => {

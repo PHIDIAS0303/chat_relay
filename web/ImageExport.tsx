@@ -3,15 +3,13 @@ import {Tooltip} from "antd";
 import {ArrowUpOutlined} from "@ant-design/icons";
 import {ControlContext, useDefaultModPack, useModPacks} from "@clusterio/web_ui";
 import {ImageExportRequest, type ImageExport} from "../index.js";
-import {previewPack} from "../lib/iconPack.js";
 
-// Refresh on pack changes and manual rechecks. Counts and sample tiles come from the
-// same validated sprite sheet used for Discord, excluding installed fallback images.
+// The controller chooses a published catalog. The browser only tracks pack changes.
 export function useImageExport(enabled: boolean) {
 	const control = useContext(ControlContext);
 	const [packs] = useModPacks();
 	const preferred = useDefaultModPack();
-	const pack = previewPack(preferred && (packs.get(preferred.id) ?? preferred), packs.values());
+	const versions = JSON.stringify([...packs.values()].map(p => [p.id, p.updatedAtMs, p.isDeleted]));
 	const [images, setImages] = useState<ImageExport | null>();
 	const [revision, setRevision] = useState(0);
 	useEffect(() => {
@@ -23,7 +21,7 @@ export function useImageExport(enabled: boolean) {
 			if (active) { setImages(null); }
 		});
 		return () => { active = false; };
-	}, [enabled, control, pack?.id, pack?.updatedAtMs, revision]);
+	}, [enabled, control, preferred?.id, versions, revision]);
 	return {images: enabled ? images : undefined, refreshImages: () => setRevision(n => n + 1)};
 }
 
@@ -41,9 +39,9 @@ export function ImageStatus({images}: {images?: ImageExport | null}) {
 		color = "cr-partial";
 	}
 	const title = !images ? "Couldn’t check image exports." : <>
-		<strong>{images.pack ?? "No exported mod pack"}</strong>
+		<strong>{images.pack ?? "No default catalog"}</strong>
 		{images.ironPlateIcon && <div>Iron plate preview available</div>}
-		<div>Live alerts use each instance’s mod pack.</div>
+		<div>Live alerts show icons for instances using the default mod pack.</div>
 	</>;
 	return <>
 		<Tooltip title={title} trigger={["hover", "focus", "click"]}>
@@ -51,7 +49,7 @@ export function ImageStatus({images}: {images?: ImageExport | null}) {
 		</Tooltip>
 		<a className="cr-image-guide" target="_blank" rel="noopener noreferrer"
 			href="https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics">
-			Enhanced images guide <ArrowUpOutlined rotate={45} aria-hidden />
+			Asset Library guide <ArrowUpOutlined rotate={45} aria-hidden />
 		</a>
 	</>;
 }

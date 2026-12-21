@@ -1,13 +1,6 @@
 import {PNG} from "pngjs";
 import {pixelDigestV1 as pixelDigest} from "@solarcloud7/clusterio-asset-library";
-import type {IconPack} from "./iconPack.js";
 import type {IconRef} from "./iconRegistry.js";
-
-export function exportKey(pack: IconPack | undefined) {
-	const assets = pack?.exportManifest?.assets;
-	if (!pack || pack.isDeleted || !assets?.metadata || !assets.spritesheet) { return undefined; }
-	return JSON.stringify([pack.id, assets.metadata, assets.spritesheet]);
-}
 
 export function emojiName(digest: string) {
 	return `cr_${digest.slice(0, 24)}`;

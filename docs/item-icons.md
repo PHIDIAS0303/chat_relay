@@ -22,16 +22,16 @@ Syncing never adopts an emoji by name, overwrites it or deletes it.
 Choose one controller to manage uploads and check that you can share the
 artwork, especially for modded packs.
 
-## Check the export
+## Check the catalog
 
 A mod pack supplies the artwork, even before you create a game instance.
-When several exports are available, **Artwork source** starts with the controller’s
-default pack or the most recently updated export. With `core.mod_pack.subscribe`,
-the pack name links to its Clusterio page. Switching packs or destinations clears
-the selection. Different packs can map the same item to different artwork.
+**Artwork source** uses the controller’s default mod pack. An instance using
+a different pack receives text without artwork. With `core.mod_pack.subscribe`,
+the pack name links to its Clusterio page. Changing the default or destination clears
+the selection.
 Identical images share a slot within each destination.
 
-Check the destination, mod pack, export date and free slots. For a read-only report
+Check the destination, default mod pack, Graphics source and free slots. For a read-only report
 on one instance’s effective pack and the app inventory, run [icons doctor](cli.md#icons-doctor).
 
 Viewing the dashboard inventory requires `core.controller.get_config`,
@@ -46,45 +46,33 @@ permission on the destination server to add emojis.
 
 ## Optional Clusterio Graphics
 
-### Enable enhanced images
+Text relay works on its own. Emoji sync, previews and event artwork require a
+published Asset Library catalog for the selected pack.
 
-1. **Start with a Clusterio export.** If the dashboard says **No artwork available**,
-   open a stopped instance using the desired mod pack and choose **Export data**
-   in its actions menu. This requires `core.instance.export_data`. Alternatively,
-   run `clusterioctl instance export-data <instance>`. The export host needs
-   access to matching Factorio client artwork. Reuse a current export if you have one.
-2. **For larger images**, install and enable the optional `graphics` plugin on the
-   controller and the host that will build the catalog. The standard export works
-   on its own. The optional plugin needs the exported defines and prototypes.
-3. **Configure the build host.** Set `graphics.data_directory` on that host to
-   the matching full Factorio client’s `data` directory. Make the matching mods
-   available there. On the controller, set `graphics.host_id` to that host’s ID.
-   The plugin builds catalogs for exported mod packs.
-4. **Check the result.** Open **Chat Relay → Emojis** and choose **Refresh**.
-   Look for **Graphics** next to the pack or in `icons doctor` output.
-   An operator with `graphics.manage` can check `clusterioctl graphics status <pack-id>`.
+1. **Choose the default pack** in Clusterio’s controller settings. Confirm enabled
+   mod versions and startup settings. No instance or Clusterio data export is required.
+2. **Enable Graphics** on the controller and the designated build host.
+   Set `graphics.data_directory` on the host to the matching full Factorio client’s
+   `data` directory and provide the matching mods. Set `graphics.host_id` on
+   the controller to the host ID. For a partial release such as 2.1, pin the exact
+   matching `graphics.game_version`. The designated host runs Factorio offline.
+3. **Verify publication.** An operator with `graphics.manage` can run
+   `clusterioctl graphics status <pack-id>`. In **Chat Relay → Emojis**, choose
+   **Refresh** and check the pack and its inventory.
 
-Chat Relay automatically uses the catalog for each instance’s effective mod pack.
-The `@solarcloud7/clusterio-asset-library` package installs with Chat Relay.
-It handles shared icon names, pixel digests and standard crops. You only need the
-separate Graphics plugin and export host to produce higher-resolution catalogs.
-For enhanced artwork, upgrade the Graphics plugin to a build that supports
-[Asset Library 0.2.0](https://github.com/solarcloud7/clusterio-graphics/pull/16).
-Older builds lack catalog change notifications, so Chat Relay uses the same
-pack’s standard export or falls back to text.
-
-Graphics builds its own catalog when a pack changes. Opening the dashboard,
-reading chat and browsing emojis never start a build. Chat Relay reads item,
-location, achievement and technology art by name. It keeps Clusterio’s
-localized names. While a catalog is unavailable, or if an icon is missing, it
-uses the same pack’s ordinary tile when available. Messages still work as text.
+Chat Relay asks the Asset Library for items, locations, achievements and
+technologies by name. It uses existing Clusterio locale text for labels when available. Opening a preview
+or reading chat never triggers a build. If a publication disappears, the relay
+discards stale previews and approvals for pending uploads. Messages remain
+readable as text. Existing Discord emojis can be reused after the catalog
+returns and their artwork has been verified.
 
 The dashboard requests 32 px previews of visible entries. Discord uploads use
 the original tile up to 128 px.
 For example, a 128 px planet can use its full detail and a 56 px item scales
 to fit. The controller keeps the catalog files private.
 
-In this Discord Web example, both sets of emojis take up the same space in
+In this historical Discord Web comparison, both sets of emojis take up the same space in
 chat. The standard export used 32 px source images. Graphics supplied 128 px
 art for the two planets and 64 px art for the three items. Open the
 [full-size comparison](images/discord-emoji-detail.png) to see the difference
@@ -92,7 +80,7 @@ in the coastlines on Nauvis and the lava on Vulcanus.
 
 ![Discord Web showing the same five emojis before and after enabling Graphics, with both sets enlarged below](images/discord-emoji-comparison.jpg)
 
-Enabling Graphics can change the artwork and the number of slots needed.
+Updating a catalog can change the artwork and the number of slots needed.
 Publishing a catalog refreshes the inventory without uploading anything.
 Sync changed icons to use the new artwork. Identical images can reuse a
 verified emoji even if the sheets were repacked.
@@ -141,7 +129,7 @@ clusterioctl chat-relay icons names --application <application-id> --pack <mod-p
 ```
 
 Add `--apply` to rename verified legacy app emojis in place. The command
-checks the current export, binding, Discord ID and recorded name. It skips
+checks the current catalog, binding, Discord ID and recorded name. It skips
 server emojis, other emojis, old quality variants and unused artwork.
 The IDs and images stay the same. If interrupted, preview again to check
 the remaining changes before resuming.
@@ -225,7 +213,7 @@ replacement works. Only one controller may write the journal.
 
 1. Finish or stop any sync and stop the controller. Back up the database
    volume including all journals, preserving ownership and permissions.
-   Keep matching static exports or regenerate them for the same packs.
+   Preserve the verified Graphics catalog or rebuild it for the default pack.
 2. For a restore, keep a copy of the current volume first. With the
    controller stopped, restore the backup to the original mount. Keep
    application IDs, server IDs and filenames unchanged. Remote uploads survive a restore.
@@ -233,7 +221,7 @@ replacement works. Only one controller may write the journal.
    for each destination or use `icons doctor`. Check the pack and pending rows before approving any
    new uploads. A different application starts with separate mappings.
 
-The controller checks active packs on Discord connection, after export or
+The controller checks icon bindings on Discord connection, after catalog or
 pack changes, and every four minutes while connected. These checks never
 upload, adopt, rename or delete emojis. To turn off automatic reconciliation,
 set `CHAT_RELAY_ICON_RECONCILE=false` on the controller and restart it.

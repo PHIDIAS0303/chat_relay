@@ -1,2 +1,3 @@
-minimumReleaseAgeExclude:
-  - '@solarcloud7/clusterio-asset-library@0.3.0'
+# Use the adjacent, unpublished catalog-only package during paired development.
+overrides:
+  '@solarcloud7/clusterio-asset-library': 'link:../clusterio-graphics/packages/asset-library'

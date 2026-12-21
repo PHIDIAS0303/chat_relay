@@ -6,7 +6,7 @@ import {isDiscordId} from "./channels.js";
 import {compare, isBaseIcon} from "./iconDiff.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, type Registry} from "./iconRegistry.js";
-import {GRAPHICS_REVISION, ICON_CAPACITY, type IconReport} from "./iconReport.js";
+import {ICON_CAPACITY, type IconReport} from "./iconReport.js";
 import {itemLabel} from "./items.js";
 
 export interface RemoteInventory {
@@ -82,11 +82,11 @@ function baseReport(instanceId: number | undefined, pack: IconPack | undefined, 
 	const steps = [...inventory.steps];
 	return {
 		...(instanceId === undefined ? {} : {instanceId}), packId: pack?.id ?? null, packName: pack?.name ?? null,
-		exportedAt: pack?.exportManifest?.exportedAt ?? null, checkedAt: Date.now(), applicationId,
+		checkedAt: Date.now(), applicationId,
 		server, used: used ?? null, remaining: remaining ?? null,
 		pending: data?.icons.filter(icon => icon.emojiId === null).length ?? null,
 		usable: null, unique: null, creates: null, counts: null, steps, exitCode: 2,
-		sheet: null, revision: null, qualities: [], rows: [],
+		revision: null, qualities: [], rows: [],
 	};
 }
 
@@ -96,11 +96,6 @@ function classify(digest: string | undefined, bound: string | undefined, verifie
 	if (!bound) { return "new"; }
 	if (bound !== digest) { return "changed"; }
 	return verified.has(digest) ? "unchanged" : "missing";
-}
-
-function inventorySheet(pack: IconPack, revision?: string) {
-	// Mixed sources have no shared coordinate system. Request only visible thumbnails for them.
-	return revision && GRAPHICS_REVISION.test(revision) ? null : pack.exportManifest?.assets.spritesheet ?? null;
 }
 
 /** One Discord slot can back several prototypes across packs, including older bindings. */
@@ -143,13 +138,12 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	const {data, remote} = inventory;
 	if (!tiles || !pack) {
 		steps.push(instanceId === undefined
-			? "Refresh the mod pack list or export the pack with item or location images."
-			: "Check the instance and export its effective mod pack with item or location images.");
+			? "Check the default mod pack and its Asset Library catalog."
+			: "Check that the instance uses the default mod pack and that its Asset Library catalog is ready.");
 		return report;
 	}
 	tiles = tiles.filter(tile => isBaseIcon(tile.ref));
 	const usable = tiles.filter(tile => tile.digest);
-	report.sheet = inventorySheet(pack, revision);
 	report.revision = revision ?? null;
 	report.usable = usable.length;
 	report.unique = new Set(usable.map(tile => tile.digest)).size;
@@ -158,14 +152,14 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	const bindings = new Map(data?.bindings.filter(b => b.packId === pack.id && isBaseIcon(b))
 		.map(b => [bindingKey(pack.id, b), b]));
 	const counts = {new: 0, unchanged: 0, changed: 0, missing: 0, unavailable: 0, unused: 0};
-	for (const [i, {ref, digest, label, x, y}] of tiles.entries()) {
+	for (const [i, {ref, digest, label}] of tiles.entries()) {
 		const key = bindingKey(pack.id, ref);
 		const binding = bindings.get(key);
 		bindings.delete(key);
 		const state = classify(digest, binding?.digest, diff?.verified);
 		if (state !== "unknown") { counts[state] += 1; }
 		const emoji = state === "unchanged" && digest ? diff?.verified.get(digest) : undefined;
-		report.rows.push({...ref, label, x, y, state, emojiId: emoji?.id, emojiName: emoji?.name,
+		report.rows.push({...ref, label, state, emojiId: emoji?.id, emojiName: emoji?.name,
 			conflict: diff?.rows[i].action === "conflict"});
 	}
 	if (!diff || !usable.length) { return report; }

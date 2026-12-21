@@ -1,3 +1,5 @@
+import {publishing, replay} from "./graphicsFixture.js";
+import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
 import {mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -5,7 +7,7 @@ import {PNG} from "pngjs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../../discord/index.js";
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
-import {availableIconPacks, type IconPack} from "../../lib/iconPack.js";
+import type {IconPack} from "../../lib/iconPack.js";
 import {IconRegistry, type IconRef} from "../../lib/iconRegistry.js";
 import {emojiName} from "../../lib/iconTiles.js";
 import {IconSync} from "../../lib/iconSync.js";
@@ -27,23 +29,25 @@ const planet: IconRef = {category: "space-location", id: "nauvis"};
 const pilot = [plate, unit, planet];
 const app = "123456789012345678";
 const admin = "operator";
-const assets = {metadata: `metadata.${"a".repeat(40)}.json`, spritesheet: `spritesheet.${"b".repeat(40)}.png`};
-const pack: IconPack = {id: 77, isDeleted: false, updatedAtMs: 1, exportManifest: {assets}};
+const pack: IconPack = {id: 77, isDeleted: false, updatedAtMs: 1};
 let directory: string;
+let catalog: ReturnType<typeof publishing>;
+function tile(category: string, name: string, source: string, type = category) {
+	const original = fixture.icons.find(icon => icon.name === source)!;
+	return {...original, type, category, name};
+}
+const catalogIcons = [
+	tile("item", plate.id, "iron-plate"), tile("item", unit.id, "shared"), tile("item", "copy", "iron-plate"),
+	tile("space-location", planet.id, "nauvis", "planet"), tile("space-location", "copy", "iron-plate"),
+	tile("quality", "legendary", "nauvis"), tile("quality", "normal", "iron-plate"),
+];
+function lookup() {
+	return exportedIconLookup(directory, catalog.provider);
+}
 
 beforeEach(async () => {
 	directory = await mkdtemp(join(tmpdir(), "chat-relay-icons-"));
-	const sheet = new PNG({width: 96, height: 32, fill: true});
-	for (const [i, color] of [0x999999ff, 0x3355ffff, 0xffaa00ff].entries()) {
-		sheet.data.writeUInt32BE(color, 32 * i * 4);
-	}
-	const tile = (name: string, x: number) => ({name, icon: {x, y: 0, size: 32}});
-	await writeFile(join(directory, assets.metadata), JSON.stringify({
-		item: [tile(plate.id, 0), tile(unit.id, 32), tile("copy", 0)],
-		"space-location": [tile(planet.id, 64), tile("copy", 0)],
-		quality: [tile("legendary", 64), tile("normal", 0)],
-	}));
-	await writeFile(join(directory, assets.spritesheet), PNG.sync.write(sheet));
+	catalog = publishing(replay(catalogIcons), [77, 87, 88]);
 });
 
 afterEach(async () => {
@@ -77,7 +81,7 @@ function setup() {
 		pack: instancePack,
 		packById: id => packs.get(id),
 		mayManage,
-	}, exportedIconLookup(directory));
+	}, lookup());
 	const engine = restart();
 	const registry = new IconRegistry(directory, app);
 	return {inventory, create, list, state, restart, engine, registry, instancePack, packs, mayManage};
@@ -208,10 +212,8 @@ describe("Application emoji registry and synchronization", () => {
 		expect(engine.lookup(1, plate)).toBeDefined();
 		expect(engine.lookup(2, plate)).toBeUndefined();
 		expect(engine.lookup(1, {category: "quality", id: "legendary"})).toBeUndefined();
-		const manifest = state.pack.exportManifest;
-		state.pack.exportManifest = {assets: {...assets, metadata: `metadata.${"c".repeat(40)}.json`}};
-		expect(engine.lookup(1, plate)).toBeUndefined();
-		state.pack.exportManifest = manifest;
+		// Changing the unrelated Clusterio export cannot invalidate the approved catalog.
+		state.pack.exportManifest = {assets: {metadata: "changed", spritesheet: "changed"}};
 		expect(engine.lookup(1, plate)).toBeDefined();
 		state.session = {...state.session, generation: Symbol("new bot")};
 		expect(engine.lookup(1, plate)).toBeUndefined();
@@ -284,20 +286,6 @@ describe("Application emoji registry and synchronization", () => {
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Bot or export changed");
 		expect(create).not.toHaveBeenCalled();
 		expect((await registry.read()).bindings).toEqual([]);
-	});
-
-	it("lists exported packs in preview order without needing an instance", async () => {
-		const latest = {...pack, id: 88, name: "Latest", updatedAtMs: 2};
-		const sameAge = {...latest, id: 87, name: "Same age"};
-		const deleted = {...latest, id: 99, isDeleted: true};
-		const incomplete = {...latest, id: 100, exportManifest: undefined};
-		const packs = [sameAge, deleted, pack, latest, incomplete];
-		const images = exportedIconLookup(directory);
-		const hasExport = await images.available(packs);
-		const available = (id: number) => availableIconPacks(id, packs, hasExport);
-		expect(available(pack.id)).toEqual([pack, latest, sameAge]);
-		expect(available(deleted.id)).toEqual([latest, sameAge, pack]);
-		expect(availableIconPacks(null, [], () => true)).toEqual([]);
 	});
 
 	it("requires pack list access for pack reads and review, without requiring instance access", () => {
@@ -398,11 +386,7 @@ describe("Application emoji registry and synchronization", () => {
 
 	it.each(["space-location", "planet"])("reuses duplicate %s images across categories", async key => {
 		const {engine, restart, create} = setup();
-		const metadata = JSON.parse(await readFile(join(directory, assets.metadata), "utf8"));
-		const locations = metadata["space-location"];
-		delete metadata["space-location"];
-		metadata[key] = [...locations, {name: plate.id, icon: {x: 32, y: 0, size: 32}}];
-		await writeFile(join(directory, assets.metadata), JSON.stringify(metadata));
+		catalog.publish(replay([...catalogIcons, tile("space-location", plate.id, "shared", key)]));
 		const location: IconRef = {category: "space-location", id: plate.id};
 		const plan = await engine.plan(admin, 1, [plate, unit, location, planet, planet]);
 		expect(plan.rows.map(row => row.action)).toEqual(["create", "create", "reuse", "create"]);
@@ -421,12 +405,11 @@ describe("Application emoji registry and synchronization", () => {
 
 	it("reviews a full pack by item, charges only distinct new images and preserves the pilot", async () => {
 		const {engine, create, restart} = setup();
-		const aliases = Array.from({length: 398}, (_, i) => ({
-			name: `variant-${i}`, icon: {x: i % 2 ? 32 : 0, y: 0, size: 32},
-		}));
-		const metadata = JSON.parse(await readFile(join(directory, assets.metadata), "utf8"));
-		metadata.item = [...metadata.item.slice(0, 2), ...aliases];
-		await writeFile(join(directory, assets.metadata), JSON.stringify(metadata));
+		const aliases = Array.from({length: 398}, (_, i) => (
+			tile("item", `variant-${i}`, i % 2 ? "shared" : "iron-plate")
+		));
+		const base = catalogIcons.filter(icon => icon.category !== "item" || icon.name !== "copy");
+		catalog.publish(replay([...base, ...aliases]));
 		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
 		const before = await engine.doctor(1);
 		const refs = before.rows.filter(r => r.category === "item" && r.state === "new")
@@ -486,7 +469,7 @@ describe("Application emoji registry and synchronization", () => {
 		});
 		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(first)))).toBe(true);
 		expect(second.packId).toBe(88);
-		expect(await readdir(directory)).toHaveLength(2);
+		expect(await readdir(directory)).toHaveLength(0);
 		expect(create).not.toHaveBeenCalled();
 		await engine.apply(admin, (await engine.plan(admin, 1, pilot)).id);
 		expect(await engine.doctor(1)).toMatchObject({remaining: 1997, counts: {unchanged: 3, new: 2}, creates: 0});
@@ -494,22 +477,16 @@ describe("Application emoji registry and synchronization", () => {
 	});
 
 	it("revalidates identical exports, detects changed pixels and retains removed prototypes", async () => {
-		const {engine, state, create, registry} = setup();
+		const {engine, create, registry} = setup();
 		await engine.apply(admin, (await engine.plan(admin, 1, pilot)).id);
 		const saved = await registry.read();
-		const metadata = `metadata.${"c".repeat(40)}.json`;
-		await writeFile(join(directory, metadata), await readFile(join(directory, assets.metadata)));
-		state.pack.exportManifest = {assets: {...assets, metadata}};
+		catalog.publish(replay(catalogIcons));
 		expect(engine.lookup(1, plate)).toBeUndefined();
 		expect((await engine.doctor(1)).counts?.unchanged).toBe(3);
 		expect(engine.lookup(1, plate)).toBeDefined();
-		const next = `metadata.${"d".repeat(40)}.json`;
-		await writeFile(join(directory, next), JSON.stringify({
-			item: [{name: plate.id, icon: {x: 32, y: 0, size: 32}}, {name: "broken"}],
-		}));
-		state.pack.exportManifest = {assets: {...assets, metadata: next}};
+		catalog.publish(replay([tile("item", plate.id, "shared")]));
 		expect(await engine.doctor(1)).toMatchObject({
-			exitCode: 1, counts: {changed: 1, unused: 2, unavailable: 1}, creates: 0,
+			exitCode: 1, counts: {changed: 1, unused: 2, unavailable: 0}, creates: 0,
 		});
 		expect(engine.lookup(1, plate)).toBeUndefined();
 		expect(await registry.read()).toEqual(saved);
@@ -532,11 +509,9 @@ describe("Application emoji registry and synchronization", () => {
 	});
 
 	it("keeps a reused binding live after approval of an identical re-export", async () => {
-		const {engine, state, create} = setup();
+		const {engine, create} = setup();
 		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
-		const metadata = `metadata.${"e".repeat(40)}.json`;
-		await writeFile(join(directory, metadata), await readFile(join(directory, assets.metadata)));
-		state.pack.exportManifest = {assets: {...assets, metadata}};
+		catalog.publish(replay(catalogIcons));
 		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
 		expect(create).toHaveBeenCalledOnce();
 		expect(engine.lookup(1, plate)).toBeDefined();
@@ -551,7 +526,7 @@ describe("Application emoji registry and synchronization", () => {
 		expect(denied).toMatchObject({exitCode: 2, remaining: null, counts: null, usable: 5});
 		expect(formatDoctor(denied)).toMatch(/Free slots unknown/);
 		expect(JSON.stringify(denied)).not.toContain("private data");
-		state.pack.exportManifest = undefined;
+		catalog.publish();
 		expect(await engine.doctor(1)).toMatchObject({exitCode: 2, usable: null, counts: null, remaining: 0});
 		Object.assign(state, {session: undefined});
 		expect(await engine.doctor(1)).toMatchObject({applicationId: null, pending: null, exitCode: 2});
@@ -635,7 +610,7 @@ describe("Application emoji registry and synchronization", () => {
 		expect(plan).toMatchObject({applicationId: app, packId: 77, creates: 3, remaining: 2000});
 		expect(plan.rows.map(row => row.action)).toEqual(["create", "create", "create"]);
 		expect(create).not.toHaveBeenCalled();
-		expect(await readdir(directory)).toHaveLength(2);
+		expect(await readdir(directory)).toHaveLength(0);
 		selection[0] = {category: "item", id: "other"};
 		await expect(engine.apply(admin, plan.id)).resolves.toMatchObject({created: 3});
 		expect(create).toHaveBeenCalledTimes(3);
@@ -765,6 +740,20 @@ describe("Application emoji registry and synchronization", () => {
 		if (change === "expiry") { vi.spyOn(Date, "now").mockReturnValue(plan.expires); }
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow();
 		expect(create).not.toHaveBeenCalled();
+	});
+
+	it("restores only matching approved catalog pixels after a restart", async () => {
+		const {engine, restart, create} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate, unit])).id);
+		const next = restart();
+		catalog.publish(replay([tile("item", plate.id, "shared"), tile("item", unit.id, "shared")]));
+		await next.refresh();
+		expect(next.lookup(1, plate)).toBeUndefined();
+		expect(next.lookup(1, unit)).toBeDefined();
+		catalog.publish();
+		await next.refresh();
+		expect(next.lookup(1, unit)).toBeUndefined();
+		expect(create).toHaveBeenCalledTimes(2);
 	});
 
 	it("isolates applications and fails closed when inventory disappears", async () => {
@@ -1069,7 +1058,9 @@ describe("Server emoji synchronization", () => {
 		const registry = new IconRegistry(directory, app, id);
 		const old = await registry.read();
 		const revision = (await engine.doctor(target, id)).revision!;
-		const [art] = await exportedIconLookup(directory).selection(pack, [variant], revision);
+		const images = lookup();
+		await images.prepare(pack);
+		const [art] = await images.selection(pack, [variant], revision);
 		const digest = art.digest!;
 		const name = id ? `legendary_unit_${digest.slice(0, 8)}` : emojiName(digest);
 		const emoji = {id: "888888888888888888", name};
@@ -1119,7 +1110,7 @@ describe("Server emoji synchronization", () => {
 		expect(plan.rows.map(r => r.action)).toEqual(["create", "reuse", "create"]);
 		expect(mayManage).toHaveBeenCalledWith(admin, target, serverId);
 		expect(upload).not.toHaveBeenCalled();
-		expect(await readdir(directory)).toHaveLength(2);
+		expect(await readdir(directory)).toHaveLength(0);
 		const jobs = new IconJobs(engine, vi.fn());
 		const job = jobs.start(admin, plan.id);
 		expect(job).toMatchObject({serverId, serverName: "Factory", total: 2});
@@ -1238,7 +1229,7 @@ describe("Server emoji synchronization", () => {
 			await expect(engine.apply(admin, plan.id)).rejects.toThrow();
 			expect(upload).not.toHaveBeenCalled();
 			expect(create).not.toHaveBeenCalled();
-			expect(await readdir(directory)).toHaveLength(2);
+			expect(await readdir(directory)).toHaveLength(0);
 		},
 	);
 
@@ -1251,7 +1242,7 @@ describe("Server emoji synchronization", () => {
 		const plan = await engine.plan(admin, target, pilot, serverId);
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow("capacity");
 		expect(upload).not.toHaveBeenCalled();
-		expect(await readdir(directory)).toHaveLength(2);
+		expect(await readdir(directory)).toHaveLength(0);
 	});
 
 	it("retries a limited second preflight without replaying the first upload or leaving pending entries", async () => {

@@ -1,4 +1,4 @@
-import {mkdtemp, rm, writeFile} from "node:fs/promises";
+import {mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
@@ -7,14 +7,14 @@ import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
 import type {AssetSnapshot} from "@solarcloud7/clusterio-asset-library";
 import {connectGraphics} from "../../lib/graphics.js";
-import {exportKey, pixelDigest, readTile, thumbnail, uploadPng} from "../../lib/iconTiles.js";
+import {pixelDigest, readTile, thumbnail, uploadPng} from "../../lib/iconTiles.js";
 import {watchIcons} from "../../lib/iconWatcher.js";
-import {decode, pack, plate, publishing, replay, variant, writeLegacy} from "./graphicsFixture.js";
+import {decode, pack, plate, publishing, replay, variant, writeLocale} from "./graphicsFixture.js";
 
 let directory: string;
 beforeEach(async () => {
 	directory = await mkdtemp(join(tmpdir(), "chat-relay-graphics-"));
-	await writeLegacy(directory);
+	await writeLocale(directory);
 });
 afterEach(async () => {
 	vi.useRealTimers();
@@ -36,7 +36,7 @@ describe("optional Graphics controller", () => {
 		expect(images.revision(pack)).toBeUndefined();
 		await vi.advanceTimersByTimeAsync(500_000);
 		expect(scan).not.toHaveBeenCalled();
-		expect(await images.prepare(pack)).toBe(exportKey(pack));
+		expect(await images.prepare(pack)).toBeUndefined();
 		await images.close();
 		expect(listeners.size).toBe(0);
 	});
@@ -49,7 +49,10 @@ describe("optional Graphics controller", () => {
 				return undefined;
 			}),
 		};
-		const controller = {modPacks: new Map([[pack.id, {...pack, exportManifest: undefined}]])};
+		const controller = {
+			config: new Map([["controller.default_mod_pack_id", pack.id]]),
+			modPacks: new Map([[pack.id, {...pack, exportManifest: undefined}]]),
+		};
 		const connection = await connectGraphics({plugins, controller} as never);
 		expect(plugins.waitFor).toHaveBeenCalledTimes(state === "disabled" ? 0 : 1);
 		const snapshot = await connection!.forPack(pack.id).snapshot();
@@ -69,7 +72,7 @@ describe("optional Graphics controller", () => {
 		images.onChange(watcher.changed);
 		publish();
 		await images.preview(pack);
-		expect(images.revision(pack)).toBe(exportKey(pack));
+		expect(images.revision(pack)).toBeUndefined();
 		publish(replay());
 		publish(replay());
 		await vi.advanceTimersByTimeAsync(2000);
@@ -83,28 +86,17 @@ describe("optional Graphics controller", () => {
 		expect(warn).not.toHaveBeenCalled();
 	});
 
-	it("preserves verified ordinary pixels and locale when enhanced inventory is unavailable", async () => {
+	it("preserves localized names without images when the catalog is unavailable", async () => {
 		const {provider, publish} = publishing();
 		publish();
 		const images = exportedIconLookup(directory, provider);
-		const ordinary = await exportedIconLookup(directory).icon(pack, "item", plate.id);
-		expect(await images.icon(pack, "item", plate.id)).toBe(ordinary);
-		expect(images.revision(pack)).toBe(exportKey(pack));
+		expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
+		expect(images.revision(pack)).toBeUndefined();
 		expect((await images.itemNames(pack))?.size).toBeGreaterThan(0);
 		expect(await images.icon({...pack, id: 43, exportManifest: undefined}, "item", plate.id)).toBeUndefined();
 		expect(await images.icon({...pack, isDeleted: true}, "item", plate.id)).toBeUndefined();
 		publish(replay());
 		expect(decode((await images.icon(pack, "item", plate.id))!).width).toBe(64);
-	});
-
-	it("never bypasses integrity checks on a broken standard fallback", async () => {
-		const {provider, publish} = publishing();
-		publish();
-		const images = exportedIconLookup(directory, provider);
-		await writeFile(join(directory, pack.exportManifest!.assets.metadata), JSON.stringify({item: []}));
-		expect(await images.catalog(pack)).toBeUndefined();
-		await writeLegacy(directory);
-		expect((await images.catalog(pack))?.revision).toBe(exportKey(pack));
 	});
 
 	it("selects enhanced-only packs before opening any instances", async () => {
@@ -155,7 +147,7 @@ describe("optional Graphics controller", () => {
 			return asset.toRGBA();
 		}});
 		expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
-		expect(decode((await images.icon(pack, "item", plate.id))!).width).toBe(32);
+		expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
 	});
 
 	it("reopens an identical publication instead of caching a stale response", async () => {
@@ -175,15 +167,15 @@ describe("optional Graphics controller", () => {
 });
 
 describe("Discord tile preparation", () => {
-	it("accepts encoded tiles from the existing emoji tools, including the old 32px quality overlay", async () => {
-		const assets = await exportedIconLookup(directory).itemAssets(pack);
+	it("composes identical quality badges from encoded and decoded catalog tiles", async () => {
+		const assets = await exportedIconLookup(directory, publishing().provider).itemAssets(pack);
 		const base = (await assets.icon("item", plate.id))!;
 		const badge = (await assets.icon("quality", "legendary"))!;
 		expect(readTile(plate, base).digest).toBe(pixelDigest(decode(base)));
-		// Existing bindings use the 32px compositor's digest from the ordinary Clusterio export.
-		const legacy = "26cbeabf6b4ad631f8d520b2b532337b189507735c7b39a29441df37d16b1a86";
-		expect(readTile(variant, base, badge).digest).toBe(legacy);
-		expect(readTile(variant, decode(base), decode(badge)).digest).toBe(legacy);
+		const composite = readTile(variant, base, badge);
+		expect(composite.digest).toBeDefined();
+		expect(composite.digest).not.toBe(pixelDigest(decode(base)));
+		expect(readTile(variant, decode(base), decode(badge)).digest).toBe(composite.digest);
 		expect(() => readTile(plate, "not an icon")).toThrow("Invalid export tile");
 	});
 

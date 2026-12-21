@@ -15,8 +15,6 @@ const digest = (data: Buffer) => hash("sha256", data);
 export const pack: IconPack = {
 	id: packId, isDeleted: false, updatedAtMs: 1,
 	exportManifest: {assets: {
-		metadata: `metadata.${hash("sha1", JSON.stringify(fixture.legacy.metadata))}.json`,
-		spritesheet: `spritesheet.${hash("sha1", Buffer.from(fixture.legacy.png, "base64"))}.png`,
 		locale: `locale.${"c".repeat(40)}.json`,
 	}},
 };
@@ -25,13 +23,9 @@ export const variant = {...plate, quality: "legendary"};
 export const planet = {category: "space-location", id: "nauvis"} as const;
 export const decode = (data: string) => PNG.sync.read(Buffer.from(data, "base64"));
 
-export async function writeLegacy(directory: string) {
-	const {metadata, spritesheet, locale} = pack.exportManifest!.assets;
-	await Promise.all([
-		writeFile(join(directory, metadata), JSON.stringify(fixture.legacy.metadata)),
-		writeFile(join(directory, spritesheet), Buffer.from(fixture.legacy.png, "base64")),
-		writeFile(join(directory, locale), JSON.stringify(Object.entries(fixture.legacy.locale))),
-	]);
+export async function writeLocale(directory: string) {
+	const file = pack.exportManifest!.assets.locale;
+	await writeFile(join(directory, file), JSON.stringify([["item-name.iron-plate", "Iron plate"]]));
 }
 
 // Each exported PNG is already a sheet with a single tile. Only the provider needs to pack sprites.
@@ -75,7 +69,7 @@ export function replay(icons = fixture.icons) {
 	} satisfies AssetSnapshot;
 }
 
-export function publishing(initial: AssetSnapshot = replay()) {
+export function publishing(initial: AssetSnapshot = replay(), ids: number[] = [pack.id]) {
 	let current: AssetSnapshot | undefined = initial;
 	let generation = 0;
 	const listeners = new Set<() => void>();
@@ -84,6 +78,7 @@ export function publishing(initial: AssetSnapshot = replay()) {
 		return current;
 	});
 	const provider: AssetConnection = {
+		principal() { return this.forPack(pack.id); },
 		forInstance: () => { throw new Error("Expected a pack-scoped request"); },
 		forPack(id) {
 			return {
@@ -93,11 +88,11 @@ export function publishing(initial: AssetSnapshot = replay()) {
 					return () => listeners.delete(listener);
 				},
 				async snapshot() {
-					if (id !== pack.id) { throw new Error("Unknown pack"); }
+					if (!ids.includes(id)) { throw new Error("Unknown pack"); }
 					const epoch = generation;
 					const reader = await open();
 					return {
-						...reader, identity: `${reader.identity}/${epoch}`,
+						...reader, identity: `${id}/${reader.identity}/${epoch}`,
 						assertCurrent() {
 							reader.assertCurrent();
 							if (epoch !== generation) { throw new Error("Stale"); }

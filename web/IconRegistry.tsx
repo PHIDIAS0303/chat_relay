@@ -1,4 +1,4 @@
-import {createContext, useContext, useEffect, useState, type CSSProperties} from "react";
+import {useContext, useEffect, useState} from "react";
 import {Modal} from "antd";
 import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
 import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
@@ -26,7 +26,6 @@ interface Props {
 	other?: OtherEmojiProps;
 	filter: string;
 	setFilter(value: string): void;
-	sheetUrl?: string;
 	tokenDraft?: boolean;
 	name: string;
 	query: string;
@@ -39,18 +38,12 @@ interface Props {
 	sync?(rows: ReportRow[], keep?: Set<string>): Promise<string | undefined>;
 }
 
-const SheetReady = createContext(false);
-
 function Sprite({row}: {row: ReportRow}) {
 	const observe = useContext(ThumbnailContext);
-	const ready = useContext(SheetReady);
 	if (observe && row.state !== "unused" && row.state !== "unavailable") {
 		return <GraphicsSprite row={row} observe={observe} />;
 	}
-	if (!ready || row.state === "unavailable" || row.x === undefined || row.y === undefined) {
-		return <IconPlaceholder />;
-	}
-	return <span aria-hidden className="ir-sprite" style={{backgroundPosition: `-${row.x}px -${row.y}px`}} />;
+	return <IconPlaceholder />;
 }
 
 function rowStatus(row: ReportRow) {
@@ -275,20 +268,12 @@ export function SwitchingInventory({pack, name, server, filter, query, otherQuer
 }
 
 export function IconRegistry(props: Props) {
-	const {report: r, sheetUrl} = props;
-	const [loaded, setLoaded] = useState<string>();
-	useEffect(() => {
-		if (!sheetUrl) { return; }
-		const sheet = new Image();
-		sheet.onload = () => setLoaded(sheetUrl);
-		sheet.src = sheetUrl;
-		return () => { sheet.onload = null; };
-	}, [sheetUrl]);
+	const {report: r} = props;
 	if (!r) { return props.other ? <div className="ir"><Selection {...props} /></div> : null; }
-	return <div className="ir" style={{"--ir-sheet": sheetUrl ? `url("${sheetUrl}")` : "none"} as CSSProperties}>
+	return <div className="ir">
 		<div className="ir-line">
 			<PackLink report={r} />
-			<small>{iconSource(r, r.exportedAt && new Date(r.exportedAt).toLocaleDateString())}</small>
+			<small>{iconSource(r)}</small>
 		</div>
 		<div className="ir-stats">
 			<div>{number(r.usable)}<small>Usable entries</small></div>
@@ -301,9 +286,7 @@ export function IconRegistry(props: Props) {
 		</div>
 		{r.steps.map(step => <p role="alert" key={step}>{step}</p>)}
 		{(r.rows.length > 0 || props.other) && <GraphicsThumbnails report={r}>
-			<SheetReady.Provider value={Boolean(loaded && loaded === sheetUrl)}>
-				<Selection {...props} />
-			</SheetReady.Provider>
+			<Selection {...props} />
 		</GraphicsThumbnails>}
 		<div className="ir-line ir-footer">
 			<small>{props.name}</small>

@@ -6,7 +6,7 @@ import {
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
 	PluginNoticesRequest, TestNotificationRequest,
-	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
+	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
@@ -58,7 +58,7 @@ if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
 	config[NOTICES.JOIN.maintenanceField] = true;
 }
-const pack = {id: 7, exportManifest: {assets: {metadata: "metadata.json", spritesheet: "spritesheet.png"}}};
+const pack = {id: 7, updatedAtMs: 1};
 export const useDefaultModPack = () => pack;
 export const useModPacks = () => [new Map([[pack.id, pack]])];
 // A single pixel keeps game artwork out of the repository.
@@ -100,7 +100,7 @@ if (outage === "avatars") {
 }
 let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
-const revision = graphics ? `graphics:${fixture.fingerprint}` : "export";
+const revision = `graphics:${fixture.fingerprint}`;
 function previewResponse(request) {
 	if (request instanceof PluginNoticesRequest) {
 		return outage?.startsWith("provider") ? [{
@@ -154,16 +154,14 @@ function iconReport(request) {
 		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
 	}
 	for (const row of rows) { if (synced.get(scope).has(row[0])) { row[2] = "unchanged"; } }
-	const coord = graphics ? {} : {x: 0, y: 0};
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
-		sheet: outage === "sheet" ? `spritesheet.${"b".repeat(40)}.png` : null,
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
-		qualities: [{id: "legendary", label: "Legendary", ...coord}],
+		qualities: [{id: "legendary", label: "Legendary"}],
 		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality]) => ({
-			id, label, category: category(id), state, conflict, quality, ...coord,
+			id, label, category: category(id), state, conflict, quality,
 			emojiId: state === "unchanged" ? `40000000000000000${rows.findIndex(row => row[0] === id)}` : undefined,
 			removal: state === "unchanged" && !guild ? {entries: 3, packs: 2, fingerprint: "a".repeat(64)} : undefined,
 			emojiName: state === "unchanged" ? id.replaceAll("-", "_") : undefined,
@@ -270,6 +268,7 @@ function iconResponse(request) {
 		return sources;
 	}
 	if (request instanceof IconThumbnailsRequest) {
+		if (!graphics) { return request.selection.map(() => null); }
 		(window.thumbnails ??= []).push(request);
 		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }
 		return request.selection.map(({id, quality}) => (
@@ -315,11 +314,6 @@ export const ControlContext = createContext({
 	async send(request) {
 		const response = previewResponse(request);
 		if (response) { return response; }
-		if (request instanceof AchievementPreviewRequest) {
-			window.previewRequests = (window.previewRequests ?? 0) + 1;
-			if (outage === "artwork") { throw new Error("Older controller"); }
-			return {icon: window.previewIcon};
-		}
 		if (request instanceof ControllerConfigGetRequest) { return config; }
 		if (request instanceof InstanceConfigGetRequest) {
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }

@@ -14,7 +14,6 @@ import type {OtherEmojiProps} from "./OtherEmojis.js";
 import {IconRegistry, SwitchingInventory} from "./IconRegistry.js";
 import type {BotRowProps} from "./Bot.js";
 
-declare const staticRoot: string;
 
 function jobName(job: IconJob, destination: Destination) {
 	if (!job.serverId) { return destination.serverId ? "Discord app" : destination.name; }
@@ -316,9 +315,6 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 	const [otherQuery, setOtherQuery] = useState("");
 	const progress = useRef<HTMLSpanElement>(null);
 	useEffect(() => { progress.current?.focus(); }, [job?.id]);
-	const sheet = report?.sheet;
-	const sheetUrl = sheet && /^spritesheet\.[a-f0-9]{40}\.png$/.test(sheet)
-		? `${typeof staticRoot === "string" ? staticRoot : "/static/"}${sheet}` : undefined;
 	return <>
 		{job && <div className="ir-bar">
 			<span role="status" ref={progress} tabIndex={-1}>
@@ -342,7 +338,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 		{sync && tokenDraft && <p role="status">
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
-		{report !== undefined && !job && <IconRegistry report={report} sheetUrl={sheetUrl}
+		{report !== undefined && !job && <IconRegistry report={report}
 			sync={sync} remove={inventory.remove}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}

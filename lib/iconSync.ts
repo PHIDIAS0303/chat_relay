@@ -8,7 +8,7 @@ import {
 } from "../index.js";
 import {appNamePlan, applyAppNames} from "./appEmojiNames.js";
 import {isDiscordId} from "./channels.js";
-import {exportedIconLookup} from "./exportedIcons.js";
+import type {exportedIconLookup} from "./exportedIcons.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from "./iconRegistry.js";
 import {emojiName, uploadPng} from "./iconTiles.js";
@@ -123,7 +123,7 @@ export class IconSync {
 
 	constructor(
 		private readonly context: IconContext,
-		private readonly images = exportedIconLookup(),
+		private readonly images: ReturnType<typeof exportedIconLookup>,
 	) {}
 
 	/** Synchronous, fail-closed lookup. No inventory or disk reads in the message path. */
@@ -430,7 +430,22 @@ export class IconSync {
 			const data = await new IconRegistry(this.context.directory, session.applicationId, serverId).read();
 			const {remote} = await retryEmojiLimit(() => fetchInventory(session, serverId), check);
 			const {verified} = compare([], data, remote);
-			if (session === this.context.session()) { this.publish(session, data, verified); }
+			// A catalog revision belongs to the current connection. Restore a binding only
+			// after matching its approved pixel digest against this pack's current catalog.
+			const inspected = new Set(data.bindings.map(row => row.packId));
+			const digests = new Map(data.bindings.map(row => [bindingKey(row.packId, row), row.digest]));
+			const revisions = new Map<string, string>();
+			for (const packId of inspected) {
+				const catalog = await this.images.catalog(this.resolve({packId}));
+				check();
+				if (!catalog) { continue; }
+				for (const {ref, digest} of catalog.entries) {
+					const key = bindingKey(packId, ref);
+					if (digest && digest === digests.get(key)) { revisions.set(key, catalog.revision); }
+				}
+			}
+			check();
+			this.publish(session, data, verified, revisions, inspected);
 		});
 	}
 

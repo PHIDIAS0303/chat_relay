@@ -24,7 +24,6 @@ export const IconReportSchema = Type.Object({
 	instanceId: Type.Optional(Type.Integer()),
 	packId: Type.Union([Type.Integer(), Type.Null()]),
 	packName: nullableText,
-	exportedAt: nullableText,
 	checkedAt: count,
 	applicationId: nullableText,
 	used: nullableCount,
@@ -38,10 +37,9 @@ export const IconReportSchema = Type.Object({
 	}), Type.Null()]),
 	steps: Type.Array(Type.String()),
 	exitCode: Type.Union([Type.Literal(0), Type.Literal(1), Type.Literal(2)]),
-	sheet: nullableText,
 	revision: nullableText,
 	qualities: Type.Array(Type.Object({
-		id: Type.String(), label: Type.String(), x: Type.Optional(count), y: Type.Optional(count),
+		id: Type.String(), label: Type.String(),
 	})),
 	rows: Type.Array(Type.Object({
 		quality: Type.Optional(Type.String()),
@@ -55,7 +53,6 @@ export const IconReportSchema = Type.Object({
 			entries: Type.Integer({minimum: 1}), packs: Type.Integer({minimum: 1}),
 			fingerprint: Type.String({pattern: "^[a-f0-9]{64}$"}),
 		}, {additionalProperties: false})),
-		x: Type.Optional(count), y: Type.Optional(count),
 	})),
 });
 export type IconReport = Static<typeof IconReportSchema>;
@@ -84,12 +81,8 @@ export class IconDoctorRequest {
 	}
 }
 
-/** Only Clusterio's ordinary export carries a timestamp. A Graphics rebuild can happen later. */
-export function iconSource({revision, exportedAt}: IconReport, date = exportedAt) {
-	if (revision && GRAPHICS_REVISION.test(revision)) {
-		return date ? `Graphics · Clusterio export ${date}` : "Graphics";
-	}
-	return `Exported ${date ?? "unknown"}`;
+export function iconSource({revision}: IconReport) {
+	return revision && GRAPHICS_REVISION.test(revision) ? "Graphics" : "No catalog";
 }
 
 export function formatDoctor(report: IconReport) {

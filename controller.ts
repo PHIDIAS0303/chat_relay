@@ -14,7 +14,7 @@ import {
 } from "./index.js";
 import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
-import {optionalGraphics, watchGraphics} from "./lib/graphics.js";
+import {connectGraphics} from "./lib/graphics.js";
 import {IconJobs} from "./lib/iconJobs.js";
 import {IconSync} from "./lib/iconSync.js";
 import {IconDoctorRequest} from "./lib/iconReport.js";
@@ -57,7 +57,7 @@ export default async function(context: ControllerPluginContext) {
 	// The connection to Discord. A line that is written there arrives at the relay.
 	const bot = new DiscordBot(logger, message => relay.receive(message), () => relay.gatewayLost());
 
-	const graphics = await optionalGraphics(context.plugins, text => logger.warn(text));
+	const graphics = await connectGraphics(context);
 	const images = exportedIconLookup("static", graphics);
 	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
 	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
@@ -118,10 +118,11 @@ export default async function(context: ControllerPluginContext) {
 		},
 	}, images);
 	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
-	controller.handle(IconPacksRequest, async () => (
-		availableIconPacks(defaultPackId(), controller.modPacks.values(), images.hasExport)
-			.map(({id, name}) => ({id, name}))
-	));
+	controller.handle(IconPacksRequest, async () => {
+		const available = await images.available(controller.modPacks.values());
+		return availableIconPacks(defaultPackId(), controller.modPacks.values(), available)
+			.map(({id, name}) => ({id, name}));
+	});
 	controller.handle(PackIconDoctorRequest, ({packId, serverId}: PackIconDoctorRequest) => (
 		icons.doctor({packId}, serverId)
 	));
@@ -166,7 +167,7 @@ export default async function(context: ControllerPluginContext) {
 		serverWatcher.changed();
 	};
 	controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconsChanged());
-	watchGraphics(graphics, iconsChanged, shutdown.signal, text => logger.warn(text));
+	images.onChange(iconsChanged);
 	const operatorId = (src: lib.Address) => {
 		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
 		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
@@ -256,14 +257,16 @@ export default async function(context: ControllerPluginContext) {
 		}
 		return hosts.values();
 	}, async instanceId => (await controller.sendTo({instanceId}, new AchievementPreviewRequest())) ?? {});
-	const samplePack = () => previewPack(packById(defaultPackId()), controller.modPacks.values(),
-		pack => Boolean(images.revision(pack)));
+	const samplePack = async () => {
+		const available = await images.available(controller.modPacks.values());
+		return previewPack(packById(defaultPackId()), controller.modPacks.values(), available);
+	};
 	controller.handle(ImageExportRequest, async () => {
-		const pack = samplePack();
+		const pack = await samplePack();
 		return {...await images.preview(pack), pack: pack?.name};
 	});
 	const sampleIcon = async () => {
-		const icon = await images.icon(samplePack(), "achievement", SAMPLE_ACHIEVEMENT_ID);
+		const icon = await images.icon(await samplePack(), "achievement", SAMPLE_ACHIEVEMENT_ID);
 		return icon ?? installedIcon();
 	};
 	controller.handle(AchievementPreviewRequest, async () => ({icon: await sampleIcon()}));
@@ -282,7 +285,7 @@ export default async function(context: ControllerPluginContext) {
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
 		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route, async () => {
 			if (request.kind === "ACHIEVEMENT") { return sampleIcon(); }
-			return images.icon(samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
+			return images.icon(await samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
 		});
 		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
 	});
@@ -374,7 +377,7 @@ export default async function(context: ControllerPluginContext) {
 
 	controller.hooks.shutdown.attach(plugin.name, () => {
 		shutdown.abort();
-		return Promise.all([jobs.shutdown(), relay.shutdown()]).then(() => {});
+		return Promise.all([jobs.shutdown(), relay.shutdown(), images.close()]).then(() => {});
 	});
 
 	await relay.start();

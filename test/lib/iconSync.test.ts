@@ -106,14 +106,15 @@ describe("Application emoji registry and synchronization", () => {
 		expect((await registry.read()).bindings).toEqual([]);
 	});
 
-	it("lists exported packs in preview order without needing an instance", () => {
+	it("lists exported packs in preview order without needing an instance", async () => {
 		const latest = {...pack, id: 88, name: "Latest", updatedAtMs: 2};
 		const sameAge = {...latest, id: 87, name: "Same age"};
 		const deleted = {...latest, id: 99, isDeleted: true};
 		const incomplete = {...latest, id: 100, exportManifest: undefined};
 		const packs = [sameAge, deleted, pack, latest, incomplete];
 		const images = exportedIconLookup(directory);
-		const available = (id: number) => availableIconPacks(id, packs, images.hasExport);
+		const hasExport = await images.available(packs);
+		const available = (id: number) => availableIconPacks(id, packs, hasExport);
 		expect(available(pack.id)).toEqual([pack, latest, sameAge]);
 		expect(available(deleted.id)).toEqual([latest, sameAge, pack]);
 		expect(availableIconPacks(null, [], () => true)).toEqual([]);

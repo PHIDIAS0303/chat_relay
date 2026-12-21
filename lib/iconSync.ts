@@ -182,7 +182,7 @@ export class IconSync {
 		const target = {packId};
 		return this.serial.run(async () => {
 			const pack = this.resolve(target);
-			const revision = this.images.revision(pack);
+			const revision = await this.images.prepare(pack);
 			if (!pack || !revision || !session?.rename || session.applicationId !== applicationId) {
 				throw new ValidationError("Check the connected application and mod pack export.");
 			}
@@ -387,7 +387,7 @@ export class IconSync {
 	private async snapshot(operator: string, session: EmojiSession, target: IconTarget, selection: IconRef[],
 		serverId?: string, signal?: AbortSignal) {
 		const pack = this.resolve(target);
-		const revision = this.images.revision(pack);
+		const revision = await this.images.prepare(pack);
 		if (!pack || !revision) { throw new Error("Missing icon export"); }
 		const check = () => this.check(operator, session, target, revision, serverId);
 		check();

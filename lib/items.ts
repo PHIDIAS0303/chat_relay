@@ -5,7 +5,7 @@ import {escapeMarkup} from "./markup.js";
 /** Optional assets from the instance's own mod pack. */
 export interface ItemAssets {
 	names: ReadonlyMap<string, string>;
-	icon(category: IconCategory, id: string): string | undefined;
+	icon(category: IconCategory, id: string): Promise<string | undefined>;
 }
 
 export type EmojiLookup = (category: IconCategory, id: string) => ApplicationEmoji | undefined;

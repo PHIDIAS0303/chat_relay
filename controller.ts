@@ -6,8 +6,8 @@ import type {InstanceView} from "./lib/channels.js";
 import {
 	AchievementPreviewRequest, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
 	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
-	AppEmojiNamesRequest, PlanIconSyncRequest, checkIconPlanner,
-	ExternalEmojisRequest, RemoveEmojiRequest, RenameEmojiRequest, checkEmojiRemove, checkEmojiRename,
+	AppEmojiNamesRequest, PlanIconSyncRequest, checkIconPlanner, checkEmojiRemove, checkEmojiRename,
+	ExternalEmojisRequest, RemoveAppIconRequest, RemoveEmojiRequest, RenameEmojiRequest,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
@@ -203,6 +203,9 @@ export default async function(context: ControllerPluginContext) {
 	));
 	controller.handle(RenameEmojiRequest, (request: RenameEmojiRequest, src: lib.Address) => (
 		icons.rename(emojiAccess(src, checkEmojiRename, request.serverId), request)
+	));
+	controller.handle(RemoveAppIconRequest, (request: RemoveAppIconRequest, src: lib.Address) => (
+		icons.removeAppIcon(emojiAccess(src, RemoveAppIconRequest.permission), request)
 	));
 	controller.handle(RemoveEmojiRequest, (request: RemoveEmojiRequest, src: lib.Address) => (
 		icons.remove(emojiAccess(src, checkEmojiRemove, request.serverId), request)

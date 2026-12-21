@@ -779,6 +779,71 @@ test("one click sync checks the current pack and destination first", async ({pag
 	await expect(tab.locator(".ir-list code")).toHaveCount(2);
 });
 
+test("remove one app emoji only after confirmation and refresh the remaining slots", async ({page}) => {
+	const tab = await openIcons(page, "synced");
+	const remove = tab.getByRole("button", {name: "Remove emoji for Iron plate"});
+	await expect(remove).toBeVisible({timeout: 2000});
+	await remove.click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText(":iron_plate:");
+	await expect(dialog).toContainText("FactoBot");
+	await expect(dialog).toContainText("3 entries across 2 mod packs");
+	await page.keyboard.press("Escape");
+	await expect(dialog).toHaveCount(0);
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+	await tab.getByRole("searchbox").fill("iron");
+	await remove.click();
+	await dialog.getByRole("button", {name: "Remove emoji"}).click();
+	await expect(tab.getByRole("button", {name: "Add emoji for Iron plate"})).toBeVisible();
+	await expect(tab.getByRole("searchbox")).toHaveValue("iron");
+	await expect(tab.locator(".ir-stats")).toContainText("1,997");
+	await tab.getByRole("searchbox").fill("");
+	await expect(tab.getByText(":processing_unit:")).toBeVisible();
+	expect(await page.evaluate(() => window.removedIcons)).toEqual([
+		expect.objectContaining({oldName: "iron_plate", ref: {id: "iron-plate", category: "item"}}),
+	]);
+	await chooseDestination(page, "Solar");
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+});
+
+test("a lost app removal reply refreshes the inventory without repeating the delete", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	const tab = await openIcons(page, "lost-app-remove");
+	await tab.getByRole("checkbox", {name: "Nauvis", exact: true}).check();
+	await tab.getByRole("button", {name: "Remove emoji for Iron plate"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Older messages");
+	await expect(page.getByRole("dialog").getByRole("button", {name: "Cancel"})).toBeFocused();
+	await page.getByRole("dialog").getByRole("button", {name: "Remove emoji"}).click();
+	await expect(tab).toContainText("Couldn’t confirm removal");
+	await expect(tab.getByRole("button", {name: "Add emoji for Iron plate"})).toBeVisible();
+	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeChecked();
+	expect(await page.evaluate(() => window.removedIcons)).toHaveLength(1);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("a delayed app removal refreshes the inventory while Settings is open", async ({page}) => {
+	const tab = await openIcons(page, "slow-app-remove");
+	await tab.getByRole("button", {name: "Remove emoji for Iron plate"}).click();
+	await page.getByRole("dialog").getByRole("button", {name: "Remove emoji"}).click();
+	await page.waitForFunction(() => Boolean(window.finishAppRemove));
+	await page.goBack();
+	await expect(page.getByRole("tab", {name: "Settings"})).toHaveAttribute("aria-selected", "true");
+	await page.evaluate(() => window.finishAppRemove());
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	await expect(tab.getByRole("button", {name: "Add emoji for Iron plate"})).toBeVisible({timeout: 1500});
+	await expect(tab.locator(".ir-stats")).toContainText("1,997");
+	expect(await page.evaluate(() => window.removedIcons)).toHaveLength(1);
+});
+
+test("app removal requires its own permission", async ({page}) => {
+	const tab = await openIcons(page, "no-app-remove");
+	await expect(tab.getByText(":iron_plate:")).toBeVisible();
+	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+	await tab.getByLabel("Filter icons").selectOption("other");
+	await expect(tab.getByRole("button", {name: "Remove waving"})).toBeVisible();
+});
+
 test("other emojis are editable without an export and a rename requires an explicit action", async ({page}) => {
 	await openDashboard(page, "no-packs");
 	await page.getByRole("tab", {name: "Emojis"}).click();

@@ -13,6 +13,7 @@ import {choices, type Choices, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS} from ".
 
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
 export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
+export const REMOVE_APP_ICON_PERMISSION = "chat_relay.icons.remove";
 export const SERVER_EMOJI_PERMISSION = "chat_relay.server_emojis.manage";
 export const RENAME_EMOJI_PERMISSION = "chat_relay.emojis.rename";
 export const REMOVE_EMOJI_PERMISSION = "chat_relay.emojis.remove";
@@ -328,6 +329,34 @@ export class RenameEmojiRequest {
 }
 
 const removalTarget = {applicationId: serverIdSchema, id: serverIdSchema, oldName: emojiNameSchema};
+
+/** Separate from external emoji management. No server or bulk target is accepted. */
+export class RemoveAppIconRequest {
+	declare ["constructor"]: typeof RemoveAppIconRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser) {
+		checkPackReader(user);
+		checkIconManager(user);
+		user.checkPermission(REMOVE_APP_ICON_PERMISSION);
+	}
+
+	static jsonSchema = Type.Object({
+		...removalTarget, packId: Type.Integer(), ref: SelectableIcon,
+		fingerprint: Type.String({pattern: "^[a-f0-9]{64}$"}),
+	}, {additionalProperties: false});
+
+	constructor(
+		public applicationId: string, public id: string, public oldName: string,
+		public packId: number, public ref: Static<typeof SelectableIcon>, public fingerprint: string,
+	) {}
+
+	static fromJSON(json: Static<typeof RemoveAppIconRequest.jsonSchema>) {
+		return new this(json.applicationId, json.id, json.oldName, json.packId, json.ref, json.fingerprint);
+	}
+}
 
 export class RemoveEmojiRequest {
 	declare ["constructor"]: typeof RemoveEmojiRequest;
@@ -1072,6 +1101,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.server_emojis.manage": never;
 		"chat_relay.emojis.rename": never;
 		"chat_relay.emojis.remove": never;
+		"chat_relay.icons.remove": never;
 	}
 }
 
@@ -1205,6 +1235,7 @@ export const plugin: lib.PluginDeclaration = {
 		IconPacksRequest,
 		ExternalEmojisRequest,
 		RenameEmojiRequest,
+		RemoveAppIconRequest,
 		RemoveEmojiRequest,
 		AppEmojiNamesRequest,
 		PackIconDoctorRequest,
@@ -1225,6 +1256,12 @@ export const plugin: lib.PluginDeclaration = {
 		TestNotificationRequest,
 	],
 	permissions: [
+		{
+			name: REMOVE_APP_ICON_PERMISSION,
+			title: "Remove registered app emojis",
+			description: "Allow icon managers to permanently delete one shared Discord app emoji at a time.",
+			grantByDefault: false,
+		},
 		{
 			name: REMOVE_EMOJI_PERMISSION,
 			title: "Remove external Discord emojis",

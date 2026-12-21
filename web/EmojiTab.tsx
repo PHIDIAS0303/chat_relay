@@ -4,7 +4,8 @@ import {RobotOutlined, ReloadOutlined} from "@ant-design/icons";
 import {Avatar, Button, Select, Spin} from "antd";
 import {
 	ApplyIconSyncRequest, botAvatarUrl, IconJobRequest, IconPacksRequest, MANAGE_ICONS_PERMISSION,
-	PackIconDoctorRequest, PlanIconSyncRequest, RENAME_EMOJI_PERMISSION,
+	PackIconDoctorRequest, PlanIconSyncRequest, REMOVE_APP_ICON_PERMISSION, RemoveAppIconRequest,
+	RENAME_EMOJI_PERMISSION,
 	type BotStatus, type IconJob, type ServerEntry,
 } from "../index.js";
 import type {IconReport, ReportRow} from "../lib/iconReport.js";
@@ -146,6 +147,33 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	]);
 	const packId = report?.packId;
 	const canUpload = verified && mayManage && report?.counts && (!report.server || report.server.canCreate);
+	const removeAccess = useAccount().hasPermission(REMOVE_APP_ICON_PERMISSION);
+	const canRemove = canUpload && removeAccess && visible && !serverId && !tokenDraft;
+	// Once confirmed, a removal still needs to refresh its own report while the tab is hidden.
+	const deleting = useRef<IconReport | null>(null);
+	useLayoutEffect(() => () => { deleting.current = null; }, [report]);
+	async function remove(row: ReportRow, keep: Set<string>) {
+		if (!canRemove || !report?.applicationId || !report.rows.includes(row) || typeof packId !== "number"
+			|| !row.emojiName || !row.emojiId || !row.removal || row.category === "quality"
+			|| starting || deleting.current) { return; }
+		deleting.current = report;
+		setStarting(true);
+		let status = `Removed :${row.emojiName}: from ${destination.name}.`;
+		try {
+			await control.send(new RemoveAppIconRequest(report.applicationId, row.emojiId, row.emojiName,
+				packId, {category: row.category, id: row.id}, row.removal.fingerprint));
+		} catch {
+			status = "Couldn’t confirm removal. Check the refreshed list before trying again.";
+		} finally {
+			setStarting(false);
+			if (deleting.current === report) {
+				deleting.current = null;
+				reload(packId, {revision: report.revision, keys: keep});
+				setResult(status);
+			}
+		}
+	}
+
 	async function sync(rows: ReportRow[], keep?: Set<string>) {
 		if (!canUpload || !report || typeof packId !== "number" || starting || tokenDraft || !visible) { return; }
 		setStarting(true);
@@ -183,7 +211,10 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 		}
 	}
 
-	return {packs, source, report, job, result, verified, sync: canUpload ? sync : undefined, cancel, reload, starting};
+	return {
+		packs, source, report, job, result, verified, sync: canUpload ? sync : undefined,
+		remove: canRemove ? remove : undefined, cancel, reload, starting,
+	};
 }
 
 export function EmojiTab({botProps, canAskBot, destination}: {
@@ -311,7 +342,8 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 		{sync && tokenDraft && <p role="status">
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
-		{report !== undefined && !job && <IconRegistry report={report} sheetUrl={sheetUrl} sync={sync}
+		{report !== undefined && !job && <IconRegistry report={report} sheetUrl={sheetUrl}
+			sync={sync} remove={inventory.remove}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}
 			otherQuery={otherQuery} setOtherQuery={setOtherQuery}

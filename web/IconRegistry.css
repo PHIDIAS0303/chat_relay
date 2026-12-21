@@ -77,6 +77,9 @@
 	.ir-stats > div { padding: 0 10px; font-size: 18px; }
 	.ir-list > :is(label,div) { gap: 8px; padding: 6px; }
 	.ir-list > div { flex-wrap: wrap; }
+	.ir-list > div:has(.ir-remove) { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+	.ir-list .ir-unchanged:has(+ .ir-remove) { max-width: none; margin-left: 64px; }
+	.ir-list .ir-remove { grid-area: 1 / 2 / 3 / 3; }
 	.ir-list label { flex: 1 1 145px; }
 	.ir .ir-add { font-size: 12px; margin-left: auto; padding: 4px 7px; }
 	.ir-state code { font-size: 12px; }
@@ -99,6 +102,7 @@
 .ir-other-list .ir-line > span:nth-child(2) { flex-basis: 70px; }
 .ir-other-actions { display: flex; gap: 8px; margin-left: auto; }
 .ir button.ir-remove { color: #ff9b95; border-color: #88433f; }
+.ir .ir-list button.ir-remove { font-size: 13px; padding: 4px 10px; border-color: transparent; background: transparent; }
 .ir button.ir-remove:hover:enabled { border-color: #ff7875; background: #401d21; }
 .ir-other-list .ir-line > :last-child:is(button) { margin-left: auto; }
 .ir-other [role=alert] { flex-basis: 100%; color: #ffc46a; }

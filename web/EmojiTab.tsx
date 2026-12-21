@@ -8,7 +8,8 @@ import {
 	RENAME_EMOJI_PERMISSION, REMOVE_SERVER_ICON_PERMISSION, RemoveServerIconRequest,
 	type BotStatus, type IconJob, type ServerEntry,
 } from "../index.js";
-import type {IconReport, ReportRow} from "../lib/iconReport.js";
+import type {View} from "./emojiCatalog.js";
+import {ICON_CAPACITY, type IconReport, type ReportRow} from "../lib/iconReport.js";
 import {ServerLabel} from "./ServerSelect.js";
 import {useRemovalQueue} from "./EmojiRemoval.js";
 import type {OtherEmojiProps} from "./OtherEmojis.js";
@@ -276,6 +277,17 @@ function jobResult(result: string | IconJob, destination: Destination) {
 	return <p role="status">{typeof result === "string" ? result : summary(result, destination)}</p>;
 }
 
+function Capacity({report}: {report: IconReport}) {
+	const limit = report.server?.capacity ?? ICON_CAPACITY;
+	const free = report.remaining;
+	const used = report.used ?? (free === null ? null : limit - free);
+	return <div className="ir-stats">
+		<div><strong>{free?.toLocaleString() ?? "Unknown"}</strong> of {limit.toLocaleString()} slots free</div>
+		<progress max={Math.max(1, limit)} value={used ?? undefined} aria-label="Emoji slots in use" />
+		<small>{used?.toLocaleString() ?? "Unknown"} {report.server ? "server" : "app"} emoji slots in use</small>
+	</div>;
+}
+
 function Inventory({mayManage, destination, botProps}: {
 	mayManage: boolean; destination: Destination; botProps: BotRowProps;
 }) {
@@ -301,7 +313,12 @@ function Inventory({mayManage, destination, botProps}: {
 	} : undefined;
 	return <section className="cr-panel">
 		<div className="cr-between">
-			<DestinationHeading bot={bot} destination={destination} applying={applying} />
+			<div className="ir-heading">
+				<DestinationHeading bot={bot} destination={destination} applying={applying} />
+				<span className="cr-muted">{destination.serverId ? "Shared with everyone in this Discord server."
+					: "Available to this bot across Discord servers."}</span>
+			</div>
+			{report && <Capacity report={report} />}
 			<div className="ir-line ir-controls">
 				<Button disabled={applying || report === undefined} icon={<ReloadOutlined />} onClick={() => {
 					onRecheck();
@@ -316,15 +333,24 @@ function Inventory({mayManage, destination, botProps}: {
 					{packs.map(pack => <option key={pack.id} value={pack.id}>{pack.name} (#{pack.id})</option>)}
 				</select>
 			</label>}
-			{report?.server && <span className="cr-muted">Everyone on {report.server.name} can use these emojis.</span>}
 		</div>
 		{mayManage && answered && !verified && report && <p role="alert">
 			Couldn’t verify the destination. Refresh to check the connected bot and server.
 		</p>}
 		{jobResult(result, destination)}
-		<InventoryContent key={report?.packId ?? source.id}
+		<InventoryContent
 			inventory={inventory} tokenDraft={tokenDraft} destination={destination} other={other} renaming={renaming} />
 	</section>;
+}
+
+function useEmojiView(report: IconReport | null | undefined, other?: OtherEmojiProps) {
+	const [view, setView] = useState<View>();
+	if (report && !view) {
+		const installed = report.counts?.unchanged || (other && report.used);
+		const initial = report.counts ? "available" : "all";
+		setView(installed ? "installed" : initial);
+	}
+	return [view ?? "all", setView] as const;
 }
 
 function InventoryContent({inventory, tokenDraft, destination, other, renaming}: {
@@ -334,7 +360,8 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 	const {packs, source, report, job, sync, starting, cancel} = inventory;
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
-	const [otherQuery, setOtherQuery] = useState("");
+	const [shared, setShared] = useState(false);
+	const [view, setView] = useEmojiView(report, other);
 	const progress = useRef<HTMLSpanElement>(null);
 	useEffect(() => { progress.current?.focus(); }, [job?.id]);
 	const sheet = report?.sheet;
@@ -351,8 +378,8 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 			</button>
 		</div>}
 		{!job && report === undefined && (source.switching
-			? <SwitchingInventory pack={source.switching} name={destination.name} server={Boolean(source.serverId)}
-				filter={filter} query={query} otherQuery={otherQuery} other={other} />
+			? <SwitchingInventory pack={source.switching} name={destination.name}
+				filter={filter} query={query} other={other} />
 			: <Spin />)}
 		{report === null && (packs?.length === 0
 			? <p role="status">No artwork available. Export a mod pack with item or location icons, then refresh.</p>
@@ -367,7 +394,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 			sync={sync} remove={inventory.remove} progress={inventory.progress}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}
-			otherQuery={otherQuery} setOtherQuery={setOtherQuery}
+			shared={shared} setShared={setShared} view={view} setView={setView}
 			query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
 	</>;
 }

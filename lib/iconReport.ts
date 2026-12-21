@@ -49,6 +49,8 @@ export const IconReportSchema = Type.Object({
 		id: Type.String(), label: Type.String(),
 		state: Type.Union(ICON_STATES.map(state => Type.Literal(state))),
 		conflict: Type.Boolean(),
+		imageGroup: Type.Optional(count),
+		reusable: Type.Optional(Type.Boolean()),
 		emojiId: Type.Optional(Type.String({pattern: "^[0-9]{17,19}$"})),
 		emojiName: Type.Optional(emojiNameSchema),
 		removal: Type.Optional(Type.Object({

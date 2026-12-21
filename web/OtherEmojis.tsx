@@ -6,6 +6,7 @@ import {
 	RenameEmojiRequest, RESERVED_EMOJI_NAME,
 } from "../index.js";
 
+import {normalized} from "./emojiCatalog.js";
 import {RemovalDialog, removalLabel, SelectionBar, useRemovalQueue} from "./EmojiRemoval.js";
 
 interface Entry {id: string; name: string; separateQuota?: boolean}
@@ -26,13 +27,15 @@ function EmojiIcon({entry}: {entry: Entry}) {
 		onError={() => setFailed(true)} src={`https://cdn.discordapp.com/emojis/${entry.id}.png?size=32`} />;
 }
 
-function OtherSelection({entries, visible, selected, select, blocked, server, confirm}: {
+function OtherSelection({entries, visible, selected, select, blocked, server, confirm, only, review}: {
+	only: boolean; review(): void;
 	entries?: Entry[]; visible?: Entry[]; selected: Set<string>; select(next: Set<string>): void;
 	blocked: boolean; server: boolean; confirm(entries: Entry[], trigger: HTMLButtonElement): void;
 }) {
 	if (!entries?.length || !visible) { return null; }
 	const targets = entries.filter(entry => selected.has(entry.id));
-	return <SelectionBar matches={visible.map(e => e.id)} selected={selected} choose={select} busy={blocked}>
+	return <SelectionBar scope="non-Factorio" only={only} review={review}
+		matches={visible.map(e => e.id)} selected={selected} choose={select} busy={blocked}>
 		{targets.length > 0 && <button className="ir-remove" disabled={blocked}
 			onClick={event => confirm(targets, event.currentTarget)}>
 			{removalLabel(targets.length, server)}
@@ -49,16 +52,35 @@ function validateName(entries: Entry[] | undefined, editing: Entry | undefined, 
 	return duplicate ? "That name is already taken." : "";
 }
 
+function emptyCombined(combined: boolean, visible: Entry[] | undefined, selected: Set<string>,
+	notice: string, error: string) {
+	return combined && visible?.length === 0 && !notice && !error && !selected.size;
+}
+
+function useExternalSelection(active: boolean) {
+	const [selected, select] = useState(new Set<string>());
+	const [only, setOnly] = useState(false);
+	if (only && (!active || !selected.size)) { setOnly(false); }
+	return [selected, select, only, () => setOnly(!only)] as const;
+}
+
+function filterEntries(entries: Entry[] | undefined, query: string, selected: Set<string>, only: boolean) {
+	const search = normalized(query);
+	return entries?.filter(entry => (only ? selected.has(entry.id) : normalized(entry.name).includes(search)));
+}
+
 export function OtherEmojis({
 	applicationId, serverId, destination, disabled, onBusy, onRemoved, query, setQuery, onEditing,
+	combined, active: shown, onCount,
 }: OtherEmojiProps & {
-	query: string; setQuery(query: string): void; onEditing(value: boolean): void;
+	onCount(count: number): void;
+	active: boolean; combined: boolean; query: string; setQuery(query: string): void; onEditing(value: boolean): void;
 }) {
 	const control = useContext(ControlContext);
 	const mayRemove = useAccount().hasPermission(REMOVE_EMOJI_PERMISSION);
 	const [entries, setEntries] = useState<Entry[]>();
 	const [editing, edit] = useState<Entry>();
-	const [selected, select] = useState(new Set<string>());
+	const [selected, select, only, review] = useExternalSelection(shown);
 	const [removing, confirmRemoval] = useState<Entry[]>();
 	const {run, progress} = useRemovalQueue(Boolean(mayRemove && !disabled), entries);
 	const removeTrigger = useRef<HTMLButtonElement | null>(null);
@@ -94,12 +116,16 @@ export function OtherEmojis({
 		return () => { active = false; };
 	}, [control, applicationId, serverId, destination]);
 
-	const search = query.trim().toLowerCase().replace(/^:|:$/g, "");
-	const visible = entries?.filter(entry => entry.name.toLowerCase().includes(search));
 	useEffect(() => {
-		onEditing(Boolean(editing || removing));
+		onCount(entries?.length ?? 0);
+		return () => onCount(0);
+	}, [entries, onCount]);
+
+	const visible = filterEntries(entries, query, selected, only);
+	useEffect(() => {
+		onEditing(Boolean(editing || removing || only));
 		return () => onEditing(false);
-	}, [onEditing, editing, removing]);
+	}, [onEditing, editing, removing, only]);
 	useEffect(() => {
 		if (!removing) {
 			removeTrigger.current?.focus();
@@ -157,14 +183,16 @@ export function OtherEmojis({
 		setNotice("");
 		confirmRemoval(targets);
 	}
-	const blockEdits = Boolean(disabled || busy || editing || removing);
-	return <section className="ir-other" aria-label="Other emojis">
+	const blockEdits = [disabled, busy, editing, removing].some(Boolean);
+	if (!shown || emptyCombined(combined, visible, selected, notice, error)) { return null; }
+	return <section className="ir-other" aria-label="Non-Factorio emojis">
+		<h4 hidden={!combined}>Non-Factorio emojis</h4>
 		{notice && <p role="status">{notice}</p>}
 		{error && <p role="alert">{error}</p>}
 		{!error && !visible && <Spin />}
 		{visible?.length === 0 && <p>{query ? "No matching emojis." : "No editable emojis outside Chat Relay."}</p>}
-		{mayRemove && <OtherSelection entries={entries} visible={visible} selected={selected}
-			select={select} blocked={blockEdits} server={Boolean(serverId)} confirm={confirm} />}
+		{mayRemove && <OtherSelection only={only} review={review} entries={entries} visible={visible}
+			selected={selected} select={select} blocked={blockEdits} server={Boolean(serverId)} confirm={confirm} />}
 		{visible && <div className="ir-other-list">
 			{visible.map(entry => <div key={entry.id} className="ir-line">
 				<div className="ir-other-icon">
@@ -187,7 +215,7 @@ export function OtherEmojis({
 							onClick={save}>{busy ? "Renaming…" : "Save name"}</button>
 						{invalid && <span role="alert">{invalid}</span>}
 					</> : <>
-						<span>:{entry.name}:</span>
+						<span><code>:{entry.name}:</code><small>Non-Factorio emoji</small></span>
 						<div className="ir-other-actions">
 							<button disabled={blockEdits} aria-label={`Rename ${entry.name}`} onClick={() => {
 								setNotice("");

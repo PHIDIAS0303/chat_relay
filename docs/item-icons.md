@@ -31,6 +31,13 @@ the pack name links to its Clusterio page. Switching packs or destinations clear
 the selection. Different packs can map the same item to different artwork.
 Identical images share a slot within each destination.
 
+Use **On Discord** to see the emojis you can inspect for this pack and the
+destination’s editable non-Factorio emojis. This count can differ from occupied
+slots. Other packs, unavailable entries and permissions can affect visibility.
+**Available to add** shows eligible images. **All** also includes entries that
+need attention. Combine a view with type, **Shared** and a search by name,
+prototype ID or Discord shortcode. These filters follow you across destinations.
+
 Check the destination, mod pack, export date and free slots. For a read-only report
 on one instance’s effective pack and the app inventory, run [icons doctor](cli.md#icons-doctor).
 
@@ -107,16 +114,24 @@ New app and server emojis use the Factorio prototype ID. For example,
 `iron-ore` becomes `:iron_ore:`. Chat Relay uses lowercase letters, numbers
 and underscores, shortens long IDs to 32 characters and adds a suffix such
 as `_2` if the name is taken. Identical artwork shares one emoji and keeps
-the first name. Chat Relay checks the image digest internally.
+the first name. Choose **Shared** beside a row to see the entries using its
+artwork. Adding the row links all eligible aliases, even if you searched for
+just one. If the image already exists, **Link emoji** uses no additional slot.
+
+The built-in list excludes the placeholder items `simple-entity-with-force`
+and `simple-entity-with-owner` from the catalog and new additions. Existing
+bindings still work and count toward the impact shown before removal.
 
 For a batch, check individual rows or use **Select all matching**. Unchecking
 a row only changes the selection. It leaves the emoji on Discord and in chat.
-Deselecting matches preserves selections outside the filter. **Selected** shows
+Deselecting matches preserves selections outside the filter. Choose the **selected** count to see
 the full selection and **Clear selection** lets you start over.
 
-The button counts only entries that need adding, up to 2,000 at a time.
+The button counts the images to add. The limit is 2,000 entries including
+aliases per request. The slot estimate counts only new images and the
+controller checks capacity again before upload.
 Depending on the destination, **Add 3 app emojis** or **Add 3 server emojis**
-immediately starts adding those three entries. The **Settings** tab has
+immediately starts adding those three images. The **Settings** tab has
 separate Save and Discard controls.
 
 The controller checks the bot, pack, registry and Discord inventory before
@@ -129,7 +144,7 @@ Choose the bot’s **App** destination and filter by **On Discord**. Choose **Re
 
 This permanently deletes one Discord app emoji and frees one slot. All entries sharing that emoji lose their app binding, even in other packs. Server emojis and source artwork stay intact. Older messages may lose the image. To use the artwork again, choose **Add emoji** for the entries you want. The replacement has a new Discord ID.
 
-Removal requires the usual icon management and pack access plus `chat_relay.icons.remove`, disabled by default. The separate permission for **Other emojis** does not grant this access. Chat Relay checks the current artwork, bindings and Discord inventory again before deleting. If confirmation fails, check the refreshed inventory before acting. An interrupted removal can leave an entry marked **Missing**. You can add it again.
+Removal requires the usual icon management and pack access plus `chat_relay.icons.remove`, disabled by default. The separate permission for **Non-Factorio emojis** does not grant this access. Chat Relay checks the current artwork, bindings and Discord inventory again before deleting. If confirmation fails, check the refreshed inventory before acting. An interrupted removal can leave an entry marked **Missing**. You can add it again.
 
 ## Remove selected emojis
 
@@ -178,7 +193,11 @@ readable app names. Keep a matching backup of the plugin and registry.
 
 ## Rename other emojis
 
-Choose **Other emojis** in the filter beside the search box. Search by name, choose
+**Non-Factorio emojis** means editable emojis outside Chat Relay’s registry.
+The label describes how they are managed, regardless of the artwork. Their
+selection and removal controls are separate from Factorio icons.
+
+Choose **Non-Factorio emojis** in the filter beside the search box. Search by name, choose
 **Rename**, edit the name and choose **Save name**. Use 2–32 letters
 (A–Z, a–z), digits or underscores. **Cancel** or Escape discards the edit.
 A mod pack export is optional for this action.
@@ -198,12 +217,12 @@ refresh before trying again.
 
 ## Remove another emoji
 
-In **Other emojis**, choose **Remove** beside an eligible emoji. Check the
+In **Non-Factorio emojis**, choose **Remove** beside an eligible emoji. Check the
 name and destination, then choose **Remove emoji** to delete it from Discord.
 This is permanent and older messages may lose the image. **Cancel** or Escape
 leaves it unchanged. If the result is uncertain, refresh before trying again.
 
-You can also check multiple rows in **Other emojis** and confirm the selected
+You can also check multiple rows in **Non-Factorio emojis** and confirm the selected
 names together. These selections are separate from exported icons. Animated
 and subscription-only server emojis do not free standard server slots.
 

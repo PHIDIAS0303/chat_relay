@@ -199,6 +199,67 @@ describe("Removing an individual app icon", () => {
 });
 
 describe("Application emoji registry and synchronization", () => {
+	it("plans a single slot for aliases and reuses the installed image for another reference", async () => {
+		const {engine} = setup();
+		const target = {packId: 77};
+		const aliases = [plate, {...plate, id: "copy"}];
+		const plan = await engine.plan(admin, target, aliases);
+		expect(plan.creates).toBe(1);
+		await engine.apply(admin, plan.id);
+		const report = await engine.doctor(target);
+		expect(report.rows.find(row => row.category === "space-location" && row.id === "copy")?.reusable).toBe(true);
+		expect((await engine.plan(admin, target, [{...planet, id: "copy"}])).creates).toBe(0);
+	});
+
+	it("keeps legacy hidden bindings usable only while the artwork still matches", async () => {
+		const path = join(directory, assets.metadata);
+		const meta = JSON.parse(await readFile(path, "utf8"));
+		const hidden = {...plate, id: "simple-entity-with-force"};
+		meta.item.push({name: hidden.id, icon: {x: 0, y: 0, size: 32}});
+		await writeFile(path, JSON.stringify(meta));
+		const {engine, registry, inventory, restart} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
+		const data = await registry.read();
+		data.bindings.push({...data.bindings[0], ...hidden});
+		await registry.write(data);
+		const next = restart();
+		const report = await next.doctor({packId: 77});
+		expect(report.rows.some(row => row.id === hidden.id)).toBe(false);
+		expect(report.rows.find(row => row.id === plate.id)?.removal?.entries).toBe(2);
+		expect(next.lookup(1, hidden)).toEqual(inventory[0]);
+		meta.item.at(-1).icon.x = 32;
+		await writeFile(path, JSON.stringify(meta));
+		const changed = restart();
+		await changed.doctor({packId: 77});
+		expect(changed.lookup(1, hidden)).toBeUndefined();
+		expect(await registry.read()).toEqual(data);
+	});
+
+	it("excludes only placeholder items before grouping useful aliases and planning uploads", async () => {
+		const path = join(directory, assets.metadata);
+		const meta = JSON.parse(await readFile(path, "utf8"));
+		const excluded = ["simple-entity-with-force", "simple-entity-with-owner"];
+		for (const name of [...excluded, "steel-chest", "steam-engine", "burner-generator"]) {
+			const x = name === "steel-chest" || excluded.includes(name) ? 64 : 0;
+			meta.item.push({name, icon: {x, y: 0, size: 32}});
+		}
+		await writeFile(path, JSON.stringify(meta));
+		const {engine, create} = setup();
+		const target = {packId: 77};
+		const report = await engine.doctor(target);
+		const ids = report.rows.map(row => row.id);
+		expect(ids).toContain("steel-chest");
+		for (const id of excluded) {
+			expect(ids).not.toContain(id);
+			expect(() => engine.plan(admin, target, [{...plate, id}])).toThrow("Invalid icon reference");
+		}
+		const shared = report.rows.filter(row => ["steam-engine", "burner-generator"].includes(row.id));
+		expect(shared).toHaveLength(2);
+		expect(shared[0].imageGroup).toBeDefined();
+		expect(shared[1].imageGroup).toBe(shared[0].imageGroup);
+		expect(create).not.toHaveBeenCalled();
+	});
+
 	it("looks up only the current pack and bot without any Discord requests or registry writes", async () => {
 		const {engine, state, create, list, registry} = setup();
 		const plan = await engine.plan(admin, 1, [plate]);

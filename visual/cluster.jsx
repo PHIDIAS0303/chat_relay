@@ -159,6 +159,9 @@ function iconReport(request) {
 	if (outage === "aliases" && synced.get(scope).has("iron-plate")) {
 		rows.push(["plate-copy", "Plate copy", "unchanged"]);
 	}
+	if (outage === "shared-art") {
+		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
+	}
 	const coord = graphics ? {} : {x: 0, y: 0};
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
@@ -166,9 +169,11 @@ function iconReport(request) {
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
 		qualities: [{id: "legendary", label: "Legendary", ...coord}],
 		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
+		used: (guild?.capacity ?? 2000) - freeSlots(request),
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality]) => ({
 			id, label, category: category(id), state, conflict, quality, ...coord,
+			imageGroup: ["steam-engine", "burner-generator"].includes(id) ? 12 : undefined,
 			emojiId: state === "unchanged"
 				? `40000000000000000${id === "plate-copy" ? 0 : rows.findIndex(row => row[0] === id)}` : undefined,
 			removal: state === "unchanged" ? {entries: 3, packs: 2, fingerprint: "a".repeat(64)} : undefined,

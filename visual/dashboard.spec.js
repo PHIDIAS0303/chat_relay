@@ -81,6 +81,7 @@ test("emoji management works without an instance and keeps settings drafts", asy
 	await expect(emojis).toBeVisible();
 	await emojis.click();
 	const tab = page.getByRole("tabpanel", {name: "Emojis"});
+	await tab.getByRole("button", {name: "Available to add"}).click();
 	await expect(tab.getByRole("searchbox")).toBeVisible();
 	await expect(tab.getByRole("combobox", {name: /Instance|Artwork source/})).toHaveCount(0);
 	await expect(tab).toContainText("Pack 7");
@@ -521,9 +522,10 @@ test("bot actions and notification guidance are available on demand", async ({pa
 	await expect(page.getByRole("tooltip")).toContainText("filename");
 });
 
-const allMatches = tab => tab.getByRole("checkbox", {name: /Select all matching|Deselect all matching/});
+const allMatches = tab => tab.getByRole("checkbox", {name: /Select all matching|Deselect all matching/}).first();
 
 async function selectItems(tab) {
+	await tab.getByRole("button", {name: "All", exact: true}).click();
 	await tab.getByLabel("Filter icons").selectOption("item");
 	await allMatches(tab).check();
 }
@@ -534,6 +536,7 @@ async function openIcons(page, outage) {
 	await page.getByRole("tab", {name: "Emojis"}).click();
 	const dialog = page.getByRole("tabpanel", {name: "Emojis"});
 	await expect(dialog.locator(".ir-pack")).toBeVisible();
+	await dialog.getByRole("button", {name: "All", exact: true}).click();
 	return dialog;
 }
 
@@ -550,7 +553,7 @@ test("bulk emoji labels count additions for the selected app or server", async (
 	const tab = await openIcons(page);
 	for (const type of ["app", "server"]) {
 		if (type === "server") { await chooseDestination(page, "Solar"); }
-		await expect(syncAction(tab)).toHaveText("Add selected");
+		await expect(syncAction(tab)).toHaveCount(0);
 		await tab.getByLabel("Iron plate", {exact: true}).check();
 		await expect(syncAction(tab)).toHaveAccessibleName(`Add 1 ${type} emoji`);
 		await tab.getByLabel("Processing unit", {exact: true}).check();
@@ -572,7 +575,7 @@ test("destination changes keep searches and filters but clear selections and sta
 	await page.waitForFunction(() => Boolean(window.releaseInventory));
 	await expect(filter).toHaveValue("item", {timeout: 1000});
 	await expect(query).toHaveValue("iron");
-	await expect(tab.getByText("Free app emoji slots")).toHaveCount(0);
+	await expect(tab.getByText("app emoji slots in use")).toHaveCount(0);
 	await expect(tab.getByRole("button", {name: /Add 1 (app|server) emoji/})).toHaveCount(0);
 	await page.evaluate(() => { window.holdInventory = false; window.releaseInventory(); });
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
@@ -591,7 +594,7 @@ test("destination changes keep searches and filters but clear selections and sta
 	await expect(filter).toHaveValue("other");
 	await expect(query).toHaveValue("wav");
 	await filter.selectOption("item");
-	await expect(query).toHaveValue("iron");
+	await expect(query).toHaveValue("wav");
 	expect(await page.evaluate(() => window.applied ?? window.removed)).toBeUndefined();
 });
 
@@ -607,11 +610,76 @@ test("the Emojis header leaves settings actions and drafts on Settings", async (
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
+test("grouped images keep their aliases and filters across destinations", async ({page}) => {
+	const tab = await openIcons(page, "shared-art");
+	await tab.getByRole("button", {name: "Available to add"}).click();
+	await tab.getByLabel("Filter icons").selectOption("item");
+	const shared = tab.getByRole("button", {name: "Shared", exact: true});
+	await shared.click();
+	await tab.getByRole("searchbox").fill(":steam_engine:");
+	await expect(tab.locator(".ir-list label")).toHaveCount(1);
+	await expect(tab.locator(".ir-list")).toContainText("Changed");
+	await tab.getByRole("button", {name: /Shared image for/}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Steam engine");
+	await expect(dialog).toContainText("Burner generator");
+	await dialog.getByRole("button", {name: "Close"}).press("Escape");
+	await expect(dialog).toBeHidden();
+	await allMatches(tab).check();
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
+	await chooseDestination(page, "Solar");
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await expect(tab.getByRole("searchbox")).toHaveValue(":steam_engine:");
+	await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
+	await expect(shared).toHaveAttribute("aria-pressed", "true");
+	await expect(tab.getByRole("button", {name: "Available to add"})).toHaveAttribute("aria-pressed", "true");
+	await expect(allMatches(tab)).not.toBeChecked();
+	await allMatches(tab).check();
+	await expect(tab).toContainText("31 slots free after adding");
+	await syncAction(tab).click();
+	await expect.poll(() => page.evaluate(() => window.review?.map(row => row.id)))
+		.toEqual(["steam-engine", "burner-generator"]);
+});
+
+test("capacity guidance follows the selected images and clears at the limit", async ({page}) => {
+	const tab = await openIcons(page, "graphics");
+	await chooseDestination(page, "Solar");
+	await tab.getByRole("button", {name: "Available to add"}).click();
+	await tab.getByLabel("Iron plate", {exact: true}).check();
+	await expect(tab.getByRole("alert")).toHaveCount(0);
+	await allMatches(tab).check();
+	await expect(tab.getByRole("alert")).toContainText("Selection needs 123 slots. 32 available.");
+	await expect(syncAction(tab)).toBeDisabled();
+	await tab.getByRole("button", {name: "Clear selection"}).click();
+	await expect(tab.getByRole("alert")).toHaveCount(0);
+	expect(await page.evaluate(() => window.applied)).toBeUndefined();
+});
+
+test("search stays narrow across types and hidden non-Factorio selections can be inspected", async ({page}) => {
+	const tab = await openIcons(page, "synced");
+	const query = tab.getByRole("searchbox");
+	const filter = tab.getByLabel("Filter icons");
+	await query.fill(":wink:");
+	await filter.selectOption("other");
+	await expect(query).toHaveValue(":wink:");
+	await allMatches(tab).check();
+	await expect(tab.getByRole("button", {name: "Remove 1 app emoji"})).toBeEnabled();
+	await filter.selectOption("item");
+	await filter.selectOption("other");
+	await query.fill("wav");
+	await tab.getByRole("button", {name: /1 selected.*1 hidden/}).click();
+	await expect(tab.getByRole("checkbox", {name: "wink"})).toBeChecked();
+	await expect(tab.getByRole("checkbox", {name: "waving"})).toHaveCount(0);
+	await tab.getByRole("button", {name: "Back to list"}).click();
+	await expect(query).toHaveValue("wav");
+	expect(await page.evaluate(() => window.removed)).toBeUndefined();
+});
+
 test("other emojis share the filter and keep the catalog selection separate", async ({page}) => {
 	const tab = await openIcons(page, "graphics");
 	await tab.getByLabel("Iron plate", {exact: true}).check();
 	const filter = tab.getByLabel("Filter icons");
-	await expect(filter.locator("option")).toContainText([/Other emojis/]);
+	await expect(filter.locator("option")).toContainText([/Non-Factorio emojis/]);
 	await filter.selectOption("other");
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeVisible();
@@ -621,6 +689,7 @@ test("other emojis share the filter and keep the catalog selection separate", as
 	await allMatches(tab).check();
 	await expect(tab.getByRole("button", {name: "Remove 1 app emoji"})).toBeEnabled();
 	await filter.selectOption("all");
+	await tab.getByRole("searchbox").clear();
 	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeChecked();
 	expect(await page.evaluate(() => window.applied ?? window.renamed)).toBeUndefined();
 });
@@ -628,7 +697,7 @@ test("other emojis share the filter and keep the catalog selection separate", as
 test("server messages use the destination name and rows show Discord shortcodes", async ({page}) => {
 	const tab = await openIcons(page);
 	await chooseDestination(page, "Solar");
-	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
+	await expect(tab.getByText("server emoji slots in use")).toBeVisible();
 	await tab.getByLabel("Iron plate", {exact: true}).check();
 	await syncAction(tab).click();
 	await expect(tab.getByRole("status")).toContainText("Solar");
@@ -713,9 +782,9 @@ test("destination heading and breadcrumbs navigate without discarding a draft", 
 	await page.goBack();
 	await expect(nav).toHaveText(/Chat Relay.*Emojis.*FactoBot/);
 	await page.goForward();
-	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
+	await expect(tab.getByText("server emoji slots in use")).toBeVisible();
 	await nav.getByRole("link", {name: "Emojis"}).click();
-	await expect(tab.getByText("Free app emoji slots")).toBeVisible();
+	await expect(tab.getByText("app emoji slots in use")).toBeVisible();
 	await nav.getByRole("link", {name: "Chat Relay"}).click();
 	await expect(prefix).toHaveValue("[Team]");
 	expect(await page.evaluate(() => window.controllerWrites ?? window.applied)).toBeUndefined();
@@ -747,6 +816,7 @@ for (const outage of ["changed-bot", "missing-status", "changed-server"]) {
 			await expect(tab.getByRole("alert")).toContainText("verify the destination");
 			return;
 		}
+		await tab.getByRole("button", {name: "All", exact: true}).click();
 		await tab.getByRole("checkbox", {name: "Nauvis", exact: true}).check();
 		const name = outage === "changed-bot" ? "ReplacementBot" : "Solar Two";
 		await expect(syncAction(tab)).toHaveAttribute("title", `Add to ${name}`);
@@ -780,7 +850,7 @@ test("bot and server artwork appears in the heading and menu when Discord suppli
 	await expect(page.getByRole("navigation")).toContainText("Lunar");
 	await page.reload();
 	await expect(page.getByRole("navigation")).toContainText("Lunar");
-	await expect(page.getByText("Free server emoji slots")).toBeVisible();
+	await expect(page.getByText("server emoji slots in use")).toBeVisible();
 });
 
 test("one click sync checks the current pack and destination first", async ({page}) => {
@@ -832,9 +902,9 @@ for (const type of ["app", "server"]) {
 			await chooseDestination(page, "Solar");
 			await expect(tab.locator(".ir-footer")).toContainText("Solar");
 		}
-		await tab.getByLabel("Filter icons").selectOption("unchanged");
+		await tab.getByRole("button", {name: "On Discord"}).click();
 		await allMatches(tab).check();
-		await tab.getByLabel("Filter icons").selectOption("all");
+		await tab.getByRole("button", {name: "All", exact: true}).click();
 		await tab.getByLabel("Nauvis", {exact: true}).check();
 		await expect(syncAction(tab)).toHaveText(`Add 1 ${type} emoji`);
 		const action = tab.getByRole("button", {name: `Remove 2 ${type} emojis`});
@@ -870,24 +940,24 @@ test("bulk add keeps existing emojis selected without deleting them", async ({pa
 	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
 });
 
-test("two selected aliases remove one slot and keep other icons", async ({page}) => {
+test("two aliases share one row and remove one slot and keep other icons", async ({page}) => {
 	const tab = await openIcons(page, "aliases");
 	await tab.getByRole("searchbox").fill("plate");
 	await allMatches(tab).check();
-	await expect(tab.getByText("2 selected", {exact: true})).toBeVisible();
+	await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
 	await tab.getByRole("button", {name: "Remove 1 app emoji"}).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog.locator("li")).toHaveCount(1);
 	await expect(dialog).toContainText("3 entries across 2 mod packs");
 	await dialog.getByRole("button", {name: "Remove emoji"}).click();
-	await expect(tab.getByText("0 selected", {exact: true})).toBeVisible();
+	await expect(tab.getByRole("button", {name: "Clear selection"})).toHaveCount(0);
 	expect(await page.evaluate(() => window.removedIcons)).toHaveLength(1);
 });
 
 for (const mode of ["lost-app-remove", "slow-app-remove"]) {
 	test(`bulk removal stops after the first request on ${mode}`, async ({page}) => {
 		const tab = await openIcons(page, mode);
-		await tab.getByLabel("Filter icons").selectOption("unchanged");
+		await tab.getByRole("button", {name: "On Discord"}).click();
 		await allMatches(tab).check();
 		await tab.getByRole("button", {name: "Remove 2 app emojis"}).click();
 		const dialog = page.getByRole("dialog");
@@ -910,7 +980,8 @@ test("server removal requires separate permission even for app managers", async 
 	await chooseDestination(page, "Solar");
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
 	await allMatches(tab).check();
-	await expect(tab.getByRole("button", {name: /Remove/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Remove emoji for|Remove \d+ server/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Remove wink"})).toBeVisible();
 	await expect(syncAction(tab)).toHaveText("Add 1 server emoji");
 });
 
@@ -1015,7 +1086,8 @@ test("other emojis are editable without an export and a rename requires an expli
 	expect(await page.evaluate(() => window.renamed)).toBeUndefined();
 	await save.click();
 	await expect(tab.getByRole("button", {name: "Rename wave_back"})).toBeVisible();
-	await expect(tab.getByRole("region", {name: "Other emojis"})).toContainText("Renamed :waving: to :wave_back:");
+	await expect(tab.getByRole("region", {name: "Non-Factorio emojis"}))
+		.toContainText("Renamed :waving: to :wave_back:");
 	expect(await page.evaluate(() => window.renamed)).toEqual([{oldName: "waving", name: "wave_back"}]);
 	expect(await page.evaluate(() => window.applied ?? window.controllerWrites)).toBeUndefined();
 });
@@ -1177,7 +1249,7 @@ test("removing an emoji is abandoned on Back and a token draft prevents reopenin
 test("renaming requires a separate permission and never offers bulk deletion", async ({page}) => {
 	const tab = await openIcons(page, "no-rename");
 	await expect(tab.locator('option[value="other"]')).toHaveCount(0);
-	await expect(tab.getByRole("button", {name: /Other emojis|Desync|Delete/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Non-Factorio emojis|Desync|Delete/})).toHaveCount(0);
 	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeEnabled();
 	expect(await page.evaluate(() => window.externalReads)).toBeUndefined();
 });
@@ -1280,6 +1352,7 @@ test("a loaded legacy sheet replaces the fallback icon without a badge", async (
 	}));
 	await page.getByRole("tab", {name: "Emojis"}).click();
 	const tab = page.getByRole("tabpanel", {name: "Emojis"});
+	await tab.getByRole("button", {name: "Available to add"}).click();
 	await expect(tab.locator(".ir-sprite")).toHaveCount(3);
 	await expect(tab.locator(".ir-badge")).toHaveCount(0);
 	await expect(tab.locator(".ir-placeholder")).toHaveCount(0);
@@ -1302,8 +1375,8 @@ for (const width of [1040, 390]) {
 		await tab.getByRole("checkbox", {name: "Iron plate"}).check();
 		await expect(tab.locator(".ir-sprite img").first()).toBeVisible();
 		await expect(tab.getByText("Chat preview")).toHaveCount(0);
-		await expect(tab.getByText("Free app emoji slots")).toBeVisible();
-		await expect(tab.locator(".ir-stats")).toContainText("1,998 / 2,000");
+		await expect(tab.getByText("app emoji slots in use")).toBeVisible();
+		await expect(tab.locator(".ir-stats")).toContainText("1,998 of 2,000");
 		await tab.getByRole("searchbox").blur();
 		await expect(tab.getByRole("combobox", {name: "Instance"})).toHaveCount(0);
 		await page.mouse.move(0, 0);
@@ -1313,7 +1386,7 @@ for (const width of [1040, 390]) {
 	test(`Graphics thumbnails request only visible base icons at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 850});
 		const dialog = await openIcons(page, "graphics");
-		await expect(dialog.getByText("Graphics", {exact: true})).toBeVisible();
+		await expect(dialog.locator(".ir-footer")).toContainText("Graphics");
 		const item = dialog.getByRole("checkbox", {name: "Iron plate"});
 		const icon = dialog.locator("label").filter({hasText: "Iron plate"}).locator(".ir-sprite img");
 		await expect(icon).toHaveAttribute("src", /^data:image\/png;base64,/);
@@ -1378,12 +1451,13 @@ for (const width of [1040, 390]) {
 		await expect(tab.getByText("6 selected", {exact: true})).toBeVisible();
 		await box.uncheck();
 		await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
-		await tab.getByLabel("Filter icons").selectOption("selected");
+		await tab.getByRole("button", {name: /1 selected/}).click();
 		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(1);
 		await expect(list).toContainText("Nauvis");
 		await tab.getByRole("button", {name: "Clear selection"}).click();
-		await expect(syncAction(tab)).toBeDisabled();
-		await expect(tab.getByLabel("Filter icons")).toHaveValue("all");
+		await expect(syncAction(tab)).toHaveCount(0);
+		await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
+		await tab.getByLabel("Filter icons").selectOption("all");
 		await expect(list.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeVisible();
 		await selectItems(tab);
 		await syncAction(tab).click();
@@ -1397,20 +1471,20 @@ for (const width of [1040, 390]) {
 		const tab = await openIcons(page);
 		await selectItems(tab);
 		await chooseDestination(page, "Solar");
-		await expect(tab.getByText("Free server emoji slots")).toBeVisible();
-		await expect(tab.locator(".ir-stats")).toContainText("32 / 50");
-		await expect(tab.getByText("0 selected")).toBeVisible();
+		await expect(tab.getByText("server emoji slots in use")).toBeVisible();
+		await expect(tab.locator(".ir-stats")).toContainText("32 of 50");
+		await expect(tab.getByRole("button", {name: "Clear selection"})).toHaveCount(0);
 		await expect(tab.getByLabel("Item quality")).toHaveCount(0);
 		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
 		await expect(syncAction(tab)).toHaveText("Add 1 server emoji");
 		await chooseDestination(page, "FactoBot");
-		await expect(tab.getByText("Free app emoji slots")).toBeVisible();
+		await expect(tab.getByText("app emoji slots in use")).toBeVisible();
 		expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
 		await chooseDestination(page, "Lunar");
 		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
 		await syncAction(tab).click();
 		await expect(tab.getByText(/Created 1 emoji/)).toBeVisible();
-		await expect(tab.locator(".ir-stats")).toContainText("31 / 50");
+		await expect(tab.locator(".ir-stats")).toContainText("31 of 50");
 		await expect(tab.locator(".ir-list")).toContainText(":iron_plate:");
 		expect(await page.evaluate(() => window.job.serverId)).toBe("200000000000000001");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
@@ -1421,7 +1495,7 @@ for (const width of [1040, 390]) {
 test("the app remains available when server management is not granted", async ({page}) => {
 	const tab = await openIcons(page, "app-only");
 	await expect(tab.getByRole("combobox", {name: "Destination"})).toHaveCount(0);
-	await expect(tab.getByText("Free app emoji slots")).toBeVisible();
+	await expect(tab.getByText("app emoji slots in use")).toBeVisible();
 	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeEnabled();
 });
 
@@ -1444,7 +1518,7 @@ test("unavailable servers and missing permissions never substitute app slots", a
 			await syncAction(tab).click();
 		}
 		await expect(tab.getByRole("alert")).toContainText(/Create Expressions|server emojis|Refresh and try/);
-		await expect(tab.getByText(/Free app emoji slots/)).toHaveCount(0);
+		await expect(tab.getByText(/app emoji slots in use/)).toHaveCount(0);
 		await expect(tab.getByRole("button", {name: /Add to Solar|Confirm sync/})).toHaveCount(0);
 		expect(await page.evaluate(() => window.applied)).toBeUndefined();
 	}
@@ -1515,7 +1589,7 @@ test("a recovered server job keeps the correct destination and artwork source af
 	await expect(tab.getByText(/Stopped after 1/)).toBeVisible();
 	await expect(tab.locator(".ir-title")).toContainText("Lunar");
 	await expect(tab.getByLabel("Artwork source")).toHaveValue("12");
-	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
+	await expect(tab.getByText("server emoji slots in use")).toBeVisible();
 	await selectItems(tab);
 	await expect(syncAction(tab)).toHaveText("Add 2 server emojis");
 	expect(await page.evaluate(() => window.applied)).toBeUndefined();

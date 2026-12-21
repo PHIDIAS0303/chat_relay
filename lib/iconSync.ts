@@ -14,7 +14,7 @@ import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from
 import {emojiName, uploadPng} from "./iconTiles.js";
 import {Serial} from "./serial.js";
 import {ICON_CAPACITY as CAPACITY, type IconTarget} from "./iconReport.js";
-import {compare, isBaseIcon} from "./iconDiff.js";
+import {compare, isBaseIcon, isCatalogIcon} from "./iconDiff.js";
 import {
 	removalImpacts, fetchInventory, inspectIcons, readInventory, retryEmojiLimit, type RemoteInventory,
 } from "./iconDoctor.js";
@@ -51,7 +51,7 @@ interface Review {
 
 function validateSelection(ref: IconRef) {
 	validateRef(ref);
-	if (!isBaseIcon(ref)) { throw new Error("Invalid icon reference"); }
+	if (!isCatalogIcon(ref)) { throw new Error("Invalid icon reference"); }
 }
 
 function inventoryKey({server, used, remote}: RemoteInventory) {
@@ -407,6 +407,8 @@ export class IconSync {
 			const reports = [];
 			const seen = new Set<number | undefined>();
 			const revisions = new Map<string, string>();
+			// The management list omits placeholders. Chat still verifies every existing binding.
+			const bound = new Map(inventory.data?.bindings.map(b => [bindingKey(b.packId, b), b.digest]));
 			for (const target of targets) {
 				const pack = this.resolve(target);
 				if (seen.has(pack?.id)) { continue; }
@@ -420,9 +422,10 @@ export class IconSync {
 				const instanceId = typeof target === "number" ? target : undefined;
 				const report = inspectIcons(instanceId, pack, catalog?.entries, inventory, revision);
 				reports.push(report);
-				if (pack && revision) {
-					for (const row of report.rows) {
-						if (row.state === "unchanged") { revisions.set(bindingKey(pack.id, row), revision); }
+				if (pack && revision && catalog) {
+					for (const {ref, digest} of catalog.entries) {
+						const key = bindingKey(pack.id, ref);
+						if (digest && bound.get(key) === digest) { revisions.set(key, revision); }
 					}
 				}
 			}

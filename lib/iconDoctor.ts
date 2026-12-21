@@ -3,7 +3,7 @@ import {setTimeout as wait} from "node:timers/promises";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
 import type {CatalogTile} from "./exportedIcons.js";
 import {isDiscordId} from "./channels.js";
-import {compare, isBaseIcon} from "./iconDiff.js";
+import {compare, isCatalogIcon} from "./iconDiff.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, type Registry} from "./iconRegistry.js";
 import {GRAPHICS_REVISION, ICON_CAPACITY, type IconReport} from "./iconReport.js";
@@ -137,6 +137,12 @@ function addRemovalImpacts(report: IconReport, {data, remote}: Inventory) {
 	}
 }
 
+function imageInfo(groups: Map<string, number>, digest?: string, verified?: Map<string, ApplicationEmoji>) {
+	if (!digest) { return {}; }
+	if (!groups.has(digest)) { groups.set(digest, groups.size); }
+	return {imageGroup: groups.get(digest), reusable: verified?.has(digest) || undefined};
+}
+
 export function inspectIcons(instanceId: number | undefined, pack: IconPack | undefined,
 	tiles: CatalogTile[] | undefined, inventory: Inventory, revision: string | undefined): IconReport {
 	const report = baseReport(instanceId, pack, inventory);
@@ -148,7 +154,7 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 			: "Check the instance and export its effective mod pack with item or location images.");
 		return report;
 	}
-	tiles = tiles.filter(tile => isBaseIcon(tile.ref));
+	tiles = tiles.filter(tile => isCatalogIcon(tile.ref));
 	const usable = tiles.filter(tile => tile.digest);
 	report.sheet = inventorySheet(pack, revision);
 	report.revision = revision ?? null;
@@ -156,9 +162,11 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	report.unique = new Set(usable.map(tile => tile.digest)).size;
 	if (usable.length !== tiles.length) { steps.push("Re-export the pack to restore unavailable tiles."); }
 	const diff = data && remote ? compare(tiles, data, remote, inventory.remaining) : undefined;
-	const bindings = new Map(data?.bindings.filter(b => b.packId === pack.id && isBaseIcon(b))
+	const bindings = new Map(data?.bindings.filter(b => b.packId === pack.id && isCatalogIcon(b))
 		.map(b => [bindingKey(pack.id, b), b]));
 	const counts = {new: 0, unchanged: 0, changed: 0, missing: 0, unavailable: 0, unused: 0};
+	// Opaque within this report. No additional image reads or client-side pixel comparisons.
+	const groups = new Map<string, number>();
 	for (const [i, {ref, digest, label, x, y}] of tiles.entries()) {
 		const key = bindingKey(pack.id, ref);
 		const binding = bindings.get(key);
@@ -166,7 +174,8 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 		const state = classify(digest, binding?.digest, diff?.verified);
 		if (state !== "unknown") { counts[state] += 1; }
 		const emoji = state === "unchanged" && digest ? diff?.verified.get(digest) : undefined;
-		report.rows.push({...ref, label, x, y, state, emojiId: emoji?.id, emojiName: emoji?.name,
+		report.rows.push({...ref, label, x, y, state, ...imageInfo(groups, digest, diff?.verified),
+			emojiId: emoji?.id, emojiName: emoji?.name,
 			conflict: diff?.rows[i].action === "conflict"});
 	}
 	if (!diff || !usable.length) { return report; }
@@ -191,7 +200,7 @@ function addGuidance(
 		steps.push("Check unresolved creates and name conflicts in Discord before retrying.");
 	}
 	if (counts.missing || counts.changed) { steps.push("Review changed or missing mappings before syncing."); }
-	if (!remaining || creates > remaining) {
+	if (report.instanceId !== undefined && (!remaining || creates > remaining)) {
 		steps.push("Check emoji capacity. Reuse existing images or select fewer new icons.");
 	}
 	// New prototypes are opt-in. Unused bindings are retained and never pruned.

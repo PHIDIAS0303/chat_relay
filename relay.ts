@@ -15,6 +15,7 @@ import {MessageTemplate, type HostEvent} from "./lib/messages.js";
 import {formatPings, type PingMode} from "./lib/pings.js";
 import {RetrySchedule} from "./lib/retry.js";
 import {Serial} from "./lib/serial.js";
+import {withIcons, type PluginMessage} from "./lib/pluginEvents.js";
 import type {Choices} from "./lib/pluginSettings.js";
 
 // The relay itself: which line goes to which channel, which instances print a line that was
@@ -69,7 +70,7 @@ export interface RelayConfig {
 }
 
 type LiveEvent =
-	| {kind: "PLUGIN", instance: InstanceView, key: string, message: string, active: () => boolean}
+	| {kind: "PLUGIN", instance: InstanceView, key: string, message: PluginMessage, active: () => boolean}
 	| {
 		kind: ChatKind, instance: InstanceView, message: string, seconds: number,
 		card?: NotificationCard, map?: MapLoader,
@@ -308,7 +309,7 @@ export class Relay {
 
 	// ---------------------------------------------------------------- notices
 
-	pluginNotice(instance: InstanceView, key: string, message: string, active: () => boolean) {
+	pluginNotice(instance: InstanceView, key: string, message: PluginMessage, active: () => boolean) {
 		return this.dispatch({kind: "PLUGIN", instance, key, message, active});
 	}
 
@@ -359,8 +360,15 @@ export class Relay {
 		const format = MessageTemplate.parse(template);
 		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
 		switch (event.kind) {
-			case "PLUGIN":
-				return format.render(event.instance.name, event.message, seconds);
+			case "PLUGIN": {
+				const render = (text: string) => format.render(event.instance.name, text, seconds);
+				if (typeof event.message === "string") { return render(event.message); }
+				const serverId = channel && this.serverIds.get(channel);
+				const message = render(withIcons(event.message, (category, id) => (
+					this.cluster.emoji(event.instance.id, category, id, serverId)
+				)));
+				return message.length > MAX_MESSAGE_LENGTH ? render(event.message.text) : message;
+			}
 			case "HOST":
 				return format.hostNotice(event.hostName, event.event, seconds);
 			case "INSTANCE":
@@ -435,14 +443,21 @@ export class Relay {
 			if (route) { await this.postChat(event, route.chat, config); }
 			return;
 		}
-		const {message, card} = this.renderNotice(event, config, route?.maintenance ?? route?.chat);
-		if (!message) { return; }
-
 		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
-		const current = event.kind === "PLUGIN" && route
-			? () => this.stillRouted(event, target, config, route) : undefined;
+		// Skip silent status changes before any access check. Defer provider icons until
+		// the final destination is known, including on the first maintenance notice.
+		const rendered = event.kind === "PLUGIN" ? undefined
+			: this.renderNotice(event, config, route?.maintenance ?? route?.chat);
+		if (rendered && !rendered.message) { return; }
+		const send = async (channel: ChannelId) => {
+			const current = event.kind === "PLUGIN" && route
+				? () => this.stillRouted(event, target, config, route) : undefined;
+			if (current && !current()) { return; }
+			const {message, card} = rendered ?? this.renderNotice(event, config, channel);
+			if (message) { await this.post(channel, source, message, card, current); }
+		};
 		if (target === "chat") {
-			if (route && (!current || current())) { await this.post(route.chat, source, message, card, current); }
+			if (route) { await send(route.chat); }
 			return;
 		}
 		const key = String(instance?.id ?? "host");
@@ -451,7 +466,7 @@ export class Relay {
 			if (!this.stillRouted(event, target, config, route)) { return; }
 			if (verified) {
 				this.skippedMaintenance.forget(key);
-				await this.post(route.maintenance, source, message, card, current);
+				await send(route.maintenance);
 				return;
 			}
 		}

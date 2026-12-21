@@ -82,6 +82,28 @@ function setup() {
 }
 
 describe("Application emoji registry and synchronization", () => {
+	it("looks up only the current pack and bot without any Discord requests or registry writes", async () => {
+		const {engine, state, create, list, registry} = setup();
+		const plan = await engine.plan(admin, 1, [plate]);
+		await engine.apply(admin, plan.id);
+		create.mockClear();
+		list.mockClear();
+		const before = await registry.read();
+		expect(engine.lookup(1, plate)).toBeDefined();
+		expect(engine.lookup(2, plate)).toBeUndefined();
+		expect(engine.lookup(1, {category: "quality", id: "legendary"})).toBeUndefined();
+		const manifest = state.pack.exportManifest;
+		state.pack.exportManifest = {assets: {...assets, metadata: `metadata.${"c".repeat(40)}.json`}};
+		expect(engine.lookup(1, plate)).toBeUndefined();
+		state.pack.exportManifest = manifest;
+		expect(engine.lookup(1, plate)).toBeDefined();
+		state.session = {...state.session, generation: Symbol("new bot")};
+		expect(engine.lookup(1, plate)).toBeUndefined();
+		expect(list).not.toHaveBeenCalled();
+		expect(create).not.toHaveBeenCalled();
+		expect(await registry.read()).toEqual(before);
+	});
+
 	it("only reads on boot and recovery, even with an interrupted upload and a different bot", async () => {
 		const {engine, state, restart, create, list, registry} = setup();
 		const plan = await engine.plan(admin, 1, [plate]);

@@ -3,22 +3,32 @@ import {Type, type Static} from "@sinclair/typebox";
 import {Check as matches} from "@sinclair/typebox/value";
 import type {PluginNotice} from "../index.js";
 import {TokenBuckets} from "./buckets.js";
+import {emojiText, type EmojiLookup} from "./items.js";
 import {escapeMarkup} from "./markup.js";
 import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
 
-const text = (maxLength: number) => Type.String({minLength: 1, maxLength});
+const MAX_CONTENT = 512;
+const textSchema = (maxLength: number) => Type.String({minLength: 1, maxLength});
 const definition = Type.Object({
-	name: text(64), label: text(64), description: text(200), message: text(200),
-	sample: Type.Record(Type.String(), Type.Union([text(100), Type.Integer()]), {maxProperties: 8}),
+	name: textSchema(64), label: textSchema(64), description: textSchema(200), message: textSchema(200),
+	sample: Type.Record(Type.String(), Type.Union([textSchema(100), Type.Integer()]), {maxProperties: 8}),
 }, {additionalProperties: false});
 type Definition = Static<typeof definition>;
 type Source = Readonly<InstanceRecord>;
-type Emit = (instance: Source, name: string, payload: unknown) => Promise<void>;
+/** Optional hints for the v1 emitter. Only the relay chooses the pack, bot and destination. */
+export interface PrototypeRef {
+	readonly category: "item" | "quality";
+	readonly id: string;
+}
+type Icons = Readonly<Record<string, PrototypeRef>>;
+export type Emit = (instance: Source, name: string, payload: unknown, icons?: Icons) => Promise<void>;
+type InlineIcon = PrototypeRef & {offset: number};
+export type PluginMessage = string | {text: string, icons: InlineIcon[]};
 interface Provider {
 	events: Definition[];
 	subscribe: (emit: Emit) => () => void;
 }
-type Deliver = (instance: Source, key: string, message: string, active: () => boolean) => Promise<void>;
+type Deliver = (instance: Source, key: string, message: PluginMessage, active: () => boolean) => Promise<void>;
 
 // Notifications are short display text. Keep file paths, URLs and control characters out of examples and payloads.
 function plain(value: string) {
@@ -27,21 +37,67 @@ function plain(value: string) {
 }
 
 const placeholder = /\{([a-z][a-z0-9_]*)\}/g;
-function render(event: Definition, payload: unknown) {
+function reference(icons: Icons, field: string): PrototypeRef | undefined {
+	if (typeof icons !== "object" || Array.isArray(icons) || !Object.hasOwn(icons, field)) { return; }
+	const ref = icons[field];
+	if (!ref || typeof ref !== "object" || Array.isArray(ref) || !Object.hasOwn(ref, "category")
+		|| !Object.hasOwn(ref, "id") || Object.keys(ref).length !== 2) { return; }
+	const {category, id} = ref;
+	if ((category !== "item" && category !== "quality") || typeof id !== "string"
+		|| !/^[\w-][\w.-]{0,127}$/.test(id) || id.includes("..")) { return; }
+	return {category, id};
+}
+
+const escape = (value: string) => escapeMarkup(value).replaceAll("@", "@\u200b");
+
+function render(event: Definition, payload: unknown, hints?: Icons): PluginMessage | undefined {
 	if (!payload || typeof payload !== "object" || Array.isArray(payload)
 		|| Object.keys(payload).length !== Object.keys(event.sample).length) { return; }
-	const fields = new Map<string, string>();
+	const fields = new Map<string, {label: string, ref?: PrototypeRef}>();
 	for (const [key, example] of Object.entries(event.sample)) {
 		if (!Object.hasOwn(payload, key)) { return; }
 		const value = (payload as Record<string, unknown>)[key];
 		if (typeof example === "string"
 			? typeof value !== "string" || value.length > 100 || !plain(value)
 			: !Number.isSafeInteger(value)) { return; }
-		fields.set(key, String(value));
+		let ref: PrototypeRef | undefined;
+		if (hints && typeof example === "string") {
+			// A provider may compute its optional icon lazily. Keep the label if that fails.
+			try { ref = reference(hints, key); } catch { ref = undefined; }
+		}
+		fields.set(key, {label: escape(String(value)), ref});
 	}
-	const result = event.message.replace(placeholder, (_, key: string) => fields.get(key)!);
-	const escaped = escapeMarkup(result).replaceAll("@", "@\u200b");
-	return escaped.length <= 512 ? escaped : undefined;
+	// Keep positions in escaped text. A literal label or provider-supplied tag cannot claim a slot.
+	const icons: InlineIcon[] = [];
+	let text = "";
+	let end = 0;
+	for (const match of event.message.matchAll(placeholder)) {
+		const {label, ref} = fields.get(match[1])!;
+		text += escape(event.message.slice(end, match.index));
+		if (ref) { icons.push({...ref, offset: text.length}); }
+		text += label;
+		end = match.index + match[0].length;
+	}
+	text += escape(event.message.slice(end));
+	if (text.length > MAX_CONTENT) { return; }
+	return icons.length ? {text, icons} : text;
+}
+
+/** The provider supplies positions through named fields. Only a verified local lookup supplies markup. */
+export function withIcons(message: Exclude<PluginMessage, string>, lookup: EmojiLookup) {
+	const {text, icons} = message;
+	let content = "";
+	let start = 0;
+	for (const {category, id, offset} of icons) {
+		content += text.slice(start, offset);
+		start = offset;
+		try {
+			const emoji = emojiText(lookup(category, id));
+			if (emoji) { content += `${emoji} `; }
+		} catch { return text; }
+	}
+	content += text.slice(start);
+	return content.length <= MAX_CONTENT ? content : text;
 }
 
 function definitions(owner: string, raw: unknown) {
@@ -56,7 +112,7 @@ function definitions(owner: string, raw: unknown) {
 		const sample = render(event, event.sample);
 		if (!validName(name) || events.has(name) || ![label, description, message].every(plain)
 			|| /[{}]/.test(message.replace(placeholder, "")) || fields.length !== names.size
-			|| fields.some(key => !validName(key) || !names.has(key)) || !sample) {
+			|| fields.some(key => !validName(key) || !names.has(key)) || !sample || typeof sample !== "string") {
 			throw new Error("Invalid or duplicate event");
 		}
 		events.set(name, {definition: event, preview: {owner, key: `${owner}.${name}`, label, description, sample}});
@@ -88,14 +144,14 @@ export function discoverNotices(context: ControllerPluginContext, deliver: Deliv
 			const field = `${owner}.load_plugin` as const;
 			const active = () => !signal.aborted && groups.has(owner) && controller.loadedPlugins.has(info)
 				&& controller.config.get(field) === true;
-			const stop = provider.subscribe(async (instance, name, payload) => {
+			const stop = provider.subscribe(async (instance, name, payload, icons) => {
 				try {
 					const event = events.get(name);
 					const current = () => active() && controller.instances.get(instance.id) === instance
 						&& instance.status === "running" && !instance.config.get("instance.is_template")
 						&& (!info.instanceEntrypoint || instance.config.get(field) === true);
 					if (!event || !instance || !current() || !limit.take(owner)) { return; }
-					const message = render(event.definition, payload);
+					const message = render(event.definition, payload, icons);
 					if (message) { await deliver(instance, event.preview.key, message, current); }
 				} catch { warn(owner); }
 			});

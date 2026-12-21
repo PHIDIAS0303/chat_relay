@@ -477,6 +477,41 @@ async function chooseDestination(page, name) {
 	await option.click();
 }
 
+test("destination changes keep searches and filters but clear selections and stale actions", async ({page}) => {
+	const tab = await openIcons(page, "graphics");
+	const query = tab.getByRole("searchbox");
+	const filter = tab.getByLabel("Filter icons");
+	await query.fill("iron");
+	await filter.selectOption("item");
+	await tab.getByLabel("Iron plate", {exact: true}).check();
+	await page.evaluate(() => { window.holdInventory = true; });
+	await chooseDestination(page, "Solar");
+	await page.waitForFunction(() => Boolean(window.releaseInventory));
+	await expect(filter).toHaveValue("item", {timeout: 1000});
+	await expect(query).toHaveValue("iron");
+	await expect(tab.getByText("Free app emoji slots")).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Add 1 to/})).toHaveCount(0);
+	await page.evaluate(() => { window.holdInventory = false; window.releaseInventory(); });
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await expect(filter).toHaveValue("item");
+	await expect(query).toHaveValue("iron");
+	await expect(tab.getByLabel("Iron plate", {exact: true})).not.toBeChecked();
+	await filter.selectOption("other");
+	await query.fill("wav");
+	await chooseDestination(page, "Lunar");
+	await expect(tab.locator(".ir-footer")).toContainText("Lunar");
+	await expect(filter).toHaveValue("other");
+	await expect(query).toHaveValue("wav");
+	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeVisible();
+	await page.goBack();
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await expect(filter).toHaveValue("other");
+	await expect(query).toHaveValue("wav");
+	await filter.selectOption("item");
+	await expect(query).toHaveValue("iron");
+	expect(await page.evaluate(() => window.applied ?? window.removed)).toBeUndefined();
+});
+
 test("the Emojis header leaves settings actions and drafts on Settings", async ({page}) => {
 	await openDashboard(page);
 	const prefix = page.getByRole("textbox", {name: "In-game prefix"});

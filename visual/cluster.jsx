@@ -239,7 +239,12 @@ function iconResponse(request) {
 			fixture.icons.find(icon => icon.name === (quality ?? id))?.png ?? null
 		));
 	}
-	if (request instanceof PackIconDoctorRequest) { return iconReport(request); }
+	if (request instanceof PackIconDoctorRequest) {
+		if (window.holdInventory) {
+			return new Promise(resolve => { window.releaseInventory = () => resolve(iconReport(request)); });
+		}
+		return iconReport(request);
+	}
 	if (request instanceof PlanIconSyncRequest) {
 		const plan = iconPlan(request);
 		if (outage === "delayed") { return new Promise(resolve => { window.finishPlan = () => resolve(plan); }); }

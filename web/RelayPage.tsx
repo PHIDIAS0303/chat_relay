@@ -5,8 +5,8 @@ import {Button, Checkbox, Space, Spin, Switch, Tabs, Tooltip, Typography} from "
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
-	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, NOTICES, PluginNoticesRequest, SERVER_EMOJI_PERMISSION,
-	type PluginNotice,
+	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, mapNotices, NOTICES, PluginNoticesRequest,
+	SERVER_EMOJI_PERMISSION, type PluginNotice,
 } from "../index.js";
 import {choices, disabled, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {EmojiTab} from "./EmojiTab.js";
@@ -154,6 +154,7 @@ export default function RelayPage() {
 	const shown = settings.loaded && !controllerUnread;
 
 	const preview = {
+		templates: {CHAT: text(null, PLAYER_CHAT), ...mapNotices(item => text(null, item.templateField))},
 		events,
 		images, pingMode: parsePingMode(settings.get(null, PING_COORDINATES)) ?? DEFAULT_PING_MODE,
 		rows: rows.filter(row => !row.unread),
@@ -216,8 +217,8 @@ export default function RelayPage() {
 						<TemplateField
 							id="cr-template"
 							value={text(null, TEMPLATE) ?? ""}
-							playerChat={text(null, PLAYER_CHAT)}
-							onPlayerChatChange={value => set(null, PLAYER_CHAT, value || null)}
+							onOverride={(kind, value) => set(null,
+								kind === "CHAT" ? PLAYER_CHAT : NOTICES[kind].templateField, value || null)}
 							onChange={value => set(null, TEMPLATE, value === "" ? null : value)}
 							disabled={!canWriteController}
 							onPingChange={value => set(null, PING_COORDINATES, value)}

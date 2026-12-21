@@ -7,7 +7,7 @@ import {parseInviteSetting} from "../lib/invites.js";
 import {saveable} from "../lib/lookups.js";
 import {
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
-	GAME_PREFIX, PING_COORDINATES, PLAYER_CHAT, TEMPLATE, TOKEN,
+	GAME_PREFIX, NOTICE_TEMPLATES, PING_COORDINATES, PLAYER_CHAT, TEMPLATE, TOKEN,
 	describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
 } from "../lib/settings.js";
 import {ChangeReview, type Change} from "./ChangeReview.js";
@@ -48,13 +48,14 @@ function reviewLabel(field: string) {
 	if (field === DEFAULT_MAINTENANCE || field === INSTANCE_MAINTENANCE) { return "Maintenance channel"; }
 	for (const item of Object.values(NOTICES)) {
 		if (item.field === field) { return item.label; }
+		if (item.templateField === field) { return `${item.label} template`; }
 		if (item.maintenanceField === field) { return `${item.label} · Maintenance Only`; }
 	}
 	return field;
 }
 
 function reviewValue(field: string, value: Value, channels: Lookups["channels"]) {
-	if (field === PLAYER_CHAT && !value) { return "Use message template"; }
+	if ((field === PLAYER_CHAT || NOTICE_TEMPLATES.includes(field)) && !value) { return "Use message template"; }
 	if (isChannelField(field) && value) {
 		const lookup = channels.get(String(value));
 		const place = lookup?.state === "answered" && lookup.result.place;

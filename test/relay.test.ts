@@ -540,6 +540,54 @@ describe("Relay: maintenance routing", () => {
 		selected: {...mapNotices(item => item.maintenance), JOIN: true, KICK: true},
 	};
 
+	it("keeps chat, arrival, departure and status on their existing shared format", async () => {
+		const {bot, relay} = setup([game], {template: "**{instance_name}** | {content}"});
+		await relay.chat(game, 100, "hello");
+		await relay.chat(game, 100, "joined", "JOIN");
+		await relay.chat(game, 100, "left", "LEAVE");
+		relay.instanceStatusChanged(game, "starting", "running");
+		await settle();
+		expect(bot.sent.map(row => row.message)).toEqual([
+			"**Nauvis** | hello", "**Nauvis** | joined", "**Nauvis** | left", "**Nauvis** | **INSTANCE STARTED**",
+		]);
+	});
+
+	it("isolates notice formats, leaving routes, disabled events, player chat and attachments intact", async () => {
+		const {relay, bot, world} = setup([game], {
+			maintenance, template: "Shared {content}", playerChat: "{user} says {content}",
+			noticeTemplates: {
+				JOIN: "**{content}**", LEAVE: "_{content}_", INSTANCE: "Status {content}",
+				HOST: "{host_name} | {content}", RESEARCH: "[{instance_name}] **{content}**",
+				AUTOSAVE: "Save {content}", KICK: "invalid",
+			},
+		});
+		bot.servers = new Map([[DEFAULT, "s"], [custom, "s"], [OTHER, "s"]]);
+		const send = vi.spyOn(bot, "send");
+		await relay.chat(game, 100, "**`Ada`**: hello");
+		await relay.chat(game, 100, "**`Ada`** joined", "JOIN");
+		await relay.chat(game, 100, "**`Ada`** left", "LEAVE");
+		await relay.chat(game, 100, "kick", "KICK");
+		await relay.chat(game, 100, "quiet", "AUTOSAVE");
+		relay.instanceStatusChanged(game, "starting", "running");
+		await settle();
+		relay.hostEvent("Host A", "connect");
+		await settle();
+		expect(bot.sent).toEqual([
+			{channelId: DEFAULT, message: "Ada says hello"},
+			{channelId: custom, message: "**`Ada` joined**"},
+			{channelId: DEFAULT, message: "_**`Ada`** left_"},
+			{channelId: custom, message: "Shared kick"},
+			{channelId: custom, message: "Status **INSTANCE Nauvis STARTED**"},
+			{channelId: OTHER, message: "Host A | **HOST CONNECTED**"},
+		]);
+		const card = {researchIcon: "png"};
+		await relay.chat(game, 100, "Logistics", "RESEARCH", card);
+		expect(send).toHaveBeenLastCalledWith(DEFAULT, "[Nauvis] **Logistics**", card, undefined);
+		world.config = {...world.config, noticeTemplates: {RESEARCH: null}};
+		await relay.chat(game, 100, "Logistics", "RESEARCH", card);
+		expect(send).toHaveBeenLastCalledWith(DEFAULT, "Shared Logistics", card, undefined);
+	});
+
 	it.each(gameNotices)("routes %s to chat until explicitly moved", async kind => {
 		const {bot, relay, world} = setup([game], {maintenance});
 		bot.servers = new Map([[DEFAULT, "s"], [custom, "s"]]);
@@ -1184,6 +1232,16 @@ describe("Relay: what is wrong with the settings", () => {
 		const warnings = logged("warn");
 		expect(warnings.filter(text => text.includes("chat_relay.message_template"))).toHaveLength(1);
 		expect(warnings.filter(text => text.includes("chat_relay.discord_invite"))).toHaveLength(1);
+	});
+
+	it("identifies an invalid notification template once without logging its contents", async () => {
+		const {relay, logged} = setup(undefined, {noticeTemplates: {JOIN: "private draft", HOST: null}});
+		await relay.start();
+		relay.settingsChanged();
+		const warnings = logged("warn").filter(text => text.includes("chat_relay.template_"));
+		expect(warnings).toEqual([
+			"[Chat Relay] Invalid chat_relay.template_player_joins. Using the message template.",
+		]);
 	});
 
 	it("names what Discord says is wrong with a channel", async () => {

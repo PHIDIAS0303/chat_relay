@@ -3,7 +3,7 @@ import {
 	describeAccess, MAX_MESSAGE_LENGTH, type ApplicationEmoji, type BotLogger, type ChannelAccess,
 	type DiscordMessage, type SendOutcome,
 } from "./discord/index.js";
-import {NOTICE_KINDS, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
+import {NOTICE_KINDS, NOTICES, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
 import type {MapLoader} from "./lib/atlas.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
@@ -11,7 +11,7 @@ import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagno
 import {parseInviteSetting} from "./lib/invites.js";
 import {emojiText, formatItems, type EmojiLookup, type ItemAssets} from "./lib/items.js";
 import type {IconCategory} from "./lib/iconReport.js";
-import {MessageTemplate, validatePlayerChat, type HostEvent} from "./lib/messages.js";
+import {MessageTemplate, noticeTemplate, validateTemplateOverride, type HostEvent} from "./lib/messages.js";
 import {formatPings, type PingMode} from "./lib/pings.js";
 import {RetrySchedule} from "./lib/retry.js";
 import {Serial} from "./lib/serial.js";
@@ -66,6 +66,7 @@ export interface RelayConfig {
 	} | null;
 	readonly template: unknown;
 	readonly playerChat?: unknown;
+	readonly noticeTemplates?: Partial<Record<NoticeKind, string | null>>;
 	readonly invite: unknown;
 	readonly notices: Readonly<Record<NoticeKind, boolean>>;
 }
@@ -200,10 +201,18 @@ export class Relay {
 			});
 		}
 
-		if (validatePlayerChat(config.playerChat).problem) {
+		if (validateTemplateOverride(config.playerChat).problem) {
 			problems.push({
 				level: "warn", text: "Invalid chat_relay.player_chat_template. Using the message template.",
 			});
+		}
+
+		for (const kind of NOTICE_KINDS) {
+			if (validateTemplateOverride(config.noticeTemplates?.[kind]).problem) {
+				problems.push({
+					level: "warn", text: `Invalid ${NOTICES[kind].templateField}. Using the message template.`,
+				});
+			}
 		}
 
 		// An invite that is not a link is printed to nobody, so it is named here.
@@ -364,7 +373,9 @@ export class Relay {
 
 	private render(event: LiveEvent, config: RelayConfig, channel?: ChannelId, names?: ItemAssets["names"]) {
 		const {template, pingMode} = config;
-		const format = MessageTemplate.parse(template, {
+		const source = event.kind === "CHAT" || event.kind === "PLUGIN"
+			? template : noticeTemplate(template, config.noticeTemplates?.[event.kind]);
+		const format = MessageTemplate.parse(source, {
 			hostName: event.kind === "HOST" ? event.hostName : event.instance.hostName,
 			playerChat: event.kind === "CHAT" ? config.playerChat : undefined,
 		});

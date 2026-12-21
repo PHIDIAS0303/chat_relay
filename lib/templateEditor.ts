@@ -84,6 +84,21 @@ export function insertPlaceholder(text: string, word: string, start: number, end
 	return {next: inserted + after + right, caret: inserted.length};
 }
 
+/** Toggle the style of the content field without changing the source, time or surrounding words. */
+export function styleContent(text: string, mark: "**" | "_") {
+	const field = "{content}";
+	// Match the preview's italic boundaries. Keep literal separators and underline intact.
+	const token = /(?<![\\*])(\*{1,2})\{content\}\1(?!\*)|(?<![\\\w])_\{content\}_(?!\w)|\{content\}/g;
+	return text.replace(token, (part, stars: string | undefined, at: number) => {
+		const current = stars === "**" ? "**" : "_";
+		if (part !== field && current === mark) { return field; }
+		// Use stars where underscores would join a word or an existing underline.
+		const adjacent = /\w/.test(text[at - 1] ?? "") || /\w/.test(text[at + part.length] ?? "");
+		const wrap = mark === "_" && adjacent ? "*" : mark;
+		return wrap + field + wrap;
+	});
+}
+
 /** Accept a bold placeholder pasted from Markdown with the first star of each pair escaped. */
 export function normalizeBold(text: string): string {
 	return text.replace(/\\\*\*(\{\w+(?::\w)?\})\\\*\*/g, (match, word: string) => (

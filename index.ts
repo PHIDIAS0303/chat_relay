@@ -957,6 +957,7 @@ function notice<S extends string>(
 		label, description, enabled, maintenance,
 		field: `chat_relay.notify_${suffix}` as const,
 		maintenanceField: `chat_relay.maintenance_${suffix}` as const,
+		templateField: `chat_relay.template_${suffix}` as const,
 	};
 }
 
@@ -988,7 +989,8 @@ export function mapNotices<T>(select: (notice: Notice) => T): Record<NoticeKind,
 
 export const MAINTENANCE_FIELDS = mapNotices(item => item.maintenanceField);
 
-type NoticeFields = Record<Notice["field" | "maintenanceField"], boolean>;
+type NoticeFields = Record<Notice["field" | "maintenanceField"], boolean>
+	& Record<Notice["templateField"], string | null>;
 
 function noticeFields() {
 	const flag = (title: string, description: string, initialValue: boolean) => ({
@@ -997,6 +999,10 @@ function noticeFields() {
 	return Object.fromEntries(Object.values(NOTICES).flatMap(item => {
 		const name = item.label.toLowerCase();
 		return [
+			[item.templateField, {
+				title: `Template for ${name}`, type: "string", optional: true, hidden: true,
+				description: `Format for ${name}. Include {content} or leave empty to use the shared template.`,
+			}],
 			[item.field, flag(`Notify ${item.label}`, item.description, item.enabled)],
 			[item.maintenanceField, flag(`Maintenance channel for ${name}`,
 				`Route ${name} to the maintenance channel when separate routing is enabled.`, item.maintenance)],

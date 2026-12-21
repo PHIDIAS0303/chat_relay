@@ -5,7 +5,7 @@ import {
 	ExternalEmojisRequest, RenameEmojiRequest, RemoveEmojiRequest, PlanIconSyncRequest,
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
-	PluginNoticesRequest,
+	PluginNoticesRequest, TestNotificationRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
@@ -321,6 +321,10 @@ export const ControlContext = createContext({
 		}
 		if (request instanceof ControllerConfigSetRequest) {
 			window.controllerWrites = request.fields;
+			return undefined;
+		}
+		if (request instanceof TestNotificationRequest) {
+			window.testNotice = request;
 			return undefined;
 		}
 		if (request instanceof CheckInviteRequest) {

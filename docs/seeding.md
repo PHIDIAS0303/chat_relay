@@ -9,6 +9,7 @@ clusterioctl chat-relay set notify-autosaves on --dry-run
 clusterioctl chat-relay set in-game-prefix '[Discord]'
 clusterioctl chat-relay set ping-coordinates off
 clusterioctl chat-relay set message-template '[{instance_name}] {utctime:T} UTC {content}'
+clusterioctl chat-relay set template-research-finished '[{instance_name}] **{content}**'
 clusterioctl chat-relay set player-chat-template '[{host_name}] **{user}** > {content}'
 clusterioctl chat-relay set channel-id clear --instance "Dev One"
 clusterioctl chat-relay set maintenance-channel-id 123456789012345678 --instance "Dev Two"
@@ -50,6 +51,8 @@ a report is available. See [item icons](item-icons.md) for sync and recovery ins
 ## Export and import settings
 
 **Export** writes a new file or prints JSON to stdout if the file is omitted. Keep it private because it can include an invite. The bot token is excluded. To rotate it, use `clusterioctl chat-relay token --file /run/secrets/discord_token` or pass `--file -` to read stdin. Use `clusterioctl chat-relay token --clear` to disconnect.
+
+For each built-in notification, replace the `notify_` prefix with `template_` to set its message format. For example, `template_player_joins` and `template_player_leaves` are independent. Use `clear` in the CLI or `null` in a seed to restore the shared template. These fields leave the enable and maintenance switches untouched.
 
 **Import** accepts a full export or a partial version 1 document. Omitted settings are unchanged. Use JSON booleans, quoted IDs and `null` to clear optional text fields. Use `\n` inside a JSON message template for a line break. Resolve an instance by name or ID. When both are present, a unique name allows the ID to change across deployments. Unknown and ambiguous names fail validation. Instance templates are excluded.
 

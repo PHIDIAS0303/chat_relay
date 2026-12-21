@@ -2,7 +2,8 @@ import {Link as RouterLink} from "react-router-dom";
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	ExternalEmojisRequest, RenameEmojiRequest, RemoveAppIconRequest, RemoveEmojiRequest, PlanIconSyncRequest,
+	ExternalEmojisRequest, RenameEmojiRequest, RemoveAppIconRequest, RemoveEmojiRequest,
+	RemoveServerIconRequest, PlanIconSyncRequest,
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
 	PluginNoticesRequest, TestNotificationRequest,
@@ -145,7 +146,8 @@ function iconReport(request) {
 	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
 	const scope = key(request);
 	if (!synced.has(scope)) {
-		const populated = ["synced", "badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
+		const populated = ["synced", "aliases", "no-server-remove",
+			"badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
 		const initial = populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
 		synced.set(scope, new Set(initial));
 		saved.set(scope, new Set(initial));
@@ -154,6 +156,9 @@ function iconReport(request) {
 		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
 	}
 	for (const row of rows) { if (synced.get(scope).has(row[0])) { row[2] = "unchanged"; } }
+	if (outage === "aliases" && synced.get(scope).has("iron-plate")) {
+		rows.push(["plate-copy", "Plate copy", "unchanged"]);
+	}
 	const coord = graphics ? {} : {x: 0, y: 0};
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
@@ -164,9 +169,11 @@ function iconReport(request) {
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality]) => ({
 			id, label, category: category(id), state, conflict, quality, ...coord,
-			emojiId: state === "unchanged" ? `40000000000000000${rows.findIndex(row => row[0] === id)}` : undefined,
-			removal: state === "unchanged" && !guild ? {entries: 3, packs: 2, fingerprint: "a".repeat(64)} : undefined,
-			emojiName: state === "unchanged" ? id.replaceAll("-", "_") : undefined,
+			emojiId: state === "unchanged"
+				? `40000000000000000${id === "plate-copy" ? 0 : rows.findIndex(row => row[0] === id)}` : undefined,
+			removal: state === "unchanged" ? {entries: 3, packs: 2, fingerprint: "a".repeat(64)} : undefined,
+			emojiName: state === "unchanged"
+				? (id === "plate-copy" ? "iron-plate" : id).replaceAll("-", "_") : undefined,
 		})),
 	};
 }
@@ -205,7 +212,9 @@ function otherResponse(request) {
 		}
 		return {applicationId: server.id, serverId: request.serverId, canRename: outage !== "cannot-rename",
 			serverName: serverName([server, remote].find(s => s.id === request.serverId)),
-			emojis: otherEmojis.get(scope).map(emoji => ({...emoji}))};
+			emojis: otherEmojis.get(scope).map(emoji => ({
+				...emoji, separateQuota: Boolean(request.serverId && emoji.name === "wink"),
+			}))};
 	}
 	if (request instanceof RenameEmojiRequest) {
 		const {serverId, id, name, oldName} = request;
@@ -218,10 +227,11 @@ function otherResponse(request) {
 		}
 		return {...found};
 	}
-	if (request instanceof RemoveAppIconRequest) {
+	if (request instanceof RemoveAppIconRequest || request instanceof RemoveServerIconRequest) {
 		(window.removedIcons ??= []).push({...request});
-		saved.get(key(request)).delete(request.ref.id);
-		synced.get(key(request)).delete(request.ref.id);
+		const id = request.ref.id === "plate-copy" ? "iron-plate" : request.ref.id;
+		saved.get(key(request)).delete(id);
+		synced.get(key(request)).delete(id);
 		if (outage === "lost-app-remove") { throw new Error("Reply lost"); }
 		if (outage === "slow-app-remove") {
 			return new Promise(resolve => { window.finishAppRemove = resolve; });
@@ -235,6 +245,9 @@ function otherResponse(request) {
 		if (index < 0) { throw new Error("Emoji changed"); }
 		entries.splice(index, 1);
 		if (outage === "lost-remove-reply") { throw new Error("Connection closed after removal"); }
+		if (outage === "slow-other-remove") {
+			return new Promise(resolve => { window.finishOtherRemove = resolve; });
+		}
 		return Promise.resolve();
 	}
 }
@@ -377,6 +390,7 @@ export function useAccount() {
 			&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
 			&& (canRemove || permission !== "chat_relay.emojis.remove")
 			&& ((canRemove && outage !== "no-app-remove") || permission !== "chat_relay.icons.remove")
+			&& ((canRemove && outage !== "no-server-remove") || permission !== "chat_relay.server_emojis.remove")
 			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
 			&& !(outage === "no-instances" && permission === "core.instance.get_config")
 			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")

@@ -104,10 +104,11 @@ function inventorySheet(pack: IconPack, revision?: string) {
 }
 
 /** One Discord slot can back several prototypes across packs, including older bindings. */
-export function appRemovalImpacts(data: Registry, remote: ApplicationEmoji[]) {
+export function removalImpacts(data: Registry, remote: ApplicationEmoji[]) {
 	const writable = new Map<string, boolean>();
 	for (const entry of remote) {
-		writable.set(entry.id, !writable.has(entry.id) && entry.canRename !== false);
+		const allowed = data.serverId ? entry.canRename === true : entry.canRename !== false;
+		writable.set(entry.id, !writable.has(entry.id) && allowed);
 	}
 	const groups = new Map<string, Registry["bindings"]>();
 	for (const binding of data.bindings) {
@@ -129,8 +130,8 @@ export function appRemovalImpacts(data: Registry, remote: ApplicationEmoji[]) {
 }
 
 function addRemovalImpacts(report: IconReport, {data, remote}: Inventory) {
-	if (report.instanceId !== undefined || !data || data.serverId || !remote) { return; }
-	const impacts = appRemovalImpacts(data, remote);
+	if (report.instanceId !== undefined || !data || !remote) { return; }
+	const impacts = removalImpacts(data, remote);
 	for (const row of report.rows) {
 		if (row.emojiId) { row.removal = impacts.get(row.emojiId); }
 	}

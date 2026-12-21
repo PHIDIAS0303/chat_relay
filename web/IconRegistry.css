@@ -96,6 +96,8 @@
 	.ir-state { font-size: 11px; }
 	.ir-footer { gap: 8px; }
 }
+.ir-removal-list { max-height: 35vh; overflow-y: auto; overflow-wrap: anywhere; padding-left: 20px; margin: 0; }
+.ir-other-icon { display: flex; gap: 10px; align-items: center; }
 .ir-other-list { max-height: 55vh; overflow-y: auto; margin-top: 10px; }
 .ir-other-list .ir-line { padding-block: 8px; border-bottom: 1px solid #333943; }
 .ir-other-list .ir-line > :nth-child(2) { flex: 1 1 115px; min-width: 0; overflow-wrap: anywhere; }

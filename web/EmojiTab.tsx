@@ -5,11 +5,12 @@ import {Avatar, Button, Select, Spin} from "antd";
 import {
 	ApplyIconSyncRequest, botAvatarUrl, IconJobRequest, IconPacksRequest, MANAGE_ICONS_PERMISSION,
 	PackIconDoctorRequest, PlanIconSyncRequest, REMOVE_APP_ICON_PERMISSION, RemoveAppIconRequest,
-	RENAME_EMOJI_PERMISSION,
+	RENAME_EMOJI_PERMISSION, REMOVE_SERVER_ICON_PERMISSION, RemoveServerIconRequest,
 	type BotStatus, type IconJob, type ServerEntry,
 } from "../index.js";
 import type {IconReport, ReportRow} from "../lib/iconReport.js";
 import {ServerLabel} from "./ServerSelect.js";
+import {useRemovalQueue} from "./EmojiRemoval.js";
 import type {OtherEmojiProps} from "./OtherEmojis.js";
 import {IconRegistry, SwitchingInventory} from "./IconRegistry.js";
 import type {BotRowProps} from "./Bot.js";
@@ -147,29 +148,42 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	]);
 	const packId = report?.packId;
 	const canUpload = verified && mayManage && report?.counts && (!report.server || report.server.canCreate);
-	const removeAccess = useAccount().hasPermission(REMOVE_APP_ICON_PERMISSION);
-	const canRemove = canUpload && removeAccess && visible && !serverId && !tokenDraft;
+	const permission = serverId ? REMOVE_SERVER_ICON_PERMISSION : REMOVE_APP_ICON_PERMISSION;
+	const removeAccess = useAccount().hasPermission(permission);
+	const canRemove = Boolean(verified && mayManage && report?.counts && removeAccess && visible && !tokenDraft);
+	const {run, progress} = useRemovalQueue(canRemove, report);
 	// Once confirmed, a removal still needs to refresh its own report while the tab is hidden.
 	const deleting = useRef<IconReport | null>(null);
 	useLayoutEffect(() => () => { deleting.current = null; }, [report]);
-	async function remove(row: ReportRow, keep: Set<string>) {
-		if (!canRemove || !report?.applicationId || !report.rows.includes(row) || typeof packId !== "number"
-			|| !row.emojiName || !row.emojiId || !row.removal || row.category === "quality"
-			|| starting || deleting.current) { return; }
+	async function remove(rows: ReportRow[], keep: Set<string>) {
+		const app = report?.applicationId;
+		if (!canRemove || !report || !app || typeof packId !== "number" || starting || deleting.current
+			|| !rows.length || rows.some(row => !report.rows.includes(row))) { return; }
 		deleting.current = report;
 		setStarting(true);
-		let status = `Removed :${row.emojiName}: from ${destination.name}.`;
-		try {
-			await control.send(new RemoveAppIconRequest(report.applicationId, row.emojiId, row.emojiName,
-				packId, {category: row.category, id: row.id}, row.removal.fingerprint));
-		} catch {
-			status = "Couldn’t confirm removal. Check the refreshed list before trying again.";
-		} finally {
-			setStarting(false);
-			if (deleting.current === report) {
-				deleting.current = null;
-				reload(packId, {revision: report.revision, keys: keep});
-				setResult(status);
+		setResult("");
+		const outcome = await run(rows, async row => {
+			if (!row.emojiName || !row.emojiId || !row.removal || row.category === "quality" || row.conflict
+				|| row.state !== "unchanged") { throw new Error("Invalid removal target"); }
+			const args = [app, row.emojiId, row.emojiName, packId,
+				{category: row.category, id: row.id}, row.removal.fingerprint] as const;
+			if (report.server) {
+				await control.send(new RemoveServerIconRequest(...args, report.server.id, report.server.name));
+			} else {
+				await control.send(new RemoveAppIconRequest(...args));
+			}
+		});
+		setStarting(false);
+		if (deleting.current === report && outcome) {
+			deleting.current = null;
+			reload(packId, {revision: report.revision, keys: keep});
+			const {count, failed} = outcome;
+			const status = rows.length === 1 ? `Removed :${rows[0].emojiName}: from ${destination.name}.`
+				: `Removed ${count} of ${rows.length} emojis from ${destination.name}.`;
+			if (failed) {
+				setResult(`Couldn’t confirm removal. ${count} confirmed. Check the refreshed list.`);
+			} else {
+				setResult(count === rows.length ? status : `Stopped. ${status}`);
 			}
 		}
 	}
@@ -213,7 +227,7 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 
 	return {
 		packs, source, report, job, result, verified, sync: canUpload ? sync : undefined,
-		remove: canRemove ? remove : undefined, cancel, reload, starting,
+		remove: canRemove ? remove : undefined, progress, cancel, reload, starting, setResult,
 	};
 }
 
@@ -270,13 +284,20 @@ function Inventory({mayManage, destination, botProps}: {
 	const inventory = useInventory(mayManage, destination, botProps);
 	const {packs, source, report, job, result, reload, starting, verified} = inventory;
 	const [renaming, setRenaming] = useState(false);
+	// A tab change can unmount the external list before Discord replies. Only refresh its original inventory.
+	const activeSource = useRef(source);
+	useLayoutEffect(() => { activeSource.current = source; }, [source]);
 	const applying = starting || Boolean(job) || renaming;
 	const account = useAccount();
 	const rename = mayManage && account.hasPermission(RENAME_EMOJI_PERMISSION);
 	const other = rename && bot?.userId ? {
 		applicationId: bot.userId, serverId: destination.serverId, destination: destination.name,
 		disabled: starting || tokenDraft || !verified || !destination.active, onBusy: setRenaming,
-		onRemoved: () => reload(),
+		onRemoved: (notice: string) => {
+			if (activeSource.current !== source) { return; }
+			reload();
+			inventory.setResult(notice);
+		},
 	} : undefined;
 	return <section className="cr-panel">
 		<div className="cr-between">
@@ -343,7 +364,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
 		{report !== undefined && !job && <IconRegistry report={report} sheetUrl={sheetUrl}
-			sync={sync} remove={inventory.remove}
+			sync={sync} remove={inventory.remove} progress={inventory.progress}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}
 			otherQuery={otherQuery} setOtherQuery={setOtherQuery}

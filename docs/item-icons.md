@@ -131,6 +131,30 @@ This permanently deletes one Discord app emoji and frees one slot. All entries s
 
 Removal requires the usual icon management and pack access plus `chat_relay.icons.remove`, disabled by default. The separate permission for **Other emojis** does not grant this access. Chat Relay checks the current artwork, bindings and Discord inventory again before deleting. If confirmation fails, check the refreshed inventory before acting. An interrupted removal can leave an entry marked **Missing**. You can add it again.
 
+## Remove selected emojis
+
+Choose the app or server, filter by **On Discord** and check the entries you want
+to remove. **Select all matching** affects only matching rows. Selections from
+other searches remain checked. Use **Selected** to check the whole selection.
+With a mixed selection, **Add** applies only to missing additions and **Remove**
+applies only to eligible emojis already on Discord.
+
+Choose **Remove 2 app emojis** or **Remove 2 server emojis**, for example.
+Check the destination, names, slots and affected mod packs before confirming.
+Entries sharing an emoji count as one removal. Deleting it affects every entry
+using it on that destination, including entries outside the filter or pack.
+Older messages may lose the image. Cancel or press Escape to leave Discord unchanged.
+
+Registered server removals require `chat_relay.server_emojis.manage` and
+`chat_relay.server_emojis.remove` in addition to the usual icon management
+and pack access. Server removal is disabled by default. The bot must also be
+allowed to delete each emoji on that Discord server.
+
+Chat Relay rechecks each emoji before removing it. **Stop after current emoji**
+leaves the rest alone. Leaving the tab or losing access also stops further requests.
+Completed removals are permanent. If a reply is lost, the batch stops without
+retrying. Refresh the inventory before selecting any remaining emojis.
+
 ## Rename existing app icons
 
 Back up the controller registry as described in [Recovery](#recovery).
@@ -178,6 +202,10 @@ In **Other emojis**, choose **Remove** beside an eligible emoji. Check the
 name and destination, then choose **Remove emoji** to delete it from Discord.
 This is permanent and older messages may lose the image. **Cancel** or Escape
 leaves it unchanged. If the result is uncertain, refresh before trying again.
+
+You can also check multiple rows in **Other emojis** and confirm the selected
+names together. These selections are separate from exported icons. Animated
+and subscription-only server emojis do not free standard server slots.
 
 Removal requires the rename permissions above and `chat_relay.emojis.remove`,
 which is off by default. The bot also needs permission to

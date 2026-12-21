@@ -4,7 +4,7 @@ import {ValidationError} from "@clusterio/lib";
 import type {ApplicationEmoji, EmojiSession} from "../discord/index.js";
 import {
 	EMOJI_NAME, NAME_BATCH, RESERVED_EMOJI_NAME, type AppEmojiNamesRequest,
-	type RemoveAppIconRequest, type RemoveEmojiRequest, type RenameEmojiRequest,
+	type RemoveAppIconRequest, type RemoveEmojiRequest, type RemoveServerIconRequest, type RenameEmojiRequest,
 } from "../index.js";
 import {appNamePlan, applyAppNames} from "./appEmojiNames.js";
 import {isDiscordId} from "./channels.js";
@@ -16,7 +16,7 @@ import {Serial} from "./serial.js";
 import {ICON_CAPACITY as CAPACITY, type IconTarget} from "./iconReport.js";
 import {compare, isBaseIcon} from "./iconDiff.js";
 import {
-	appRemovalImpacts, fetchInventory, inspectIcons, readInventory, retryEmojiLimit, type RemoteInventory,
+	removalImpacts, fetchInventory, inspectIcons, readInventory, retryEmojiLimit, type RemoteInventory,
 } from "./iconDoctor.js";
 
 const REVIEW_MS = 5 * 60_000;
@@ -244,7 +244,7 @@ export class IconSync {
 		const emojis = remote.filter(entry => (
 			(serverId ? entry.canRename === true : entry.canRename !== false)
 			&& isDiscordId(entry.id) && EMOJI_NAME.test(entry.name) && !ids.has(entry.id) && !reserved(entry.name)
-		)).map(({id, name}) => ({id, name}));
+		)).map(({id, name, separateQuota}) => (separateQuota ? {id, name, separateQuota} : {id, name}));
 		const result = {applicationId, serverId, serverName, canRename: canRename || emojis.length > 0, emojis};
 		return {remote, reserved, result, rename, remove};
 	}
@@ -294,50 +294,68 @@ export class IconSync {
 		});
 	}
 
-	/** Delete one verified app slot, including its aliases. Never infer ownership from the name. */
-	removeAppIcon(checkAccess: () => void, request: RemoveAppIconRequest) {
+	removeAppIcon(check: () => void, request: RemoveAppIconRequest) {
+		if ("serverId" in request) { return Promise.reject(new ValidationError("Invalid app emoji target")); }
+		return this.removeRegistered(check, request);
+	}
+
+	removeServerIcon(check: () => void, request: RemoveServerIconRequest) {
+		if (!isDiscordId(request.serverId) || !request.serverName) {
+			return Promise.reject(new ValidationError("Invalid server emoji target"));
+		}
+		return this.removeRegistered(check, request, {id: request.serverId, name: request.serverName});
+	}
+
+	/** Verify a single slot and every shared binding again inside the same queue as uploads. */
+	private removeRegistered(checkAccess: () => void, request: RemoveAppIconRequest | RemoveServerIconRequest,
+		server?: {id: string; name: string}) {
+		const serverId = server?.id;
 		const session = this.context.session();
 		const {applicationId, id, oldName, packId, fingerprint} = request;
 		const ref = {...request.ref};
 		const target = {packId};
+		const remove = server ? session?.server?.remove?.bind(session.server, server.id)
+			: session?.remove?.bind(session);
+		if (!remove || !session || session.applicationId !== applicationId || !isDiscordId(id)
+			|| !EMOJI_NAME.test(oldName) || !fingerprint) {
+			return Promise.reject(new ValidationError("Invalid emoji target"));
+		}
 		return this.serial.run(async () => {
 			const check = () => { checkAccess(); this.checkSession(session); };
 			check();
 			validateSelection(ref);
 			const pack = this.resolve(target);
-			if (!session?.remove || session.applicationId !== applicationId || !pack || !isDiscordId(id)
-				|| !EMOJI_NAME.test(oldName) || "serverId" in request) {
-				throw new ValidationError("Invalid app emoji target");
-			}
-			const registry = new IconRegistry(this.context.directory, applicationId);
+			if (!pack) { throw new ValidationError("Invalid emoji target"); }
+			const registry = new IconRegistry(this.context.directory, applicationId, serverId);
 			const revision = await this.images.prepare(pack);
 			if (!revision) { throw new ValidationError("Refresh the mod pack export."); }
-			const [data, remote, [tile]] = await Promise.all([
-				registry.read(), retryEmojiLimit(() => session.list(), check),
+			const [data, inventory, [tile]] = await Promise.all([
+				registry.read(), retryEmojiLimit(() => fetchInventory(session, serverId), check),
 				this.images.selection(pack, [ref], revision),
-			]).catch(() => { throw new ValidationError("Could not verify the app emoji. Refresh and try again."); });
+			]).catch(() => { throw new ValidationError("Could not verify the emoji. Refresh and try again."); });
+			const {remote} = inventory;
 			const digest = tile?.digest;
 			if (!digest) { throw new ValidationError("Missing artwork"); }
 			const emoji = compare([], data, remote).verified.get(digest);
 			const key = bindingKey(packId, ref);
 			const bound = data.bindings.some(b => b.digest === digest && bindingKey(b.packId, b) === key);
-			if (!bound || emoji?.id !== id || emoji.name !== oldName
+			if (inventory.server?.name !== server?.name || !bound || emoji?.id !== id || emoji.name !== oldName
 				|| this.images.revision(this.resolve(target)) !== revision
-				|| appRemovalImpacts(data, remote).get(id)?.fingerprint !== fingerprint) {
-				throw new ValidationError("App emoji or shared entries changed. Refresh before removing it.");
+				|| removalImpacts(data, remote).get(id)?.fingerprint !== fingerprint) {
+				throw new ValidationError("Emoji or shared entries changed. Refresh before removing it.");
 			}
 			check();
 			// A lost Discord reply can still mean success. Stop using the ID before sending the only DELETE.
-			const entries = this.verified.get(undefined)?.entries;
+			const entries = this.verified.get(serverId)?.entries;
 			if (entries) {
 				for (const [cacheKey, entry] of entries) {
 					if (entry.emoji.id === id) { entries.delete(cacheKey); }
 				}
 			}
 			try {
-				await session.remove(id);
+				await remove(id);
 			} catch {
-				throw new ValidationError("Could not confirm app emoji removal. Refresh before trying again.");
+				throw new ValidationError("Could not confirm emoji removal. Refresh before trying again.");
 			}
 			data.icons = data.icons.filter(icon => icon.digest !== digest);
 			data.bindings = data.bindings.filter(binding => binding.digest !== digest);

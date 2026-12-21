@@ -91,6 +91,8 @@ describe("Discord server emojis", () => {
 		const inventory = await server.inventory(guild);
 		expect(inventory.canRename).toBe(others);
 		expect(inventory.emojis.map(e => e.canRename)).toEqual([own, others, others, false, false]);
+		expect(inventory.emojis.filter(e => e.separateQuota).map(e => e.id))
+			.toEqual(others ? ["765432109876543212"] : []);
 	});
 
 	it("rejects invalid IDs before I/O and creates public emojis only on the selected server", async () => {

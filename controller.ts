@@ -142,13 +142,14 @@ export default async function(context: ControllerPluginContext) {
 		}
 	};
 	const refreshFailed = () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later.");
+	const reconcile = process.env.CHAT_RELAY_ICON_RECONCILE !== "false";
 	const iconWatcher = watchIcons(async () => {
 		if (!bot.emojiSession()) { return; }
 		const ids = [...controller.instances.values()]
 			.filter(i => i.status !== "deleted" && !i.config.get("instance.is_template"))
 			.map(i => i.id);
 		if (ids.length) { await scan(ids); }
-	}, refreshFailed, shutdown.signal);
+	}, refreshFailed, shutdown.signal, reconcile);
 	// Channel checks finish after authentication. Never query servers just because the bot joined them.
 	const serverWatcher = watchIcons(async () => {
 		const session = bot.emojiSession();
@@ -161,13 +162,15 @@ export default async function(context: ControllerPluginContext) {
 			if (!ids) { continue; }
 			try { await scan(ids, serverId); } catch { refreshFailed(); }
 		}
-	}, refreshFailed, shutdown.signal);
+	}, refreshFailed, shutdown.signal, reconcile);
 	const iconsChanged = () => {
 		iconWatcher.changed();
 		serverWatcher.changed();
 	};
-	controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconsChanged());
-	images.onChange(iconsChanged);
+	if (reconcile) {
+		controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconsChanged());
+		images.onChange(iconsChanged);
+	}
 	const operatorId = (src: lib.Address) => {
 		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
 		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;

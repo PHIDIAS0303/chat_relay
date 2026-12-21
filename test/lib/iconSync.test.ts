@@ -82,6 +82,48 @@ function setup() {
 }
 
 describe("Application emoji registry and synchronization", () => {
+	it("only reads on boot and recovery, even with an interrupted upload and a different bot", async () => {
+		const {engine, state, restart, create, list, registry} = setup();
+		const plan = await engine.plan(admin, 1, [plate]);
+		await engine.apply(admin, plan.id);
+		const saved = engine.lookup(1, plate);
+		expect(saved).toBeDefined();
+		create.mockRejectedValueOnce(new Error("interrupted"));
+		const next = await engine.plan(admin, 1, [unit]);
+		await expect(engine.apply(admin, next.id)).rejects.toThrow("interrupted");
+		const journal = await registry.read();
+		expect(journal.icons.some(icon => icon.emojiId === null)).toBe(true);
+		const write = vi.spyOn(IconRegistry.prototype, "write");
+		create.mockClear();
+		const fresh = restart();
+		list.mockRejectedValueOnce(new Error("unreachable"));
+		await fresh.scan([1]);
+		expect(fresh.lookup(1, plate)).toBeUndefined();
+		await fresh.scan([1]);
+		expect(fresh.lookup(1, plate)).toEqual(saved);
+		expect(fresh.lookup(1, unit)).toBeUndefined();
+		state.session = {...state.session, applicationId: "234567890123456789", generation: Symbol("other bot")};
+		await fresh.scan([1]);
+		expect(fresh.lookup(1, plate)).toBeUndefined();
+		expect(await registry.read()).toEqual(journal);
+		expect(write).not.toHaveBeenCalled();
+		expect(create).not.toHaveBeenCalled();
+	});
+
+	it("allows a controller to disable all scheduled inventory reads", async () => {
+		vi.useFakeTimers();
+		try {
+			const scan = vi.fn(async () => {});
+			const stop = new AbortController();
+			const watcher = watchIcons(scan, vi.fn(), stop.signal, false);
+			watcher.connected();
+			watcher.changed();
+			await vi.advanceTimersByTimeAsync(500_000);
+			expect(scan).not.toHaveBeenCalled();
+			stop.abort();
+		} finally { vi.useRealTimers(); }
+	});
+
 	it("pins an instance report and review to its pack even when another has identical art", async () => {
 		const {engine, state, create} = setup();
 		const report = await engine.doctor(1);

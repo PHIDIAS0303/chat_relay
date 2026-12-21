@@ -10,6 +10,14 @@ const id = "1234567890123456789";
 const instances = [{id: 2, name: "Dev One"}];
 
 describe("Chat Relay settings transfer", () => {
+	it("never transfers the bot identity or its local icon journal", () => {
+		const privateFields = {"chat_relay.application_id": id, "chat_relay.icon_registry": {icons: ["pending"]}};
+		expect(exportSettings(null, privateFields)).toEqual(exportSettings(null, {}));
+		for (const [key, value] of Object.entries(privateFields)) {
+			expect(() => parseSeed({version: 1, controller: {[key]: value}}, [])).toThrow(/Unknown/);
+		}
+	});
+
 	it("loads the research announcement and routing independently of old icon preferences", () => {
 		class RelayConfig extends ControllerConfig {
 			static override fieldDefinitions = {...ControllerConfig.fieldDefinitions, ...plugin.controllerConfigFields};

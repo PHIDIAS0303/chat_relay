@@ -22,6 +22,25 @@ afterEach(async () => {
 });
 
 describe("optional Graphics controller", () => {
+	it("tracks artwork for manual reads without scheduling Discord checks when reconciliation is off", async () => {
+		vi.useFakeTimers();
+		const {provider, publish, listeners} = publishing();
+		const images = exportedIconLookup(directory, provider);
+		const scan = vi.fn(async () => {});
+		const watcher = watchIcons(scan, vi.fn(), new AbortController().signal, false);
+		images.onChange(watcher.changed);
+		watcher.connected();
+		expect(listeners.size).toBe(0);
+		expect(await images.prepare(pack)).toMatch(/^graphics:/);
+		publish();
+		expect(images.revision(pack)).toBeUndefined();
+		await vi.advanceTimersByTimeAsync(500_000);
+		expect(scan).not.toHaveBeenCalled();
+		expect(await images.prepare(pack)).toBe(exportKey(pack));
+		await images.close();
+		expect(listeners.size).toBe(0);
+	});
+
 	it.each(["disabled", "missing", "broken"])("starts with the %s provider", async state => {
 		const plugins = {
 			checkEnabled: () => state !== "disabled",

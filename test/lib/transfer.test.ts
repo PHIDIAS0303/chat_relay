@@ -1,6 +1,6 @@
 import {ControllerConfig} from "@clusterio/lib";
 import {describe, expect, it} from "vitest";
-import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, plugin} from "../../index.js";
+import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, NOTICE_KINDS, NOTICES, plugin} from "../../index.js";
 import {
 	CONTROLLER_FIELDS, DEFAULT_CHANNEL, INSTANCE_CHANNEL, INVITE, PLAYER_CHAT, TEMPLATE, TOKEN,
 	auditChange, batches, wireOf,
@@ -11,6 +11,22 @@ const id = "1234567890123456789";
 const instances = [{id: 2, name: "Dev One"}];
 
 describe("Chat Relay settings transfer", () => {
+	it.each(NOTICE_KINDS)("round trips only the %s template and lets operators clear it", kind => {
+		const field = NOTICES[kind].templateField;
+		const key = field.slice("chat_relay.".length);
+		const value = "{host_name}\n**{content}**".padEnd(MAX_TEMPLATE_LENGTH, ".");
+		const edits = parseSettings(null, {[key.replaceAll("_", "-")]: value}, true);
+		expect(batches(edits).get(null)).toEqual({[field]: value});
+		expect(exportSettings(null, {[field]: value})[key]).toBe(value);
+		const reset = parseSeed({version: 1, controller: {[key]: null}}, []);
+		expect(batches(reset).get(null)).toEqual({[field]: ""});
+		expect(parseSettings(null, {[key]: "clear"}, true)).toEqual(reset);
+		for (const bad of [`${value}!`, "{instance_name}", false]) {
+			expect(() => parseSettings(null, {[key]: bad})).toThrow();
+			expect(exportSettings(null, {[field]: bad})[key]).toBeNull();
+		}
+	});
+
 	it("round trips a player override at the limit and clears it without replacing the shared template", () => {
 		class RelayConfig extends ControllerConfig {
 			static override fieldDefinitions = {...ControllerConfig.fieldDefinitions, ...plugin.controllerConfigFields};

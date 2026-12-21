@@ -20,11 +20,22 @@ Use `**[{instance_name}]** {content}` to bold the instance name. Use `**{content
 Player chat and /shout
 ----------------------
 
-Under **Extended preview**, enter a **Player chat template** to format player messages separately from notifications. For example, `[{host_name}] **{user}** › {content}` shows **Ada** in bold before her message. The preview uses a sample host. The live relay reads the assigned host from Clusterio.
+Under **Extended preview**, choose **Player chat** in **Event template** and enter a template to format player messages separately from notifications. For example, `[{host_name}] **{user}** › {content}` shows **Ada** in bold before her message. The preview uses a sample host. The live relay reads the assigned host from Clusterio.
 
 When the override includes `{user}`, `{content}` contains only the message body. Without `{user}`, it includes the usual formatted sender and message. Item icons and GPS settings work in both cases. The override has the same 200-character limit and requires `{content}`.
 
-Choose **Use message template** and save to clear the override. An empty or invalid stored override and older chat lines without a recognized sender use the shared template. Notifications always use the shared template.
+Choose **Use message template** and save to clear the override. An empty or invalid stored override and older chat lines without a recognized sender use the shared template. Built-in notifications can use their own event templates.
+
+Individual notifications
+------------------------
+
+Under **Extended preview**, open **Event template** and choose a built-in event. The selected example moves to the top of the preview. The **Custom** label means that event has its own format. **Player joins** and **Player leaves** can look different even when they share an on/off switch.
+
+For example, set **Research Complete** to `[{instance_name}] **{content}**` to emphasize the announcement. The bold and italic buttons style `{content}`. Starting with an empty field copies the current shared template before applying the style. To include a time, type a timestamp placeholder in the event template.
+
+Each override requires `{content}` and accepts up to 200 characters. Clearing it with **Use message template** restores inheritance. Review and save to apply your edits. Changing the format leaves the notification switch, artwork and channel routing alone. **Send test** uses the chosen event's draft format and its saved route, even if the notification is disabled.
+
+Plugin notifications such as Surface Export still use the shared template.
 
 Editing templates
 ------------------------

@@ -1,5 +1,5 @@
 import {DEFAULT_PING_MODE, parsePingMode, PING_LABELS} from "./pings.js";
-import {validatePlayerChat, validateTemplate} from "./messages.js";
+import {validateTemplateOverride, validateTemplate} from "./messages.js";
 import {validateGamePrefix} from "./gameChat.js";
 import {DEFAULT_GAME_PREFIX, NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
@@ -32,11 +32,13 @@ export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(i
 	item.field, item.maintenanceField,
 ]);
 
+export const NOTICE_TEMPLATES: readonly string[] = Object.values(NOTICES).map(item => item.templateField);
+
 // The token is not among them: the controller never sends it out.
 export const CONTROLLER_FIELDS: readonly string[] = [
 	DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PLAYER_CHAT, PING_COORDINATES,
 	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
-	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS,
+	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS, ...NOTICE_TEMPLATES,
 ];
 export const INSTANCE_FIELDS: readonly string[] = [INSTANCE_CHANNEL, INSTANCE_MAINTENANCE];
 
@@ -123,7 +125,7 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 /** Shared by dashboard writes, CLI edits and seed transfers. */
 export function messageSetting(field: string, value: unknown) {
 	if (field === TEMPLATE) { return validateTemplate(value); }
-	if (field === PLAYER_CHAT) { return validatePlayerChat(value); }
+	if (field === PLAYER_CHAT || NOTICE_TEMPLATES.includes(field)) { return validateTemplateOverride(value); }
 	if (field === GAME_PREFIX) { return validateGamePrefix(value); }
 	return undefined;
 }

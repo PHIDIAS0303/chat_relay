@@ -2,7 +2,7 @@ import {useContext, useEffect, useState, type PropsWithChildren} from "react";
 import {ClockCircleOutlined} from "@ant-design/icons";
 import {ControlContext, useInstances} from "@clusterio/web_ui";
 import {AchievementPreviewRequest} from "../index.js";
-import {MessageTemplate} from "../lib/messages.js";
+import {MessageTemplate, noticeTemplate} from "../lib/messages.js";
 import {exampleMessage, previewEvents, sampleAchievement} from "../lib/samples.js";
 import {DiscordLine} from "./DiscordLine.js";
 import {TestDialog, type TestProps} from "./TestDialog.js";
@@ -34,18 +34,25 @@ function AchievementPreview({icon}: {icon?: string}) {
 	</div>;
 }
 
-type ExtendedProps = TestProps & {playerChat: string};
-
-function PreviewTable({template, playerChat, pingMode, images, events}: ExtendedProps) {
-	const format = MessageTemplate.parse(template, {hostName: "Example host", playerChat});
+function PreviewTable({template, templates, pingMode, images, events, event: current}: TestProps) {
+	const format = MessageTemplate.parse(template, {hostName: "Example host", playerChat: templates.CHAT});
 	const now = Math.floor(Date.now() / 1000);
+	// Keep the selected sample visible just below its editor, including on a narrow screen.
+	const rows = [...previewEvents].sort((a, b) => Number(b.value === current) - Number(a.value === current));
+	const sample = (kind: typeof previewEvents[number]["value"]) => {
+		const selected = kind === "CHAT" ? format : MessageTemplate.parse(
+			noticeTemplate(template, templates[kind]), {hostName: "Example host"},
+		);
+		return exampleMessage(kind, undefined, selected, now, pingMode);
+	};
 	return <div className="cr-preview">
 		<table aria-label="Discord preview">
 			<thead><tr><th scope="col">Event</th><th scope="col">Discord message</th></tr></thead>
-			<tbody>{previewEvents.map(({value, label}) => <tr key={value}>
+			<tbody>{rows.map(({value, label}) => <tr key={value}
+				className={current !== "CHAT" && current === value ? "cr-current-event" : undefined}>
 				<th scope="row">{label}</th>
 				<td className="cr-message">
-					<DiscordLine text={exampleMessage(value, undefined, format, now, pingMode)} />
+					<DiscordLine text={sample(value)} />
 					{value === "ACHIEVEMENT" && images !== undefined
 						&& <AchievementPreview icon={images?.achievementIcon} />}
 					{value === "RESEARCH" && images?.researchIcon
@@ -63,7 +70,7 @@ function PreviewTable({template, playerChat, pingMode, images, events}: Extended
 	</div>;
 }
 
-export function ExtendedPreview({children, ...props}: PropsWithChildren<ExtendedProps>) {
+export function ExtendedPreview({children, ...props}: PropsWithChildren<TestProps>) {
 	const [open, setOpen] = useState(false);
 	return <details className="cr-extended" onToggle={event => setOpen(event.currentTarget.open)}>
 		<summary><ClockCircleOutlined /> Extended preview</summary>

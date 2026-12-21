@@ -51,9 +51,12 @@ export type Markup =
 // Code first: nothing inside it is formatting, and a timestamp there stays as typed. The
 // two-character marks come before the one-character ones they start with. An underscore inside a word is not a mark, so
 // `{instance_name}` and `snake_case_words` stay as typed, as they do in Discord.
+// A whole notice in italics can start with a bold player name or status.
+const ITALIC_WITH_BOLD = /\*{3}[^*]+\*{2}[^*]*\*(?!\*)/;
 const MARKS = [
 	"`[^`]+`",
 	`<t:-?\\d{1,13}(?::[${TIMESTAMP_STYLES.join("")}])?>`,
+	ITALIC_WITH_BOLD.source,
 	// Four stars between adjacent bold spans close one and open the next. Three can close nested italics.
 	"\\*\\*.+?\\*\\*(?!\\*(?!\\*))",
 	"__.+?__",
@@ -79,6 +82,9 @@ function span(part: string): Markup {
 		return {style: "timestamp", seconds: Number(timestamp[1]), format};
 	}
 
+	if (part.startsWith("***") && ITALIC_WITH_BOLD.test(part)) {
+		return {style: "italic", children: parseMarkup(part.slice(1, -1))};
+	}
 	for (const [mark, style] of PAIRED) {
 		if (part.startsWith(mark)) { return {style, children: parseMarkup(part.slice(2, -2))}; }
 	}
@@ -91,7 +97,11 @@ export function parseMarkup(text: string): Markup[] {
 
 	// Mask escaped marks without changing offsets. Decode only plain text, never code or the outer template.
 	let start = 0;
-	text.replace(ESCAPED_MARK, "..").split(SPANS).forEach((piece, index) => {
+	// Underscores in a shortcode or a code span cannot close an outer italic span.
+	const masked = text.replace(ESCAPED_MARK, "..")
+		.replace(/`[^`]+`/g, code => code.replace(/_/g, "."))
+		.replace(/(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])/g, ".");
+	masked.split(SPANS).forEach((piece, index) => {
 		const part = text.slice(start, start + piece.length);
 		start += piece.length;
 		if (part) { nodes.push(index % 2 === 1 ? span(part) : part.replace(ESCAPED_MARK, "$1")); }

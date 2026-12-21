@@ -5,6 +5,7 @@ import {SendOutlined} from "@ant-design/icons";
 import {
 	TestNotificationRequest, type TestKind, type ChannelPlace, type ImageExport, type PluginNotice,
 } from "../index.js";
+import {noticeTemplate} from "../lib/messages.js";
 import type {PingMode} from "../lib/pings.js";
 import {sameServer} from "../lib/channels.js";
 import {sampleRoute, testEvents, usesMaintenance} from "../lib/samples.js";
@@ -15,6 +16,7 @@ import type {RelaySettings} from "./useRelaySettings.js";
 import type {Row} from "./useChannelRouting.js";
 
 export interface PreviewProps {
+	templates: Record<TestKind | "CHAT", string | null>;
 	events: PluginNotice[];
 	pingMode: PingMode;
 	images?: ImageExport | null;
@@ -26,6 +28,7 @@ export interface PreviewProps {
 }
 
 export interface TestProps extends PreviewProps {
+	event: TestKind | "CHAT";
 	template: string;
 	invalid: boolean;
 }
@@ -52,7 +55,7 @@ function TestForm(props: TestProps & {close: () => void}) {
 	const control = useContext(ControlContext);
 	const {channels} = useLookups();
 	const [sending, setSending] = useState(false);
-	const [kind, setKind] = useState<TestKind>("INSTANCE");
+	const [kind, setKind] = useState<TestKind>(props.event === "CHAT" ? "INSTANCE" : props.event);
 	const [key, setKey] = useState(() => rows.find(row => row.owner !== null)?.key ?? rows[0]?.key);
 	const selected = rows.find(row => (kind === "HOST" ? row.owner === null : row.key === key));
 	const owner = selected?.owner ?? null;
@@ -81,7 +84,8 @@ function TestForm(props: TestProps & {close: () => void}) {
 		setSending(true);
 		try {
 			await control.send(new TestNotificationRequest(
-				kind, owner, route.chat, route.maintenance, place.guildId, template,
+				kind, owner, route.chat, route.maintenance, place.guildId,
+				noticeTemplate(template, props.templates[kind]),
 			));
 			close();
 			message.success(`Test sent to ${place.guildName} / #${place.channelName}`);

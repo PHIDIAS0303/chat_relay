@@ -1470,6 +1470,98 @@ test("pasting another server’s channel exposes stale overrides and allows inde
 	await expect(review.getByRole("row", {name: /Dev One Chat channel/})).toHaveCount(0);
 });
 
+async function editEvent(page, label) {
+	await page.getByRole("combobox", {name: "Event template", exact: true}).press("Enter");
+	await page.locator(".ant-select-dropdown:visible .ant-select-item-option-content").filter({hasText: label}).click();
+	return page.getByLabel(`${label} template`, {exact: true});
+}
+
+test("individual notice templates preview, test and review only the intended drafts", async ({page}) => {
+	await openDashboard(page, "provider");
+	await page.getByText("Extended preview", {exact: true}).click();
+	const preview = page.getByRole("table", {name: "Discord preview"});
+	const provider = preview.getByRole("row", {name: /Surface export finished/});
+	const original = await provider.textContent();
+	const research = await editEvent(page, "Research Complete");
+	await page.getByRole("button", {name: "Bold content"}).click();
+	await expect(research).toHaveValue("[{instance_name}] **{content}**");
+	const row = preview.getByRole("row", {name: /Research Complete/});
+	await expect(row.locator("strong")).toContainText("Mining productivity");
+	await page.getByRole("button", {name: "Italicize content"}).click();
+	await expect(row.locator("em")).toContainText("Mining productivity");
+	await expect(provider).toHaveText(original);
+	const send = page.getByRole("button", {name: /Send test/});
+	await send.click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Research Complete");
+	await dialog.getByRole("button", {name: /Send to #chat/}).click();
+	await expect.poll(() => page.evaluate(() => window.testNotice?.template)).toBe("[{instance_name}] _{content}_");
+	expect(await page.evaluate(() => window.testNotice.kind)).toBe("RESEARCH");
+	const join = await editEvent(page, "Player joins");
+	await join.fill("Arrivals | {content}");
+	await expect(preview.getByRole("row", {name: /Player joins/})).toContainText("Arrivals | Ada joined");
+	await expect(preview.getByRole("row", {name: /Player leaves/})).not.toContainText("Arrivals");
+	await editEvent(page, "Research Complete");
+	await expect(research).toHaveValue("[{instance_name}] _{content}_");
+	await page.getByRole("button", {name: "Use message template"}).click();
+	await expect(row.locator("em")).toHaveCount(0);
+	const save = page.getByRole("button", {name: "Save changes"});
+	await save.click();
+	await expect(dialog).toContainText("Player joins template");
+	await expect(dialog).not.toContainText("Research Complete");
+	await dialog.getByText("Back to editing").click();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await save.click();
+	await dialog.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites))
+		.toEqual({"chat_relay.template_player_joins": "Arrivals | {content}"});
+});
+
+test("notification styles preserve underline and recover after a rejected edit", async ({page}) => {
+	await openDashboard(page);
+	await page.getByText("Extended preview", {exact: true}).click();
+	const field = await editEvent(page, "Research Complete");
+	const bold = page.getByRole("button", {name: "Bold content"});
+	const italic = page.getByRole("button", {name: "Italicize content"});
+	const full = "__{content}__".padEnd(200, "a");
+	await field.fill(full);
+	await bold.click();
+	await expect(page.getByText(/exceed the 200-character limit/)).toBeVisible();
+	await expect(field).toHaveValue(full);
+	await field.press("Control+a");
+	await page.keyboard.insertText("__{content}__");
+	await bold.click();
+	await expect(field).toHaveValue("__**{content}**__");
+	await italic.click();
+	await expect(field).toHaveValue("__*{content}*__");
+	await expect(page.locator(".cr-current-event em")).toContainText("Mining productivity");
+	await italic.click();
+	await expect(field).toHaveValue("__{content}__");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("an invalid notice stays recoverable when the editor switches on a narrow screen", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	await openDashboard(page);
+	await page.getByText("Extended preview", {exact: true}).click();
+	const save = page.getByRole("button", {name: "Save changes"});
+	const field = await editEvent(page, "Host connections");
+	await field.fill("{host_name}");
+	await editEvent(page, "Player leaves");
+	await expect(save).toBeDisabled();
+	await expect(page.getByRole("alert")).toContainText("Host connections");
+	await editEvent(page, "Host connections");
+	await field.press("End");
+	await page.getByRole("button", {name: "Insert {content} in host connections"}).click();
+	await expect(field).toHaveValue("{host_name} {content}");
+	await expect(save).toBeEnabled();
+	await expect(page.locator(".cr-current-event")).toContainText("Example host HOST CONNECTED");
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await page.getByRole("button", {name: "Discard changes"}).click();
+	await expect(field).toHaveValue("");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
 test("player chat edits stay separate from notices and persist only on confirmation", async ({page}) => {
 	await openDashboard(page, "provider");
 	await page.getByText("Extended preview", {exact: true}).click();

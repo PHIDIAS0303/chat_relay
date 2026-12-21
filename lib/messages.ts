@@ -73,9 +73,13 @@ export function validateTemplate(raw: unknown) {
 }
 
 /** An empty or invalid override inherits the shared template, including custom formatting. */
-export function validatePlayerChat(raw: unknown) {
+export function validateTemplateOverride(raw: unknown) {
 	const {text, problem} = validateTemplate(raw);
 	return {text, problem, effective: problem ? "" : text};
+}
+
+export function noticeTemplate(shared: unknown, override: unknown) {
+	return validateTemplateOverride(override).effective || validateTemplate(shared).effective;
 }
 
 // Action lines already start with a bold player, status or autosave label.
@@ -115,7 +119,7 @@ export class MessageTemplate {
 	static parse(raw: unknown, options: {hostName?: string, playerChat?: unknown} = {}): MessageTemplate {
 		const {text, effective, problem} = validateTemplate(raw);
 		return new MessageTemplate(effective, !text || Boolean(problem), options.hostName,
-			validatePlayerChat(options.playerChat).effective, problem);
+			validateTemplateOverride(options.playerChat).effective, problem);
 	}
 
 	/** The instance already escaped the body. Split only after item and GPS processing. */

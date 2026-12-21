@@ -1,8 +1,46 @@
 import {describe, expect, it} from "vitest";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../../index.js";
 import {MessageTemplate} from "../../lib/messages.js";
-import {exampleMessage} from "../../lib/samples.js";
-import {analyzeTemplate, insertPlaceholder, templateClocks} from "../../lib/templateEditor.js";
+import {parseMarkup} from "../../lib/markup.js";
+import {exampleMessage, testEvents} from "../../lib/samples.js";
+import {analyzeTemplate, insertPlaceholder, styleContent, templateClocks} from "../../lib/templateEditor.js";
+
+describe("Notification formatting", () => {
+	it.each(testEvents)("previews italic content for $value without exposing markup", ({value}) => {
+		const template = MessageTemplate.parse(styleContent("{content}", "_"));
+		const text = exampleMessage(value, undefined, template, 0);
+		expect(parseMarkup(text)).toMatchObject([{style: "italic"}]);
+	});
+
+	it.each(testEvents)("keeps the original $value formatting inside underlined italics", ({value}) => {
+		const plain = exampleMessage(value, undefined, MessageTemplate.parse("{content}"), 0);
+		const styled = MessageTemplate.parse(styleContent("__{content}__", "_"));
+		expect(parseMarkup(exampleMessage(value, undefined, styled, 0))).toEqual([
+			{style: "underline", children: [{style: "italic", children: parseMarkup(plain)}]},
+		]);
+	});
+
+	it.each(["test_{content}_ok", "__{content}__", "a{content}b"])(
+		"preserves surrounding text and underline in %s", source => {
+			const italic = styleContent(source, "_");
+			expect(italic).toBe(source.replace("{content}", "*{content}*"));
+			expect(styleContent(italic, "_")).toBe(source);
+			const bold = styleContent(source, "**");
+			expect(bold).toBe(source.replace("{content}", "**{content}**"));
+			expect(styleContent(bold, "_")).toBe(italic);
+			expect(styleContent(italic, "**")).toBe(bold);
+		},
+	);
+
+	it("keeps the shared prefix while switching and removing a style", () => {
+		const shared = "{datetime} [{instance_name}] {content}";
+		const bold = styleContent(shared, "**");
+		expect(bold).toBe("{datetime} [{instance_name}] **{content}**");
+		const italic = styleContent(bold, "_");
+		expect(italic).toBe("{datetime} [{instance_name}] _{content}_");
+		expect(styleContent(italic, "_")).toBe(shared);
+	});
+});
 
 describe("Inserting a timestamp in the editor", () => {
 	const base = "[**{instance_name}**] {content}";

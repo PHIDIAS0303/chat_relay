@@ -1,21 +1,25 @@
-import {UndoOutlined} from "@ant-design/icons";
-import {Button, Flex, Input, Radio, Typography} from "antd";
-import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
+import {useState} from "react";
+import {BoldOutlined, ItalicOutlined, UndoOutlined} from "@ant-design/icons";
+import {Button, Flex, Input, Radio, Select, Typography} from "antd";
+import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, NOTICES, type NoticeKind} from "../index.js";
 import {PING_LABELS, PING_MODES, type PingMode} from "../lib/pings.js";
-import {CHAT_FIELDS, FIELDS} from "../lib/templateEditor.js";
+import {validateTemplateOverride} from "../lib/messages.js";
+import {previewEvents} from "../lib/samples.js";
+import {CHAT_FIELDS, FIELDS, styleContent} from "../lib/templateEditor.js";
 import {ExtendedPreview} from "./ExtendedPreview.js";
 import type {PreviewProps} from "./TestDialog.js";
 import {TimestampGuide} from "./TimestampGuide.js";
 import {useTemplateEditor} from "./useTemplateEditor.js";
 
 const {Text} = Typography;
+type EventKind = NoticeKind | "CHAT";
+const labelOf = (kind: EventKind) => (kind === "CHAT" ? "Player chat" : NOTICES[kind].label);
 
 export interface TemplateFieldProps {
 	/** The id of the text field, for its label. */
 	id?: string;
 	value: string;
-	playerChat: string | null;
-	onPlayerChatChange: (value: string) => void;
+	onOverride: (kind: EventKind, value: string) => void;
 	onChange: (value: string) => void;
 	disabled?: boolean;
 	preview: PreviewProps;
@@ -24,10 +28,12 @@ export interface TemplateFieldProps {
 
 /** Preview chat and notifications as the template changes. */
 export function TemplateField({
-	id, value, onChange, disabled, preview, onPingChange, playerChat, onPlayerChatChange,
+	id, value: shared, onChange, disabled, preview, onPingChange, onOverride,
 }: TemplateFieldProps) {
-	const editor = useTemplateEditor(value, onChange);
-	const chat = useTemplateEditor(playerChat ?? "", onPlayerChatChange, true);
+	const editor = useTemplateEditor(shared, onChange);
+	const [event, setEvent] = useState<EventKind>("CHAT");
+	const {templates} = preview;
+	const invalid = previewEvents.find(({value}) => validateTemplateOverride(templates[value]).problem);
 	const {text, problem, clocks, repeated, unknown, hint} = editor;
 	return <div className="cr-template">
 		<Flex vertical gap="small">
@@ -42,7 +48,7 @@ export function TemplateField({
 				status={problem ? "error" : undefined}
 				aria-invalid={Boolean(problem)}
 				onFocus={editor.clearHint}
-				onChange={event => editor.typeText(event.target.value)}
+				onChange={e => editor.typeText(e.target.value)}
 			/>
 			{problem && <Text role="alert" type="danger">
 				{problem} Preview uses the default template.
@@ -55,10 +61,11 @@ export function TemplateField({
 				Unknown placeholders appear as typed: {unknown.join(", ")}
 			</Text>}
 		</Flex>
-		{chat.problem && <Text type="danger" role="alert">
-			Player chat template in Extended preview is invalid. {chat.problem}
+		{invalid && <Text type="danger" role="alert">
+			{labelOf(invalid.value)} template in Extended preview is invalid.{" "}
+			{validateTemplateOverride(templates[invalid.value]).problem}
 		</Text>}
-		<ExtendedPreview {...preview} template={editor.effective} playerChat={chat.text} invalid={Boolean(problem)}>
+		<ExtendedPreview {...preview} template={editor.effective} event={event} invalid={Boolean(problem || invalid)}>
 			<Flex align="center" wrap gap={6} className="cr-muted">
 				{disabled ? "Placeholders" : "Insert"}
 				{FIELDS.map(word => <Button size="small" key={word} disabled={disabled}
@@ -69,7 +76,7 @@ export function TemplateField({
 				<div className="cr-clock">
 					<span className="cr-clock-label">Pings</span>
 					<Radio.Group aria-label="Ping coordinates" size="small" disabled={disabled}
-						value={preview.pingMode} onChange={event => onPingChange(event.target.value)}>
+						value={preview.pingMode} onChange={e => onPingChange(e.target.value)}>
 						{PING_MODES.map(mode => <Radio.Button key={mode} value={mode}>
 							{PING_LABELS[mode]}
 						</Radio.Button>)}
@@ -84,31 +91,58 @@ export function TemplateField({
 				Discord shows coordinates only.
 			</Text>}
 			{hint && <Text role="status" type="secondary">{hint}</Text>}
-			<Flex vertical gap="small" className="cr-player-template">
+			<Flex vertical gap="small" className="cr-event-template">
 				<Flex align="center" wrap gap={6}>
-					<label htmlFor="cr-player-chat">Player chat template</label>
-					{CHAT_FIELDS.map(word => <Button size="small" key={word} disabled={disabled}
-						aria-label={`Insert ${word} in player chat`} onClick={() => chat.insert(word)}
-					>{word}</Button>)}
-					{!disabled && <Button size="small" className="cr-reset" disabled={!chat.text}
-						onClick={() => onPlayerChatChange("")}>Use message template</Button>}
+					<label htmlFor="cr-template-event">Event template</label>
+					<Select virtual={false} id="cr-template-event" value={event} onChange={setEvent}
+						options={previewEvents.map(({value}) => ({
+							value, label: labelOf(value) + (templates[value] ? " · Custom" : ""),
+						}))} />
 				</Flex>
-				<Input.TextArea rows={2} spellCheck={false} ref={chat.input} id="cr-player-chat"
-					value={chat.text} placeholder={`Uses ${editor.effective}`}
-					maxLength={MAX_TEMPLATE_LENGTH} disabled={disabled} aria-invalid={Boolean(chat.problem)}
-					status={chat.problem ? "error" : undefined} onFocus={chat.clearHint}
-					onChange={event => chat.typeText(event.target.value)} />
-				<Text type="secondary">
-					Applies to chat and /shout. Add {"{user}"} to separate the sender from {"{content}"}.
-				</Text>
-				{chat.repeated.length > 0 && <Text type="warning">
-					Repeated placeholders in player chat will repeat their values. Check {chat.repeated.join(", ")}.
-				</Text>}
-				{chat.unknown.length > 0 && <Text type="warning">
-					Unknown placeholders appear as typed: {chat.unknown.join(", ")}
-				</Text>}
-				{chat.hint && <Text role="status" type="secondary">{chat.hint}</Text>}
+				<EventTemplate key={event} event={event} value={templates[event]} shared={editor.effective}
+					onChange={next => onOverride(event, next)} disabled={disabled} />
 			</Flex>
 		</ExtendedPreview>
 	</div>;
+}
+
+function EventTemplate({event, value, shared, onChange, disabled}: {
+	event: EventKind; value: string | null; shared: string; onChange: (value: string) => void; disabled?: boolean;
+}) {
+	const player = event === "CHAT";
+	const label = labelOf(event);
+	const editor = useTemplateEditor(value ?? "", onChange, player);
+	const {text, problem, repeated, unknown, hint} = editor;
+	return <>
+		<Flex align="center" wrap gap={6}>
+			{(player ? CHAT_FIELDS : FIELDS).map(word => <Button size="small" key={word} disabled={disabled}
+				aria-label={`Insert ${word} in ${label.toLowerCase()}`} onClick={() => editor.insert(word)}
+			>{word}</Button>)}
+			{!player && <Flex gap={6}>
+				<Button size="small" aria-label="Bold content" title="Bold content" icon={<BoldOutlined />}
+					disabled={disabled || Boolean(problem)}
+					onClick={() => editor.typeText(styleContent(text || shared, "**"))} />
+				<Button size="small" aria-label="Italicize content" title="Italicize content" icon={<ItalicOutlined />}
+					disabled={disabled || Boolean(problem)}
+					onClick={() => editor.typeText(styleContent(text || shared, "_"))} />
+			</Flex>}
+			{!disabled && <Button size="small" className="cr-reset" disabled={!text}
+				onClick={() => onChange("")}>Use message template</Button>}
+		</Flex>
+		<Input.TextArea rows={2} spellCheck={false} ref={editor.input} aria-label={`${label} template`}
+			value={text} placeholder={`Uses ${shared}`}
+			maxLength={MAX_TEMPLATE_LENGTH} disabled={disabled} aria-invalid={Boolean(problem)}
+			status={problem ? "error" : undefined} onFocus={editor.clearHint}
+			onChange={e => editor.typeText(e.target.value)} />
+		<Text type="secondary">{player
+			? "Applies to chat and /shout. Add {user} to separate the sender from {content}."
+			: "Leave empty to use the shared template. This changes only the message format."}</Text>
+		{repeated.length > 0 && <Text type="warning">
+			Repeated placeholders will repeat their values in Discord. Check {repeated.join(", ")}.
+		</Text>}
+		{unknown.length > 0 && <Text type="warning">
+			Unknown placeholders appear as typed: {unknown.join(", ")}
+		</Text>}
+		{hint && <Text role="status" type="secondary">{hint}</Text>}
+	</>;
 }

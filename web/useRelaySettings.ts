@@ -4,11 +4,13 @@ import {ControlContext, notifyErrorHandler} from "@clusterio/web_ui";
 import {NOTICES} from "../index.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {
-	TOKEN, batches, keyOf, valuesOf, withEdit, withoutStored, type Edit, type Owner, type Value,
+	TOKEN, SEPARATE_MAINTENANCE, NOTICE_FIELDS, batches, keyOf, valuesOf, withEdit, withoutStored,
+	type Edit, type Owner, type Value,
 } from "../lib/settings.js";
 
 // A destination is reviewed as one choice even though older configs store the
 // maintenance flag separately. Keep both fields together across refresh and save.
+const routingFields = [SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS];
 const routePairs = Object.values(NOTICES).map(({maintenanceField, bothField}) => [maintenanceField, bothField]);
 
 function reviewedRoutes(edits: ReadonlyMap<string, Edit>): string[] {
@@ -58,6 +60,8 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const [noticeBase, setNoticeBase] = useState<Value>(null);
 	const [routeBase, setRouteBase] = useState(new Map<string, Value>());
 	const pending = reviewedRoutes(edits);
+	const [modeBase, setModeBase] = useState<Value>(null);
+	const routingEdited = routingFields.some(field => edits.has(keyOf(null, field)));
 	const [saving, setSaving] = useState(false);
 	const [asked, setAsked] = useState(0);
 	const ids = instanceIds.join(",");
@@ -105,6 +109,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const savedOf = (owner: Owner, field: string): Value => {
 		const key = keyOf(owner, field);
 		// A changed instance list reloads controller settings too. Preserve the reviewed event delta.
+		if (field === SEPARATE_MAINTENANCE && routingEdited) { return modeBase; }
 		if (field === PLUGIN_NOTIFICATIONS && edits.has(key)) { return noticeBase; }
 		if (owner === null && pending.includes(field)) { return routeBase.get(field) ?? null; }
 		return saved?.get(key) ?? null;
@@ -114,6 +119,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		return edit ? edit.value : savedOf(owner, field);
 	};
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
+		if (routingFields.some(field => field in fields)) { setModeBase(savedOf(null, SEPARATE_MAINTENANCE)); }
 		if (PLUGIN_NOTIFICATIONS in fields) { setNoticeBase(savedOf(null, PLUGIN_NOTIFICATIONS)); }
 		const routes = routePairs.filter(pair => pair.some(field => field in fields)).flat();
 		if (routes.length) {
@@ -145,8 +151,11 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			const noticeDraft = writes.get(null)?.[PLUGIN_NOTIFICATIONS];
 			const patch = noticeDraft && changedChoices(noticeBase, noticeDraft);
 			let mergedNotices: string | undefined;
-			const fresh = patch || pending.length ? await control.send(new lib.ControllerConfigGetRequest()) : {};
+			const fresh = routingEdited ? await control.send(new lib.ControllerConfigGetRequest()) : {};
 			const latestRoutes = new Map(valuesOf(null, fresh));
+			if (routingEdited && latestRoutes.get(keyOf(null, SEPARATE_MAINTENANCE)) !== modeBase) {
+				throw new Error("Notification routing mode changed. Reload the dashboard and review again.");
+			}
 			const destinations: Record<string, string> = {};
 			for (const field of pending) {
 				if (latestRoutes.get(keyOf(null, field)) !== savedOf(null, field)) {

@@ -89,7 +89,10 @@ export function useChannelRouting(settings: RelaySettings, rows: Row[], permissi
 			onChoose: (value, server, changedServer) => {
 				const fields: Record<string, Value> = {[chat]: value};
 				if (shared) { fields[DEFAULT_SERVER] = value ? null : server; }
-				if (changedServer || !value || value === OFF_CHOICE || value === current) {
+				// Selecting a server to recover a cleared, unreachable default must keep
+				// the maintenance ID. Runtime still verifies its server before delivery.
+				const recovering = shared && !fallback && !defaultServer && server && !value;
+				if (!recovering && (changedServer || !value || value === OFF_CHOICE || value === current)) {
 					fields[maintenance] = null;
 				}
 				setMany(owner, fields);

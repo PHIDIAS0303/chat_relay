@@ -268,10 +268,14 @@ export class Relay {
 	/** Only servers with an instance route can supply local emojis. Maintenance must share that server. */
 	iconServers(): Map<string, number[]> {
 		const servers = new Map<string, number[]>();
-		const directory = this.directory();
+		const config = this.cluster.config();
+		const directory = this.directory(config);
 		for (const instance of this.cluster.instances()) {
 			const channel = directory.channelFor(instance);
-			const serverId = channel && this.serverIds.get(channel);
+			const route = channel ?? (config.maintenance && directory.maintenanceFor(instance));
+			if (!route) { continue; }
+			const serverId = this.serverIds.get(route);
+			if (!channel && serverId !== config.defaultServer) { continue; }
 			if (!serverId) { continue; }
 			const ids = servers.get(serverId);
 			if (ids) { ids.push(instance.id); } else { servers.set(serverId, [instance.id]); }

@@ -42,6 +42,12 @@ export function ChannelCells(props: ChannelCellProps) {
 	const useServer = assignment === "unset" && Boolean(props.defaultServer);
 	const row = useDisplayPlace(useServer
 		? {...selected, server: props.defaultServer, inherited: !props.shared} : selected);
+	// A deleted regular channel may have no Discord metadata. Recover the server from
+	// a verified maintenance assignment and include it in the pending change review.
+	const recover = props.shared && !row.server && !props.defaultServer;
+	const maintenance = useLookup(channels, recover ? props.maintenance?.selection.id ?? null : null);
+	const verified = maintenance?.state === "answered" && maintenance.result.verdict === "ok";
+	const server = row.server ?? props.defaultServer ?? (verified ? maintenance.result.place?.guildId : null);
 	const issue = channelIssue(assignment === "invalid", lookup)
 		?? (row.incomplete ? {status: "warning" as const, text: "Select a channel to save."} : undefined);
 	return <>
@@ -50,7 +56,7 @@ export function ChannelCells(props: ChannelCellProps) {
 			<span>Channel</span>
 			<ChannelSelect name={props.name} disabled={props.disabled} row={row} issue={issue}
 				override={props.selection.setting.kind === "channel"}
-				onChange={value => (value ? props.onChoose(value, row.server) : props.clearChannel(row.server))} />
+				onChange={value => (value ? props.onChoose(value, row.server) : props.clearChannel(server ?? null))} />
 		</td>
 		{props.maintenance && <MaintenanceCell {...props.maintenance} chat={row}
 			name={props.name} disabled={props.disabled} shared={props.shared} />}

@@ -115,6 +115,10 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const invalid = edits.find(edit => messageSetting(edit.field, edit.value)?.problem);
 	let problem = invalid ? `Invalid ${reviewLabel(invalid.field).toLowerCase()}` : undefined;
 	if (refused.length) { problem = `Invalid settings (${refused.length})`; }
+	if (settings.edits.has(keyOf(null, DEFAULT_CHANNEL)) && !settings.get(null, DEFAULT_CHANNEL)
+		&& settings.get(null, DEFAULT_MAINTENANCE) && !settings.get(null, DEFAULT_SERVER)) {
+		problem = "Select a default server to keep maintenance routing, or clear the row.";
+	}
 	if (incomplete.length) { problem = `Choose a channel (${incomplete.length})`; }
 
 	const save = async () => {

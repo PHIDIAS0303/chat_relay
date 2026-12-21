@@ -359,6 +359,23 @@ describe("Relay: game to Discord", () => {
 		expect(bot.inspected).toEqual([]);
 	});
 
+	it("refreshes server emojis for verified maintenance only and honors Off", async () => {
+		const guild = "333333333333333333";
+		const games = [instance(1, "One"), instance(2, "Two", "off"), {...instance(3, "Three"), maintenance: OTHER}];
+		const {relay, bot, world} = setup(games, {
+			defaultChannel: null, defaultServer: guild, toGame: false, toDiscord: false,
+			maintenance: {defaultChannel: DEFAULT, selected: mapNotices(() => true)},
+		});
+		bot.servers = new Map([[DEFAULT, guild], [OTHER, "444444444444444444"]]);
+		await relay.start();
+		await settle();
+		expect(relay.iconServers()).toEqual(new Map([[guild, [1]]]));
+		world.config = {...world.config, maintenance: null};
+		relay.channelsChanged();
+		await settle();
+		expect(relay.iconServers().size).toBe(0);
+	});
+
 	it("limits server refreshes to known instance routes and drops stale server IDs on reroute", async () => {
 		const {relay, bot, cluster, world} = setup([
 			instance(1, "One"), instance(2, "Two", OTHER), instance(3, "Three"), instance(4, "Four", "off"),

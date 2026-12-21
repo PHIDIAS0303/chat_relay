@@ -546,6 +546,20 @@ async function chooseDestination(page, name) {
 	await option.click();
 }
 
+test("bulk emoji labels count additions for the selected app or server", async ({page}) => {
+	const tab = await openIcons(page);
+	for (const type of ["app", "server"]) {
+		if (type === "server") { await chooseDestination(page, "Solar"); }
+		await expect(syncAction(tab)).toHaveText("Add selected");
+		await tab.getByLabel("Iron plate", {exact: true}).check();
+		await expect(syncAction(tab)).toHaveAccessibleName(`Add 1 ${type} emoji`);
+		await tab.getByLabel("Processing unit", {exact: true}).check();
+		await tab.getByLabel("Nauvis", {exact: true}).check();
+		await expect(syncAction(tab)).toHaveAccessibleName(`Add 3 ${type} emojis`);
+	}
+	expect(await page.evaluate(() => window.applied)).toBeUndefined();
+});
+
 test("destination changes keep searches and filters but clear selections and stale actions", async ({page}) => {
 	const tab = await openIcons(page, "graphics");
 	const query = tab.getByRole("searchbox");
@@ -559,7 +573,7 @@ test("destination changes keep searches and filters but clear selections and sta
 	await expect(filter).toHaveValue("item", {timeout: 1000});
 	await expect(query).toHaveValue("iron");
 	await expect(tab.getByText("Free app emoji slots")).toHaveCount(0);
-	await expect(tab.getByRole("button", {name: /Add 1 to/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Add 1 (app|server) emoji/})).toHaveCount(0);
 	await page.evaluate(() => { window.holdInventory = false; window.releaseInventory(); });
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
 	await expect(filter).toHaveValue("item");
@@ -649,7 +663,7 @@ test("a single add leaves unrelated selections intact until a manual refresh", a
 	await expect(tab.getByText(":iron_plate:")).toBeVisible();
 	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeChecked();
 	await expect(tab.getByLabel("Iron plate", {exact: true})).not.toBeChecked();
-	await expect(syncAction(tab)).toHaveText("Add 1 to FactoBot");
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
 	await tab.getByRole("button", {name: "Refresh"}).click();
 	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).not.toBeChecked();
 	expect(await page.evaluate(() => window.review)).toEqual([{category: "item", id: "iron-plate"}]);
@@ -661,7 +675,7 @@ test("a lost add reply preserves unrelated selections after verification without
 	await tab.getByRole("button", {name: "Add emoji for Iron plate"}).click();
 	await expect(tab.getByText(":iron_plate:")).toBeVisible();
 	await expect(tab.getByRole("checkbox", {name: "Nauvis"})).toBeChecked();
-	await expect(syncAction(tab)).toHaveText("Add 1 to FactoBot");
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
 	expect(await page.evaluate(() => window.addAttempts)).toBe(1);
 });
 
@@ -733,7 +747,8 @@ for (const outage of ["changed-bot", "missing-status", "changed-server"]) {
 		}
 		await tab.getByRole("checkbox", {name: "Nauvis", exact: true}).check();
 		const name = outage === "changed-bot" ? "ReplacementBot" : "Solar Two";
-		await expect(syncAction(tab)).toHaveText(`Add 1 to ${name}`);
+		await expect(syncAction(tab)).toHaveAttribute("title", `Add to ${name}`);
+		await expect(syncAction(tab)).toHaveText(outage === "changed-bot" ? "Add 1 app emoji" : "Add 1 server emoji");
 		await syncAction(tab).click();
 		await expect(tab.getByText(/Created 1 emoji/)).toBeVisible();
 	});
@@ -770,7 +785,7 @@ test("one click sync checks the current pack and destination first", async ({pag
 	const tab = await openIcons(page, "multiple-packs");
 	await tab.getByLabel("Artwork source").selectOption("12");
 	await selectItems(tab);
-	await expect(syncAction(tab)).toHaveText(/Add 2 to FactoBot/);
+	await expect(syncAction(tab)).toHaveText("Add 2 app emojis");
 	await syncAction(tab).click();
 	await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
 	expect(await page.evaluate(() => [window.applied, window.iconPack, window.review])).toEqual([
@@ -1199,7 +1214,7 @@ for (const width of [1040, 390]) {
 		await dialog.getByRole("searchbox").clear();
 		await selectItems(dialog);
 		await expect(dialog.getByText("2 selected")).toBeVisible();
-		await expect(syncAction(dialog)).toHaveText("Add 2 to FactoBot");
+		await expect(syncAction(dialog)).toHaveText("Add 2 app emojis");
 		expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
 		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 		await syncAction(dialog).click();
@@ -1259,7 +1274,7 @@ for (const width of [1040, 390]) {
 		await expect(tab.getByText("0 selected")).toBeVisible();
 		await expect(tab.getByLabel("Item quality")).toHaveCount(0);
 		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
-		await expect(syncAction(tab)).toHaveText("Add 1 to Solar");
+		await expect(syncAction(tab)).toHaveText("Add 1 server emoji");
 		await chooseDestination(page, "FactoBot");
 		await expect(tab.getByText("Free app emoji slots")).toBeVisible();
 		expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
@@ -1374,7 +1389,7 @@ test("a recovered server job keeps the correct destination and artwork source af
 	await expect(tab.getByLabel("Artwork source")).toHaveValue("12");
 	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
 	await selectItems(tab);
-	await expect(syncAction(tab)).toHaveText("Add 2 to Lunar");
+	await expect(syncAction(tab)).toHaveText("Add 2 server emojis");
 	expect(await page.evaluate(() => window.applied)).toBeUndefined();
 });
 

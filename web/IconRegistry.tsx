@@ -201,11 +201,14 @@ function Selection({report, sync, remove, name, busy, tokenDraft, query, setQuer
 		remaining.delete(keyOf(row));
 		void submit([row], remaining);
 	}
-	const action = additions.length ? `Add ${number(additions.length)} to ${name}` : "Add selected";
+	const destination = report?.server ? "server" : "app";
+	const action = additions.length
+		? `Add ${number(additions.length)} ${destination} ${additions.length === 1 ? "emoji" : "emojis"}`
+		: "Add selected";
 	const actions = sync && <>
 		{selected.size > 0 && <button disabled={busy} onClick={() => choose(new Set())}>Clear selection</button>}
 		<button className="ir-primary" disabled={!additions.length || busy || tooMany || tokenDraft}
-			onClick={() => submit(additions)}>
+			title={`Add to ${name}`} onClick={() => submit(additions)}>
 			{busy ? "Checking…" : action}
 		</button>
 	</>;

@@ -115,8 +115,9 @@ Deselecting matches preserves selections outside the filter. **Selected** shows
 the full selection and **Clear selection** lets you start over.
 
 The button counts only entries that need adding, up to 2,000 at a time.
-For example, **Add 3 to FactoBot** immediately starts adding three entries
-to the app. The **Settings** tab has separate Save and Discard controls.
+Depending on the destination, **Add 3 app emojis** or **Add 3 server emojis**
+immediately starts adding those three entries. The **Settings** tab has
+separate Save and Discard controls.
 
 The controller checks the bot, pack, registry and Discord inventory before
 applying the selection. If they change, choose **Refresh** and check the list

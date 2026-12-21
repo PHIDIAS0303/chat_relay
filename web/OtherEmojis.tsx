@@ -1,4 +1,4 @@
-import {useContext, useEffect, useRef, useState} from "react";
+import {useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {ControlContext, useAccount} from "@clusterio/web_ui";
 import {Avatar, Input, Modal, Spin} from "antd";
 import {
@@ -40,6 +40,12 @@ export function OtherEmojis({
 	const [notice, setNotice] = useState("");
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
+	// The search outlives this destination's editor when navigating through history.
+	const mounted = useRef(false);
+	useLayoutEffect(() => {
+		mounted.current = true;
+		return () => { mounted.current = false; };
+	}, []);
 	// Restoring access must never reopen an old confirmation.
 	if (removing && (!mayRemove || disabled)) { confirmRemoval(undefined); }
 	useEffect(() => {
@@ -90,7 +96,7 @@ export function OtherEmojis({
 			if (changed.id !== editing.id || changed.name !== name) { throw new Error("Rename unconfirmed"); }
 			setEntries(entries.map(entry => (entry.id === changed.id ? changed : entry)));
 			setNotice(`${destination} · Renamed :${editing.name}: to :${changed.name}:.`);
-			setQuery("");
+			if (mounted.current) { setQuery(""); }
 		} catch {
 			setEntries(undefined);
 			setError("Couldn’t confirm the rename. Refresh to check the current names before trying again.");

@@ -30,6 +30,8 @@ interface Props {
 	name: string;
 	query: string;
 	setQuery(text: string): void;
+	otherQuery: string;
+	setOtherQuery(text: string): void;
 	busy: boolean;
 	keep?: Set<string>;
 	sync?(rows: ReportRow[], keep?: Set<string>): Promise<string | undefined>;
@@ -133,12 +135,12 @@ function activeFilter(filter: string, selected: number, other?: OtherEmojiProps)
 	return filter;
 }
 
-function Selection({report, sync, name, busy, tokenDraft, query, setQuery, filter, setFilter, other, keep}: Props) {
+function Selection({report, sync, name, busy, tokenDraft, query, setQuery, filter, setFilter, other, keep,
+	otherQuery, setOtherQuery}: Props) {
 	const [selected, setSelected] = useState(() => new Set(
 		report?.rows.filter(row => selectable(row) && keep?.has(keyOf(row))).map(keyOf)
 	));
 	const [error, setError] = useState("");
-	const [otherQuery, setOtherQuery] = useState("");
 	const [editing, setEditing] = useState(false);
 	const current = activeFilter(filter, selected.size, other);
 	const external = current === "other" && other;
@@ -203,7 +205,7 @@ function Selection({report, sync, name, busy, tokenDraft, query, setQuery, filte
 	</section>;
 }
 
-function PackLink({report}: {report: IconReport}) {
+function PackLink({report}: {report: Pick<IconReport, "packId" | "packName">}) {
 	const account = useAccount();
 	const name = report.packName || (report.packId === null ? "Unknown pack" : `#${report.packId}`);
 	return <span className="ir-pack">Mod pack{" "}
@@ -212,6 +214,30 @@ function PackLink({report}: {report: IconReport}) {
 				{name} <ExportOutlined aria-hidden />
 			</Link> : <strong>{name}</strong>}
 	</span>;
+}
+
+export function SwitchingInventory({pack, name, server, filter, query, otherQuery, other}:
+	Pick<Props, "name" | "filter" | "query" | "otherQuery" | "other"> & {
+		pack: Pick<IconReport, "packId" | "packName" | "usable" | "unique">; server: boolean;
+	}) {
+	const external = filter === "other" && other;
+	const label = external ? "Search emojis" : "Search icons";
+	return <div className="ir" aria-busy="true">
+		<PackLink report={pack} />
+		<div className="ir-stats">
+			<div>{number(pack.usable)}<small>Usable entries</small></div>
+			<div>{number(pack.unique)}<small>Unique images</small></div>
+			<div>—<small>On Discord</small></div>
+			<div>—<small>Free {server ? "server" : "app"} emoji slots</small></div>
+		</div>
+		<div className="ir-toolbar">
+			<input type="search" aria-label={label} placeholder={label} disabled
+				value={external ? otherQuery : query} />
+			<Filter value={filter === "selected" ? "all" : filter} busy canSelect={false} selected={false}
+				hasIcons other={other} change={() => {}} />
+		</div>
+		<div className="ir-loading" role="status">Loading emojis for {name}…</div>
+	</div>;
 }
 
 export function IconRegistry(props: Props) {

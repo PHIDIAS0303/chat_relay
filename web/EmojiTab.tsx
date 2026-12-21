@@ -10,7 +10,7 @@ import {
 import type {IconReport, ReportRow} from "../lib/iconReport.js";
 import {ServerLabel} from "./ServerSelect.js";
 import type {OtherEmojiProps} from "./OtherEmojis.js";
-import {IconRegistry} from "./IconRegistry.js";
+import {IconRegistry, SwitchingInventory} from "./IconRegistry.js";
 import type {BotRowProps} from "./Bot.js";
 
 declare const staticRoot: string;
@@ -40,6 +40,7 @@ interface Destination {
 interface ArtworkSource {
 	id?: number;
 	serverId?: string;
+	switching?: Pick<IconReport, "packId" | "packName" | "usable" | "unique">;
 	keep?: {revision: string | null; keys: Set<string>};
 }
 
@@ -71,7 +72,14 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	const tracking = useRef<string | undefined>(undefined);
 
 	// Discard a stale selection before the next destination can receive an action.
-	if (source.serverId !== serverId) { reload(); }
+	if (source.serverId !== serverId) {
+		const previous = report ?? source.switching;
+		setReport(undefined);
+		setResult("");
+		refresh({id: previous?.packId ?? source.id, serverId, switching: previous && {
+			packId: previous.packId, packName: previous.packName, usable: previous.usable, unique: previous.unique,
+		}});
+	}
 
 	function reload(id = report?.packId ?? source.id, keep?: ArtworkSource["keep"]) {
 		setReport(undefined);
@@ -262,7 +270,7 @@ function Inventory({mayManage, destination, botProps}: {
 			Couldn’t verify the destination. Refresh to check the connected bot and server.
 		</p>}
 		{jobResult(result, destination)}
-		<InventoryContent key={`${source.serverId}/${report?.packId ?? source.id}`}
+		<InventoryContent key={report?.packId ?? source.id}
 			inventory={inventory} tokenDraft={tokenDraft} destination={destination} other={other} renaming={renaming} />
 	</section>;
 }
@@ -274,6 +282,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 	const {packs, source, report, job, sync, starting, cancel} = inventory;
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
+	const [otherQuery, setOtherQuery] = useState("");
 	const progress = useRef<HTMLSpanElement>(null);
 	useEffect(() => { progress.current?.focus(); }, [job?.id]);
 	const sheet = report?.sheet;
@@ -289,7 +298,10 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 				{job.state === "stopping" ? "Stopping…" : "Stop after current icon"}
 			</button>
 		</div>}
-		{!job && report === undefined && <Spin />}
+		{!job && report === undefined && (source.switching
+			? <SwitchingInventory pack={source.switching} name={destination.name} server={Boolean(source.serverId)}
+				filter={filter} query={query} otherQuery={otherQuery} other={other} />
+			: <Spin />)}
 		{report === null && (packs?.length === 0
 			? <p role="status">No artwork available. Export a mod pack with item or location icons, then refresh.</p>
 			: <p role="alert">{source.serverId ? "Couldn’t read server emojis. Check access and refresh."
@@ -302,6 +314,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 		{report !== undefined && !job && <IconRegistry report={report} sheetUrl={sheetUrl} sync={sync}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}
+			otherQuery={otherQuery} setOtherQuery={setOtherQuery}
 			query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
 	</>;
 }

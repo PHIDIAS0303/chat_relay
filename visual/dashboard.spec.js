@@ -477,6 +477,41 @@ async function chooseDestination(page, name) {
 	await option.click();
 }
 
+test("destination changes keep searches and filters but clear selections and stale actions", async ({page}) => {
+	const tab = await openIcons(page, "graphics");
+	const query = tab.getByRole("searchbox");
+	const filter = tab.getByLabel("Filter icons");
+	await query.fill("iron");
+	await filter.selectOption("item");
+	await tab.getByLabel("Iron plate", {exact: true}).check();
+	await page.evaluate(() => { window.holdInventory = true; });
+	await chooseDestination(page, "Solar");
+	await page.waitForFunction(() => Boolean(window.releaseInventory));
+	await expect(filter).toHaveValue("item", {timeout: 1000});
+	await expect(query).toHaveValue("iron");
+	await expect(tab.getByText("Free app emoji slots")).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Add 1 to/})).toHaveCount(0);
+	await page.evaluate(() => { window.holdInventory = false; window.releaseInventory(); });
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await expect(filter).toHaveValue("item");
+	await expect(query).toHaveValue("iron");
+	await expect(tab.getByLabel("Iron plate", {exact: true})).not.toBeChecked();
+	await filter.selectOption("other");
+	await query.fill("wav");
+	await chooseDestination(page, "Lunar");
+	await expect(tab.locator(".ir-footer")).toContainText("Lunar");
+	await expect(filter).toHaveValue("other");
+	await expect(query).toHaveValue("wav");
+	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeVisible();
+	await page.goBack();
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await expect(filter).toHaveValue("other");
+	await expect(query).toHaveValue("wav");
+	await filter.selectOption("item");
+	await expect(query).toHaveValue("iron");
+	expect(await page.evaluate(() => window.applied ?? window.removed)).toBeUndefined();
+});
+
 test("the Emojis header leaves settings actions and drafts on Settings", async ({page}) => {
 	await openDashboard(page);
 	const prefix = page.getByRole("textbox", {name: "In-game prefix"});
@@ -706,6 +741,29 @@ test("other emojis are editable without an export and a rename requires an expli
 	await expect(tab.getByRole("region", {name: "Other emojis"})).toContainText("Renamed :waving: to :wave_back:");
 	expect(await page.evaluate(() => window.renamed)).toEqual([{oldName: "waving", name: "wave_back"}]);
 	expect(await page.evaluate(() => window.applied ?? window.controllerWrites)).toBeUndefined();
+});
+
+test("a late rename reply leaves the other destination’s search intact", async ({page}) => {
+	const tab = await openIcons(page, "delayed-rename");
+	await tab.getByLabel("Filter icons").selectOption("other");
+	const query = tab.getByRole("searchbox");
+	await query.fill("wav");
+	await chooseDestination(page, "Solar");
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await tab.getByRole("button", {name: "Rename waving"}).click();
+	await tab.getByLabel("Emoji name").fill("hello");
+	await tab.getByText("Save name").click();
+	await page.waitForFunction(() => Boolean(window.finishRename));
+	await page.goBack();
+	await expect(tab.locator(".ir-footer")).toContainText("FactoBot");
+	await expect(query).toHaveValue("wav");
+	await page.evaluate(() => window.finishRename());
+	await expect(query).toBeEnabled();
+	await expect(query).toHaveValue("wav", {timeout: 1000});
+	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeEnabled();
+	expect(await page.evaluate(() => window.renamed)).toEqual([
+		{serverId: "100000000000000001", oldName: "waving", name: "hello"},
+	]);
 });
 
 test("other emojis use the selected server and recover from a failed rename without replaying it", async ({page}) => {

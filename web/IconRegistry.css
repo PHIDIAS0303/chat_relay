@@ -41,6 +41,7 @@
 .ir-stats > div:first-child { border: none; }
 .ir-limit { font-size: 14px; font-weight: 400; color: #abb9ca; }
 .ir-toolbar input { flex: 1; }
+.ir-loading { min-height: clamp(320px, 48vh, 720px); text-align: center; padding: 32px 0; color: #adbccc; }
 .ir-selection { margin-top: 12px; padding: 8px 10px; background: #242932; border-radius: 6px; font-size: 13px; }
 .ir-selection label { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; }
 .ir-selection span { color: #c2cee2; }
@@ -70,6 +71,7 @@
 .ir-footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid #373c45; }
 @container (max-width: 720px) {
 	.ir-list { max-height: 26vh; }
+	.ir-loading { min-height: 26vh; }
 	.ir-stats { grid-template-columns: 1fr 1fr; }
 	.ir-stats > div:nth-child(odd) { border: none; }
 	.ir-stats > div { padding: 0 10px; font-size: 18px; }

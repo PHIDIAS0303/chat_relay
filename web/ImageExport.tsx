@@ -1,5 +1,6 @@
 import {useContext, useEffect, useState} from "react";
 import {Tooltip} from "antd";
+import {ArrowUpOutlined} from "@ant-design/icons";
 import {ControlContext, useDefaultModPack, useModPacks} from "@clusterio/web_ui";
 import {ImageExportRequest, type ImageExport} from "../index.js";
 import {previewPack} from "../lib/iconPack.js";
@@ -41,12 +42,16 @@ export function ImageStatus({images}: {images?: ImageExport | null}) {
 	}
 	const title = !images ? "Couldn’t check image exports." : <>
 		<strong>{images.pack ?? "No exported mod pack"}</strong>
-		<div>Research icons · {images.research}</div>
-		<div>Achievement icons · {images.achievements}</div>
 		{images.ironPlateIcon && <div>Iron plate preview available</div>}
-		Live alerts use each instance’s mod pack. Installed artwork is excluded.
+		<div>Live alerts use each instance’s mod pack.</div>
 	</>;
-	return <Tooltip title={title} trigger={["hover", "focus", "click"]}>
-		<button type="button" className={`cr-connected cr-images ${color}`}><span />{label}</button>
-	</Tooltip>;
+	return <>
+		<Tooltip title={title} trigger={["hover", "focus", "click"]}>
+			<button type="button" className={`cr-connected cr-images ${color}`}><span />{label}</button>
+		</Tooltip>
+		<a className="cr-image-guide" target="_blank" rel="noopener noreferrer"
+			href="https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics">
+			Enhanced images guide <ArrowUpOutlined rotate={45} aria-hidden />
+		</a>
+	</>;
 }

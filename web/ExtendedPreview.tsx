@@ -34,7 +34,7 @@ function AchievementPreview({icon}: {icon?: string}) {
 	</div>;
 }
 
-function PreviewTable({template, pingMode, researchIcons, images}: TestProps) {
+function PreviewTable({template, pingMode, images}: TestProps) {
 	const format = MessageTemplate.parse(template);
 	const now = Math.floor(Date.now() / 1000);
 	return <div className="cr-preview">
@@ -46,10 +46,10 @@ function PreviewTable({template, pingMode, researchIcons, images}: TestProps) {
 					<DiscordLine text={exampleMessage(value, undefined, format, now, pingMode)} />
 					{value === "ACHIEVEMENT" && images !== undefined
 						&& <AchievementPreview icon={images?.achievementIcon} />}
-					{value === "RESEARCH" && researchIcons && images?.researchIcon
+					{value === "RESEARCH" && images?.researchIcon
 						&& <div className="cr-research">
 							<img src={`data:image/png;base64,${images.researchIcon}`} width={24} height={24} alt="" />
-							Research finished
+							{label}
 						</div>}
 				</td>
 			</tr>)}</tbody>

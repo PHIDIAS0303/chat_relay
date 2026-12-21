@@ -36,11 +36,10 @@ artifact and open `index.html` for details. The dashboard has [separate browser 
 ### Optional Graphics contract
 
 `pnpm test` opens [synthetic icons](../test/fixtures/chat-relay-v1.json) with the
-published `@solarcloud7/graphics-catalog` reader. The tests exercise batch inventory
-and raw pixels, repeat the review and sync with a PNG-only reader, and compare
-ordinary Clusterio crops with the legacy reader. They also check missing and
-ambiguous names and stale catalogs. Public CI runs these tests without a Graphics
-checkout, game files, Discord connection or credentials.
+`@solarcloud7/clusterio-asset-library`. The tests compare generated PNGs,
+inventory digests and standard crops, then exercise selection, previews and uploads.
+They also check missing and ambiguous names and stale snapshots. The tests use
+synthetic files and a fake Discord client.
 
 To check both repositories, prepare the Graphics workspace with its frozen install
 and plugin build. From Chat Relay, point `GRAPHICS_CHECKOUT` at that trusted checkout
@@ -54,8 +53,8 @@ Remove-Item Env:GRAPHICS_CHECKOUT
 
 This builds Chat Relay, runs the catalog contract and compares both fixture files
 with a fresh export. Both controller plugins load in Clusterio to check batch
-enumeration, iron plate and quality previews, and pack removal over a virtual
-control link. All emoji writes in the tests use a fake bot.
+enumeration, iron plate and Nauvis previews, same-pack standard fallback,
+publication loss and pack removal over a virtual control link.
 
 Graphics owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
 intentional contract change, regenerate the JSON there, review it and copy the
@@ -64,19 +63,18 @@ artwork out of the fixture.
 
 #### Updating the shared reader
 
-Runtime code imports `@solarcloud7/graphics-catalog/core`. The optional Graphics
-controller owns published files and supplies a pack-scoped reader. Chat Relay
-never needs the exporter in its dependency tree.
+Runtime code uses the package root. The controller connects once and follows
+each requested pack. Chat Relay checks the snapshot after reading pixels and
+discards stale previews and upload plans. Standard exports work without Graphics.
 
 After Graphics publishes a reviewed version, use
-`pnpm add --save-exact @solarcloud7/graphics-catalog@<version>`. Review the
+`pnpm add --save-exact @solarcloud7/clusterio-asset-library@<version>`. Review the
 lockfile integrity and any version-specific release-age exception. Run
 `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run test:package` and the
 two-plugin check above.
 
-Readers with `inventoryV1` supply one list of unambiguous names and visual
-digests for the requested categories. Older readers still support per-category
-enumeration. The digest includes the image dimensions and ignores RGB values
+`snapshot.getInventory` supplies unambiguous names and visual digests for the
+requested categories. The digest includes the image dimensions and ignores RGB values
 under fully transparent pixels. Preserve this identity across updates so that
 existing application emojis can be reused. File integrity and publication
 fingerprints remain separate checks.

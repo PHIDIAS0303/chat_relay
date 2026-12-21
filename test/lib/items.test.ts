@@ -13,18 +13,25 @@ function chat(text: string) {
 }
 
 describe("Factorio item links in Discord chat", () => {
-	it("uses one verified composite, with the base icon for omitted, normal and unknown tiers", () => {
+	it("looks up only base art for modded and built-in tiers and keeps unsynced item names", () => {
+		const line = actionLine("SHOUT", "Ada: [item=gear,quality=super_rare][item=gear,quality=rare]" +
+			"[item=processing-unit,quality=legendary]", new Set())!;
+		const lookups: string[][] = [];
+		const text = formatItems(line.message, names, (...args) => {
+			lookups.push(args);
+			return args[1] === "gear" ? {name: "base", id: "123456789012345679"} : undefined;
+		});
+		expect(text).toBe("**`Ada`**: <:base:123456789012345679> Gear " +
+			"<:base:123456789012345679> Gear Processing unit");
+		expect(lookups).toEqual([["item", "gear"], ["item", "gear"], ["item", "processing-unit"]]);
+	});
+
+	it("uses the same base icon for omitted, normal, rare and unknown tiers", () => {
 		const line = chat("[item=gear][item=gear,quality=normal][item=gear,quality=rare][item=gear,quality=other]");
 		const base = {name: "gear", id: "123456789012345678"};
-		const rare = {...base, name: "rare", id: "123456789012345679"};
-		const shown = formatItems(line, names, (category, id, quality) => {
-			expect([category, id]).toEqual(["item", "gear"]);
-			expect(quality).not.toBe("normal");
-			if (!quality) { return base; }
-			return quality === "rare" ? rare : undefined;
-		}, {qualityBadges: true});
+		const shown = formatItems(line, names, () => base);
 		const plain = "<:gear:123456789012345678> Gear";
-		expect(shown).toBe(["**`Ada`**:", plain, plain, "<:rare:123456789012345679> Gear", plain].join(" "));
+		expect(shown).toBe(["**`Ada`**:", plain, plain, plain, plain].join(" "));
 		expect(formatItems(line, names)).toBe("**`Ada`**: Gear Gear Gear Gear");
 	});
 
@@ -34,17 +41,14 @@ describe("Factorio item links in Discord chat", () => {
 		expect(formatItems(line, locale)).toBe("**`Ada`**: \\*\\*Base\\*\\* Gleba " +
 			"\\[\\[planet=gleba\\] \\[planet=foo,quality=rare\\]");
 	});
-	it("keeps the whole sentence, including adjacent links with badges disabled", () => {
+	it("keeps the whole sentence when a neighboring item has no synced icon", () => {
 		const message = chat("Bring [item=iron-plate][item=processing-unit,quality=legendary] please!");
-		const ids: string[] = [];
-		const result = formatItems(message, names, (_category, id) => {
-			ids.push(id);
-			return id === "iron-plate" ? {id: "123456789012345678", name: "cr_fe"} : undefined;
-		});
+		const result = formatItems(message, names, (_category, id) => (
+			id === "iron-plate" ? {id: "123456789012345678", name: "cr_fe"} : undefined
+		));
 		expect(result).toBe(
 			"**`Ada`**: Bring <:cr_fe:123456789012345678> Iron plate Processing unit please!"
 		);
-		expect(ids).toEqual(["iron-plate", "processing-unit"]);
 	});
 
 	it("uses entity translations and hides tier labels for all variants", () => {

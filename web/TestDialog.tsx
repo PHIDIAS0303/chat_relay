@@ -14,7 +14,6 @@ import type {Row} from "./useChannelRouting.js";
 
 export interface PreviewProps {
 	pingMode: PingMode;
-	researchIcons: boolean;
 	images?: ImageExport | null;
 	rows: Row[];
 	savedOf: RelaySettings["savedOf"];
@@ -80,7 +79,6 @@ function TestForm(props: TestProps & {close: () => void}) {
 		try {
 			await control.send(new TestNotificationRequest(
 				kind, owner, route.chat, route.maintenance, place.guildId, template,
-				kind === "RESEARCH" ? props.researchIcons : undefined,
 			));
 			close();
 			message.success(`Test sent to ${place.guildName} / #${place.channelName}`);

@@ -1,16 +1,19 @@
 import {useState} from "react";
+import {useSearchParams} from "react-router-dom";
 import {BellOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined} from "@ant-design/icons";
-import {Button, Checkbox, Space, Spin, Switch, Tooltip, Typography} from "antd";
+import {Button, Checkbox, Space, Spin, Switch, Tabs, Tooltip, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
-import {CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, NOTICES} from "../index.js";
-import {IconDialog} from "./IconDialog.js";
+import {CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, NOTICES, SERVER_EMOJI_PERMISSION} from "../index.js";
+import {EmojiTab} from "./EmojiTab.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	GAME_PREFIX, INVITE, PING_COORDINATES, QUALITY_BADGES, RESEARCH_ICONS, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	GAME_PREFIX, INVITE, PING_COORDINATES, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
-import {LookupContext} from "./DiscordLookupContext.js";
+import {isDiscordId} from "../lib/channels.js";
+import {useLookup} from "./SelectById.js";
+import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
 import {SettingsReview} from "./SettingsReview.js";
@@ -23,9 +26,54 @@ import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 const {Paragraph} = Typography;
 
 const notifications = Object.values(NOTICES).filter(item => item !== NOTICES.LEAVE);
-const iconOptions = [[RESEARCH_ICONS, "Show research icons"], [QUALITY_BADGES, "Show quality badges"]];
 
 const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
+
+function useRelayPermissions() {
+	const account = useAccount();
+	const canReadController = Boolean(account.hasPermission("core.controller.get_config"));
+	const canWriteController = Boolean(account.hasPermission("core.controller.update_config"));
+	const canReadInstances = Boolean(account.hasPermission("core.instance.get_config"));
+	const canWriteInstances = Boolean(account.hasPermission("core.instance.update_config"));
+	const canAskBot = Boolean(account.hasPermission(CHECK_CHANNEL_PERMISSION));
+	return {
+		canReadController, canWriteController, canReadInstances, canWriteInstances, canAskBot,
+		mayWrite: canWriteController || canWriteInstances,
+		canChooseServer: canAskBot && canReadController && canWriteController,
+		showBot: canReadController || canWriteController,
+	};
+}
+
+/** Keep one Clusterio page mounted so navigation and Back preserve drafts. */
+function useEmojiNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, botName?: string | null) {
+	const [params, navigate] = useSearchParams();
+	const account = useAccount();
+	const tab = canRead && params.get("tab") === "emojis" ? "emojis" : "settings";
+	const servers = Boolean(canEdit && account.hasPermission(MANAGE_ICONS_PERMISSION)
+		&& account.hasPermission(SERVER_EMOJI_PERMISSION) && account.hasPermission("core.mod_pack.list"));
+	const requested = params.get("server");
+	const serverId = servers && requested && isDiscordId(requested) ? requested : undefined;
+	const list = useLookup(lookups.servers, servers && tab === "emojis" ? ALL_SERVERS : null);
+	const guilds = list?.state === "answered" && list.result.listed ? list.result.servers : [];
+	const name = serverId ? guilds.find(s => s.id === serverId)?.name ?? "Discord server" : botName || "Discord app";
+	function location(active: string, server?: string) {
+		const next = new URLSearchParams(params);
+		if (active === "emojis") { next.set("tab", active); } else { next.delete("tab"); }
+		if (server) { next.set("server", server); } else { next.delete("server"); }
+		return next;
+	}
+	const path = (active: string) => `?${location(active)}`;
+	const nav = tab === "settings" ? [{name: "Chat Relay"}] : [
+		{name: "Chat Relay", path: path("settings")}, {name: "Emojis", path: path("emojis")}, {name},
+	];
+	return {
+		tab, nav, setTab: (active: string) => navigate(location(active, serverId)),
+		destination: {
+			name, serverId, guilds, servers, active: tab === "emojis",
+			choose: (id?: string, replace = false) => navigate(location(tab, id), {replace}),
+		},
+	};
+}
 
 /**
  * The plugin's own page, and the only place in the dashboard where its settings are entered:
@@ -34,17 +82,13 @@ const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
  * config, so nothing is stored twice.
  */
 export default function RelayPage() {
-	const account = useAccount();
+	const {
+		canReadController, canWriteController, canReadInstances, canWriteInstances, canAskBot, mayWrite, showBot,
+		canChooseServer,
+	} = useRelayPermissions();
 	const [instances] = useInstances();
 	const [rotating, setRotating] = useState(false);
 
-	// Without the controller config there are no defaults to show, and without the instance
-	// configs no instances.
-	const canReadController = Boolean(account.hasPermission("core.controller.get_config"));
-	const canWriteController = Boolean(account.hasPermission("core.controller.update_config"));
-	const canReadInstances = Boolean(account.hasPermission("core.instance.get_config"));
-	const canWriteInstances = Boolean(account.hasPermission("core.instance.update_config"));
-	const canAskBot = Boolean(account.hasPermission(CHECK_CHANNEL_PERMISSION));
 
 	// Templates are never started, so they relay nothing.
 	const relaying = canReadInstances
@@ -64,6 +108,8 @@ export default function RelayPage() {
 		canReadController, canWriteController, canWriteInstances,
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
+	const {tab, setTab, nav, destination} = useEmojiNavigation(lookups,
+		canChooseServer, canReadController, bot?.name);
 	const {images, refreshImages} = useImageExport(canReadController);
 	const typedToken = text(null, TOKEN);
 	// Every edit is dropped, and the instance rows show the stored default again.
@@ -77,10 +123,8 @@ export default function RelayPage() {
 	const controllerUnread = settings.unread.has(null);
 	const shown = settings.loaded && !controllerUnread;
 
-	const mayWrite = canWriteController || canWriteInstances;
 	const preview = {
 		images, pingMode: parsePingMode(settings.get(null, PING_COORDINATES)) ?? DEFAULT_PING_MODE,
-		researchIcons: settings.get(null, RESEARCH_ICONS) !== false,
 		rows: rows.filter(row => !row.unread),
 		savedOf: settings.savedOf,
 		connected: bot?.state === "connected",
@@ -92,10 +136,7 @@ export default function RelayPage() {
 		mayWrite: canWriteController, onToken: token => set(null, TOKEN, token),
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
-	const showBot = canReadController || canWriteController;
-	const manage = showBot && <ManageBot botProps={botProps} instances={relaying}
-		qualityBadges={settings.get(null, QUALITY_BADGES) === true}
-		read={canAskBot && canReadController} write={Boolean(account.hasPermission(MANAGE_ICONS_PERMISSION))} />;
+	const manage = showBot && <BotActions {...botProps} />;
 	const actions = mayWrite ? <SettingsReview
 		extra={manage}
 		settings={settings}
@@ -110,17 +151,8 @@ export default function RelayPage() {
 		onAllStored={resetPicks}
 	/> : <Space wrap><span className="cr-muted">Read only</span>{manage}</Space>;
 
-	return <PageLayout nav={[{name: "Chat Relay"}]}>
-		<PageHeader
-			title="Chat Relay"
-			extra={shown ? actions : undefined}
-		/>
-		{!settings.loaded && <Spin />}
-		{settings.loaded && controllerUnread && <Paragraph type="danger">
-			Couldn’t read controller settings.{" "}
-			<Button type="link" size="small" className="cr-inline-link" onClick={settings.reload}>Try again</Button>
-		</Paragraph>}
-		{shown && <LookupContext.Provider value={lookups}>
+	const dashboard = (
+		<LookupContext.Provider value={lookups}>
 			<div className="cr-dashboard">
 				{showBot && <div className="cr-connections">
 					<BotRow {...botProps} />
@@ -162,7 +194,22 @@ export default function RelayPage() {
 					<Notifications settings={settings} separate={separate} canWriteController={canWriteController} />
 				</>}
 			</div>
-		</LookupContext.Provider>}
+		</LookupContext.Provider>
+	);
+	const emojis = <LookupContext.Provider value={lookups}>
+		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
+	</LookupContext.Provider>;
+	return <PageLayout nav={nav}>
+		<PageHeader title="Chat Relay" extra={shown && tab === "settings" ? actions : undefined} />
+		{!settings.loaded && <Spin />}
+		{settings.loaded && controllerUnread && <Paragraph type="danger">
+			Couldn’t read controller settings.{" "}
+			<Button type="link" size="small" className="cr-inline-link" onClick={settings.reload}>Try again</Button>
+		</Paragraph>}
+		{shown && (canReadController ? <Tabs activeKey={tab} onChange={setTab} items={[
+			{key: "settings", label: "Settings", children: dashboard},
+			{key: "emojis", label: "Emojis", children: emojis},
+		]} /> : dashboard)}
 	</PageLayout>;
 }
 
@@ -223,26 +270,6 @@ function Notifications({settings, separate, canWriteController}: {
 		</p>}
 		<div className="cr-notices">
 			{notifications.map(notice)}
-			{iconOptions.map(([field, label]) => (
-				<div className="cr-notice" key={field}>
-					<div className="cr-notice-label"><label htmlFor={field}>{label}</label></div>
-					<Switch id={field} aria-label={label} checked={get(null, field) === true}
-						disabled={!canWriteController} onChange={value => settings.set(null, field, value)} />
-				</div>
-			))}
 		</div>
 	</section>;
-}
-
-function ManageBot({botProps, instances, read, write, qualityBadges}: {
-	botProps: BotRowProps; instances: {id: number; name: string}[]; read: boolean; write: boolean;
-	qualityBadges: boolean;
-}) {
-	const [open, setOpen] = useState(false);
-	const canRead = read && instances.length > 0;
-	return <>
-		<BotActions {...botProps} onIcons={canRead ? () => setOpen(true) : undefined} />
-		{open && canRead && <IconDialog instances={instances} close={() => setOpen(false)} qualityBadges={qualityBadges}
-			mayManage={write && botProps.mayWrite && botProps.token === null} />}
-	</>;
 }

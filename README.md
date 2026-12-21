@@ -33,19 +33,17 @@ Chat lines
 See [Discord Web examples and the integration checklist](docs/discord-visual-review.md) for inline emojis and optional Atlas maps.
 
 - Player chat cannot apply Discord formatting, mask links or ping anyone. A link still works, unless its address has one of ``* [ ] | \ ` < >`` in it: from there on it is shown as text.
-- Item links in chat and `/shout` show one inline icon and the item name. For example,
-  `[item=processing-unit,quality=legendary]` reads **Processing unit**. With a synced
-  variant and **Notifications → Show quality badges** enabled, the Legendary badge
-  appears on the item itself. Otherwise Chat Relay uses the base icon.
-  Missing artwork or an unavailable mapping leaves the name intact. The relay also drops
-  icons if the formatted line would exceed its message limit. Map previews can accompany item links.
-  Open **Manage bot → Item icons** or run [icons doctor](docs/cli.md#icons-doctor)
-  to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md)
-  creates persistent application emojis after approval. Closing the dialog leaves the job running.
-  Reopen it to check progress or stop before the next upload.
+- Item links in chat and `/shout` use the same base icon for every quality. For example,
+  `[item=processing-unit,quality=legendary]` shows the processing unit icon and **Processing unit**.
+  If the icon is unverified or the line would exceed Discord’s message limit, the name appears
+  alone. Map previews can accompany item links.
+  Open **Chat Relay → Emojis** or run [icons doctor](docs/cli.md#icons-doctor)
+  to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
+  adds emojis to the Discord app or a selected server. Switching tabs keeps
+  the job running. Return to **Emojis** to check progress or stop before the next upload.
   [Optional Clusterio Graphics](docs/item-icons.md#optional-clusterio-graphics) supplies higher-resolution
   artwork for icons and notifications when a matching catalog is available.
-- In **Item icons**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
+- In **Emojis**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
   appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
   Unknown surfaces keep the pin. The relay never infers a planet from the instance name.
 - **Message template → Extended preview → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
@@ -79,8 +77,6 @@ Controller config
 | `chat_relay.notify_player_deaths` | `true` | Report deaths and the cause when known. |
 | `chat_relay.notify_rocket_launched` | `true` | Report launches 1, 2, 5, 10, 20, 50, 100, 200 and each multiple of 500 per force. |
 | `chat_relay.notify_research_finished` | `true` | Report completed research, excluding completions triggered by scripts. |
-| `chat_relay.show_research_icons` | `true` | Include an exported technology icon with research notifications when available. |
-| `chat_relay.show_quality_badges` | `false` | Use the combined item and quality icon when synced. Changing this setting never uploads images. |
 | `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
 
 ### Patched game events
@@ -99,11 +95,15 @@ works the same way for routing. If the individual CLI settings differ, the dashb
 values until you change the corresponding control. Join, leave and kick messages show how many
 players are online on that instance after the event, for example **2 online**.
 
-Hover over the image status beside **Connected** to see the preview mod pack and counts of usable
-research and achievement icons. **Partial image export** means only one category is available.
+The image status beside **Connected** shows whether preview artwork is available. Open the
+[enhanced images guide](docs/item-icons.md#optional-clusterio-graphics) to set up an export
+or add higher resolution artwork. **Partial image export** means some artwork is missing.
 Installed artwork does not count toward exported images. Live research uses the originating
-instance’s mod pack. **Show research icons** also changes the preview and test message. Research
-stays readable as plain text without a matching icon or Discord’s Embed Links and Attach Files permissions.
+instance’s mod pack. **Research Complete** controls whether to announce finished research.
+The relay automatically adds the matching technology icon when available. The announcement stays
+readable as plain text without artwork or Discord’s Embed Links and Attach Files permissions.
+Previews and test messages follow the same rule. Older configurations and imports can still
+contain `show_research_icons` and `show_quality_badges`. The relay ignores both preferences.
 
 The host uses installed English achievement names and descriptions, falling back to a readable prototype
 name for missing or modded entries. When Clusterio exports achievement icons, live alerts use the
@@ -160,7 +160,9 @@ Invite link
 Dashboard
 ------------------------
 
-Every setting is on the **Chat Relay** page in the sidebar of the Clusterio web interface. The config pages show only `Load Plugin` for the plugin; `clusterioctl` sets the fields as before.
+Open **Chat Relay** in the Clusterio sidebar. Use **Settings** for routing, messages and notifications.
+Use **Emojis** for app and server emojis. Switching tabs keeps your drafts.
+The config pages show only `Load Plugin` for the plugin.
 
 | Section | What it does |
 |---|---|
@@ -170,6 +172,7 @@ Every setting is on the **Chat Relay** page in the sidebar of the Clusterio web 
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
 | Message template | Include `{content}` and press Enter for a new line. Open **Extended preview** to insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
 | Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
+| Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Filter by **Other emojis** to rename or remove eligible emojis. |
 | Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. The send button names the destination channel. Sending posts one message ending in `-test` using the current template. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 **Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
@@ -187,6 +190,12 @@ Permissions
 |---|---|
 | `core.controller.get_config` / `update_config` | The bot, invite, default channel, in-game prefix, template and notices. |
 | `core.instance.get_config` / `update_config` | The channel of each instance. |
+| `core.mod_pack.list` | List artwork sources and inspect the bot’s emoji inventory with controller read and channel check access. |
+| `core.mod_pack.subscribe` | Open the selected mod pack from the Emojis tab. |
+| `chat_relay.icons.manage` | Sync emojis with controller write access. |
+| `chat_relay.emojis.rename` | Allow icon managers to rename [other emojis](docs/item-icons.md#rename-other-emojis) on the selected app or server and [migrate legacy app names](docs/item-icons.md#rename-existing-app-icons). Disabled by default. |
+| `chat_relay.emojis.remove` | Also allow permanent [removal](docs/item-icons.md#remove-another-emoji) of individual other emojis. Requires rename access. Disabled by default. |
+| `chat_relay.server_emojis.manage` | Also allow icon managers to inspect and add emojis to a Discord server. Disabled by default. |
 | `chat_relay.channel.check` | The bot's status, the dropdowns and the checks. Not granted by default. |
 
 - `chat_relay.channel.check` reveals the bot's name, its servers, their channels, and where any invite leads.

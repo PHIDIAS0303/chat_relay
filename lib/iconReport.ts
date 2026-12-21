@@ -2,6 +2,9 @@ import {Type, type Static} from "@sinclair/typebox";
 import type {IUser} from "@clusterio/lib";
 
 export const ICON_CAPACITY = 2000;
+export const serverIdSchema = Type.String({pattern: "^[0-9]{17,19}$"});
+export const EMOJI_NAME = /^[A-Za-z0-9_]{2,32}$/;
+export const emojiNameSchema = Type.String({pattern: EMOJI_NAME.source});
 export const GRAPHICS_REVISION = /^graphics:[a-f0-9]{64}$/;
 export const IconCategory = Type.Union([Type.Literal("item"), Type.Literal("quality"), Type.Literal("space-location")]);
 export type IconCategory = Static<typeof IconCategory>;
@@ -11,8 +14,14 @@ const count = Type.Integer({minimum: 0});
 const nullableCount = Type.Union([count, Type.Null()]);
 const nullableText = Type.Union([Type.String(), Type.Null()]);
 
+/** Numbers retain the instance-based CLI protocol. A pack target never resolves through an instance. */
+export type IconTarget = number | {packId: number};
+
 export const IconReportSchema = Type.Object({
-	instanceId: Type.Integer(),
+	server: Type.Optional(Type.Object({
+		id: serverIdSchema, name: Type.String(), capacity: count, canCreate: Type.Boolean(),
+	}, {additionalProperties: false})),
+	instanceId: Type.Optional(Type.Integer()),
 	packId: Type.Union([Type.Integer(), Type.Null()]),
 	packName: nullableText,
 	exportedAt: nullableText,
@@ -41,6 +50,7 @@ export const IconReportSchema = Type.Object({
 		state: Type.Union(ICON_STATES.map(state => Type.Literal(state))),
 		conflict: Type.Boolean(),
 		emojiId: Type.Optional(Type.String({pattern: "^[0-9]{17,19}$"})),
+		emojiName: Type.Optional(emojiNameSchema),
 		x: Type.Optional(count), y: Type.Optional(count),
 	})),
 });
@@ -81,9 +91,10 @@ export function iconSource({revision, exportedAt}: IconReport, date = exportedAt
 export function formatDoctor(report: IconReport) {
 	const {counts, applicationId, packId, packName, checkedAt, unique, usable, pending, remaining} = report;
 	const status = ["Healthy", "Needs attention", "Incomplete"][report.exitCode];
+	const scope = report.instanceId === undefined ? "" : `Instance ${report.instanceId} • `;
 	const lines = [
 		`Icon registry • ${status} • ${new Date(checkedAt).toISOString()}`,
-		`Instance ${report.instanceId} • ${packName ?? "Unknown pack"} (${packId ?? "unknown"})`,
+		`${scope}${packName ?? "Unknown pack"} (${packId ?? "unknown"})`,
 		`${iconSource(report)} • Usable ${usable ?? "unknown"} • Unique ${unique ?? "unknown"}`,
 		`Application ${applicationId ?? "unknown"} • Free slots ${remaining ?? "unknown"} of ${ICON_CAPACITY}`,
 		`Pending creates ${pending ?? "unknown"} • Uploads for full coverage ${report.creates ?? "unknown"}`,

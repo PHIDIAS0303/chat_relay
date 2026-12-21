@@ -35,7 +35,8 @@ const session = {
 	},
 };
 const sync = new IconSync({
-	directory, session: () => session, pack: () => pack, mayManage: user => user === "admin",
+	directory, session: () => session, pack: () => pack, packById: id => (id === pack.id ? pack : undefined),
+	mayManage: user => user === "admin",
 }, exportedIconLookup(directory));
 
 if (phase === "create") {

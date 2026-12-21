@@ -5,10 +5,10 @@ import {escapeMarkup} from "./markup.js";
 /** Optional assets from the instance's own mod pack. */
 export interface ItemAssets {
 	names: ReadonlyMap<string, string>;
-	icon(category: IconCategory, id: string): string | undefined;
+	icon(category: IconCategory, id: string): Promise<string | undefined>;
 }
 
-export type EmojiLookup = (category: IconCategory, id: string, quality?: string) => ApplicationEmoji | undefined;
+export type EmojiLookup = (category: IconCategory, id: string) => ApplicationEmoji | undefined;
 
 export function emojiText(emoji?: ApplicationEmoji) {
 	return emoji ? `<:${emoji.name}:${emoji.id}>` : "";
@@ -31,10 +31,10 @@ export function itemLabel(names: ItemAssets["names"], category: IconCategory, id
 	return id[0].toUpperCase() + id.slice(1).replace(/[-_]/g, " ");
 }
 
-/** Only verified icons supply markup. A missing variant falls back to the base item, then plain text. */
+/** All qualities share the item's verified base icon or its name alone. */
 export function formatItems(
 	message: string, names: ItemAssets["names"], lookup?: EmojiLookup,
-	options: {qualityBadges?: boolean; locationsOnly?: boolean} = {},
+	options: {locationsOnly?: boolean} = {},
 ) {
 	const author = /^\*\*`[^`]*`\*\*(?::)? /.exec(message)?.[0] ?? "";
 	const body = message.slice(author.length);
@@ -43,11 +43,8 @@ export function formatItems(
 		if (!rawId || (rawTier && kind !== "item") || (options.locationsOnly && kind === "item")) { return tag; }
 		const category = kind === "item" ? "item" : "space-location";
 		const id = rawId.replaceAll("\\_", "_");
-		const tier = rawTier?.replaceAll("\\_", "_");
 		const name = escapeMarkup(itemLabel(names, category, id));
-		const variant = tier && tier !== "normal" && options.qualityBadges
-			? lookup?.("item", id, tier) : undefined;
-		const emoji = emojiText(variant ?? lookup?.(category, id));
+		const emoji = emojiText(lookup?.(category, id));
 		const space = end === start ? " " : "";
 		end = start + tag.length;
 		return space + (emoji ? `${emoji} ` : "") + name;

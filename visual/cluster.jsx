@@ -188,6 +188,9 @@ function otherResponse(request) {
 		if (outage === "rename-failure") { throw new Error("Unavailable"); }
 		const found = otherEmojis.get(serverId ?? "app").find(emoji => emoji.id === id && emoji.name === oldName);
 		found.name = name;
+		if (outage === "delayed-rename") {
+			return new Promise(resolve => { window.finishRename = () => resolve({...found}); });
+		}
 		return {...found};
 	}
 	if (request instanceof RemoveEmojiRequest) {

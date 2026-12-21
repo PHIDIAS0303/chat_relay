@@ -63,7 +63,8 @@ export function exampleMessage(
 	if ("message" in sample) {
 		const line = actionLine(kind, sample.message, samplePlayers);
 		const content = line && discordContent(line, pingMode);
-		result = content && format.render(name, content, seconds);
+		result = content && (kind === "CHAT" ? format.renderChat(name, content, seconds)
+			: format.render(name, content, seconds));
 	} else {
 		result = sample.render(format, name, seconds);
 	}

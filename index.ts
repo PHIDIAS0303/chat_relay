@@ -1052,6 +1052,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.in_game_prefix": string | null;
 		"chat_relay.ping_coordinates": PingMode;
 		"chat_relay.message_template": string;
+		"chat_relay.player_chat_template": string | null;
 	}
 
 	interface InstanceConfigFields {
@@ -1146,13 +1147,21 @@ export const plugin: lib.PluginDeclaration = {
 			title: "Message Template",
 			description:
 				"Template for Discord chat and notifications. {content} is the message and {instance_name}" +
-				" is the instance or host name. Add {datetime} for the event time, which every reader sees in" +
-				" their own time zone, or pick one of Discord's styles: {datetime:t} {datetime:T}" +
+				" is the instance or host name. {host_name} shows the host. Add {datetime} for the time in" +
+				" each reader’s time zone, or pick one of Discord's styles: {datetime:t} {datetime:T}" +
 				" {datetime:d} {datetime:D} {datetime:f} {datetime:F} {datetime:s} {datetime:S}" +
 				" {datetime:R}. Use {utctime:T} for UTC." +
 				" A template without {content} is ignored.",
 			type: "string",
 			initialValue: DEFAULT_TEMPLATE,
+			hidden: true,
+		},
+		"chat_relay.player_chat_template": {
+			title: "Player chat template",
+			description: "For chat and /shout, use {user} for the sender and {content} for the message." +
+				" Leave empty to use the message template.",
+			type: "string",
+			optional: true,
 			hidden: true,
 		},
 		"chat_relay.ping_coordinates": {

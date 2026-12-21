@@ -11,7 +11,7 @@ import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagno
 import {parseInviteSetting} from "./lib/invites.js";
 import {emojiText, formatItems, type EmojiLookup, type ItemAssets} from "./lib/items.js";
 import type {IconCategory} from "./lib/iconReport.js";
-import {MessageTemplate, type HostEvent} from "./lib/messages.js";
+import {MessageTemplate, validatePlayerChat, type HostEvent} from "./lib/messages.js";
 import {formatPings, type PingMode} from "./lib/pings.js";
 import {RetrySchedule} from "./lib/retry.js";
 import {Serial} from "./lib/serial.js";
@@ -65,6 +65,7 @@ export interface RelayConfig {
 		readonly selected: Readonly<Record<NoticeKind, boolean>>;
 	} | null;
 	readonly template: unknown;
+	readonly playerChat?: unknown;
 	readonly invite: unknown;
 	readonly notices: Readonly<Record<NoticeKind, boolean>>;
 }
@@ -196,6 +197,12 @@ export class Relay {
 			problems.push({
 				level: "warn",
 				text: "Invalid chat_relay.message_template. Using the default template.",
+			});
+		}
+
+		if (validatePlayerChat(config.playerChat).problem) {
+			problems.push({
+				level: "warn", text: "Invalid chat_relay.player_chat_template. Using the message template.",
 			});
 		}
 
@@ -357,7 +364,10 @@ export class Relay {
 
 	private render(event: LiveEvent, config: RelayConfig, channel?: ChannelId, names?: ItemAssets["names"]) {
 		const {template, pingMode} = config;
-		const format = MessageTemplate.parse(template);
+		const format = MessageTemplate.parse(template, {
+			hostName: event.kind === "HOST" ? event.hostName : event.instance.hostName,
+			playerChat: event.kind === "CHAT" ? config.playerChat : undefined,
+		});
 		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
 		switch (event.kind) {
 			case "PLUGIN": {
@@ -380,7 +390,8 @@ export class Relay {
 					const {content} = formatPings(event, pingMode, location);
 					if (content === null) { return null; }
 					const text = names ? formatItems(content, names, lookup, options) : content;
-					return format.render(event.instance.name, text, seconds);
+					return event.kind === "CHAT" ? format.renderChat(event.instance.name, text, seconds)
+						: format.render(event.instance.name, text, seconds);
 				};
 				const serverId = channel && this.serverIds.get(channel);
 				const text = render((category, id) => (

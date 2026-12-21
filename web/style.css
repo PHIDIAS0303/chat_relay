@@ -115,6 +115,8 @@
 .cr-template .cr-reset.ant-btn { margin-inline-start: auto; font-family: inherit; }
 .cr-template .ant-btn-sm { font-size: 12px; color: #bddaff; }
 .cr-template { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.cr-player-template { margin-top: 16px; border-top: 1px solid var(--cr-line); padding-top: 12px; }
+.cr-player-template label { font-weight: 600; margin-right: 6px; }
 .cr-extended summary { cursor: pointer; color: var(--cr-blue); font-size: 14px; width: fit-content; }
 .cr-extended summary .anticon { margin-inline: 3px; }
 .cr-extended { position: relative; }

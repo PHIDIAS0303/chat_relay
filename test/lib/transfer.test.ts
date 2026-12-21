@@ -2,7 +2,8 @@ import {ControllerConfig} from "@clusterio/lib";
 import {describe, expect, it} from "vitest";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, plugin} from "../../index.js";
 import {
-	CONTROLLER_FIELDS, DEFAULT_CHANNEL, INSTANCE_CHANNEL, INVITE, TEMPLATE, TOKEN, auditChange, batches, wireOf,
+	CONTROLLER_FIELDS, DEFAULT_CHANNEL, INSTANCE_CHANNEL, INVITE, PLAYER_CHAT, TEMPLATE, TOKEN,
+	auditChange, batches, wireOf,
 } from "../../lib/settings.js";
 import {exportSettings, parseSeed, parseSettings, resolveOwner} from "../../lib/transfer.js";
 
@@ -10,6 +11,29 @@ const id = "1234567890123456789";
 const instances = [{id: 2, name: "Dev One"}];
 
 describe("Chat Relay settings transfer", () => {
+	it("round trips a player override at the limit and clears it without replacing the shared template", () => {
+		class RelayConfig extends ControllerConfig {
+			static override fieldDefinitions = {...ControllerConfig.fieldDefinitions, ...plugin.controllerConfigFields};
+		}
+		const config = new RelayConfig("controller", {[TEMPLATE]: "Shared {content}"});
+		const value = "{user} > {content}".padEnd(MAX_TEMPLATE_LENGTH, "!");
+		const edits = parseSettings(null, {"player-chat-template": value}, true);
+		config.set(PLAYER_CHAT, wireOf(edits[0]));
+		expect(exportSettings(null, config.toJSON()).player_chat_template).toBe(value);
+		expect(parseSeed({version: 1, controller: {player_chat_template: value}}, [])).toEqual(edits);
+		const clear = parseSettings(null, {"player-chat-template": "clear"}, true);
+		config.set(PLAYER_CHAT, wireOf(clear[0]));
+		expect(exportSettings(null, config.toJSON())).toMatchObject({
+			player_chat_template: null, message_template: "Shared {content}",
+		});
+		expect(parseSeed({version: 1, controller: {message_template: "{content}"}}, []))
+			.toEqual([{owner: null, field: TEMPLATE, value: "{content}"}]);
+		for (const bad of [`${value}!`, "{user}", true]) {
+			expect(() => parseSettings(null, {player_chat_template: bad})).toThrow();
+			expect(exportSettings(null, {[PLAYER_CHAT]: bad}).player_chat_template).toBeNull();
+		}
+	});
+
 	it("never transfers the bot identity or its local icon journal", () => {
 		const privateFields = {"chat_relay.application_id": id, "chat_relay.icon_registry": {icons: ["pending"]}};
 		expect(exportSettings(null, privateFields)).toEqual(exportSettings(null, {}));

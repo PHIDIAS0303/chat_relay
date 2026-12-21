@@ -1,5 +1,5 @@
 import {DEFAULT_PING_MODE, parsePingMode, PING_LABELS} from "./pings.js";
-import {validateTemplate} from "./messages.js";
+import {validatePlayerChat, validateTemplate} from "./messages.js";
 import {validateGamePrefix} from "./gameChat.js";
 import {DEFAULT_GAME_PREFIX, NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
@@ -19,6 +19,7 @@ export const INSTANCE_MAINTENANCE = "chat_relay.maintenance_channel_id";
 export const INVITE = "chat_relay.discord_invite";
 export const GAME_PREFIX = "chat_relay.in_game_prefix";
 export const PING_COORDINATES = "chat_relay.ping_coordinates";
+export const PLAYER_CHAT = "chat_relay.player_chat_template";
 export const TEMPLATE = "chat_relay.message_template";
 export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;
 export const HOST_NOTICES = NOTICES.HOST.field;
@@ -33,7 +34,7 @@ export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(i
 
 // The token is not among them: the controller never sends it out.
 export const CONTROLLER_FIELDS: readonly string[] = [
-	DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PING_COORDINATES,
+	DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PLAYER_CHAT, PING_COORDINATES,
 	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
 	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS,
 ];
@@ -122,6 +123,7 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 /** Shared by dashboard writes, CLI edits and seed transfers. */
 export function messageSetting(field: string, value: unknown) {
 	if (field === TEMPLATE) { return validateTemplate(value); }
+	if (field === PLAYER_CHAT) { return validatePlayerChat(value); }
 	if (field === GAME_PREFIX) { return validateGamePrefix(value); }
 	return undefined;
 }

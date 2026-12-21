@@ -1,3 +1,4 @@
+import {CHAT_PREFIX} from "./outbound.js";
 import type {ChatKind} from "../index.js";
 
 export const PING_MODES = ["off", "as-typed", "coordinates", "map-preview"] as const;
@@ -58,7 +59,7 @@ export function formatPings(
 	let point: MapPoint | undefined;
 	if (mode === "as-typed" || kind !== "CHAT" || !message.includes("\\[gps=")) { return {content: message}; }
 	// The player name is a code span. Only change what follows it.
-	const author = /^\*\*`[^`]*`\*\*: /.exec(message)?.[0] ?? "";
+	const author = CHAT_PREFIX.exec(message)?.[0] ?? "";
 	const text = message.slice(author.length);
 	const parts: string[] = [];
 	let end = 0;

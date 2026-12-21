@@ -25,6 +25,7 @@ export interface InstanceView {
 	readonly id: number;
 	readonly name: string;
 	readonly running: boolean;
+	readonly hostName?: string;
 	/** The instance's `chat_relay.channel_id`, as stored. */
 	readonly channel: unknown;
 	readonly maintenance?: unknown;

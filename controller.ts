@@ -26,7 +26,7 @@ import {formatPings} from "./lib/pings.js";
 import {secondsOf} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, PLAYER_CHAT,
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
@@ -42,15 +42,20 @@ import {PLUGIN_NOTIFICATIONS, storedChoices} from "./lib/pluginSettings.js";
 
 // The controller settings that are only checked, with nothing to reconnect, when one changes.
 const SETTINGS_CHECKED: ReadonlySet<string> = new Set([
-	TEMPLATE, INVITE,
+	TEMPLATE, PLAYER_CHAT, INVITE,
 ]);
 
 export default async function(context: ControllerPluginContext) {
 	const {controller, logger, plugin} = context;
 
+	const hostOf = (instance: Readonly<InstanceRecord>) => {
+		const id = instance.config.get("instance.assigned_host");
+		return typeof id === "number" ? controller.hosts.get(id)?.name : undefined;
+	};
 	const viewOf = (instance: Readonly<InstanceRecord>): InstanceView => ({
 		id: instance.id,
 		name: instance.config.get("instance.name"),
+		hostName: hostOf(instance),
 		running: instance.status === "running",
 		channel: instance.config.get(INSTANCE_CHANNEL),
 		maintenance: instance.config.get(INSTANCE_MAINTENANCE),
@@ -89,6 +94,7 @@ export default async function(context: ControllerPluginContext) {
 				selected: mapNotices(item => controller.config.get(item.maintenanceField)),
 			} : null,
 			template: controller.config.get(TEMPLATE),
+			playerChat: controller.config.get(PLAYER_CHAT),
 			invite: controller.config.get(INVITE),
 			notices: mapNotices(item => controller.config.get(item.field)),
 		}),
@@ -290,10 +296,11 @@ export default async function(context: ControllerPluginContext) {
 			return viewOf(record);
 		};
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
-		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route, async () => {
+		const selected = instance();
+		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, async () => {
 			if (request.kind === "ACHIEVEMENT") { return sampleIcon(); }
 			return images.icon(await samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
-		});
+		}, selected ? selected.hostName : "Example host");
 		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
 	});
 

@@ -22,7 +22,7 @@ async function sampleCard(kind: TestKind, load?: SampleIcon): Promise<Notificati
 export async function sendTestNotification(
 	bot: Pick<DiscordBot, "checkChannel" | "send">, request: TestNotificationRequest, name: string,
 	savedRoute: () => ReturnType<typeof sampleRoute>,
-	sampleIcon?: SampleIcon,
+	sampleIcon?: SampleIcon, hostName?: string,
 ) {
 	const {chat, maintenance, server, kind, template} = request;
 	if (kind === "HOST" && request.instanceId !== null) {
@@ -33,7 +33,7 @@ export async function sendTestNotification(
 		|| target.id !== (maintenance ?? chat) || chat === maintenance) {
 		throw new ValidationError("Choose a valid destination before testing.");
 	}
-	const format = MessageTemplate.parse(template);
+	const format = MessageTemplate.parse(template, {hostName});
 	if (format.problem) { throw new ValidationError(format.problem); }
 	const verifyRoute = () => {
 		const route = savedRoute();

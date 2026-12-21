@@ -3,7 +3,8 @@ import {
 	BOTH_PREFIX, CLOCK_PREFIX, isPlaceholder, PLACEHOLDER, validateTemplate, WHOLE_PLACEHOLDER,
 } from "./messages.js";
 
-export const FIELDS = ["{content}", "{instance_name}"];
+export const FIELDS = ["{content}", "{instance_name}", "{host_name}"];
+export const CHAT_FIELDS = ["{user}", ...FIELDS];
 
 export type ClockMode = "off" | "datetime" | "utctime";
 
@@ -50,11 +51,13 @@ export function templateClocks(text: string) {
 	return {mode, custom, change, insert};
 }
 
-export function analyzeTemplate(raw: string) {
+export function analyzeTemplate(raw: string, playerChat = false) {
 	const validation = validateTemplate(raw);
 	const {text} = validation;
-	const repeated = FIELDS.filter(word => text.indexOf(word) !== text.lastIndexOf(word));
-	const unknown = [...new Set(text.match(/\{\w*(?::[^{}]*)?\}/g) ?? [])].filter(word => !isPlaceholder(word));
+	const repeated = (playerChat ? CHAT_FIELDS : FIELDS).filter(word => text.indexOf(word) !== text.lastIndexOf(word));
+	const unknown = [...new Set(text.match(/\{\w*(?::[^{}]*)?\}/g) ?? [])].filter(word => (
+		!isPlaceholder(word) || (!playerChat && word === "{user}")
+	));
 	return {...validation, repeated, unknown, clocks: templateClocks(text)};
 }
 

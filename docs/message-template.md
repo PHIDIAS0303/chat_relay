@@ -7,6 +7,8 @@ Message template
 |---|---|
 | `{content}` | The line: a chat message, a player event, an autosave or a host or instance status update. Required. |
 | `{instance_name}` | The instance name, or the host name for host connection alerts. |
+| `{host_name}` | Assigned host name, or `Unassigned` when unavailable. Host connection alerts use the host that connected or disconnected. |
+| `{user}` | Sender in **Player chat template** only. In the shared template this stays literal. |
 | `{datetime}` | When the line was said, as a Discord timestamp. Same as `{datetime:t}`. |
 | `{datetime:<style>}` | The same, in one of Discord's styles. |
 | `{utctime:T}` | UTC clock, including seconds. `{utc:T}` also works. |
@@ -15,6 +17,15 @@ Include `{content}` before saving or sending a test. Clearing the field restores
 
 Use `**[{instance_name}]** {content}` to bold the instance name. Use `**{content}**` to bold the whole message.
 
+Player chat and /shout
+----------------------
+
+Under **Extended preview**, enter a **Player chat template** to format player messages separately from notifications. For example, `[{host_name}] **{user}** › {content}` shows **Ada** in bold before her message. The preview uses a sample host. The live relay reads the assigned host from Clusterio.
+
+When the override includes `{user}`, `{content}` contains only the message body. Without `{user}`, it includes the usual formatted sender and message. Item icons and GPS settings work in both cases. The override has the same 200-character limit and requires `{content}`.
+
+Choose **Use message template** and save to clear the override. An empty or invalid stored override and older chat lines without a recognized sender use the shared template. Notifications always use the shared template.
+
 Editing templates
 ------------------------
 
@@ -22,9 +33,9 @@ Press Enter to put part of a message on a new line. Internal line breaks and bla
 
 Open **Extended preview** to insert placeholders, adjust time and pings or use **Reset template** to restore the default in the draft. Closing the preview keeps your edits. Review and save to apply them.
 
-With no text selected, the content and instance buttons insert a missing field with spacing or move the cursor to the existing field. Selecting text replaces it. You can still type repeated fields deliberately. The editor warns when a value will appear more than once.
+With no text selected, the placeholder buttons insert a missing field with spacing or move the cursor to the existing field. Selecting text replaces it. You can still type repeated fields deliberately. The editor warns when a value will appear more than once.
 
-**Time** changes the draft and updates every preview row. Choose **Discord** for local time, **UTC** for fixed time, or **Off** to remove the standard prefix. Existing two-clock templates still work. To show both clocks manually, enter
+**Time** changes the shared template. To include a timestamp in a separate player chat template, type a time placeholder there. Choose **Discord** for local time, **UTC** for fixed time, or **Off** to remove the standard prefix. Existing two-clock templates still work. To show both clocks manually, enter
 
 ```text
 {utctime} UTC - {datetime}

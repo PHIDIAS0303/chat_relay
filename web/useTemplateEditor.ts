@@ -1,16 +1,18 @@
 import {useLayoutEffect, useRef, useState, type ComponentRef} from "react";
 import {Input, message} from "antd";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
-import {analyzeTemplate, FIELDS, insertPlaceholder, normalizeBold, type ClockMode} from "../lib/templateEditor.js";
+import {analyzeTemplate, CHAT_FIELDS, insertPlaceholder, normalizeBold, type ClockMode} from "../lib/templateEditor.js";
 
-export function useTemplateEditor(value: string, onChange: (next: string) => void) {
-	const analysis = analyzeTemplate(value);
+export function useTemplateEditor(value: string, onChange: (next: string) => void, playerChat = false) {
+	const analysis = analyzeTemplate(value, playerChat);
 	const {text, clocks} = analysis;
 	const input = useRef<ComponentRef<typeof Input.TextArea>>(null);
 	const pendingCaret = useRef<number | null>(null);
 	const [hint, setHint] = useState("");
 	// React may replace the selection while committing a controlled textarea value.
 	useLayoutEffect(() => {
+		// Reset and discard can replace the draft without passing through apply().
+		setHint("");
 		const caret = pendingCaret.current;
 		if (caret === null) { return; }
 		pendingCaret.current = null;
@@ -40,7 +42,7 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 		}
 		field.focus();
 		field.setSelectionRange(caret, caret);
-		if (FIELDS.includes(word)) {
+		if (CHAT_FIELDS.includes(word)) {
 			message.info({content: `${word} is already in the template.`, key: "cr-field-present"});
 		}
 	};

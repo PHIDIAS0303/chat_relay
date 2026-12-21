@@ -33,6 +33,14 @@ function botWith(secondServer = server) {
 }
 
 describe("Dashboard test notifications", () => {
+	it("uses the selected instance’s host when testing a shared template", async () => {
+		const bot = botWith();
+		const test = request(null);
+		test.template = "[{host_name}] {instance_name} {content}";
+		await sendTestNotification(bot, test, "Dev One", live(false), undefined, "East");
+		expect(bot.send).toHaveBeenCalledWith(chat, "[East] Dev One :floppy_disk: `_autosave2.zip` -test");
+	});
+
 	it("uses explicit online counts for arrivals, departures and kicks", () => {
 		const format = MessageTemplate.parse("{content}");
 		expect(exampleMessage("JOIN", undefined, format, 0)).toContain("joined the game · 3 online");

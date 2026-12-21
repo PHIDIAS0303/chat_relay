@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import type {ControllerPluginContext} from "@clusterio/controller";
 
+import {actionLine} from "../lib/outbound.js";
 import loadController from "../controller.js";
 import {DiscordBot, type ChannelAccess, type SendOutcome} from "../discord/index.js";
 import {BotStatus, mapNotices} from "../index.js";
@@ -256,6 +257,29 @@ describe("Provider notifications", () => {
 });
 
 describe("Relay: game to Discord", () => {
+	it.each(["CHAT", "SHOUT"])("keeps the sender and body together for existing %s templates", async action => {
+		const {bot, relay, world} = setup(undefined, {template: "**{content}** at {instance_name}"});
+		const line = actionLine(action, "Ada: a: b {content} [item=iron-plate]", new Set())!;
+		await relay.chat(world.instances[0], 100, line.message, line.kind);
+		expect(bot.sent[0].message).toBe("**`Ada`: a: b {content} Iron plate** at Nauvis");
+	});
+
+	it.each(["CHAT", "SHOUT"])("formats %s independently and keeps item and GPS rendering", async action => {
+		const game = {...instance(1, "One"), hostName: "East_1"};
+		const {relay, bot, cluster} = setup([game], {
+			template: "[{host_name}] {content}", playerChat: "**{user}** on {host_name} > {content}",
+		});
+		cluster.emoji = (_, category) => (category === "item" ? {name: "gear", id: DEFAULT} : undefined);
+		const line = actionLine(action, "A*da: {user}: [item=gear] [gps=1,2,nauvis]", new Set())!;
+		await relay.chat(game, 100, line.message, line.kind);
+		await relay.chat(game, 100, "1 rocket launched", "ROCKET");
+		await relay.chat(game, 100, "plain legacy line");
+		expect(bot.sent.map(row => row.message)).toEqual([
+			`**A\\*da** on East\\_1 > {user}: <:gear:${DEFAULT}> Gear 📍 Nauvis (1, 2)`,
+			"[East\\_1] 1 rocket launched", "[East\\_1] plain legacy line",
+		]);
+	});
+
 	it("uses cached destination servers for item, GPS and notice icons", async () => {
 		const one = instance(1, "One");
 		const two = instance(2, "Two", OTHER);

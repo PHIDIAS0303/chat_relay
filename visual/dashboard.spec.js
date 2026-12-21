@@ -1470,6 +1470,79 @@ test("pasting another server’s channel exposes stale overrides and allows inde
 	await expect(review.getByRole("row", {name: /Dev One Chat channel/})).toHaveCount(0);
 });
 
+test("player chat edits stay separate from notices and persist only on confirmation", async ({page}) => {
+	await openDashboard(page, "provider");
+	await page.getByText("Extended preview", {exact: true}).click();
+	const field = page.getByLabel("Player chat template", {exact: true});
+	const save = page.getByRole("button", {name: "Save changes"});
+	const chat = page.locator(".cr-message").first();
+	const notice = page.locator(".cr-message").last();
+	const original = await notice.innerText();
+	await field.fill("**X** on {host_name} > {content}");
+	await field.press("Home");
+	await field.press("ArrowRight");
+	await field.press("ArrowRight");
+	await field.press("Shift+ArrowRight");
+	const sender = page.getByRole("button", {name: "Insert {user} in player chat"});
+	await sender.click();
+	await expect(field).toHaveValue("**{user}** on {host_name} > {content}");
+	await expect(chat.locator("strong")).toHaveText("Ada");
+	await expect(chat).toContainText("Ada on Example host > Copper is running low");
+	await expect(notice).toHaveText(original);
+	await sender.click();
+	await field.press("!");
+	await expect(field).toHaveValue("**{user}!** on {host_name} > {content}");
+	await page.getByRole("button", {name: "Use message template"}).click();
+	await expect(field).toHaveValue("");
+	await expect(chat).toContainText("[Nauvis Hub] Ada: Copper");
+	await field.fill("{user}");
+	await expect(save).toBeDisabled();
+	await page.getByText("Extended preview", {exact: true}).click();
+	await expect(page.getByRole("alert")).toContainText("Include {content}");
+	await page.getByText("Extended preview", {exact: true}).click();
+	await field.press("End");
+	await page.keyboard.insertText(" > {content}");
+	await save.click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Player chat template");
+	await expect(dialog).toContainText("{user} > {content}");
+	await dialog.getByText("Back to editing").click();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await save.click();
+	await dialog.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites))
+		.toEqual({"chat_relay.player_chat_template": "{user} > {content}"});
+});
+
+test("a full player chat template rejects an insertion and accepts the next edit on mobile", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	await openDashboard(page);
+	await page.getByText("Extended preview", {exact: true}).click();
+	const field = page.getByLabel("Player chat template", {exact: true});
+	const full = "{content}".padEnd(200, "a");
+	await field.fill(full);
+	const sender = page.getByRole("button", {name: "Insert {user} in player chat"});
+	await sender.click();
+	await expect(page.getByText(/exceed the 200-character limit/)).toBeVisible();
+	await expect(field).toHaveValue(full);
+	await page.getByRole("button", {name: "Use message template"}).click();
+	await expect(field).toHaveValue("");
+	await expect(page.getByText(/exceed the 200-character limit/)).toHaveCount(0);
+	await field.fill("{content}");
+	await field.press("Home");
+	await sender.click();
+	await expect(field).toHaveValue("{user} {content}");
+	await expect(page.getByText(/exceed the 200-character limit/)).toHaveCount(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+	await field.fill(full);
+	await sender.click();
+	await expect(page.getByText(/exceed the 200-character limit/)).toBeVisible();
+	await page.getByRole("button", {name: "Discard changes"}).click();
+	await expect(page.getByText(/exceed the 200-character limit/)).toHaveCount(0);
+	await expect(field).toHaveValue("");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
 test("template controls and ping guidance collapse together without losing the draft", async ({page}) => {
 	await openDashboard(page);
 	const toggle = page.getByText("Extended preview");

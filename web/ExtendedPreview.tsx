@@ -34,8 +34,10 @@ function AchievementPreview({icon}: {icon?: string}) {
 	</div>;
 }
 
-function PreviewTable({template, pingMode, images, events}: TestProps) {
-	const format = MessageTemplate.parse(template);
+type ExtendedProps = TestProps & {playerChat: string};
+
+function PreviewTable({template, playerChat, pingMode, images, events}: ExtendedProps) {
+	const format = MessageTemplate.parse(template, {hostName: "Example host", playerChat});
 	const now = Math.floor(Date.now() / 1000);
 	return <div className="cr-preview">
 		<table aria-label="Discord preview">
@@ -61,7 +63,7 @@ function PreviewTable({template, pingMode, images, events}: TestProps) {
 	</div>;
 }
 
-export function ExtendedPreview({children, ...props}: PropsWithChildren<TestProps>) {
+export function ExtendedPreview({children, ...props}: PropsWithChildren<ExtendedProps>) {
 	const [open, setOpen] = useState(false);
 	return <details className="cr-extended" onToggle={event => setOpen(event.currentTarget.open)}>
 		<summary><ClockCircleOutlined /> Extended preview</summary>

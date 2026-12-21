@@ -33,6 +33,36 @@ describe("timestamp buttons", () => {
 });
 
 describe("MessageTemplate", () => {
+	const chat = "**`Ada`**: hello";
+	it.each(["", null, 123, "{user}", "{content}".padEnd(201)])(
+		"inherits the saved shared template for empty or invalid player chat %j", playerChat => {
+			const format = MessageTemplate.parse("Said at {datetime} {content}", {playerChat});
+			expect(format.renderChat("One", chat, 0)).toBe(`Said at <t:0:t> ${chat}`);
+		},
+	);
+
+	it("keeps the sender in content when the override has no user field", () => {
+		const format = MessageTemplate.parse("{content}", {playerChat: "Chat | {content}"});
+		expect(format.renderChat("One", chat, 0)).toBe(`Chat | ${chat}`);
+		expect(format.render("One", chat, 0)).toBe(chat);
+	});
+
+	it("keeps names and body literal, including repeated fields and replacement patterns", () => {
+		const format = MessageTemplate.parse("{user} {content}", {
+			playerChat: "{user} {user} @ {host_name} {content}", hostName: "{user}",
+		});
+		expect(format.renderChat("One", "**`$&{content}`**: {host_name} $1", 0))
+			.toBe("$&{content} $&{content} @ {user} {host_name} $1");
+		expect(format.render("One", "notice", 0)).toBe("{user} notice");
+	});
+
+	it("uses the actual host on host events and keeps the instance visible on status changes", () => {
+		const format = MessageTemplate.parse("[{host_name}] {content}");
+		expect(format.hostNotice("West", "connect", 0)).toBe("[West] **HOST CONNECTED**");
+		expect(format.instanceNotice("One", "starting", "running", 0))
+			.toBe("[Unassigned] **INSTANCE One STARTED**");
+	});
+
 	it("keeps both player names inside a single bold death notice", () => {
 		const line = deathLine("Ada", undefined, "B`ob");
 		expect(MessageTemplate.parse("**{content}**").render("Demo", line.message, 0))

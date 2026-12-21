@@ -67,7 +67,8 @@ Controller config
 | `chat_relay.discord_invite` | empty | Invite code shown to each player who joins. See [Invite link](#invite-link). |
 | `chat_relay.in_game_prefix` | `[discord]` | Label before the Discord author in Factorio on every instance. Use up to 10 plain-text characters including brackets, or clear it for no label. |
 | `chat_relay.ping_coordinates` | `coordinates` | Choose `off`, `as-typed`, `coordinates` or `map-preview` for outgoing map pings. |
-| `chat_relay.message_template` | `[{instance_name}] {content}` | Chat lines sent to Discord. See [Message template](docs/message-template.md). |
+| `chat_relay.message_template` | `[{instance_name}] {content}` | Shared template for chat and notifications. See [Message template](docs/message-template.md). |
+| `chat_relay.player_chat_template` | Empty | Override chat and `/shout` in **Extended preview**. Use `{user}` for the sender and `{content}` for the message. |
 | `chat_relay.notify_instance_status` | `true` | Post a line when an instance starts, stops or fails to start. |
 | `chat_relay.notify_host_connections` | `true` | Post a line when a host connects or disconnects. |
 | `chat_relay.notify_autosaves` | `false` | Post the filename when an autosave finishes. Game saves continue either way. |
@@ -146,7 +147,7 @@ Notices
 | `[<name>] **INSTANCE STOPPED WITHOUT SHUTTING DOWN**` | It crashed or was killed. |
 | `[<name>] **HOST CONNECTED**` / `[<name>] **HOST DISCONNECTED**` | A host connected, or its connection was closed. |
 
-All notices use the message template. For host connections, `{instance_name}` contains the host name. If the template omits `{instance_name}`, the status message includes the name so readers can identify the source.
+All notices use the shared message template. For host connections, both `{host_name}` and `{instance_name}` refer to the host. Status messages include the source name when the template omits it.
 
 Invite link
 ------------------------

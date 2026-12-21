@@ -1,6 +1,7 @@
 import type * as lib from "@clusterio/lib";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
-import {TIMESTAMP_STYLES, discordTimestamp, type TimestampStyle} from "./markup.js";
+import {CHAT_PREFIX} from "./outbound.js";
+import {TIMESTAMP_STYLES, discordTimestamp, escapeMarkup, type TimestampStyle} from "./markup.js";
 
 /* The text of what is sent to Discord: chat lines through the template, and notices. */
 
@@ -9,12 +10,13 @@ const CONTENT = "{content}";
 /** How `{datetime}` is written without a style of its own: the time of day, `14:32`. */
 export const DEFAULT_TIMESTAMP_STYLE: TimestampStyle = "t";
 
-const STYLE = `(?::[${TIMESTAMP_STYLES.join("")}])?`;
+const STYLES = TIMESTAMP_STYLES.join("");
+const STYLE = `(?::[${STYLES}])?`;
 export const CLOCK_PREFIX = new RegExp(String.raw`^\{(?:datetime|utctime|utc)${STYLE}\} - `);
 export const BOTH_PREFIX = new RegExp(String.raw`^\{(?:utctime|utc)${STYLE}\} UTC - \{datetime${STYLE}\}\n`);
 // `{datetime:t}` names one of Discord's styles. With anything else after the colon it is not a placeholder.
 export const PLACEHOLDER = new RegExp(
-	String.raw`\{(?:(instance_name|content)|(datetime|utctime|utc)(?::([${TIMESTAMP_STYLES.join("")}]))?)\}`,
+	String.raw`\{(?:(instance_name|host_name|user|content)|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
 	"g",
 );
 // Older saved templates can still render after the server clock was retired.
@@ -70,6 +72,12 @@ export function validateTemplate(raw: unknown) {
 	return {text, problem, effective: problem || !text ? DEFAULT_TEMPLATE : text};
 }
 
+/** An empty or invalid override inherits the shared template, including custom formatting. */
+export function validatePlayerChat(raw: unknown) {
+	const {text, problem} = validateTemplate(raw);
+	return {text, problem, effective: problem ? "" : text};
+}
+
 // Action lines already start with a bold player, status or autosave label.
 // Keep code spans and escaped player text intact when the template bolds the entire line.
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
@@ -99,12 +107,23 @@ export class MessageTemplate {
 		private readonly text: string,
 		/** True when the configured template was unusable and the default stands in for it. */
 		readonly isFallback: boolean,
+		private readonly hostName: string | undefined,
+		private readonly playerChat: string,
 		readonly problem?: string,
 	) {}
 
-	static parse(raw: unknown): MessageTemplate {
+	static parse(raw: unknown, options: {hostName?: string, playerChat?: unknown} = {}): MessageTemplate {
 		const {text, effective, problem} = validateTemplate(raw);
-		return new MessageTemplate(effective, !text || Boolean(problem), problem);
+		return new MessageTemplate(effective, !text || Boolean(problem), options.hostName,
+			validatePlayerChat(options.playerChat).effective, problem);
+	}
+
+	/** The instance already escaped the body. Split only after item and GPS processing. */
+	renderChat(instanceName: string, line: string, seconds: number) {
+		const sender = this.playerChat && CHAT_PREFIX.exec(line);
+		if (!sender) { return this.render(instanceName, line, seconds); }
+		const content = this.playerChat.includes("{user}") ? line.slice(sender[0].length) : line;
+		return this.interpolate(this.playerChat, instanceName, content, seconds, escapeMarkup(sender[1]));
 	}
 
 	/**
@@ -112,21 +131,31 @@ export class MessageTemplate {
 	 * timestamp, which every reader sees in their own time zone and language.
 	 */
 	render(instanceName: string, content: string, seconds: number): string {
+		return this.interpolate(this.text, instanceName, content, seconds);
+	}
+
+	private interpolate(
+		template: string, instanceName: string, content: string, seconds: number, user?: string, host = this.hostName,
+	) {
 		// One pass with a replacer function: a `$&` typed by a player is not a pattern, and a
 		// `{content}` in a chat line or an instance name is not expanded again. Braces around
 		// any other word are left as they are.
-		return this.text.replace(RENDER_PART, (match, name: string, clock: Clock, style?: TimestampStyle) => {
+		return template.replace(RENDER_PART, (match, name: string, clock: Clock, style?: TimestampStyle) => {
 			if (match === "**{content}**") { return boldContent(content); }
 			if (name === "content") { return content; }
 			if (name === "instance_name") { return instanceName; }
+			if (name === "host_name") { return escapeMarkup(host || "Unassigned"); }
+			if (name === "user") { return user ?? match; }
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);
 		});
 	}
 
 	/** Keep the source visible on shared channels even for a content-only template. */
 	private notice(kind: "HOST" | "INSTANCE", name: string, status: string, seconds: number) {
-		const source = this.text.includes("{instance_name}") ? kind : `${kind} ${name}`;
-		return this.render(name, `**${source} ${status}**`, seconds);
+		const named = this.text.includes("{instance_name}") || (kind === "HOST" && this.text.includes("{host_name}"));
+		const source = named ? kind : `${kind} ${name}`;
+		return this.interpolate(this.text, name, `**${source} ${status}**`, seconds, undefined,
+			kind === "HOST" ? name : this.hostName);
 	}
 
 	instanceNotice(

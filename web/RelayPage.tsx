@@ -13,7 +13,7 @@ import {EmojiTab} from "./EmojiTab.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	GAME_PREFIX, INVITE, PING_COORDINATES, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	GAME_PREFIX, INVITE, PING_COORDINATES, PLAYER_CHAT, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {isDiscordId} from "../lib/channels.js";
 import {useLookup} from "./SelectById.js";
@@ -216,6 +216,8 @@ export default function RelayPage() {
 						<TemplateField
 							id="cr-template"
 							value={text(null, TEMPLATE) ?? ""}
+							playerChat={text(null, PLAYER_CHAT)}
+							onPlayerChatChange={value => set(null, PLAYER_CHAT, value || null)}
 							onChange={value => set(null, TEMPLATE, value === "" ? null : value)}
 							disabled={!canWriteController}
 							onPingChange={value => set(null, PING_COORDINATES, value)}

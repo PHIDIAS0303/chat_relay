@@ -32,6 +32,7 @@ function limitPrefixEdit(input: HTMLInputElement | null | undefined, next: strin
 
 export function GamePrefixField({ironPlateIcon, value, onChange, disabled}: GamePrefixProps) {
 	const {problem} = validateGamePrefix(value);
+	const emptyHint = value ? undefined : "cr-prefix-empty";
 	const input = useRef<InputRef>(null);
 	// A legacy label may shrink one character at a time. Freeze this allowance during
 	// IME composition so temporary input cannot raise the limit on commit.
@@ -42,7 +43,8 @@ export function GamePrefixField({ironPlateIcon, value, onChange, disabled}: Game
 			<h3>
 				<DesktopOutlined /><label htmlFor="cr-game-prefix">In-game prefix</label>
 				<Tooltip trigger={["hover", "focus", "click"]}
-					title={`Labels Discord chat on all instances. ${MAX_PREFIX_LENGTH} characters max. Clear to hide.`}>
+					title={`Labels Discord chat on all instances. Use up to ${MAX_PREFIX_LENGTH} characters. ` +
+						`Clear for no prefix. Reset restores ${DEFAULT_GAME_PREFIX}.`}>
 					<button type="button" className="cr-info" aria-label="About the in-game prefix">
 						<InfoCircleOutlined />
 					</button>
@@ -58,12 +60,15 @@ export function GamePrefixField({ironPlateIcon, value, onChange, disabled}: Game
 					}}
 					allowClear spellCheck={false} onChange={event => onChange(event.target.value)}
 					status={problem ? "error" : undefined} aria-invalid={Boolean(problem)}
-					aria-describedby={problem ? "cr-prefix-error" : undefined} />
+					aria-describedby={problem ? "cr-prefix-error" : emptyHint} />
 				{!disabled && <Tooltip title={`Reset prefix to ${DEFAULT_GAME_PREFIX}`}>
 					<Button aria-label="Reset in-game prefix" icon={<UndoOutlined />}
 						disabled={value === DEFAULT_GAME_PREFIX} onClick={() => onChange(DEFAULT_GAME_PREFIX)} />
 				</Tooltip>}
 			</Space.Compact>
+			{!value && <span id="cr-prefix-empty" className="cr-muted">
+				No prefix.{!disabled && ` Reset restores ${DEFAULT_GAME_PREFIX}.`}
+			</span>}
 		</div>
 		<div className="cr-field">
 			<label htmlFor="cr-game-line">Factorio preview</label>

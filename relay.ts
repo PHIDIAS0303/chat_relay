@@ -58,7 +58,6 @@ export interface RelayConfig {
 	readonly pluginNotices?: Choices;
 	readonly token: string | undefined;
 	readonly pingMode: PingMode;
-	readonly qualityBadges: boolean;
 	readonly defaultChannel: unknown;
 	readonly maintenance: {
 		readonly defaultChannel: unknown;
@@ -96,8 +95,10 @@ function targetFor(config: RelayConfig, event: LiveEvent) {
 export interface Cluster {
 	config(): RelayConfig;
 	refreshIcons(): void;
+	refreshServerIcons(): void;
 	itemNames(instanceId: number): Promise<ItemAssets["names"]>;
-	emoji(instanceId: number, category: IconCategory, id: string, quality?: string): ApplicationEmoji | undefined;
+	emoji(instanceId: number, category: IconCategory, id: string, serverId?: string):
+		ApplicationEmoji | undefined;
 	/** Every instance that can relay: deleted ones and templates are left out. */
 	instances(): InstanceView[];
 	/** Have an instance print a line that was written in Discord. */
@@ -143,6 +144,9 @@ export class Relay {
 
 	// A gateway that Discord would not open is asked for again in the same way.
 	private readonly gatewayRetry = new RetrySchedule(RECONNECT_FIRST_MS, RECONNECT_MAX_MS, () => this.queueGateway());
+	private readonly accessRetry = new RetrySchedule(RECONNECT_FIRST_MS, RECONNECT_MAX_MS, () => {
+		this.requestAccessCheck();
+	});
 
 	constructor(
 		private readonly bot: RelayBot,
@@ -161,6 +165,7 @@ export class Relay {
 		this.shuttingDown = true;
 		this.reconnect.cancel();
 		this.gatewayRetry.cancel();
+		this.accessRetry.cancel();
 		await this.bot.close();
 	}
 
@@ -204,10 +209,12 @@ export class Relay {
 
 	/** Ask Discord about every channel in use: that it exists, and what the bot may do there. */
 	private async checkAccess(): Promise<void> {
+		if (this.shuttingDown) { return; }
 		const inspect = this.bot.inspector();
 		if (!inspect) { return; }
 
 		const found: Diagnostic[] = [];
+		let transient = false;
 
 		const config = this.cluster.config();
 		const usage = this.directory(config).usage({
@@ -221,20 +228,40 @@ export class Relay {
 		for (const [channelId, usedBy] of usage) {
 			const access = await inspect(channelId);
 			// A newer check will report the updated routes.
-			if (this.accessCheckQueued) { return; }
+			if (this.accessCheckQueued || this.shuttingDown) { return; }
+			if (access.unasked) { transient = true; }
 			if (access.place) { this.serverIds.set(channelId, access.place.guildId); }
 			found.push(describeAccess(channelId, access, usedBy));
 		}
 
 		this.accessReport.report(found);
+		// A failed channel lookup leaves the server unknown. Recover without waiting for chat or a settings edit.
+		if (transient) { this.accessRetry.schedule(); } else { this.accessRetry.reset(); }
+		// The first inventory pass can finish before the gateway and channel checks do.
+		if (this.serverIds.size) { this.cluster.refreshServerIcons(); }
+	}
+
+	/** Only servers with an instance route can supply local emojis. Maintenance must share that server. */
+	iconServers(): Map<string, number[]> {
+		const servers = new Map<string, number[]>();
+		const directory = this.directory();
+		for (const instance of this.cluster.instances()) {
+			const channel = directory.channelFor(instance);
+			const serverId = channel && this.serverIds.get(channel);
+			if (!serverId) { continue; }
+			const ids = servers.get(serverId);
+			if (ids) { ids.push(instance.id); } else { servers.set(serverId, [instance.id]); }
+		}
+		return servers;
 	}
 
 	// The check is several requests to Discord. It is queued instead of awaited, so neither
 	// controller startup nor a config change waits on it, and changes that arrive while one
 	// is queued share it.
 	private requestAccessCheck(): void {
-		if (this.accessCheckQueued) { return; }
+		if (this.accessCheckQueued || this.shuttingDown) { return; }
 
+		this.accessRetry.cancel();
 		this.accessCheckQueued = true;
 		this.serial.run(async () => {
 			this.accessCheckQueued = false;
@@ -327,7 +354,7 @@ export class Relay {
 		return live?.running === true && this.directory().destination(live, false)?.chat === channel;
 	}
 
-	private render(event: LiveEvent, config: RelayConfig, names?: ItemAssets["names"]) {
+	private render(event: LiveEvent, config: RelayConfig, channel?: ChannelId, names?: ItemAssets["names"]) {
 		const {template, pingMode} = config;
 		const format = MessageTemplate.parse(template);
 		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
@@ -339,7 +366,7 @@ export class Relay {
 			case "INSTANCE":
 				return format.instanceNotice(event.instance.name, event.previous, event.status, seconds);
 			default: {
-				const options = {qualityBadges: config.qualityBadges, locationsOnly: event.kind !== "CHAT"};
+				const options = {locationsOnly: event.kind !== "CHAT"};
 				const render = (lookup?: EmojiLookup) => {
 					const location = (id: string) => emojiText(lookup?.("space-location", id));
 					const {content} = formatPings(event, pingMode, location);
@@ -347,7 +374,10 @@ export class Relay {
 					const text = names ? formatItems(content, names, lookup, options) : content;
 					return format.render(event.instance.name, text, seconds);
 				};
-				const text = render((category, id, tier) => this.cluster.emoji(event.instance.id, category, id, tier));
+				const serverId = channel && this.serverIds.get(channel);
+				const text = render((category, id) => (
+					this.cluster.emoji(event.instance.id, category, id, serverId)
+				));
 				// Count the whole template, including repeated content, before Discord splits the message.
 				return text && text.length > MAX_MESSAGE_LENGTH ? render() : text;
 			}
@@ -376,13 +406,21 @@ export class Relay {
 			latest = this.cluster.config();
 			if (latest.pingMode !== pingMode) { card = undefined; }
 		}
-		const text = this.render(event, latest, names);
+		const text = this.render(event, latest, channel, names);
 		if (!text) { return; }
 		// Discord may still be checking permissions when a route or GPS visibility changes.
 		const hasPing = message.includes("\\[gps=");
 		const renderedMode = latest.pingMode;
 		const canDeliver = () => current() && (!hasPing || this.cluster.config().pingMode === renderedMode);
 		await this.post(channel, event.instance.name, text, card, card || linked ? canDeliver : undefined);
+	}
+
+	private renderNotice(event: LiveEvent, config: RelayConfig, channel?: ChannelId) {
+		const card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
+		const location = event.kind !== "PLUGIN" && "message" in event
+			&& /\\\[(?:planet|space-location)=/.test(event.message);
+		const message = this.render(event, config, channel, location ? new Map() : undefined);
+		return {message, card};
 	}
 
 	private async dispatch(event: LiveEvent): Promise<void> {
@@ -397,10 +435,7 @@ export class Relay {
 			if (route) { await this.postChat(event, route.chat, config); }
 			return;
 		}
-		const card = (event.kind === "ACHIEVEMENT" || event.kind === "RESEARCH") ? event.card : undefined;
-		const location = event.kind !== "PLUGIN" && "message" in event
-			&& /\\\[(?:planet|space-location)=/.test(event.message);
-		const message = this.render(event, config, location ? new Map() : undefined);
+		const {message, card} = this.renderNotice(event, config, route?.maintenance ?? route?.chat);
 		if (!message) { return; }
 
 		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
@@ -503,6 +538,7 @@ export class Relay {
 	private async connect(): Promise<void> {
 		this.reconnect.cancel();
 		this.gatewayRetry.cancel();
+		this.accessRetry.reset();
 
 		if (!await this.bot.connect(this.cluster.config().token)) {
 			if (this.bot.status.state === "unreachable" && !this.shuttingDown) {

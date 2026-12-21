@@ -25,6 +25,17 @@ Check exported icons, bindings and Discord capacity
 - `--instance <number>` — Instance ID
 - `[--json]` — Print the full report as JSON
 
+## icons names
+
+`clusterioctl chat-relay icons names`
+
+Preview readable names for verified app emojis in one mod pack
+
+- `--application <string>` — Expected Discord application ID
+- `--pack <number>` — Mod pack ID
+- `[--restore]` — Revert previously migrated names to their original names
+- `[--apply]` — Apply the changes on Discord
+
 ## export
 
 `clusterioctl chat-relay export [file]`

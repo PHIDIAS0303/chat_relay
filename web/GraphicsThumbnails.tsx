@@ -1,5 +1,6 @@
 import {createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from "react";
 import {ControlContext} from "@clusterio/web_ui";
+import {PictureOutlined} from "@ant-design/icons";
 import {IconThumbnailsRequest, THUMBNAIL_BATCH} from "../index.js";
 import {GRAPHICS_REVISION, type IconReport, type ReportRow} from "../lib/iconReport.js";
 
@@ -48,22 +49,26 @@ function observeThumbnails(fetch: (refs: Ref[]) => Promise<(string | null)[]>): 
 export function GraphicsThumbnails({report, children}: {report: IconReport; children: ReactNode}) {
 	const control = useContext(ControlContext);
 	const [failed, setFailed] = useState(false);
-	const {revision, instanceId} = report;
+	const {revision, packId} = report;
 	const observe = useMemo(() => {
-		if (!revision || !GRAPHICS_REVISION.test(revision)) { return undefined; }
+		if (packId === null || !revision || !GRAPHICS_REVISION.test(revision)) { return undefined; }
 		return observeThumbnails(async refs => {
 			try {
-				return await control.send(new IconThumbnailsRequest(instanceId, revision, refs));
+				return await control.send(new IconThumbnailsRequest({packId}, revision, refs));
 			} catch {
 				setFailed(true);
 				return refs.map(() => null);
 			}
 		});
-	}, [control, instanceId, revision]);
+	}, [control, packId, revision]);
 	return <ThumbnailContext.Provider value={observe}>
 		{failed && <p role="alert">Couldn’t load some icons. Refresh to check the latest export.</p>}
 		{children}
 	</ThumbnailContext.Provider>;
+}
+
+export function IconPlaceholder() {
+	return <span className="ir-placeholder" aria-hidden><PictureOutlined /></span>;
 }
 
 export function GraphicsSprite({row, observe}: {row: ReportRow; observe: Observe}) {
@@ -74,6 +79,7 @@ export function GraphicsSprite({row, observe}: {row: ReportRow; observe: Observe
 		if (element.current) { return observe(element.current, {category, id, quality}, show); }
 	}, [observe, category, id, quality]);
 	return <span ref={element} aria-hidden className="ir-sprite">
-		{image && <img src={`data:image/png;base64,${image}`} alt="" width={32} height={32} />}
+		{image ? <img src={`data:image/png;base64,${image}`} alt="" width={32} height={32}
+			onError={() => show("")} /> : <IconPlaceholder />}
 	</span>;
 }

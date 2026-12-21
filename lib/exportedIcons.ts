@@ -2,11 +2,11 @@ import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {legacyIcons, uniqueIcons, validSheetHeader} from "@solarcloud7/graphics-catalog/core";
+import type {AssetConnection, AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {ValidationError, type ExportLocale, type ExportMetadata} from "@clusterio/lib";
 import {itemLabel, type ItemAssets} from "./items.js";
-import {exportKey, pixelDigest, readTile, thumbnail} from "./iconTiles.js";
-import {asImage, graphicsIcons, graphicsSnapshot, type GraphicsProvider, type GraphicsSnapshot} from "./graphics.js";
+import {exportKey, readTile, thumbnail} from "./iconTiles.js";
+import {readImage, standardFiles, standardSnapshot} from "./graphics.js";
 import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./iconPack.js";
@@ -14,76 +14,74 @@ import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./icon
 const inventory = ["item", "quality", "space-location"] as const;
 const categories = ["achievement", "technology", ...inventory] as const;
 type Category = typeof categories[number];
-type Tile = {crop?: () => PNG | undefined; x?: number; y?: number; digest?: string; encoded?: string};
+type Tile = {row?: InventoryIcon; x?: number; y?: number; encoded?: string};
 type Tiles = Record<Category, Map<string, Tile>>;
+type Index = {tiles: Tiles; snapshot: AssetSnapshot; revision: string};
 export type CatalogTile = {ref: IconRef; label: string; x?: number; y?: number; digest?: string};
 
-function emptyTiles(): Tiles {
-	return {
+// Clusterio supplies dashboard sheet coordinates and placeholders for unillustrated prototypes.
+// All image selection, including cross-source ambiguity, belongs to the library.
+function coordinates(tiles: Tiles, metadata: ExportMetadata) {
+	for (const category of inventory) {
+		const rows = metadata[category] ?? (category === "space-location" ? metadata.planet : undefined);
+		if (!Array.isArray(rows)) { continue; }
+		const ordered = new Map<string, Tile>();
+		const repeated = new Set<string>();
+		for (const row of rows) {
+			if (!row || typeof row.name !== "string" || !row.name || row.name.length > 200) { continue; }
+			if (ordered.has(row.name)) { repeated.add(row.name); continue; }
+			const tile = tiles[category].get(row.name);
+			ordered.set(row.name, tile && row.icon ? {...tile, x: row.icon.x, y: row.icon.y} : {});
+		}
+		for (const name of repeated) { ordered.delete(name); }
+		tiles[category] = ordered;
+	}
+}
+
+async function indexSnapshot(directory: string, pack: IconPack, snapshot: AssetSnapshot): Promise<Index | undefined> {
+	const tiles: Tiles = {
 		achievement: new Map(), technology: new Map(), item: new Map(), quality: new Map(), "space-location": new Map(),
 	};
-}
-
-// Verify the actual pixels before presenting or uploading a selection, including both layers of a badge.
-function verified(tile?: Tile) {
-	const image = tile?.crop?.();
-	if (!image) { return undefined; }
-	const digest = pixelDigest(image);
-	return tile?.digest && tile.digest !== digest ? undefined : {image, digest};
-}
-
-function encoded(tile?: Tile) {
-	if (!tile?.crop || tile.encoded) { return tile?.encoded; }
-	const image = tile.digest ? verified(tile)?.image : tile.crop();
-	if (image) { tile.encoded = PNG.sync.write(image).toString("base64"); }
-	return tile.encoded;
-}
-
-function selected(tiles: Tiles, ref: IconRef) {
-	const base = verified(tiles[ref.category].get(ref.id));
-	if (!ref.quality) { return {ref, ...base}; }
-	return readTile(ref, base?.image, verified(tiles.quality.get(ref.quality))?.image);
-}
-
-async function readTiles(directory: string, metadata: string, spritesheet: string) {
-	const data: ExportMetadata = JSON.parse(await readFile(join(directory, metadata), "utf8"));
-	const tiles = emptyTiles();
-	if (![...categories, "planet"].some(key => data[key]?.length)) { return tiles; }
-
-	const bytes = await readFile(join(directory, spritesheet));
-	if (!validSheetHeader(bytes)) { return tiles; }
-	const sheet = await new Promise<PNG>((resolve, reject) => {
-		new PNG().parse(bytes, (error, image) => {
-			if (error) { reject(error); } else { resolve(image); }
-		});
-	});
-	for (const category of categories) {
-		for (const {name, x, y, crop} of uniqueIcons(legacyIcons(data, sheet, category))) {
-			// Keep missing artwork in the inventory, but count only usable notification thumbnails.
-			if (!crop && (category === "achievement" || category === "technology")) { continue; }
-			tiles[category].set(name, {x, y, crop: crop && (() => asImage(crop()))});
+	const rows = await snapshot.getInventory(categories);
+	let enhanced = false;
+	for (const row of rows) {
+		const category = categories.find(key => key === row?.category);
+		if (!category || typeof row.name !== "string" || !row.name || row.name.length > 200
+			|| typeof row.type !== "string" || !row.type || !/^[a-f0-9]{64}$/.test(row.digest)
+			|| !["enhanced", "standard"].includes(row.source) || tiles[category].has(row.name)) {
+			throw new Error("Invalid asset inventory");
 		}
+		if (row.source === "enhanced") { enhanced = true; }
+		tiles[category].set(row.name, {row});
 	}
-	return tiles;
+	const files = standardFiles(pack);
+	if (!enhanced && files) {
+		coordinates(tiles, JSON.parse(await readFile(join(directory, files.metadata), "utf8")));
+	}
+	snapshot.assertCurrent();
+	const key = JSON.stringify([pack.id, snapshot.identity, exportKey(pack)]);
+	const revision = enhanced ? `graphics:${createHash("sha256").update(key).digest("hex")}` : exportKey(pack);
+	return revision ? {tiles, snapshot, revision} : undefined;
 }
 
-// One bounded index per published snapshot. Keep the reader, never materialize every alias as a PNG.
-async function readGraphics(provider: GraphicsProvider, snapshot: GraphicsSnapshot, ordinary?: Tiles) {
-	const reader = await provider.openReader(snapshot);
-	const tiles = emptyTiles();
-	for (const category of categories) {
-		// Mixed sources have no shared sheet. Legacy coordinates must not be reused in the dashboard.
-		for (const [name, {crop}] of ordinary?.[category] ?? []) {
-			tiles[category].set(name, {crop});
+async function encoded(index: Index | undefined, category: Category, id: string) {
+	const tile = index?.tiles[category].get(id);
+	if (!index || !tile?.row) { return undefined; }
+	try {
+		if (!tile.encoded) {
+			const image = await readImage(index.snapshot, tile.row);
+			if (image) { tile.encoded = PNG.sync.write(image).toString("base64"); }
 		}
-	}
-	for (const {category, name, crop, digest} of graphicsIcons(reader, categories)) {
-		const fallback = tiles[category].get(name);
-		if (fallback?.digest) { throw new Error("Duplicate Graphics inventory entry"); }
-		// Never substitute different artwork under a digest advertised to the operator.
-		tiles[category].set(name, {digest, crop: digest ? crop : () => crop() ?? fallback?.crop?.()});
-	}
-	return tiles;
+		index.snapshot.assertCurrent();
+		return tile.encoded;
+	} catch { return undefined; }
+}
+
+async function selected({tiles, snapshot}: Index, ref: IconRef) {
+	const row = tiles[ref.category].get(ref.id)?.row;
+	const badge = ref.quality && tiles.quality.get(ref.quality)?.row;
+	const base = row && await readImage(snapshot, row);
+	return readTile(ref, base, badge ? await readImage(snapshot, badge) : undefined);
 }
 
 // Share pending reads, retry missing files, and invalidate each export independently by content hash.
@@ -102,49 +100,69 @@ function assetCache<T>() {
 	};
 }
 
-export function exportedIconLookup(directory = "static", provider?: GraphicsProvider) {
-	const tilesFor = assetCache<Tiles>();
-	const graphicsFor = assetCache<Tiles>();
+export function exportedIconLookup(directory = "static", connection?: AssetConnection) {
 	const namesFor = assetCache<Map<string, string>>();
-	const failed = new WeakSet<GraphicsSnapshot>();
+	const indices = assetCache<Index | undefined>();
+	const states = new Map<number, {revision?: string; key?: string; generation: number; stop?: () => void}>();
+	let changed = () => {};
 
-	function source(pack: IconPack | undefined) {
-		const ordinary = exportKey(pack);
-		const snapshot = pack && !pack.isDeleted ? graphicsSnapshot(provider, pack.id) : undefined;
-		if (!snapshot) { return {revision: ordinary}; }
-		// The fallback sheet can change independently of the provider. No filesystem path goes on the wire.
-		const key = JSON.stringify([snapshot.packId, snapshot.revision, snapshot.fingerprint, ordinary]);
-		return {snapshot, revision: `graphics:${createHash("sha256").update(key).digest("hex")}`};
+	function observe(pack: IconPack) {
+		const id = pack.id;
+		let state = states.get(id);
+		if (!state) {
+			state = {generation: 0};
+			states.set(id, state);
+		}
+		if (connection && !state.stop) {
+			const current = state;
+			try {
+				current.stop = connection.forPack(id).onChange(() => {
+					current.generation += 1;
+					current.revision = undefined;
+					changed();
+				});
+				current.generation += 1;
+				current.revision = undefined;
+			} catch { /* Use verified standard files until a subscription succeeds. */ }
+		}
+		return state;
 	}
-	// An advertised catalog can fail to open. Never bind fallback art to the published fingerprint.
+
 	function revision(pack: IconPack | undefined) {
-		const active = source(pack);
-		return active.snapshot && failed.has(active.snapshot) ? exportKey(pack) : active.revision;
+		if (!pack || pack.isDeleted) { return undefined; }
+		const state = states.get(pack.id);
+		const key = exportKey(pack);
+		if (state && state.key === key) { return state.revision; }
+		return connection ? undefined : key;
 	}
 
-	function legacy(pack: IconPack | undefined) {
-		const assets = pack?.exportManifest?.assets;
-		if (!pack || pack.isDeleted || !assets || !/^metadata\.[a-f0-9]{40}\.json$/.test(assets.metadata)
-			|| !/^spritesheet\.[a-f0-9]{40}\.png$/.test(assets.spritesheet)) { return undefined; }
-		const key = `${assets.metadata}:${assets.spritesheet}`;
-		return tilesFor(key, () => readTiles(directory, assets.metadata, assets.spritesheet));
-	}
-
-	async function load(pack: IconPack | undefined) {
-		// Retry once if publication overtook an in-flight read. Never return the late revision.
+	async function load(pack: IconPack | undefined): Promise<Index | undefined> {
+		if (!pack || pack.isDeleted) { return undefined; }
 		for (let attempt = 0; attempt < 2; attempt++) {
-			const {snapshot, revision: key} = source(pack);
-			if (!key) { return undefined; }
-			const ordinary = await legacy(pack);
-			const extra = provider && snapshot && await graphicsFor(`${key}:${Boolean(ordinary)}`,
-				() => readGraphics(provider, snapshot, ordinary), snapshot);
-			// An identical restore can have the same fingerprint but a revoked reader.
-			const current = source(pack);
-			if (key !== current.revision || snapshot !== current.snapshot) { continue; }
-			if (snapshot) {
-				if (extra) { failed.delete(snapshot); } else { failed.add(snapshot); }
+			const key = exportKey(pack);
+			const state = observe(pack);
+			const generation = state.generation;
+			const cacheKey = JSON.stringify([pack.id, key, generation]);
+			const index = connection && !state.stop ? undefined : await indices(cacheKey, async () => {
+				const snapshot = connection ? await connection.forPack(pack.id).snapshot()
+					: await standardSnapshot(directory, pack, false);
+				return snapshot && indexSnapshot(directory, pack, snapshot);
+			}, state);
+			if (pack.isDeleted) { return undefined; }
+			if (state.generation !== generation || key !== exportKey(pack)) { continue; }
+			let active = index;
+			if (!active && connection && key) {
+				// Never assign an enhanced revision to fallback art. Retry the connection on the next request.
+				try {
+					const standard = await standardSnapshot(directory, pack, true);
+					if (standard) { active = await indexSnapshot(directory, pack, standard); }
+				} catch { /* Missing or corrupt pack. */ }
 			}
-			return {tiles: extra ?? ordinary, revision: extra ? key : exportKey(pack)};
+			try { active?.snapshot.assertCurrent(); } catch { continue; }
+			if (state.generation !== generation || key !== exportKey(pack) || pack.isDeleted) { continue; }
+			state.key = key;
+			state.revision = active?.revision;
+			return active;
 		}
 		return undefined;
 	}
@@ -158,35 +176,54 @@ export function exportedIconLookup(directory = "static", provider?: GraphicsProv
 	}
 	return {
 		itemNames, revision,
+		onChange(listener: () => void) { changed = listener; },
+		async close() {
+			for (const state of states.values()) { state.stop?.(); }
+			states.clear();
+			await connection?.close();
+		},
+		async prepare(pack: IconPack | undefined) {
+			if (pack && connection && !states.get(pack.id)?.stop) { return (await load(pack))?.revision; }
+			return revision(pack) ?? (await load(pack))?.revision;
+		},
+		async available(packs: Iterable<IconPack>) {
+			const ids = new Set<number>();
+			for (const pack of packs) {
+				if (!pack.isDeleted && (standardFiles(pack) || await this.prepare(pack))) { ids.add(pack.id); }
+			}
+			return (pack: IconPack) => ids.has(pack.id);
+		},
 		async catalog(pack: IconPack | undefined, variants: IconRef[] = []) {
 			const [loaded, names] = await Promise.all([load(pack), itemNames(pack)]);
-			const tiles = loaded?.tiles;
-			if (!tiles) { return undefined; }
+			if (!loaded) { return undefined; }
 			const entries: CatalogTile[] = [];
 			const labels = names ?? new Map();
 			for (const category of inventory) {
-				for (const [id, tile] of tiles[category]) {
-					tile.digest ??= verified(tile)?.digest;
-					const {x, y, digest} = tile;
-					entries.push({ref: {category, id}, label: itemLabel(labels, category, id), x, y, digest});
+				for (const [id, {x, y, row}] of loaded.tiles[category]) {
+					const label = itemLabel(labels, category, id);
+					entries.push({ref: {category, id}, label, x, y, digest: row?.digest});
 				}
 			}
-			// Recheck only registered combinations, never the entire item by quality matrix.
 			for (const {category, id, quality} of variants) {
 				if (category !== "item" || !quality) { continue; }
-				const {ref, digest} = selected(tiles, {category, id, quality});
+				const {ref, digest} = await selected(loaded, {category, id, quality});
 				if (!digest) { continue; }
-				const {x, y} = tiles.item.get(id)!;
+				const {x, y} = loaded.tiles.item.get(id)!;
 				entries.push({ref, label: itemLabel(labels, category, id), x, y, digest});
 			}
+			if (revision(pack) !== loaded.revision) { throw new ValidationError("Export changed"); }
 			return entries.length ? {entries, revision: loaded.revision} : undefined;
 		},
 		async selection(pack: IconPack, refs: IconRef[], expected: string) {
 			const loaded = await load(pack);
-			if (loaded?.revision !== expected || revision(pack) !== expected) {
-				throw new ValidationError("Export changed");
+			if (!loaded || loaded.revision !== expected) { throw new ValidationError("Export changed"); }
+			const result = [];
+			for (const ref of refs) {
+				try { result.push(await selected(loaded, ref)); } catch { result.push(readTile(ref)); }
 			}
-			return refs.map(ref => (loaded.tiles ? selected(loaded.tiles, ref) : readTile(ref)));
+			try { loaded.snapshot.assertCurrent(); } catch { throw new ValidationError("Export changed"); }
+			if (revision(pack) !== expected) { throw new ValidationError("Export changed"); }
+			return result;
 		},
 		async thumbnails(pack: IconPack | undefined, refs: IconRef[], expected: string) {
 			if (!pack || expected !== revision(pack)) { throw new ValidationError("Export changed"); }
@@ -195,22 +232,25 @@ export function exportedIconLookup(directory = "static", provider?: GraphicsProv
 		},
 		async itemAssets(pack: IconPack | undefined): Promise<ItemAssets> {
 			const [loaded, names] = await Promise.all([load(pack), itemNames(pack)]);
-			return {names: names ?? new Map(), icon: (category, id) => encoded(loaded?.tiles?.[category].get(id))};
+			return {names: names ?? new Map(), icon: (category, id) => encoded(loaded, category, id)};
 		},
 		async icon(pack: IconPack | undefined | (() => IconPack | undefined), category: Category, id: string) {
-			const loaded = await load(typeof pack === "function" ? pack() : pack);
-			// An instance can be reassigned while its catalog is opening.
-			if (typeof pack === "function" && loaded?.revision !== revision(pack())) { return undefined; }
-			return encoded(loaded?.tiles?.[category].get(id));
+			const current = () => (typeof pack === "function" ? pack() : pack);
+			const loaded = await load(current());
+			const icon = await encoded(loaded, category, id);
+			return loaded?.revision === revision(current()) ? icon : undefined;
 		},
 		async preview(pack: IconPack | undefined): Promise<ImageExport> {
-			const tiles = (await load(pack))?.tiles;
+			const index = await load(pack);
+			const [achievementIcon, researchIcon, ironPlateIcon] = await Promise.all([
+				encoded(index, "achievement", SAMPLE_ACHIEVEMENT_ID),
+				encoded(index, "technology", SAMPLE_TECHNOLOGY_ID),
+				encoded(index, "item", "iron-plate"),
+			]);
+			if (!index || index.revision !== revision(pack)) { return {achievements: 0, research: 0}; }
 			return {
-				achievements: tiles?.achievement.size ?? 0,
-				research: tiles?.technology.size ?? 0,
-				achievementIcon: encoded(tiles?.achievement.get(SAMPLE_ACHIEVEMENT_ID)),
-				researchIcon: encoded(tiles?.technology.get(SAMPLE_TECHNOLOGY_ID)),
-				ironPlateIcon: encoded(tiles?.item.get("iron-plate")),
+				achievements: index.tiles.achievement.size, research: index.tiles.technology.size,
+				achievementIcon, researchIcon, ironPlateIcon,
 			};
 		},
 	};

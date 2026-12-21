@@ -2,7 +2,8 @@ import {readFile, writeFile} from "node:fs/promises";
 import {text} from "node:stream/consumers";
 import * as lib from "@clusterio/lib";
 import type {Ctl, CtlPluginContext} from "@clusterio/ctl";
-import {MAX_TOKEN_LENGTH, cleanTokenInput} from "./index.js";
+import {AppEmojiNamesRequest, MAX_TOKEN_LENGTH, NAME_BATCH, cleanTokenInput} from "./index.js";
+import {isDiscordId} from "./lib/channels.js";
 import {formatDoctor, IconDoctorRequest} from "./lib/iconReport.js";
 import {TOKEN, batches, keyOf, valuesOf, type Edit, type Owner} from "./lib/settings.js";
 import {exportSettings, parseSeed, parseSettings, resolveOwner, type Seed} from "./lib/transfer.js";
@@ -24,6 +25,30 @@ icons.add(new lib.Command({
 			process.stdout.write(`${json ? JSON.stringify(report) : formatDoctor(report)}\n`);
 		});
 		process.exitCode = report.exitCode;
+	},
+}));
+
+icons.add(new lib.Command({
+	definition: ["names", "Preview readable names for verified app emojis in one mod pack", y => {
+		y.option("application", {type: "string", demandOption: true, describe: "Expected Discord application ID"});
+		y.option("pack", {type: "number", demandOption: true, describe: "Mod pack ID"});
+		y.option("restore", {type: "boolean", describe: "Revert previously migrated names to their original names"});
+		y.option("apply", {type: "boolean", describe: "Apply the changes on Discord"});
+	}],
+	handler: async ({application, pack, restore = false, apply: execute = false}: {
+		application: string; pack: number; restore?: boolean; apply?: boolean;
+	}, ctl: Ctl) => {
+		if (!isDiscordId(application) || !Number.isSafeInteger(pack)) {
+			throw new lib.CommandError("Expected a Discord application ID and a numeric mod pack ID");
+		}
+		const changes = await ctl.send(new AppEmojiNamesRequest(application, pack, restore));
+		if (execute) {
+			// Yield the controller's writer between batches. Never replay a lost response.
+			for (let i = 0; i < changes.length; i += NAME_BATCH) {
+				await ctl.send(new AppEmojiNamesRequest(application, pack, restore, changes.slice(i, i + NAME_BATCH)));
+			}
+		}
+		ctl.output.result({application, pack, restore, applied: execute, changes});
 	},
 }));
 

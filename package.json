@@ -43,7 +43,7 @@
 		"build": "tsc --build && vite build",
 		"prepack": "pnpm run build",
 		"prepare": "pnpm run build",
-		"test:package": "pnpm pack --out dist/chat_relay.tgz && docker compose -f ci/compose.yaml run --rm --build smoke",
+		"test:package": "pnpm pack --out dist/chat_relay.tgz && node ci/package.mjs",
 		"test": "node --test ci/release.test.mjs ci/deployment.test.mjs ci/docs.test.mjs && tsc -p tsconfig.test.json && vitest run",
 		"test:visual": "vite build --config visual/vite.config.js && playwright test --config visual/playwright.config.js",
 		"test:watch": "vitest",
@@ -66,7 +66,7 @@
 	},
 	"dependencies": {
 		"@sinclair/typebox": "^0.34.52",
-		"@solarcloud7/graphics-catalog": "0.1.0",
+		"@solarcloud7/clusterio-asset-library": "0.2.0",
 		"discord.js": "^14.27.0",
 		"pngjs": "7.0.0"
 	},
@@ -87,6 +87,7 @@
 		"oxlint": "^1.88.0",
 		"react": "^18.3.1",
 		"react-dom": "^18.3.1",
+		"react-router-dom": "^7.18.4",
 		"typescript": "^7.0.2",
 		"vite": "^8.3.4",
 		"vitest": "^5.1.2",

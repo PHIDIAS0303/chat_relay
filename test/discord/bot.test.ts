@@ -392,7 +392,7 @@ describe("DiscordBot.send", () => {
 		expect(world.files).toEqual(["research.png"]);
 		expect(world.posts[0].body).toMatchObject({
 			content: research, allowed_mentions: {parse: []},
-			embeds: [{author: {name: "Research finished", icon_url: "attachment://research.png"}}],
+			embeds: [{author: {name: "Research Complete", icon_url: "attachment://research.png"}}],
 		});
 	});
 

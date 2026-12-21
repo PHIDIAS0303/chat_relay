@@ -1,9 +1,13 @@
-import {createContext, useContext, useEffect, useState, type CSSProperties} from "react";
-import {Modal} from "antd";
+import {createContext, useContext, useEffect, useMemo, useState, type CSSProperties} from "react";
+import {RemovalDialog, removalLabel, SelectionBar, type Progress} from "./EmojiRemoval.js";
 import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
 import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
 import {Link, useAccount} from "@clusterio/web_ui";
-import {ExportOutlined, PlusOutlined} from "@ant-design/icons";
+import {Modal} from "antd";
+import {
+	addable, catalog, categoryNames, keyOf, matchedRow, matches, normalized, type Group, type View,
+} from "./emojiCatalog.js";
+import {DeleteOutlined, ExportOutlined, InfoCircleOutlined, PlusOutlined} from "@ant-design/icons";
 import {
 	iconSource, ICON_CAPACITY, type IconReport, type IconState, type ReportRow,
 } from "../lib/iconReport.js";
@@ -13,15 +17,14 @@ const states: Record<IconState, string> = {
 	new: "Not added", unchanged: "On Discord", changed: "Changed", missing: "Missing",
 	unused: "Unused", unavailable: "No image", unknown: "Unknown",
 };
-const keyOf = (row: ReportRow) => `${row.category}:${row.id}`;
-const addable = (row: ReportRow) => !row.conflict && ["new", "changed", "missing"].includes(row.state);
 const selectable = (row: ReportRow) => addable(row)
 	|| Boolean(!row.conflict && row.state === "unchanged" && row.emojiName);
-const categories = {item: "Items", "space-location": "Planets & locations"};
 const number = (value?: number | null) => value?.toLocaleString() ?? "Unknown";
-const byName = new Intl.Collator(undefined, {numeric: true});
-
 interface Props {
+	view: View;
+	setView(value: View): void;
+	shared: boolean;
+	setShared(value: boolean): void;
 	report: IconReport | null;
 	other?: OtherEmojiProps;
 	filter: string;
@@ -31,11 +34,10 @@ interface Props {
 	name: string;
 	query: string;
 	setQuery(text: string): void;
-	otherQuery: string;
-	setOtherQuery(text: string): void;
 	busy: boolean;
 	keep?: Set<string>;
-	remove?(row: ReportRow, keep: Set<string>): Promise<void>;
+	progress: Progress;
+	remove?(rows: ReportRow[], keep: Set<string>): Promise<void>;
 	sync?(rows: ReportRow[], keep?: Set<string>): Promise<string | undefined>;
 }
 
@@ -59,183 +61,244 @@ function rowStatus(row: ReportRow) {
 	return states[row.state];
 }
 
-function RemovalDialog({row, name, busy, close, confirm}: {
-	row: ReportRow; name: string; busy: boolean; close(): void; confirm(): void;
-}) {
-	const impact = row.removal;
-	if (!impact) { return null; }
-	const entries = impact.entries === 1 ? "1 entry" : `${number(impact.entries)} entries`;
-	const packs = impact.packs === 1 ? "1 mod pack" : `${number(impact.packs)} mod packs`;
-	return <Modal open title="Remove app emoji?" width={440} onOk={confirm}
-		onCancel={() => { if (!busy) { close(); } }} keyboard={!busy} maskClosable={!busy} closable={!busy}
-		confirmLoading={busy} okText="Remove emoji" okButtonProps={{danger: true}}
-		cancelButtonProps={{disabled: busy, autoFocus: true}}>
-		<div className="cr-dialog">
-			<div>Permanently delete <strong>:{row.emojiName}:</strong> from <strong>{name}</strong>?</div>
-			<div>This frees one app emoji slot and removes the emoji from {entries} across {packs}.
-				{" "}Older messages may lose the image.</div>
-		</div>
-	</Modal>;
-}
-
-function Catalog({rows, selected, choose, busy, filter, query, actions, add, blocked, remove, name}: {
-	remove?: Props["remove"]; name: string;
-	actions: React.ReactNode; add(row: ReportRow): void; blocked: boolean;
-	rows: ReportRow[]; selected: Set<string>; choose?: (ids: Set<string>) => void;
-	filter: string; busy: boolean; query: string;
-}) {
-	const [removing, setRemoving] = useState<ReportRow>();
-	if (removing && (!remove || !rows.includes(removing))) { setRemoving(undefined); }
-	const search = query.trim().toLowerCase();
-	const visible = rows.filter(row => {
-		if (filter === "selected") { return selected.has(keyOf(row)); }
-		if (filter !== "all" && row.state !== filter && row.category !== filter) { return false; }
-		return `${row.label} ${row.id} ${row.emojiName ? `:${row.emojiName}:` : ""}`.toLowerCase().includes(search);
-	});
-	const matches = visible.filter(selectable).map(keyOf);
-	const checked = matches.filter(id => selected.has(id)).length;
-	const all = checked > 0 && checked === matches.length;
-	function toggleMatches() {
-		const next = new Set(selected);
-		for (const id of matches) {
-			if (all) { next.delete(id); } else { next.add(id); }
-		}
-		choose?.(next);
-	}
-	function toggle(key: string) {
-		const next = new Set(selected);
-		if (!next.delete(key)) { next.add(key); }
-		choose?.(next);
-	}
+function Shared({group, label}: {group: Group; label: string}) {
+	const [open, setOpen] = useState(false);
 	return <>
-		{choose && <div className="ir-line ir-selection">
-			<label>
-				<input type="checkbox" checked={all} disabled={busy || !matches.length}
-					ref={box => { if (box) { box.indeterminate = checked > 0 && !all; } }}
-					onChange={toggleMatches} />
-				{all ? "Deselect all matching" : "Select all matching"} ({number(matches.length)})
-			</label>
-			<div className="ir-line ir-actions">
-				<span aria-live="polite">{number(selected.size)} selected</span>{actions}
-			</div>
-		</div>}
-		<div className="ir-list" role="group" aria-label="Exported icons" key={filter + query}>
-			{visible.map(row => <div key={keyOf(row)} className={selected.has(keyOf(row)) ? "ir-picked" : ""}>
-				<label>
-					{choose && <input type="checkbox" checked={selected.has(keyOf(row))} aria-label={row.label}
-						disabled={busy || !selectable(row)} onChange={() => toggle(keyOf(row))} />}
-					<Sprite row={row} />
-					<span>{row.label}<small>{row.category} / {row.id}</small></span>
-				</label>
-				{(row.conflict || row.state !== "new") && <span className={`ir-state ir-${row.state}`}>
-					{rowStatus(row)}
-				</span>}
-				{remove && row.removal && row.state === "unchanged" && !row.conflict && <button
-					className="ir-remove" disabled={busy} aria-label={`Remove emoji for ${row.label}`}
-					onClick={() => setRemoving(row)}>Remove</button>}
-				{choose && addable(row) && <button className="ir-add" disabled={busy || blocked}
-					aria-label={`Add emoji for ${row.label}`} onClick={() => add(row)}>
-					<PlusOutlined aria-hidden /> Add emoji</button>}
-			</div>)}
-			{!visible.length && <p>No matching icons</p>}
-		</div>
-		{removing && remove && <RemovalDialog row={removing} name={name} busy={busy}
-			close={() => setRemoving(undefined)} confirm={() => {
-				const keep = new Set(rows.filter(row => selected.has(keyOf(row))
-					&& row.emojiId !== removing.emojiId).map(keyOf));
-				void remove(removing, keep).finally(() => setRemoving(undefined));
-			}} />}
+		<button className="ir-link" aria-label={`Shared image for ${label}`} onClick={() => setOpen(true)}>
+			Shared <InfoCircleOutlined aria-hidden />
+		</button>
+		<Modal open={open} title="Shared image" footer={null} onCancel={() => setOpen(false)}>
+			<p>These entries use one Discord emoji slot. Removing the emoji affects every linked entry.</p>
+			<ul className="ir-removal-list">{group.aliases.map(item => <li key={keyOf(item)}>
+				{item.label} · {categoryNames[item.category]} · {item.id} · {states[item.state]}
+				{" "}{item.emojiName && <code>:{item.emojiName}:</code>}
+			</li>)}</ul>
+		</Modal>
 	</>;
 }
 
-function Filter({value, busy, change, canSelect, selected, other, hasIcons}: {
-	value: string; busy: boolean; change(value: string): void;
-	canSelect: boolean; selected: boolean; other?: OtherEmojiProps; hasIcons: boolean;
+function IconRow({group, checked, toggle, busy, remove, add, full, display}: {
+	display: ReportRow;
+	group: Group; checked: boolean; toggle?(): void; busy: boolean; full: boolean;
+	remove?(): void; add?(): void;
+}) {
+	const {row, aliases} = group;
+	const kind = categoryNames[display.category];
+	return <div className={checked ? "ir-picked" : ""}>
+		<label title={display.id}>
+			{toggle && <input type="checkbox" checked={checked} aria-label={display.label} aria-description={kind}
+				disabled={busy || (add ? !selectable(row) : !row.removal)} onChange={toggle} />}
+			<Sprite row={row} />
+			<span>{display.label}
+				{display.category !== "item" && <small>{categoryNames[display.category]}</small>}
+			</span>
+		</label>
+		{aliases.length > 1 && <Shared group={group} label={display.label} />}
+		{(row.conflict || row.state !== "new") && <span className={`ir-state ir-${row.state}`}>
+			{rowStatus(row)}
+		</span>}
+		{remove && row.removal && row.state === "unchanged" && !row.conflict && <button
+			className="ir-remove" disabled={busy} aria-label={`Remove emoji for ${display.label}`}
+			aria-description={kind}
+			onClick={remove}><DeleteOutlined aria-hidden /> Remove</button>}
+		{add && addable(row) && <button className="ir-add" disabled={busy || (full && !row.reusable)}
+			aria-label={`Add emoji for ${display.label}`} aria-description={kind} onClick={add}>
+			<PlusOutlined aria-hidden /> {row.reusable ? "Link emoji" : "Add emoji"}</button>}
+	</div>;
+}
+
+function Filter({value, busy, change, other}: {
+	value: string; busy: boolean; change(value: string): void; other?: OtherEmojiProps;
 }) {
 	return <select aria-label="Filter icons" value={value} disabled={busy} onChange={e => change(e.target.value)}>
-		<option value="all">All icons</option>
-		{canSelect && <option value="selected" disabled={!selected}>Selected</option>}
-		{other && <option value="other" disabled={other.disabled}>Other emojis</option>}
-		{hasIcons && Object.entries({...categories, ...states}).map(([key, label]) => (
-			<option key={key} value={key}>{label}</option>
-		))}
+		<option value="all">All types</option>
+		<option value="item">Items</option>
+		<option value="entity">Entities</option>
+		<option value="virtual-signal">Virtual signals</option>
+		<option value="fluid">Fluids</option>
+		<option value="space-location">Planets &amp; locations</option>
+		{other && <option value="other" disabled={other.disabled}>Unlinked Discord emojis</option>}
 	</select>;
 }
 
-function activeFilter(filter: string, selected: number, other?: OtherEmojiProps) {
-	if (filter === "other" && (!other || other.disabled)) { return "all"; }
-	if (filter === "selected" && !selected) { return "all"; }
-	return filter;
+const tabs = {installed: "On Discord", available: "Available to add", all: "All"} as const;
+
+function Toolbar({report, view, setView, filter, setFilter, query, setQuery, other,
+	shared, setShared, busy, selected, reset, installed}: Props & {
+		selected: boolean; reset(): void; installed: number;
+	}) {
+	const external = filter === "other";
+	function changeType(type: string) {
+		reset();
+		setFilter(type);
+		if (type === "other") {
+			setShared(false);
+			if (view === "available") { setView("installed"); }
+		}
+	}
+	return <>
+		<div className="ir-line ir-views">
+			<div>{(Object.keys(tabs) as View[]).map(key => (
+				<button key={key} disabled={busy} aria-pressed={key === view && !selected} onClick={() => {
+					if (key === "available" && external) { changeType("all"); }
+					reset();
+					setView(key);
+				}}>{tabs[key]}{key === "installed" && <span className="ir-count" aria-hidden>
+						{number(installed)}
+					</span>}</button>))}</div>
+			{report && <PackLink report={report} />}
+		</div>
+		<div className="ir-toolbar">
+			<input type="search" aria-label="Search emojis" placeholder="Search items or emojis"
+				disabled={busy || selected} value={query}
+				onChange={e => setQuery(e.target.value)} />
+			<Filter value={filter} busy={busy || selected} other={other} change={changeType} />
+			{!external && <button aria-pressed={shared} disabled={busy || selected}
+				onClick={() => setShared(!shared)}>Shared</button>}
+		</div>
+	</>;
 }
 
-function Selection({report, sync, remove, name, busy, tokenDraft, query, setQuery, filter, setFilter, other, keep,
-	otherQuery, setOtherQuery}: Props) {
+function showExternal({shared, view, other}: Props, only: boolean) {
+	return Boolean(other && !other.disabled && !only && !shared && view !== "available");
+}
+
+function selectionData(props: Props, groups: Group[], selected: Set<string>, editing: boolean, only: boolean) {
+	const {query, view, filter, shared, report, busy, sync} = props;
+	const picked = groups.filter(({row}) => selected.has(keyOf(row)));
+	const search = normalized(query);
+	const visible = only ? picked : groups.filter(group => matches(group, view, filter, search, shared));
+	const eligible = visible
+		.filter(({row}) => (sync ? selectable(row) : Boolean(row.removal))).map(({row}) => keyOf(row));
+	const additions = picked.filter(({row}) => addable(row));
+	const removals = picked.map(group => group.row).filter(row => row.removal && row.emojiId && row.emojiName
+		&& row.state === "unchanged" && !row.conflict);
+	const slots = additions.filter(({row}) => !row.reusable).length;
+	const free = report?.remaining;
+	const over = typeof free === "number" && slots > free;
+	const tooMany = additions.reduce((sum, group) => sum + group.members.length, 0) > ICON_CAPACITY;
+	const blocked = Boolean(busy || editing);
+
+	const showCatalog = filter !== "other" && groups.length > 0
+		&& Boolean(visible.length || selected.size || !showExternal(props, only));
+	return {selected, only, showCatalog, visible, eligible, additions, removals, slots, free, over, tooMany, blocked};
+}
+
+function CatalogActions({props, data, choose, review, confirm, submit}: {
+	props: Props; data: ReturnType<typeof selectionData>; choose(keys: Set<string>): void;
+	review(): void; confirm(rows: ReportRow[]): void; submit(groups: Group[]): void;
+}) {
+	const {remove, sync, report, name, busy, view} = props;
+	const {eligible, selected, only, blocked, removals, additions, tooMany, slots, over, free} = data;
+	const server = Boolean(report?.server);
+	const canSelect = Boolean(sync || remove);
+	const kind = server ? "server" : "app";
+	const noun = additions.length === 1 ? "emoji" : "emojis";
+	return <>
+		{canSelect && <SelectionBar matches={eligible} selected={selected} choose={choose} busy={blocked}
+			scope="Factorio" only={only} review={review}>
+			{remove && removals.length > 0 && <button className="ir-remove" disabled={blocked}
+				onClick={() => confirm(removals)}>{removalLabel(removals.length, server)}</button>}
+			{sync && additions.length > 0 && <button className="ir-primary" title={`Add to ${name}`}
+				disabled={blocked || props.tokenDraft || tooMany || over} onClick={() => submit(additions)}>
+				{busy ? "Checking…" : `Add ${number(additions.length)} ${kind} ${noun}`}</button>}
+		</SelectionBar>}
+		{tooMany && <p role="alert">Add up to {number(ICON_CAPACITY)} entries at a time.</p>}
+		{over && typeof free === "number"
+			&& <p role="alert">Selection needs {number(slots)} slots. {number(free)} available.
+				{" "}Deselect {number(slots - free)} or remove existing emojis first.</p>}
+		{!over && slots > 0 && typeof free === "number"
+			&& <small>{number(free - slots)} slots free after adding</small>}
+		{!over && free === 0 && view !== "installed"
+			&& <small>All slots are in use. Remove an emoji to make room.</small>}
+	</>;
+}
+
+function Empty(props: Props) {
+	const filtered = props.query || props.shared || props.filter !== "all";
+	const message = props.view === "available" ? "No more icons to add" : "No emojis here yet";
+	return <div className="ir-empty">
+		<p>{filtered ? "No matching icons" : message}</p>
+		<button onClick={() => {
+			props.setFilter("all");
+			props.setQuery("");
+			props.setShared(false);
+			props.setView("all");
+		}}>Show all icons</button>
+	</div>;
+}
+
+function Selection(props: Props) {
+	const {report, sync, remove, progress, name, busy, query, filter, shared, view,
+		other, keep} = props;
+	const groups = useMemo(() => catalog(report?.rows ?? []), [report]);
 	const [selected, setSelected] = useState(() => new Set(
-		report?.rows.filter(row => selectable(row) && keep?.has(keyOf(row))).map(keyOf)
+		groups.filter(({row}) => selectable(row) && keep?.has(keyOf(row))).map(({row}) => keyOf(row))
 	));
 	const [error, setError] = useState("");
 	const [editing, setEditing] = useState(false);
-	const current = activeFilter(filter, selected.size, other);
-	const external = current === "other" && other;
-	useEffect(() => {
-		if (filter === "selected" && !selected.size) { setFilter("all"); }
-	}, [filter, selected.size, setFilter]);
+	const [otherCount, setOtherCount] = useState(0);
+	const installed = groups.filter(group => group.row.emojiId).length + otherCount;
+	const [only, setOnly] = useState(false);
+	const [removing, setRemoving] = useState<ReportRow[]>();
+	if (removing && (!remove || removing.some(row => !report?.rows.includes(row)))) { setRemoving(undefined); }
+	const showOther = showExternal(props, only);
+	const data = selectionData(props, groups, selected, editing, only);
+	const {visible, blocked, free, showCatalog} = data;
 	function choose(next: Set<string>) {
 		setSelected(next);
 		setError("");
-		if (!next.size && filter === "selected") { setFilter("all"); }
+		if (!next.size) { setOnly(false); }
 	}
-	const rows = (report?.rows ?? []).filter(row => !row.quality && row.category !== "quality").sort((a, b) => (
-		a.category.localeCompare(b.category) || byName.compare(a.label, b.label)
-	));
-	const additions = rows.filter(row => selected.has(keyOf(row)) && addable(row));
-	const tooMany = additions.length > ICON_CAPACITY;
-	const submit = async (items: ReportRow[], remaining?: Set<string>) => {
-		if (!sync || busy || tokenDraft || items.length > ICON_CAPACITY || !items.length) { return; }
+	function toggle(row: ReportRow) {
+		const next = new Set(selected);
+		if (!next.delete(keyOf(row))) { next.add(keyOf(row)); }
+		choose(next);
+	}
+	async function submit(targets: Group[]) {
+		const items = targets.flatMap(group => group.members);
+		if (!sync || blocked || props.tokenDraft || !items.length) { return; }
+		if (items.length > ICON_CAPACITY) { setError("Too many entries to add at once."); return; }
+		const remaining = new Set(selected);
+		for (const group of targets) { remaining.delete(keyOf(group.row)); }
 		setError("");
 		const failure = await sync(items, remaining);
 		if (failure) { setError(failure); }
-	};
-	function add(row: ReportRow) {
-		const remaining = new Set(selected);
-		remaining.delete(keyOf(row));
-		void submit([row], remaining);
 	}
-	const action = additions.length ? `Add ${number(additions.length)} to ${name}` : "Add selected";
-	const actions = sync && <>
-		{selected.size > 0 && <button disabled={busy} onClick={() => choose(new Set())}>Clear selection</button>}
-		<button className="ir-primary" disabled={!additions.length || busy || tooMany || tokenDraft}
-			onClick={() => submit(additions)}>
-			{busy ? "Checking…" : action}
-		</button>
-	</>;
-	const searchLabel = external ? "Search emojis" : "Search icons";
+	const server = Boolean(report?.server);
+	const destinationId = report?.server?.id ?? report?.applicationId ?? "";
+	const canSelect = Boolean(sync || remove);
 	return <section>
-		<div className="ir-toolbar">
-			<input type="search" aria-label={searchLabel} placeholder={searchLabel}
-				disabled={external ? busy || editing : !rows.length}
-				value={external ? otherQuery : query} onChange={e => {
-					if (external) { setOtherQuery(e.target.value); return; }
-					setQuery(e.target.value);
-					if (filter === "selected") { setFilter("all"); }
-				}} />
-			<Filter value={current} busy={busy} canSelect={Boolean(sync)} selected={Boolean(selected.size)}
-				hasIcons={Boolean(rows.length)} other={other} change={value => {
-					setFilter(value);
-					if (value === "selected") { setQuery(""); }
-					setEditing(false);
-				}} />
-		</div>
-		{external ? <OtherEmojis {...other} key={other.destination} query={otherQuery}
-			setQuery={setOtherQuery} onEditing={setEditing} /> : rows.length > 0 && <>
-			{tooMany && <p role="alert">Add up to {number(ICON_CAPACITY)} entries at a time.
-				{" "}Deselect some icons to continue.</p>}
+		<Toolbar {...props} installed={installed} selected={only} busy={busy || editing} reset={() => setOnly(false)} />
+		{showCatalog && <>
+			<CatalogActions data={data} props={props} choose={choose} review={() => setOnly(!only)}
+				confirm={setRemoving} submit={items => { void submit(items); }} />
 			{error && <p role="alert">{error}</p>}
-			<Catalog rows={rows} name={name} remove={remove} selected={selected} filter={current}
-				actions={actions} blocked={Boolean(tokenDraft)}
-				add={add} query={query} busy={busy} choose={sync ? choose : undefined} />
-			{!sync && <small>Read only</small>}
+			<div className="ir-list" role="group" aria-label="Exported icons"
+				key={view + filter + query + shared + only}>
+				{visible.map(group => <IconRow key={keyOf(group.row)} group={group}
+					display={only ? group.row : matchedRow(group, filter, normalized(query)) ?? group.row}
+					checked={selected.has(keyOf(group.row))}
+					toggle={canSelect ? () => toggle(group.row) : undefined}
+					busy={blocked || Boolean(props.tokenDraft)} full={free === 0}
+					remove={remove ? () => setRemoving([group.row]) : undefined}
+					add={sync ? () => { void submit([group]); } : undefined} />)}
+			</div>
+			{!canSelect && <small>Read only</small>}
 		</>}
+		{!visible.length && !showOther && groups.length > 0 && <Empty {...props} />}
+		{other && !other.disabled && <OtherEmojis active={showOther} {...other} key={other.destination}
+			onCount={setOtherCount} query={query} filter={filter} report={report}
+			setQuery={props.setQuery} onEditing={setEditing}
+			combined={showCatalog} />}
+		{removing && remove && <RemovalDialog
+			entries={removing.map(row => ({id: row.emojiId!, name: row.emojiName!, removal: row.removal}))}
+			server={server} destinationId={destinationId} progress={progress} name={name} busy={busy}
+			close={() => setRemoving(undefined)} confirm={() => {
+				const remaining = new Set(selected);
+				for (const row of removing) { remaining.delete(keyOf(row)); }
+				void remove(removing, remaining).finally(() => setRemoving(undefined));
+			}} />}
 	</section>;
 }
 
@@ -250,25 +313,17 @@ function PackLink({report}: {report: Pick<IconReport, "packId" | "packName">}) {
 	</span>;
 }
 
-export function SwitchingInventory({pack, name, server, filter, query, otherQuery, other}:
-	Pick<Props, "name" | "filter" | "query" | "otherQuery" | "other"> & {
-		pack: Pick<IconReport, "packId" | "packName" | "usable" | "unique">; server: boolean;
+export function SwitchingInventory({pack, name, filter, query, other}:
+	Pick<Props, "name" | "filter" | "query" | "other"> & {
+		pack: Pick<IconReport, "packId" | "packName" | "usable" | "unique">;
 	}) {
-	const external = filter === "other" && other;
-	const label = external ? "Search emojis" : "Search icons";
+	const label = "Search emojis";
 	return <div className="ir" aria-busy="true">
 		<PackLink report={pack} />
-		<div className="ir-stats">
-			<div>{number(pack.usable)}<small>Usable entries</small></div>
-			<div>{number(pack.unique)}<small>Unique images</small></div>
-			<div>—<small>On Discord</small></div>
-			<div>—<small>Free {server ? "server" : "app"} emoji slots</small></div>
-		</div>
 		<div className="ir-toolbar">
 			<input type="search" aria-label={label} placeholder={label} disabled
-				value={external ? otherQuery : query} />
-			<Filter value={filter === "selected" ? "all" : filter} busy canSelect={false} selected={false}
-				hasIcons other={other} change={() => {}} />
+				value={query} />
+			<Filter value={filter} busy other={other} change={() => {}} />
 		</div>
 		<div className="ir-loading" role="status">Loading emojis for {name}…</div>
 	</div>;
@@ -286,19 +341,6 @@ export function IconRegistry(props: Props) {
 	}, [sheetUrl]);
 	if (!r) { return props.other ? <div className="ir"><Selection {...props} /></div> : null; }
 	return <div className="ir" style={{"--ir-sheet": sheetUrl ? `url("${sheetUrl}")` : "none"} as CSSProperties}>
-		<div className="ir-line">
-			<PackLink report={r} />
-			<small>{iconSource(r, r.exportedAt && new Date(r.exportedAt).toLocaleDateString())}</small>
-		</div>
-		<div className="ir-stats">
-			<div>{number(r.usable)}<small>Usable entries</small></div>
-			<div>{number(r.unique)}<small>Unique images</small></div>
-			<div>{number(r.counts?.unchanged)}<small>On Discord</small></div>
-			<div><span>{number(r.remaining)}</span>
-				<span className="ir-limit"> / {number(r.server?.capacity ?? ICON_CAPACITY)}</span>
-				<small>Free {r.server ? "server" : "app"} emoji slots</small>
-			</div>
-		</div>
 		{r.steps.map(step => <p role="alert" key={step}>{step}</p>)}
 		{(r.rows.length > 0 || props.other) && <GraphicsThumbnails report={r}>
 			<SheetReady.Provider value={Boolean(loaded && loaded === sheetUrl)}>
@@ -306,7 +348,7 @@ export function IconRegistry(props: Props) {
 			</SheetReady.Provider>
 		</GraphicsThumbnails>}
 		<div className="ir-line ir-footer">
-			<small>{props.name}</small>
+			<small>{props.name} · {iconSource(r, r.exportedAt && new Date(r.exportedAt).toLocaleDateString())}</small>
 			<small>Checked {new Date(r.checkedAt).toLocaleTimeString()}</small>
 		</div>
 	</div>;

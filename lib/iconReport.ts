@@ -6,7 +6,13 @@ export const serverIdSchema = Type.String({pattern: "^[0-9]{17,19}$"});
 export const EMOJI_NAME = /^[A-Za-z0-9_]{2,32}$/;
 export const emojiNameSchema = Type.String({pattern: EMOJI_NAME.source});
 export const GRAPHICS_REVISION = /^graphics:[a-f0-9]{64}$/;
-export const IconCategory = Type.Union([Type.Literal("item"), Type.Literal("quality"), Type.Literal("space-location")]);
+export function prototypeSlug(id: string) {
+	return id.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+export const ICON_TYPES = ["item", "space-location", "entity", "virtual-signal", "fluid"] as const;
+export const SelectableCategory = Type.Union(ICON_TYPES.map(type => Type.Literal(type)));
+export const IconCategory = Type.Union([SelectableCategory, Type.Literal("quality")]);
 export type IconCategory = Static<typeof IconCategory>;
 export const ICON_STATES = ["new", "changed", "unchanged", "missing", "unused", "unavailable", "unknown"] as const;
 export type IconState = typeof ICON_STATES[number];
@@ -49,6 +55,8 @@ export const IconReportSchema = Type.Object({
 		id: Type.String(), label: Type.String(),
 		state: Type.Union(ICON_STATES.map(state => Type.Literal(state))),
 		conflict: Type.Boolean(),
+		imageGroup: Type.Optional(count),
+		reusable: Type.Optional(Type.Boolean()),
 		emojiId: Type.Optional(Type.String({pattern: "^[0-9]{17,19}$"})),
 		emojiName: Type.Optional(emojiNameSchema),
 		removal: Type.Optional(Type.Object({

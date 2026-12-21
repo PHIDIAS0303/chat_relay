@@ -50,11 +50,13 @@ async function checkContract(reader: AssetSnapshot) {
 	const {engine, create, images, open} = harness(reader);
 	const report = await engine.doctor(1);
 	expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
-	expect(report).toMatchObject({sheet: null, usable: 5, unique: 4, creates: 4, exitCode: 0});
-	expect(formatDoctor(report)).toContain("Graphics • Usable 5");
+	expect(report).toMatchObject({sheet: null, usable: 8, unique: 7, creates: 7, exitCode: 0});
+	expect(formatDoctor(report)).toContain("Graphics • Usable 8");
 	expect(formatDoctor({...report, exportedAt: "2026-01-01"})).toContain("Graphics · Clusterio export 2026-01-01");
 	expect(report.qualities).toEqual([]);
-	expect(report.rows.map(row => row.id).sort()).toEqual(["iron-plate", "nauvis", "orbit", "plate-alias", "shared"]);
+	expect(report.rows.map(row => row.id).sort()).toEqual([
+		"iron-plate", "nauvis", "orbit", "plate-alias", "shared", "shared", "shared", "spidertron",
+	]);
 	expect(JSON.stringify(report)).not.toMatch(/private|catalog|iVBOR|"x":|"y":/);
 	expect(await images.preview(pack)).toMatchObject({achievements: 1, research: 1});
 	expect(decode((await images.icon(pack, plate.category, plate.id))!).width).toBe(64);
@@ -99,6 +101,46 @@ describe("public Asset Library snapshots", () => {
 			expect(rows).toContainEqual({type, category, name, source: "enhanced", digest: pixelDigest(decode(png))});
 		}
 		reader.assertCurrent();
+	});
+
+	it("links entity and item aliases to a single slot and hides placeholders across types", async () => {
+		const tile = fixture.icons[0];
+		const entity = {...tile, category: "entity", type: "container", name: "steel-chest"};
+		const hidden = [tile, entity].map(row => ({...row, name: "simple-entity-with-force"}));
+		const {engine, create} = harness(replay([{...tile, name: entity.name}, entity, ...hidden]));
+		const target = {packId: pack.id};
+		const report = await engine.doctor(target);
+		expect(report.rows.map(row => row.id)).toEqual(["steel-chest", "steel-chest"]);
+		expect(report).toMatchObject({unique: 1, usable: 2, creates: 1});
+		const itemRef = {category: "item", id: entity.name} as const;
+		const entityRef = {category: "entity", id: entity.name} as const;
+		await engine.apply("operator", (await engine.plan("operator", target, [itemRef])).id);
+		const link = await engine.plan("operator", target, [entityRef]);
+		expect(link.creates).toBe(0);
+		await engine.apply("operator", link.id);
+		expect(create).toHaveBeenCalledOnce();
+		const refreshed = await engine.doctor(target);
+		expect(refreshed.rows.map(row => row.removal?.entries)).toEqual([2, 2]);
+		expect(engine.lookup(1, itemRef)).toBeDefined();
+		expect(engine.lookup(1, entityRef)).toEqual(engine.lookup(1, itemRef));
+	});
+
+	it("keeps identically named signals and fluids distinct through upload and lookup", async () => {
+		const reader = await (await AssetLibrary.openCatalog(await writeCatalog())).snapshot();
+		const {engine, create} = harness(reader);
+		const refs = [
+			{category: "item", id: "shared"}, {category: "fluid", id: "shared"},
+			{category: "virtual-signal", id: "shared"}, {category: "entity", id: "spidertron"},
+		] as const;
+		const report = await engine.doctor(1);
+		expect(report.rows.filter(row => row.id === "shared")).toHaveLength(3);
+		const plan = await engine.plan("operator", 1, [...refs]);
+		expect(plan.creates).toBe(4);
+		await engine.apply("operator", plan.id);
+		expect(create).toHaveBeenCalledTimes(4);
+		const emojis = refs.map(ref => engine.lookup(1, ref));
+		expect(emojis.every(Boolean)).toBe(true);
+		expect(new Set(emojis.map(emoji => emoji?.id)).size).toBe(4);
 	});
 
 	it("uses one public inventory across review, previews and sync", async () => {
@@ -271,7 +313,7 @@ describe("Graphics inventory and operator approval", () => {
 		await expect(engine.plan("operator", 1, [plate])).rejects.toThrow("Export changed");
 		const recovered = await engine.doctor(1);
 		expect(recovered.revision).not.toBe(legacy.revision);
-		expect(recovered.usable).toBe(5);
+		expect(recovered.usable).toBe(8);
 		expect(create).not.toHaveBeenCalled();
 	});
 

@@ -7,7 +7,7 @@ import {
 	AchievementPreviewRequest, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
 	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
 	AppEmojiNamesRequest, PlanIconSyncRequest, checkIconPlanner, checkEmojiRemove, checkEmojiRename,
-	ExternalEmojisRequest, RemoveAppIconRequest, RemoveEmojiRequest, RenameEmojiRequest,
+	ExternalEmojisRequest, RemoveAppIconRequest, RemoveEmojiRequest, RemoveServerIconRequest, RenameEmojiRequest,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
@@ -206,6 +206,9 @@ export default async function(context: ControllerPluginContext) {
 	));
 	controller.handle(RemoveAppIconRequest, (request: RemoveAppIconRequest, src: lib.Address) => (
 		icons.removeAppIcon(emojiAccess(src, RemoveAppIconRequest.permission), request)
+	));
+	controller.handle(RemoveServerIconRequest, (request: RemoveServerIconRequest, src: lib.Address) => (
+		icons.removeServerIcon(emojiAccess(src, RemoveServerIconRequest.permission), request)
 	));
 	controller.handle(RemoveEmojiRequest, (request: RemoveEmojiRequest, src: lib.Address) => (
 		icons.remove(emojiAccess(src, checkEmojiRemove, request.serverId), request)

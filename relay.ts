@@ -9,7 +9,7 @@ import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
 import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
 import {parseInviteSetting} from "./lib/invites.js";
-import {emojiText, formatItems, type EmojiLookup, type ItemAssets} from "./lib/items.js";
+import {emojiText, formatItems, hasIconLink, type EmojiLookup, type ItemAssets} from "./lib/items.js";
 import type {IconCategory} from "./lib/iconReport.js";
 import {MessageTemplate, noticeTemplate, validateTemplateOverride, type HostEvent} from "./lib/messages.js";
 import {formatPings, type PingMode} from "./lib/pings.js";
@@ -429,7 +429,7 @@ export class Relay {
 			latest = this.cluster.config();
 			if (jpeg && latest.pingMode === pingMode) { card = {mapJpeg: jpeg}; }
 		}
-		const linked = /\\\[(?:item|planet|space-location)=/.test(message);
+		const linked = hasIconLink.test(message);
 		const names = linked ? await this.cluster.itemNames(event.instance.id) : undefined;
 		if (linked) {
 			if (!current()) { return; }

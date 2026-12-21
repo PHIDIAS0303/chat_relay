@@ -67,8 +67,15 @@ describe("Factorio item links in Discord chat", () => {
 		);
 	});
 
+	it("handles actual host escaping and keeps entity, fluid and signal tags out of notices", () => {
+		const line = chat("[entity=small-biter] [fluid=mod_brine] [virtual-signal=signal-A]");
+		expect(formatItems(line, names)).toBe("**`Ada`**: Small biter Mod brine Signal A");
+		expect(formatItems(line, names, undefined, {locationsOnly: true})).toBe(line);
+	});
+
 	it("leaves literal, malformed, unrelated and author tags alone", () => {
-		const line = chat("[[item=iron-plate] [item=x,quality=] [item=../file] [item=x,count=20] [entity=x] [gps=1,2]");
+		const line = chat("[[item=iron-plate] [item=x,quality=] [item=../file] [item=x,count=20] " +
+			"[entity=x,extra=1] [recipe=x] [gps=1,2]");
 		const message = line.replace("Ada", "\\[item=iron-plate\\]");
 		expect(formatItems(message, names)).toBe(message);
 	});

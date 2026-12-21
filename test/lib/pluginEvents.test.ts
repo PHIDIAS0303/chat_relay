@@ -27,7 +27,7 @@ function harness(events: unknown[] = [event], enabled = true) {
 	const deliver = vi.fn(async () => {});
 	const warn = vi.fn();
 	const cleanup = vi.fn();
-	let emit!: (instance: typeof source, name: string, data: unknown) => Promise<void>;
+	let emit!: (instance: typeof source, name: string, data: unknown, icons?: unknown) => Promise<void>;
 	const subscribe = vi.fn((publish: typeof emit) => { emit = publish; return cleanup; });
 	const waitFor = vi.fn(async () => ({chatRelayV1: {events, subscribe}}));
 	const context = {
@@ -37,7 +37,8 @@ function harness(events: unknown[] = [event], enabled = true) {
 	const discover = () => discoverNotices(context as unknown as ControllerPluginContext, deliver, signal.signal);
 	const send = async (data: unknown = event.sample, name = event.name, from = source) => emit(from, name, data);
 	return {
-		discover, send, source, instances, flags, loadedPlugins, waitFor, deliver, warn, signal, cleanup, subscribe,
+		discover, send, publish: () => emit, source, instances, flags, loadedPlugins, waitFor,
+		deliver, warn, signal, cleanup, subscribe,
 	};
 }
 
@@ -165,6 +166,76 @@ describe("Controller plugin notifications v1", () => {
 			expect(await discover()()).toEqual([]);
 			expect(subscribe).not.toHaveBeenCalled();
 		}
+	});
+
+	it("keeps prototype-looking text literal and refuses object payloads on the v1 text path", async () => {
+		const {discover, send, deliver} = harness();
+		await discover()();
+		await send({surface: "[item=iron-ore] <:custom:123456789012345678>"});
+		await send({surface: {category: "item", id: "iron-ore"}});
+		expect(deliver).toHaveBeenCalledOnce();
+		expect(deliver).toHaveBeenCalledWith(expect.anything(), key,
+			"Surface export finished for \\[item=iron-ore\\] \\<:custom:123456789012345678\\>", expect.any(Function));
+	});
+
+	it("accepts optional scoped references on text fields while keeping the preview text-only", async () => {
+		const {discover, publish, source, deliver, flags} = harness();
+		const list = discover();
+		const ref = {category: "item", id: "iron-plate"};
+		expect((await list())[0].sample).toBe("Surface export finished for Nauvis");
+		const send = (from = source) => publish()(from, event.name, {surface: "Iron plate"}, {surface: ref});
+		await send({...source});
+		flags.instance = false;
+		await send();
+		flags.instance = true;
+		await send();
+		ref.id = "switched";
+		expect(deliver).toHaveBeenCalledOnce();
+		expect(deliver).toHaveBeenCalledWith(source, key, {
+			text: "Surface export finished for Iron plate",
+			icons: [{offset: 28, category: "item", id: "iron-plate"}],
+		}, expect.any(Function));
+	});
+
+	it("falls back to text on invalid references without interpreting IDs, paths or Discord markup", async () => {
+		for (const ref of [
+			null, 7, {category: "fluid", id: "water"}, {category: "item", id: "iron", serverId: "other"},
+			...["", "..", "../map", "https://example.invalid", "a\\b", "<:a:123>", "@everyone", "a".repeat(129)]
+				.map(id => ({category: "item", id})),
+		]) {
+			const {discover, publish, source, deliver} = harness();
+			await discover()();
+			await publish()(source, event.name, event.sample, {surface: ref});
+			expect(deliver).toHaveBeenCalledWith(source, key,
+				"Surface export finished for Nauvis", expect.any(Function));
+		}
+	});
+
+	it("keeps valid text if a provider cannot read an optional reference", async () => {
+		const {discover, publish, source, deliver, warn} = harness();
+		await discover()();
+		const fail = () => { throw new Error("private detail"); };
+		for (const hints of [
+			{get surface() { return fail(); }},
+			{surface: {category: "item", get id() { return fail(); }}},
+		]) {
+			await publish()(source, event.name, event.sample, hints);
+		}
+		expect(deliver).toHaveBeenCalledTimes(2);
+		expect(deliver).toHaveBeenCalledWith(source, key, "Surface export finished for Nauvis", expect.any(Function));
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it("anchors repeated references to escaped fields, never to identical provider text or numbers", async () => {
+		const {discover, publish, source, deliver} = harness([{
+			...event, message: "*{count} Rare {tier} {tier}", sample: {count: 1, tier: "Rare"},
+		}]);
+		await discover()();
+		const tier = {category: "quality", id: "a".repeat(128)};
+		await publish()(source, event.name, {count: 2, tier: "Rare"}, {count: tier, tier, extra: tier});
+		expect(deliver).toHaveBeenCalledWith(source, key, {
+			text: "\\*2 Rare Rare Rare", icons: [{offset: 9, ...tier}, {offset: 14, ...tier}],
+		}, expect.any(Function));
 	});
 
 	it("accepts only the declared field names, lengths and primitive types", async () => {

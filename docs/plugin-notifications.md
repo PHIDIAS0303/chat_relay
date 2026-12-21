@@ -6,10 +6,10 @@ dependency or instance network message is needed.
 
 ## Surface Export example
 
-This example shows the provider change needed in Surface Export. Installing
-Chat Relay alone does not add an export event. Return the following property
-alongside the provider's other controller APIs. The Clusterio plugin name
-`surface_export` supplies the namespace.
+The [Surface Export provider](https://github.com/solarcloud7/clusterio-surface-export/pull/507)
+announces a stored platform export with the fixed text `Surface export finished`.
+It keeps platform names and export data private. This simplified example uses
+the same event key and a plain text message.
 
 ```js
 // In the provider's controller entrypoint
@@ -19,18 +19,18 @@ const chatRelayV1 = {
         name: "export_finished",
         label: "Surface export finished",
         description: "Announce completed exports.",
-        message: "Surface export finished for {surface}",
-        sample: {surface: "Nauvis"},
+        message: "Surface export finished",
+        sample: {},
     }],
     subscribe(emit) {
         publish = emit;
-        return () => { publish = undefined; };
+        return () => { if (publish === emit) publish = undefined; };
     },
 };
 
-// Call this inside the successful export handler with its verified source.
-async function announceExport(instance, surfaceName) {
-    await publish?.(instance, "export_finished", {surface: surfaceName});
+// After successful storage, use the verified source and keep delivery best effort.
+function announceExport(instance) {
+    void publish?.(instance, "export_finished", {}).catch(() => logger.warn("Announcement unavailable"));
 }
 
 return {chatRelayV1};
@@ -40,7 +40,54 @@ Pass the current instance record from the controller's instance manager after
 checking the export's originating connection and assignment. Never forward
 an arbitrary instance ID, download URL, file path, player data or credential.
 With the default template the example reads
-`[Dev One] Surface export finished for Nauvis`.
+`[Dev One] Surface export finished`.
+
+## Optional prototype icons
+
+The fourth argument to the `chatRelayV1` emitter is a read-only map of icon
+references keyed by text field. The first three arguments stay the same.
+An older v1 relay simply uses the text. No extra dependency or separate
+Discord permission is necessary.
+
+For example, a Surface Export integration could offer a separate event for
+a public item summary. This example uses fixed demonstration values and
+leaves the existing completion announcement unchanged.
+
+```js
+// Add this declaration to chatRelayV1.events.
+const cargoEvent = {
+    name: "cargo_summary",
+    label: "Export cargo summary",
+    description: "Announce a public cargo item after export.",
+    message: "Exported {item} ({tier})",
+    sample: {item: "Iron plate", tier: "Rare"},
+};
+
+// Use only a verified instance and fields approved for public display.
+await publish?.(instance, cargoEvent.name, cargoEvent.sample, {
+    item: {category: "item", id: "iron-plate"},
+    tier: {category: "quality", id: "rare"},
+});
+```
+
+With a verified iron plate emoji, Discord shows the icon just before
+**Iron plate**. The plain preview and text fallback read
+`[Dev One] Exported Iron plate (Rare)`. The provider supplies readable labels.
+Chat Relay uses base item icons. Quality references stay text-only under the
+current base-icon policy. No quality artwork is provisioned.
+
+- References contain only `category` (`item` or `quality`) and a prototype
+  `id` of 1–128 ASCII letters, digits, underscores, hyphens or dots. A leading
+  dot or consecutive dots are invalid. Malformed references, extra field
+  names and references on numeric fields are ignored.
+- The relay checks the source and route before consulting its verified
+  cache for the current instance pack and connected bot. It prefers the
+  destination server's emoji, then an application emoji. Missing, expired
+  or stale mappings leave the label intact. If icons would push the content
+  or formatted message over its size limit, the relay uses text.
+- The provider receives no emoji IDs, markup, files or credentials. The
+  lookup never reads a user-supplied URL, uploads images or modifies the registry.
+  Raw Discord markup and Factorio tags in text fields stay literal.
 
 ## Admin controls
 

@@ -785,8 +785,8 @@ describe("Relay: the connection", () => {
 		const instances = channels.map((channel, id) => ({
 			id, status: "running", config: {get: (key: string) => (key === INSTANCE_CHANNEL ? channel : undefined)},
 		}));
-		const hook = {attach: vi.fn()};
-		const shutdown = {attach: vi.fn()};
+		const hook = {attach: vi.fn(), detach: vi.fn()};
+		const shutdown = {attach: vi.fn(), detach: vi.fn()};
 		const hooks = {
 			modPacksUpdated: hook, playerEvent: hook, instanceConfigFieldChanged: hook, instanceStatusChanged: hook,
 			hostConnectionEvent: hook, shutdown,
@@ -800,7 +800,9 @@ describe("Relay: the connection", () => {
 			expect(scan.mock.calls).toEqual([[[0, 1, 2], undefined], [[0], "alpha"], [[1], "beta"]]);
 			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Could not refresh item icons"));
 			expect(logger.warn.mock.calls.flat().join(" ")).not.toContain("private inventory failure");
-			await shutdown.attach.mock.calls[0][1]();
+			for (const [, close] of shutdown.attach.mock.calls) { await close(); }
+			expect(shutdown.detach).toHaveBeenCalledOnce();
+			expect(vi.getTimerCount()).toBe(0);
 		} finally {
 			vi.restoreAllMocks();
 		}

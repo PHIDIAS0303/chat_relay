@@ -1,20 +1,22 @@
 import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {digest} from "@solarcloud7/graphics-catalog";
+import {hash} from "node:crypto";
+import {
+	pixelDigestV1, type AssetConnection, type AssetImage, type AssetSnapshot, type IconQuery,
+} from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
 import {onTestFinished, vi} from "vitest";
 import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
-import type {GraphicsProvider, GraphicsReader, GraphicsSnapshot} from "../../lib/graphics.js";
 import type {IconPack} from "../../lib/iconPack.js";
 
-const {packId, revision, fingerprint} = fixture;
-export const snapshot = {packId, revision, fingerprint, directory: "private/graphics/catalog"};
+const {packId, revision} = fixture;
+const digest = (data: Buffer) => hash("sha256", data);
 export const pack: IconPack = {
 	id: packId, isDeleted: false, updatedAtMs: 1,
 	exportManifest: {assets: {
-		metadata: `metadata.${"a".repeat(40)}.json`,
-		spritesheet: `spritesheet.${"b".repeat(40)}.png`,
+		metadata: `metadata.${hash("sha1", JSON.stringify(fixture.legacy.metadata))}.json`,
+		spritesheet: `spritesheet.${hash("sha1", Buffer.from(fixture.legacy.png, "base64"))}.png`,
 		locale: `locale.${"c".repeat(40)}.json`,
 	}},
 };
@@ -50,34 +52,68 @@ export async function writeCatalog(icons = fixture.icons) {
 	return {packId, revision, directory, fingerprint: digest(index)};
 }
 
-// Replay older readers and allow tests to inject bad or changing responses.
-export function replay(icons = fixture.icons): GraphicsReader {
+// Controllable public snapshots for publication races and malformed output.
+export function replay(icons = fixture.icons) {
+	const rows = icons.map(({category, type, name, png}) => ({
+		category, type, name, source: "enhanced" as const, digest: pixelDigestV1(decode(png)),
+	}));
 	return {
-		listIcons: category => icons.filter(row => row.category === category),
-		getIcon(type, name) {
-			const row = icons.find(icon => icon.type === type && icon.name === name);
-			return row && {width: row.width, height: row.height, png: Buffer.from(row.png, "base64")};
-		},
-	};
+		identity: fixture.fingerprint,
+		assertCurrent() {},
+		getIcon: vi.fn(async (query: IconQuery): Promise<AssetImage | undefined> => {
+			const row = icons.find(i => i.name === query.name && i.type === query.type);
+			if (!row) { return undefined; }
+			const {width, height, png} = row;
+			return {
+				width, height, source: "enhanced",
+				toRGBA: async () => decode(png).data, toPNG: async () => Buffer.from(png, "base64"),
+			};
+		}),
+		getInventory: vi.fn(async (groups: readonly string[]) => rows.filter(row => groups.includes(row.category))),
+		getSignalIcon: async () => undefined,
+		listIcons: vi.fn(async () => rows),
+	} satisfies AssetSnapshot;
 }
 
-export function publishing(reader = replay(), initial: GraphicsSnapshot = snapshot) {
-	const current = new Map<number, GraphicsSnapshot>([[pack.id, initial]]);
-	const listeners = new Set<(s: GraphicsSnapshot) => void>();
-	const openReader = vi.fn(async (_scope: GraphicsSnapshot) => reader);
-	const provider: GraphicsProvider = {
-		catalog: id => current.get(id),
-		openReader,
-		onCatalogPublished(listener) {
-			listeners.add(listener);
-			return () => listeners.delete(listener);
+export function publishing(initial: AssetSnapshot = replay()) {
+	let current: AssetSnapshot | undefined = initial;
+	let generation = 0;
+	const listeners = new Set<() => void>();
+	const open = vi.fn(async () => {
+		if (!current) { throw new Error("Unavailable"); }
+		return current;
+	});
+	const provider: AssetConnection = {
+		forInstance: () => { throw new Error("Expected a pack-scoped request"); },
+		forPack(id) {
+			return {
+				...initial,
+				onChange(listener) {
+					listeners.add(listener);
+					return () => listeners.delete(listener);
+				},
+				async snapshot() {
+					if (id !== pack.id) { throw new Error("Unknown pack"); }
+					const epoch = generation;
+					const reader = await open();
+					return {
+						...reader, identity: `${reader.identity}/${epoch}`,
+						assertCurrent() {
+							reader.assertCurrent();
+							if (epoch !== generation) { throw new Error("Stale"); }
+						},
+					};
+				},
+			};
 		},
+		close: vi.fn(async () => {}),
 	};
 	return {
-		provider, current, openReader, listeners,
-		publish(scope: GraphicsSnapshot) {
-			current.set(scope.packId, scope);
-			for (const listener of listeners) { listener(scope); }
+		provider, open, listeners,
+		publish(reader?: AssetSnapshot) {
+			current = reader;
+			generation += 1;
+			for (const listener of listeners) { listener(); }
 		},
 	};
 }

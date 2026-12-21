@@ -1,5 +1,5 @@
 import {PNG} from "pngjs";
-import {pixelDigestV1 as pixelDigest, validSheetHeader} from "@solarcloud7/graphics-catalog/core";
+import {pixelDigestV1 as pixelDigest} from "@solarcloud7/clusterio-asset-library";
 import type {IconPack} from "./iconPack.js";
 import type {IconRef} from "./iconRegistry.js";
 
@@ -15,7 +15,8 @@ export function emojiName(digest: string) {
 
 /** Check the decoded size before pngjs allocates an RGBA buffer. */
 export function decodeTile(bytes: Buffer) {
-	if (!validSheetHeader(bytes) || bytes.length > 96 * 1024) {
+	if (bytes.length < 33 || bytes.length > 96 * 1024
+		|| bytes.readBigUInt64BE(0) !== 0x89504e470d0a1a0an || bytes.toString("latin1", 12, 16) !== "IHDR") {
 		throw new Error("Invalid export tile");
 	}
 	const size = bytes.readUInt32BE(16);

@@ -65,9 +65,13 @@ permission on the destination server to add emojis.
    An operator with `graphics.manage` can check `clusterioctl graphics status <pack-id>`.
 
 Chat Relay automatically uses the catalog for each instance’s effective mod pack.
-The lightweight `@solarcloud7/graphics-catalog` library installs with Chat Relay.
-It handles shared icon names, pixel digests and legacy crops. You only need the
+The `@solarcloud7/clusterio-asset-library` package installs with Chat Relay.
+It handles shared icon names, pixel digests and standard crops. You only need the
 separate Graphics plugin and export host to produce higher-resolution catalogs.
+For enhanced artwork, upgrade the Graphics plugin to a build that supports
+[Asset Library 0.2.0](https://github.com/solarcloud7/clusterio-graphics/pull/16).
+Older builds lack catalog change notifications, so Chat Relay uses the same
+pack’s standard export or falls back to text.
 
 Graphics builds its own catalog when a pack changes. Opening the dashboard,
 reading chat and browsing emojis never start a build. Chat Relay reads item,

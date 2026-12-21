@@ -7,11 +7,12 @@ import {ValidationError, type ExportLocale, type ExportMetadata} from "@clusteri
 import {itemLabel, type ItemAssets} from "./items.js";
 import {exportKey, readTile, thumbnail} from "./iconTiles.js";
 import {readImage, standardFiles, standardSnapshot} from "./graphics.js";
+import {ICON_TYPES} from "./iconReport.js";
 import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./iconPack.js";
 
-const inventory = ["item", "quality", "space-location"] as const;
+const inventory = [...ICON_TYPES, "quality"] as const;
 const categories = ["achievement", "technology", ...inventory] as const;
 type Category = typeof categories[number];
 type Tile = {row?: InventoryIcon; x?: number; y?: number; encoded?: string};
@@ -41,6 +42,7 @@ function coordinates(tiles: Tiles, metadata: ExportMetadata) {
 async function indexSnapshot(directory: string, pack: IconPack, snapshot: AssetSnapshot): Promise<Index | undefined> {
 	const tiles: Tiles = {
 		achievement: new Map(), technology: new Map(), item: new Map(), quality: new Map(), "space-location": new Map(),
+		entity: new Map(), "virtual-signal": new Map(), fluid: new Map(),
 	};
 	const rows = await snapshot.getInventory(categories);
 	let enhanced = false;

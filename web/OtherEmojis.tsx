@@ -1,4 +1,4 @@
-import {useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
+import {useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {ControlContext, useAccount} from "@clusterio/web_ui";
 import {Avatar, Input, Spin} from "antd";
 import {
@@ -6,7 +6,8 @@ import {
 	RenameEmojiRequest, RESERVED_EMOJI_NAME,
 } from "../index.js";
 
-import {normalized} from "./emojiCatalog.js";
+import type {IconReport, ReportRow} from "../lib/iconReport.js";
+import {categoryNames, nameIndex, normalized} from "./emojiCatalog.js";
 import {RemovalDialog, removalLabel, SelectionBar, useRemovalQueue} from "./EmojiRemoval.js";
 
 interface Entry {id: string; name: string; separateQuota?: boolean}
@@ -32,9 +33,9 @@ function OtherSelection({entries, visible, selected, select, blocked, server, co
 	entries?: Entry[]; visible?: Entry[]; selected: Set<string>; select(next: Set<string>): void;
 	blocked: boolean; server: boolean; confirm(entries: Entry[], trigger: HTMLButtonElement): void;
 }) {
-	if (!entries?.length || !visible) { return null; }
+	if (!entries?.length || !visible || (!visible.length && !selected.size)) { return null; }
 	const targets = entries.filter(entry => selected.has(entry.id));
-	return <SelectionBar scope="non-Factorio" only={only} review={review}
+	return <SelectionBar scope="unlinked" only={only} review={review}
 		matches={visible.map(e => e.id)} selected={selected} choose={select} busy={blocked}>
 		{targets.length > 0 && <button className="ir-remove" disabled={blocked}
 			onClick={event => confirm(targets, event.currentTarget)}>
@@ -52,6 +53,11 @@ function validateName(entries: Entry[] | undefined, editing: Entry | undefined, 
 	return duplicate ? "That name is already taken." : "";
 }
 
+function noResults(query: string, filter: string) {
+	if (query || filter !== "other") { return "No matching emojis."; }
+	return "No editable emojis outside Chat Relay.";
+}
+
 function emptyCombined(combined: boolean, visible: Entry[] | undefined, selected: Set<string>,
 	notice: string, error: string) {
 	return combined && visible?.length === 0 && !notice && !error && !selected.size;
@@ -64,16 +70,32 @@ function useExternalSelection(active: boolean) {
 	return [selected, select, only, () => setOnly(!only)] as const;
 }
 
-function filterEntries(entries: Entry[] | undefined, query: string, selected: Set<string>, only: boolean) {
+function filterEntries(entries: Entry[] | undefined, query: string, selected: Set<string>, only: boolean,
+	filter: string, names: Map<string, ReportRow[]>) {
 	const search = normalized(query);
-	return entries?.filter(entry => (only ? selected.has(entry.id) : normalized(entry.name).includes(search)));
+	return entries?.filter(entry => {
+		if (only) { return selected.has(entry.id); }
+		const rows = names.get(entry.name.toLowerCase()) ?? [];
+		const unrestricted = filter === "other" || filter === "all";
+		const nameMatch = normalized(entry.name).includes(search);
+		return (unrestricted && nameMatch) || rows.some(row => (
+			(unrestricted || row.category === filter) && (nameMatch || normalized(row.label).includes(search))
+		));
+	});
+}
+
+function UnlinkedName({name, matches}: {name: string; matches?: ReportRow[]}) {
+	const types = new Set(matches?.map(row => categoryNames[row.category]));
+	return <span><code>:{name}:</code>
+		<small>Unlinked{types.size > 0 && ` · Name matches ${[...types].join(", ")}`}</small>
+	</span>;
 }
 
 export function OtherEmojis({
 	applicationId, serverId, destination, disabled, onBusy, onRemoved, query, setQuery, onEditing,
-	combined, active: shown, onCount,
+	combined, active: shown, onCount, report, filter,
 }: OtherEmojiProps & {
-	onCount(count: number): void;
+	onCount(count: number): void; report: IconReport | null; filter: string;
 	active: boolean; combined: boolean; query: string; setQuery(query: string): void; onEditing(value: boolean): void;
 }) {
 	const control = useContext(ControlContext);
@@ -121,7 +143,8 @@ export function OtherEmojis({
 		return () => onCount(0);
 	}, [entries, onCount]);
 
-	const visible = filterEntries(entries, query, selected, only);
+	const names = useMemo(() => nameIndex(report?.rows ?? []), [report]);
+	const visible = filterEntries(entries, query, selected, only, filter, names);
 	useEffect(() => {
 		onEditing(Boolean(editing || removing || only));
 		return () => onEditing(false);
@@ -185,12 +208,12 @@ export function OtherEmojis({
 	}
 	const blockEdits = [disabled, busy, editing, removing].some(Boolean);
 	if (!shown || emptyCombined(combined, visible, selected, notice, error)) { return null; }
-	return <section className="ir-other" aria-label="Non-Factorio emojis">
-		<h4 hidden={!combined}>Non-Factorio emojis</h4>
+	return <section className="ir-other" aria-label="Unlinked Discord emojis">
+		<h4 hidden={!combined}>Unlinked Discord emojis</h4>
 		{notice && <p role="status">{notice}</p>}
 		{error && <p role="alert">{error}</p>}
 		{!error && !visible && <Spin />}
-		{visible?.length === 0 && <p>{query ? "No matching emojis." : "No editable emojis outside Chat Relay."}</p>}
+		{visible?.length === 0 && <p>{noResults(query, filter)}</p>}
 		{mayRemove && <OtherSelection only={only} review={review} entries={entries} visible={visible}
 			selected={selected} select={select} blocked={blockEdits} server={Boolean(serverId)} confirm={confirm} />}
 		{visible && <div className="ir-other-list">
@@ -215,7 +238,7 @@ export function OtherEmojis({
 							onClick={save}>{busy ? "Renaming…" : "Save name"}</button>
 						{invalid && <span role="alert">{invalid}</span>}
 					</> : <>
-						<span><code>:{entry.name}:</code><small>Non-Factorio emoji</small></span>
+						<UnlinkedName name={entry.name} matches={names.get(entry.name.toLowerCase())} />
 						<div className="ir-other-actions">
 							<button disabled={blockEdits} aria-label={`Rename ${entry.name}`} onClick={() => {
 								setNotice("");

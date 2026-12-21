@@ -1,5 +1,5 @@
 import type {ApplicationEmoji} from "../discord/index.js";
-import type {IconCategory} from "./iconReport.js";
+import {ICON_TYPES, type IconCategory} from "./iconReport.js";
 import {escapeMarkup} from "./markup.js";
 
 /** Optional assets from the instance's own mod pack. */
@@ -15,10 +15,12 @@ export function emojiText(emoji?: ApplicationEmoji) {
 }
 
 // Hosts already escaped brackets and underscores for Discord. Skip literal [[ and
-// only interpret item and location tags, never arbitrary paths or special-item data.
+// only interpret supported icon tags, never arbitrary paths or special-item data.
 const prototype = String.raw`((?:[\w.-]|\\_){1,128})`;
+const tags = [...ICON_TYPES, "planet"].join("|");
+export const hasIconLink = new RegExp(String.raw`\\\[(?:${tags})=`);
 const LINK = new RegExp(
-	String.raw`(?:\\\[){2}|\\\[(item|planet|space-location)=${prototype}(?:,quality=${prototype})?\\\]`, "g",
+	String.raw`(?:\\\[){2}|\\\[(${tags})=${prototype}(?:,quality=${prototype})?\\\]`, "g",
 );
 
 export function itemLabel(names: ItemAssets["names"], category: IconCategory, id: string) {
@@ -40,8 +42,9 @@ export function formatItems(
 	const body = message.slice(author.length);
 	let end = -1;
 	const text = body.replace(LINK, (tag, kind: string, rawId: string, rawTier: string | undefined, start: number) => {
-		if (!rawId || (rawTier && kind !== "item") || (options.locationsOnly && kind === "item")) { return tag; }
-		const category = kind === "item" ? "item" : "space-location";
+		if (!rawId || (rawTier && kind !== "item" && kind !== "entity")) { return tag; }
+		const category = kind === "planet" ? "space-location" : kind as IconCategory;
+		if (options.locationsOnly && category !== "space-location") { return tag; }
 		const id = rawId.replaceAll("\\_", "_");
 		const name = escapeMarkup(itemLabel(names, category, id));
 		const emoji = emojiText(lookup?.(category, id));

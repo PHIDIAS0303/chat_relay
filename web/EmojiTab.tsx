@@ -382,7 +382,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 				filter={filter} query={query} other={other} />
 			: <Spin />)}
 		{report === null && (packs?.length === 0
-			? <p role="status">No artwork available. Export a mod pack with item or location icons, then refresh.</p>
+			? <p role="status">No artwork available. Export a mod pack with icons, then refresh.</p>
 			: <p role="alert">{source.serverId ? "Couldn’t read server emojis. Check access and refresh."
 				: "Couldn’t read the registry. Check permissions and refresh."}</p>)}
 		{report?.server && !report.server.canCreate

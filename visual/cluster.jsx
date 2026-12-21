@@ -137,7 +137,16 @@ function iconReport(request) {
 		["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"],
 		["nauvis", "Nauvis"],
 	];
-	const category = id => ({nauvis: "space-location"}[id] ?? "item");
+	const category = id => ({
+		nauvis: "space-location", "small-biter": "entity", "signal-A": "virtual-signal", "crude-oil": "fluid",
+	}[id] ?? "item");
+	if (outage === "cross-category") {
+		rows.push(["steel-chest", "Steel chest"],
+			["steel-chest", "Steel chest (placed)", "new", false, undefined, "entity"]);
+	}
+	if (outage === "categories") {
+		rows.push(["small-biter", "Small biter"], ["signal-A", "Signal A"], ["crude-oil", "Crude oil"]);
+	}
 	if (outage === "mixed-icons") {
 		rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
 			["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
@@ -171,9 +180,9 @@ function iconReport(request) {
 		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
 		used: (guild?.capacity ?? 2000) - freeSlots(request),
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
-		rows: rows.map(([id, label, state = "new", conflict = false, quality]) => ({
-			id, label, category: category(id), state, conflict, quality, ...coord,
-			imageGroup: ["steam-engine", "burner-generator"].includes(id) ? 12 : undefined,
+		rows: rows.map(([id, label, state = "new", conflict = false, quality, kind]) => ({
+			id, label, category: kind ?? category(id), state, conflict, quality, ...coord,
+			imageGroup: ["steam-engine", "burner-generator", "steel-chest"].includes(id) ? 12 : undefined,
 			emojiId: state === "unchanged"
 				? `40000000000000000${id === "plate-copy" ? 0 : rows.findIndex(row => row[0] === id)}` : undefined,
 			removal: state === "unchanged" ? {entries: 3, packs: 2, fingerprint: "a".repeat(64)} : undefined,
@@ -211,8 +220,10 @@ function otherResponse(request) {
 		window.externalReads = (window.externalReads ?? 0) + 1;
 		const scope = request.serverId ?? "app";
 		if (!otherEmojis.has(scope)) {
+			const name = ({"cross-category": "steel_chest", categories: "nauvis"})[outage] ?? "waving";
 			otherEmojis.set(scope, [
-				{id: "300000000000000001", name: "waving"}, {id: "300000000000000002", name: "wink"},
+				{id: "300000000000000001", name},
+				{id: "300000000000000002", name: "wink"},
 			]);
 		}
 		return {applicationId: server.id, serverId: request.serverId, canRename: outage !== "cannot-rename",

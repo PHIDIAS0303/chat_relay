@@ -1,7 +1,7 @@
 import type {ApplicationEmoji} from "../discord/index.js";
 import type {IconRef, Registry} from "./iconRegistry.js";
 import {emojiName} from "./iconTiles.js";
-import {ICON_CAPACITY} from "./iconReport.js";
+import {ICON_CAPACITY, prototypeSlug} from "./iconReport.js";
 import {RESERVED_EMOJI_NAME} from "../index.js";
 
 type Tile = {ref: IconRef; digest?: string};
@@ -14,14 +14,14 @@ export function isBaseIcon(ref: IconRef) {
 }
 
 // Internal Factorio placeholders reuse chest art. Existing bindings remain valid in chat.
-const hiddenItems = new Set(["simple-entity-with-force", "simple-entity-with-owner"]);
+const hiddenPrototypes = new Set(["simple-entity-with-force", "simple-entity-with-owner"]);
 export function isCatalogIcon(ref: IconRef) {
-	return isBaseIcon(ref) && !(ref.category === "item" && hiddenItems.has(ref.id));
+	return isBaseIcon(ref) && !hiddenPrototypes.has(ref.id);
 }
 
 /** Keep stable prototype IDs readable, including modded IDs outside Discord's alphabet and length. */
 export function prototypeName({id}: IconRef, taken: ReadonlySet<string>) {
-	const slug = id.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+	const slug = prototypeSlug(id);
 	const base = slug.length >= 2 ? slug : `item_${slug || "icon"}`;
 	for (let n = 1; ; n++) {
 		const suffix = n === 1 ? "" : `_${n}`;

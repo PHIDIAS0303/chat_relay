@@ -251,7 +251,9 @@ describe("Application emoji registry and synchronization", () => {
 		expect(ids).toContain("steel-chest");
 		for (const id of excluded) {
 			expect(ids).not.toContain(id);
-			expect(() => engine.plan(admin, target, [{...plate, id}])).toThrow("Invalid icon reference");
+			for (const category of ["item", "space-location", "entity", "fluid", "virtual-signal"] as const) {
+				expect(() => engine.plan(admin, target, [{category, id}])).toThrow("Invalid icon reference");
+			}
 		}
 		const shared = report.rows.filter(row => ["steam-engine", "burner-generator"].includes(row.id));
 		expect(shared).toHaveLength(2);

@@ -36,7 +36,8 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
 - Item links in chat and `/shout` use the same base icon for every quality. For example,
   `[item=processing-unit,quality=legendary]` shows the processing unit icon and **Processing unit**.
   If the icon is unverified or the line would exceed Discord’s message limit, the name appears
-  alone. Map previews can accompany item links.
+  alone. Entity, virtual signal and fluid links also use [verified base icons](docs/item-icons.md#chat-links).
+  Map previews can accompany these links.
   Open **Chat Relay → Emojis** or run [icons doctor](docs/cli.md#icons-doctor)
   to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
   adds emojis to the Discord app or a selected server. Switching tabs keeps
@@ -175,7 +176,7 @@ The config pages show only `Load Plugin` for the plugin.
 | Message template | Include `{content}` and press Enter for a new line. Open **Extended preview** to insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
 | Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
 | Plugin notifications | Enabled controller plugins can [offer their own events](docs/plugin-notifications.md). They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text under Extended preview and opt in by provider. |
-| Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Non-Factorio emojis** to rename or remove eligible external emojis. |
+| Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item, entity, virtual signal, fluid or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Unlinked Discord emojis** to rename or remove eligible emojis outside the registry. |
 | Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. The send button names the destination channel. Sending posts one message ending in `-test` using the current template. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 **Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.

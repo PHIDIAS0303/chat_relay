@@ -4,7 +4,9 @@ import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
 import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
 import {Link, useAccount} from "@clusterio/web_ui";
 import {Modal} from "antd";
-import {addable, catalog, keyOf, matches, normalized, type Group, type View} from "./emojiCatalog.js";
+import {
+	addable, catalog, categoryNames, keyOf, matchedRow, matches, normalized, type Group, type View,
+} from "./emojiCatalog.js";
 import {DeleteOutlined, ExportOutlined, InfoCircleOutlined, PlusOutlined} from "@ant-design/icons";
 import {
 	iconSource, ICON_CAPACITY, type IconReport, type IconState, type ReportRow,
@@ -59,43 +61,48 @@ function rowStatus(row: ReportRow) {
 	return states[row.state];
 }
 
-function Shared({group}: {group: Group}) {
+function Shared({group, label}: {group: Group; label: string}) {
 	const [open, setOpen] = useState(false);
 	return <>
-		<button className="ir-link" aria-label={`Shared image for ${group.row.label}`} onClick={() => setOpen(true)}>
+		<button className="ir-link" aria-label={`Shared image for ${label}`} onClick={() => setOpen(true)}>
 			Shared <InfoCircleOutlined aria-hidden />
 		</button>
 		<Modal open={open} title="Shared image" footer={null} onCancel={() => setOpen(false)}>
 			<p>These entries use one Discord emoji slot. Removing the emoji affects every linked entry.</p>
 			<ul className="ir-removal-list">{group.aliases.map(item => <li key={keyOf(item)}>
-				{item.label} · {item.id} · {states[item.state]}
+				{item.label} · {categoryNames[item.category]} · {item.id} · {states[item.state]}
 				{" "}{item.emojiName && <code>:{item.emojiName}:</code>}
 			</li>)}</ul>
 		</Modal>
 	</>;
 }
 
-function IconRow({group, checked, toggle, busy, remove, add, full}: {
+function IconRow({group, checked, toggle, busy, remove, add, full, display}: {
+	display: ReportRow;
 	group: Group; checked: boolean; toggle?(): void; busy: boolean; full: boolean;
 	remove?(): void; add?(): void;
 }) {
 	const {row, aliases} = group;
+	const kind = categoryNames[display.category];
 	return <div className={checked ? "ir-picked" : ""}>
-		<label title={row.id}>
-			{toggle && <input type="checkbox" checked={checked} aria-label={row.label}
+		<label title={display.id}>
+			{toggle && <input type="checkbox" checked={checked} aria-label={display.label} aria-description={kind}
 				disabled={busy || (add ? !selectable(row) : !row.removal)} onChange={toggle} />}
 			<Sprite row={row} />
-			<span>{row.label}</span>
+			<span>{display.label}
+				{display.category !== "item" && <small>{categoryNames[display.category]}</small>}
+			</span>
 		</label>
-		{aliases.length > 1 && <Shared group={group} />}
+		{aliases.length > 1 && <Shared group={group} label={display.label} />}
 		{(row.conflict || row.state !== "new") && <span className={`ir-state ir-${row.state}`}>
 			{rowStatus(row)}
 		</span>}
 		{remove && row.removal && row.state === "unchanged" && !row.conflict && <button
-			className="ir-remove" disabled={busy} aria-label={`Remove emoji for ${row.label}`}
+			className="ir-remove" disabled={busy} aria-label={`Remove emoji for ${display.label}`}
+			aria-description={kind}
 			onClick={remove}><DeleteOutlined aria-hidden /> Remove</button>}
 		{add && addable(row) && <button className="ir-add" disabled={busy || (full && !row.reusable)}
-			aria-label={`Add emoji for ${row.label}`} onClick={add}>
+			aria-label={`Add emoji for ${display.label}`} aria-description={kind} onClick={add}>
 			<PlusOutlined aria-hidden /> {row.reusable ? "Link emoji" : "Add emoji"}</button>}
 	</div>;
 }
@@ -106,8 +113,11 @@ function Filter({value, busy, change, other}: {
 	return <select aria-label="Filter icons" value={value} disabled={busy} onChange={e => change(e.target.value)}>
 		<option value="all">All types</option>
 		<option value="item">Items</option>
+		<option value="entity">Entities</option>
+		<option value="virtual-signal">Virtual signals</option>
+		<option value="fluid">Fluids</option>
 		<option value="space-location">Planets &amp; locations</option>
-		{other && <option value="other" disabled={other.disabled}>Non-Factorio emojis</option>}
+		{other && <option value="other" disabled={other.disabled}>Unlinked Discord emojis</option>}
 	</select>;
 }
 
@@ -149,9 +159,8 @@ function Toolbar({report, view, setView, filter, setFilter, query, setQuery, oth
 	</>;
 }
 
-function showExternal({filter, shared, view, other}: Props, only: boolean) {
-	return Boolean(other && !other.disabled && !only && !shared && view !== "available"
-		&& (filter === "other" || filter === "all"));
+function showExternal({shared, view, other}: Props, only: boolean) {
+	return Boolean(other && !other.disabled && !only && !shared && view !== "available");
 }
 
 function selectionData(props: Props, groups: Group[], selected: Set<string>, editing: boolean, only: boolean) {
@@ -268,6 +277,7 @@ function Selection(props: Props) {
 			<div className="ir-list" role="group" aria-label="Exported icons"
 				key={view + filter + query + shared + only}>
 				{visible.map(group => <IconRow key={keyOf(group.row)} group={group}
+					display={only ? group.row : matchedRow(group, filter, normalized(query)) ?? group.row}
 					checked={selected.has(keyOf(group.row))}
 					toggle={canSelect ? () => toggle(group.row) : undefined}
 					busy={blocked || Boolean(props.tokenDraft)} full={free === 0}
@@ -278,7 +288,7 @@ function Selection(props: Props) {
 		</>}
 		{!visible.length && !showOther && groups.length > 0 && <Empty {...props} />}
 		{other && !other.disabled && <OtherEmojis active={showOther} {...other} key={other.destination}
-			onCount={setOtherCount} query={query}
+			onCount={setOtherCount} query={query} filter={filter} report={report}
 			setQuery={props.setQuery} onEditing={setEditing}
 			combined={showCatalog} />}
 		{removing && remove && <RemovalDialog

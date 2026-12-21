@@ -323,6 +323,25 @@ describe("Relay: game to Discord", () => {
 		expect(cluster.refreshServerIcons).toHaveBeenCalledTimes(2);
 	});
 
+	it("relays entity, fluid and virtual signal tags without requiring an item link", async () => {
+		const {relay, bot, cluster} = setup();
+		vi.spyOn(cluster, "itemNames").mockResolvedValue(new Map([
+			["fluid-name.shared", "Cooling water"], ["entity-name.shared", "Pump"],
+			["virtual-signal-name.shared", "Status A"],
+		]));
+		const lookup = vi.spyOn(cluster, "emoji").mockImplementation((_id, category) => (
+			category === "fluid" ? undefined : {id: DEFAULT, name: category.replace("-", "_")}
+		));
+		const message = "\\[entity=shared,quality=rare\\]\\[fluid=shared\\]\\[virtual-signal=shared\\]";
+		await relay.chat(instance(1, "Dev"), 100, message);
+		expect(lookup.mock.calls.map(call => call.slice(1, 3))).toEqual([
+			["entity", "shared"], ["fluid", "shared"], ["virtual-signal", "shared"],
+		]);
+		expect(bot.sent[0].message).toBe(
+			`[Dev] <:entity:${DEFAULT}> Pump Cooling water <:virtual_signal:${DEFAULT}> Status A`
+		);
+	});
+
 	it("uses the base item and planet with a map even when the old badge setting was on", async () => {
 		const {relay, bot, cluster, world} = setup();
 		Object.assign(world.config, {qualityBadges: true});

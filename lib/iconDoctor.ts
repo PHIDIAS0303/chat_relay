@@ -150,8 +150,8 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	const {data, remote} = inventory;
 	if (!tiles || !pack) {
 		steps.push(instanceId === undefined
-			? "Refresh the mod pack list or export the pack with item or location images."
-			: "Check the instance and export its effective mod pack with item or location images.");
+			? "Refresh the mod pack list or export the pack with supported icons."
+			: "Check the instance and export its effective mod pack with supported icons.");
 		return report;
 	}
 	tiles = tiles.filter(tile => isCatalogIcon(tile.ref));

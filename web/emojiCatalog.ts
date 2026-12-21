@@ -1,4 +1,23 @@
-import type {ReportRow} from "../lib/iconReport.js";
+import {prototypeSlug, type IconCategory, type ReportRow} from "../lib/iconReport.js";
+
+export const categoryNames: Record<IconCategory, string> = {
+	item: "Item", entity: "Entity", "space-location": "Planet or location",
+	fluid: "Fluid", "virtual-signal": "Virtual signal", quality: "Quality",
+};
+
+// Only a search hint. An exact Discord name does not establish artwork, ownership or a binding.
+export function nameIndex(rows: ReportRow[]) {
+	const index = new Map<string, ReportRow[]>();
+	for (const row of rows) {
+		if (row.quality || row.category === "quality" || row.state === "unused") { continue; }
+		const name = prototypeSlug(row.id);
+		if (name.length < 2 || name.length > 32) { continue; }
+		const candidates = index.get(name) ?? [];
+		candidates.push(row);
+		index.set(name, candidates);
+	}
+	return index;
+}
 
 export type View = "installed" | "available" | "all";
 export const keyOf = (row: ReportRow) => `${row.category}:${row.id}`;
@@ -36,10 +55,14 @@ export function catalog(rows: ReportRow[]) {
 	return [...groups.values()].sort((a, b) => byName.compare(a.row.label, b.row.label));
 }
 
+export function matchedRow(group: Group, type: string, search: string) {
+	return group.members.find(row => (type === "all" || type === row.category)
+		&& [row.label, row.id, row.emojiName ?? ""].some(text => normalized(text).includes(search)));
+}
+
 export function matches(group: Group, view: View, type: string, search: string, shared: boolean) {
 	if (shared && group.aliases.length < 2) { return false; }
 	if (view === "installed" && !group.row.emojiId) { return false; }
 	if (view === "available" && !addable(group.row)) { return false; }
-	return group.members.some(row => (type === "all" || type === row.category || type === row.state)
-		&& [row.label, row.id, row.emojiName ?? ""].some(text => normalized(text).includes(search)));
+	return Boolean(matchedRow(group, type, search));
 }

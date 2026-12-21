@@ -1,5 +1,6 @@
 import {
-	emojiNameSchema, GRAPHICS_REVISION, IconCategory, IconDoctorRequest, serverIdSchema, type IconTarget,
+	emojiNameSchema, GRAPHICS_REVISION, IconCategory, IconDoctorRequest, SelectableCategory, serverIdSchema,
+	type IconTarget,
 } from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
@@ -126,7 +127,7 @@ export const IconRefSchema = Type.Object({
 }, {additionalProperties: false});
 
 const SelectableIcon = Type.Object({
-	category: Type.Union([Type.Literal("item"), Type.Literal("space-location")]),
+	category: SelectableCategory,
 	id: IconRefSchema.properties.id,
 }, {additionalProperties: false});
 

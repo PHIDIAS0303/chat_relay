@@ -30,6 +30,49 @@ async function openDashboard(page, outage = "") {
 	await expect(page.getByText("#operations", {exact: true})).toHaveCount(3);
 }
 
+test("plugin notices limit preserves dormant settings and explains recovery", async ({page}) => {
+	await openDashboard(page, "provider-full");
+	await expect(page.getByRole("switch", {name: "Surface export finished"})).toBeDisabled();
+	await expect(page.getByRole("checkbox", {name: "Maintenance Only for Surface export finished"})).toBeDisabled();
+	await expect(page.getByText(/256 saved/)).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("plugin notices review distinguishes a remembered route from single-channel delivery", async ({page}) => {
+	await openDashboard(page, "provider");
+	await page.getByRole("checkbox", {name: "Maintenance Only for Surface export finished"}).click();
+	await page.getByText("Single channel", {exact: true}).click();
+	await page.getByRole("switch", {name: "Surface export finished"}).click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Chat (Maintenance Only saved)");
+});
+
+test("plugin notices save patches only reviewed events, preserving another admin’s opt-out", async ({page}) => {
+	await openDashboard(page, "provider-stale");
+	await page.getByRole("switch", {name: "Surface export finished"}).click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+	await expect(page.getByText("#operations", {exact: true})).toHaveCount(4);
+	await expect(page.getByRole("dialog")).not.toContainText("former.done");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.plugin_notifications"]))
+		.toEqual({"surface_export.export_finished": {enabled: true, maintenance: false}});
+});
+
+test("plugin notices reject stale edits to the same event before any writes", async ({page}) => {
+	await openDashboard(page, "provider-conflict");
+	await page.getByRole("checkbox", {name: "Maintenance Only for Surface export finished"}).click();
+	await page.getByRole("switch", {name: "Autosaves"}).click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+	await expect(page.getByText("#operations", {exact: true})).toHaveCount(4);
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByRole("button", {name: "Discard changes"}).click();
+	await expect(page.getByRole("switch", {name: "Surface export finished"})).not.toBeChecked();
+});
+
 test("emoji management works without an instance and keeps settings drafts", async ({page}) => {
 	await openDashboard(page, "no-instances");
 	const prefix = page.getByRole("textbox", {name: "In-game prefix"});
@@ -72,6 +115,32 @@ test("Research Complete controls the announcement while artwork follows availabi
 });
 
 for (const width of [1040, 390]) {
+	test(`plugin notices preview and save only on confirmation at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 960});
+		await openDashboard(page, "provider");
+		const label = "Surface export finished";
+		const toggle = page.getByRole("switch", {name: label, exact: true});
+		await expect(toggle).not.toBeChecked();
+		await page.getByText("Extended preview").click();
+		const preview = page.getByRole("table", {name: "Discord preview"});
+		await expect(preview.getByRole("row", {name: /Surface export finished/}))
+			.toContainText("[Nauvis Hub] Surface export finished for Nauvis_7 *ok*");
+		await toggle.click();
+		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`}).click();
+		await page.getByRole("button", {name: "Discard changes"}).click();
+		await expect(toggle).not.toBeChecked();
+		await toggle.click();
+		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`}).click();
+		await page.getByRole("button", {name: "Save changes"}).click();
+		await expect(page.getByRole("dialog")).toContainText("surface_export.export_finished");
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+		await page.getByText("Confirm save").click();
+		await expect.poll(() => page.evaluate(() => (
+			window.controllerWrites?.["chat_relay.plugin_notifications"]
+		))).toEqual({"surface_export.export_finished": {enabled: true, maintenance: true}});
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+	});
+
 	test(`dashboard at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 960});
 		await openDashboard(page);

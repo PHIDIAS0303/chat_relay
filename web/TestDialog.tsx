@@ -2,7 +2,9 @@ import {useContext, useState} from "react";
 import {ControlContext} from "@clusterio/web_ui";
 import {Button, Modal, Select, Typography, message} from "antd";
 import {SendOutlined} from "@ant-design/icons";
-import {TestNotificationRequest, type TestKind, type ChannelPlace, type ImageExport} from "../index.js";
+import {
+	TestNotificationRequest, type TestKind, type ChannelPlace, type ImageExport, type PluginNotice,
+} from "../index.js";
 import type {PingMode} from "../lib/pings.js";
 import {sameServer} from "../lib/channels.js";
 import {sampleRoute, testEvents, usesMaintenance} from "../lib/samples.js";
@@ -13,6 +15,7 @@ import type {RelaySettings} from "./useRelaySettings.js";
 import type {Row} from "./useChannelRouting.js";
 
 export interface PreviewProps {
+	events: PluginNotice[];
 	pingMode: PingMode;
 	images?: ImageExport | null;
 	rows: Row[];

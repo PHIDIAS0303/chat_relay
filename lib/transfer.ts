@@ -6,8 +6,9 @@ import {
 	INSTANCE_CHANNEL, INVITE, PING_COORDINATES, isChannelField, messageSetting,
 	fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
+import {choices, type Choices, PLUGIN_NOTIFICATIONS} from "./pluginSettings.js";
 
-type Settings = Record<string, Value>;
+type Settings = Record<string, Value | Choices>;
 export interface InstanceRef { id: number; name: string }
 export interface Seed {
 	version: 1;
@@ -26,7 +27,8 @@ export function exportSettings(owner: Owner, config: unknown): Settings {
 		if (value === undefined) { throw new CommandError(`Cannot read ${field}`); }
 		// Export what actually runs, even when the raw config contains invalid text.
 		const setting = messageSetting(field, value);
-		settings[short(field)] = setting ? setting.effective || null : value;
+		const normal = setting ? setting.effective || null : value;
+		settings[short(field)] = field === PLUGIN_NOTIFICATIONS ? choices(value) : normal;
 	}
 	return settings;
 }
@@ -50,6 +52,9 @@ function pingSetting(raw: unknown, cli: boolean) {
 }
 
 function settingValue(field: string, raw: unknown, cli: boolean): Value {
+	if (field === PLUGIN_NOTIFICATIONS) {
+		try { return JSON.stringify(choices(raw)); } catch { throw new CommandError("Invalid plugin notifications"); }
+	}
 	if (field === PING_COORDINATES) { return pingSetting(raw, cli); }
 	if (isChannelField(field)) {
 		const channel = parseChannelSetting(raw);

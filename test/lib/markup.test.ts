@@ -1,8 +1,15 @@
 import {describe, expect, it} from "vitest";
 
-import {parseMarkup} from "../../lib/markup.js";
+import {escapeMarkup, parseMarkup} from "../../lib/markup.js";
 
 describe("parseMarkup", () => {
+	it("keeps escaped provider values literal inside formatted templates", () => {
+		const value = "nauvis_7 *foo* ~~~ [text] <t:123:T> \\ **name**";
+		const escaped = escapeMarkup(value);
+		expect(parseMarkup(escaped)).toEqual([value]);
+		expect(parseMarkup(`**${escaped}**`)).toEqual([{style: "bold", children: [value]}]);
+	});
+
 	it("keeps adjacent bold instance names and player names separate", () => {
 		expect(parseMarkup("**Nauvis Hub****`Ada`**: hi")).toEqual([
 			{style: "bold", children: ["Nauvis Hub"]},

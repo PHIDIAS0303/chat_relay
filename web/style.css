@@ -198,6 +198,8 @@
 .cr-research { border-color: #59b8ec; gap: 8px; font-weight: 600; padding: 8px 12px; }
 .cr-notices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 40px; }
 .cr-notice { justify-content: space-between; }
+.cr-provider { overflow-wrap: anywhere; border-top: 1px solid var(--cr-line); margin-top: 14px; }
+.cr-provider h4 { margin: 12px 0 8px; color: var(--cr-blue); }
 .cr-dialog { display: grid; gap: 12px; margin-top: 16px; overflow-wrap: anywhere; }
 .cr-send-test.ant-btn { max-width: calc(100% - 100px); }
 .cr-send-test.ant-btn > span:last-child { overflow: hidden; text-overflow: ellipsis; }

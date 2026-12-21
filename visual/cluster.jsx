@@ -5,6 +5,7 @@ import {
 	ExternalEmojisRequest, RenameEmojiRequest, RemoveEmojiRequest, PlanIconSyncRequest,
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
+	PluginNoticesRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
@@ -38,6 +39,16 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "provider-full") {
+	config["chat_relay.plugin_notifications"] = Object.fromEntries(Array.from({length: 256},
+		(_, i) => [`former.event_${i}`, {enabled: true, maintenance: false}]));
+}
+if (outage === "provider-stale") {
+	config["chat_relay.plugin_notifications"] = {"former.done": {enabled: true, maintenance: false}};
+}
+if (outage === "provider-conflict") {
+	config["chat_relay.plugin_notifications"] = {"surface_export.export_finished": {enabled: true, maintenance: false}};
+}
 if (outage === "same-name") { remote.name = server.name; }
 if (outage === "no-instances") { instances.clear(); }
 if (outage === "partial") { config["chat_relay.show_research_icons"] = false; }
@@ -90,6 +101,17 @@ if (outage === "avatars") {
 let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
 const revision = graphics ? `graphics:${fixture.fingerprint}` : "export";
+function previewResponse(request) {
+	if (request instanceof PluginNoticesRequest) {
+		return outage?.startsWith("provider") ? [{
+			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
+			description: "Announce completed exports.", sample: "Surface export finished for Nauvis\\_7 \\*ok\\*",
+		}] : [];
+	}
+	if (request instanceof ImageExportRequest) { return imageExport(); }
+	return iconResponse(request);
+}
+
 const replacement = "100000000000000005";
 const inventoryBot = outage === "changed-bot" ? replacement : server.id;
 const serverName = entry => (entry && outage === "changed-server" ? "Solar Two" : entry?.name);
@@ -225,7 +247,6 @@ function applySelection(request) {
 }
 
 function iconResponse(request) {
-	if (request instanceof ImageExportRequest) { return imageExport(); }
 	if (request instanceof IconPacksRequest) {
 		window.packReads = (window.packReads ?? 0) + 1;
 		if (outage === "no-packs" && window.packReads === 1) { return []; }
@@ -279,8 +300,8 @@ function listedServer() {
 
 export const ControlContext = createContext({
 	async send(request) {
-		const icon = iconResponse(request);
-		if (icon) { return icon; }
+		const response = previewResponse(request);
+		if (response) { return response; }
 		if (request instanceof AchievementPreviewRequest) {
 			window.previewRequests = (window.previewRequests ?? 0) + 1;
 			if (outage === "artwork") { throw new Error("Older controller"); }
@@ -347,6 +368,14 @@ export function useAccount() {
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {
+		if (outage === "provider-stale" || outage === "provider-conflict") {
+			const optOut = () => {
+				config["chat_relay.plugin_notifications"] = {};
+				setCurrent(new Map(instances).set(3, {id: 3, name: "Dev Three"}));
+			};
+			window.addEventListener("other-admin", optOut);
+			return () => window.removeEventListener("other-admin", optOut);
+		}
 		if (outage !== "startup") { return; }
 		const started = () => setCurrent(new Map(instances).set(1, {...instances.get(1), status: "running"}));
 		window.addEventListener("game-started", started);
@@ -354,7 +383,10 @@ export function useInstances() {
 	}, []);
 	return [current];
 }
-export const notifyErrorHandler = () => error => { throw error; };
+export const notifyErrorHandler = () => error => {
+	if (outage === "provider-conflict") { window.saveError = error.message; return; }
+	throw error;
+};
 export const PageLayout = ({children, nav}) => <main>
 	{nav.length > 1 && <nav style={{marginBottom: 12}}>{nav.map(({path, name}, i) => <span key={i}>
 		{i > 0 && " / "}{path ? <Link to={path}>{name}</Link> : name}

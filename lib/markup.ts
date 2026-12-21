@@ -63,6 +63,7 @@ const MARKS = [
 	"(?<![A-Za-z0-9_])_[^_\\s](?:[^_]*[^_\\s])?_(?![A-Za-z0-9_])",
 ];
 const SPANS = new RegExp(`(${MARKS.join("|")})`);
+const ESCAPED_MARK = new RegExp(`\\\\(${TYPED_MARK.source})`, "g");
 const TIMESTAMP = /^<t:(-?\d+)(?::(.))?>$/;
 
 const PAIRED: readonly (readonly [string, MarkupStyle])[] = [
@@ -88,9 +89,12 @@ function span(part: string): Markup {
 export function parseMarkup(text: string): Markup[] {
 	const nodes: Markup[] = [];
 
-	// split() with one capture group alternates: plain text at even indexes, spans at odd.
-	text.split(SPANS).forEach((part, index) => {
-		if (part !== "") { nodes.push(index % 2 === 1 ? span(part) : part); }
+	// Mask escaped marks without changing offsets. Decode only plain text, never code or the outer template.
+	let start = 0;
+	text.replace(ESCAPED_MARK, "..").split(SPANS).forEach((piece, index) => {
+		const part = text.slice(start, start + piece.length);
+		start += piece.length;
+		if (part) { nodes.push(index % 2 === 1 ? span(part) : part.replace(ESCAPED_MARK, "$1")); }
 	});
 	return nodes;
 }

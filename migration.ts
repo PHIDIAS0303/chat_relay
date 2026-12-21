@@ -1,12 +1,16 @@
 import type {MigrationContext} from "@clusterio/lib";
 import {parsePingMode} from "./lib/pings.js";
 import {PING_COORDINATES} from "./lib/settings.js";
+import {PLUGIN_NOTIFICATIONS, storedChoices} from "./lib/pluginSettings.js";
 
-/** Convert the two-state dashboard setting before Clusterio validates the string enum. */
+/** Clusterio validates all fields on a staged write, including unrelated saved fields. */
 export default function migrate({hooks}: MigrationContext) {
 	hooks.controllerConfig.attach("chat_relay", fields => {
 		const value = fields[PING_COORDINATES];
 		if (typeof value === "boolean") { fields[PING_COORDINATES] = parsePingMode(value)!; }
+		if (Object.hasOwn(fields, PLUGIN_NOTIFICATIONS)) {
+			fields[PLUGIN_NOTIFICATIONS] = storedChoices(fields[PLUGIN_NOTIFICATIONS]);
+		}
 		return fields;
 	});
 }

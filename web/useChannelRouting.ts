@@ -33,6 +33,7 @@ export interface ChannelCellProps {
 }
 
 interface RoutingPermissions {
+	pluginMaintenance?: boolean;
 	canReadController: boolean;
 	canWriteController: boolean;
 	canWriteInstances: boolean;
@@ -52,7 +53,7 @@ export function useChannelRouting(settings: RelaySettings, rows: Row[], permissi
 		return (kind === "HOST") === host && get(null, field) && get(null, maintenanceField);
 	});
 	const hostMaintenance = maintenanceNeeded(true);
-	const instanceMaintenance = maintenanceNeeded(false);
+	const instanceMaintenance = maintenanceNeeded(false) || Boolean(permissions.pluginMaintenance);
 
 	const pick = (row: Row, server: string | null) => setPicked((before) => {
 		const next = new Map(before);

@@ -1,0 +1,204 @@
+import type {ControllerPluginContext} from "@clusterio/controller";
+import * as lib from "@clusterio/lib";
+import migrate from "../../migration.js";
+import {plugin as relayPlugin, PluginNoticesRequest} from "../../index.js";
+import {describe, expect, it, vi} from "vitest";
+import {discoverNotices} from "../../lib/pluginEvents.js";
+import {auditChange} from "../../lib/settings.js";
+import {changedChoices, choices, PLUGIN_NOTIFICATIONS} from "../../lib/pluginSettings.js";
+
+const owner = "surface_export";
+const key = "surface_export.export_finished";
+const event = {
+	name: "export_finished", label: "Surface export finished", description: "Notify when an export finishes.",
+	message: "Surface export finished for {surface}", sample: {surface: "Nauvis"},
+};
+
+function harness(events: unknown[] = [event], enabled = true) {
+	const signal = new AbortController();
+	const plugin = {name: owner, controllerEntrypoint: "controller", instanceEntrypoint: "instance"};
+	const flags = {controller: true, instance: true, template: false};
+	const source = {
+		id: 1, status: "running",
+		config: {get: (field: string) => (field === "instance.is_template" ? flags.template : flags.instance)},
+	};
+	const instances = new Map([[1, source]]);
+	const loadedPlugins = new Set([plugin]);
+	const deliver = vi.fn(async () => {});
+	const warn = vi.fn();
+	const cleanup = vi.fn();
+	let emit!: (instance: typeof source, name: string, data: unknown) => Promise<void>;
+	const subscribe = vi.fn((publish: typeof emit) => { emit = publish; return cleanup; });
+	const waitFor = vi.fn(async () => ({chatRelayV1: {events, subscribe}}));
+	const context = {
+		controller: {pluginInfos: [plugin], loadedPlugins, instances, config: {get: () => flags.controller}},
+		plugins: {checkEnabled: () => enabled, waitFor}, logger: {warn},
+	};
+	const discover = () => discoverNotices(context as unknown as ControllerPluginContext, deliver, signal.signal);
+	const send = async (data: unknown = event.sample, name = event.name, from = source) => emit(from, name, data);
+	return {
+		discover, send, source, instances, flags, loadedPlugins, waitFor, deliver, warn, signal, cleanup, subscribe,
+	};
+}
+
+describe("Controller plugin notifications v1", () => {
+	it("round trips the real Clusterio field across a restart, and rejects an invalid route", () => {
+		lib.addPluginConfigFields([relayPlugin as lib.PluginNodeEnvInfo]);
+		const config = new lib.ControllerConfig("controller");
+		expect(config.get(PLUGIN_NOTIFICATIONS)).toEqual({});
+		const value = {[key]: {enabled: true, maintenance: true}};
+		config.set(PLUGIN_NOTIFICATIONS, JSON.stringify(value), "control");
+		const restored = lib.ControllerConfig.fromJSON(config.toJSON(), "controller");
+		expect(restored.get(PLUGIN_NOTIFICATIONS)).toEqual(value);
+		expect(() => restored.set(PLUGIN_NOTIFICATIONS, JSON.stringify({[key]: {channel: "other"}}), "control"))
+			.toThrow();
+		expect(restored.get(PLUGIN_NOTIFICATIONS)).toEqual(value);
+		expect(PluginNoticesRequest.permission).toBe("core.controller.get_config");
+		migrate({hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}} as lib.MigrationContext);
+		const malformed = lib.ControllerConfig.fromJSON({
+			...config.toJSON(), [PLUGIN_NOTIFICATIONS]: {[key]: {enabled: "false", maintenance: false}},
+		}, "controller");
+		malformed.stage("chat_relay.notify_autosaves", "true", "control");
+		malformed.commitStaging();
+		expect(malformed.get(PLUGIN_NOTIFICATIONS)).toEqual({});
+		expect(lib.ControllerConfig.fromJSON(config.toJSON(), "controller").get(PLUGIN_NOTIFICATIONS)).toEqual(value);
+	});
+
+	it("patches only edited keys and reuses a cleared slot in a full controller map", () => {
+		lib.addPluginConfigFields([relayPlugin as lib.PluginNodeEnvInfo]);
+		const config = new lib.ControllerConfig("controller");
+		const on = {enabled: true, maintenance: false};
+		const full = Object.fromEntries(Array.from({length: 256}, (_, i) => [`former.event_${i}`, on]));
+		config.set(PLUGIN_NOTIFICATIONS, JSON.stringify(full), "control");
+		expect(() => choices({...full, [key]: on})).toThrow("256");
+		const next = {...full, [key]: on};
+		delete next["former.event_0"];
+		const patch = changedChoices(full, next);
+		expect(Object.keys(patch)).toEqual(["former.event_0", key]);
+		config.stageProp(PLUGIN_NOTIFICATIONS, "former.event_1", {...on, enabled: false}, "control");
+		for (const [field, value] of Object.entries(patch)) {
+			config.stageProp(PLUGIN_NOTIFICATIONS, field, value, "control");
+		}
+		config.commitStaging();
+		delete next["former.event_1"];
+		expect(choices(config.get(PLUGIN_NOTIFICATIONS))).toEqual(next);
+	});
+
+	it("discovers a provider, previews locally, validates identity and revokes on removal or shutdown", async () => {
+		const {discover, loadedPlugins, source, send, deliver, flags, signal, cleanup, instances} = harness();
+		const list = discover();
+		expect(await list()).toEqual([{
+			owner, key, label: event.label, description: event.description,
+			sample: "Surface export finished for Nauvis",
+		}]);
+		expect(deliver).not.toHaveBeenCalled();
+		await send();
+		expect(deliver).toHaveBeenCalledWith(source, key, "Surface export finished for Nauvis", expect.any(Function));
+		await send(event.sample, "another.export_finished");
+		await send(event.sample, event.name, {...source});
+		flags.instance = false;
+		await send();
+		flags.instance = true;
+		flags.template = true;
+		await send();
+		flags.template = false;
+		source.status = "stopped";
+		await send();
+		source.status = "running";
+		flags.controller = false;
+		expect(await list()).toEqual([]);
+		await send();
+		flags.controller = true;
+		expect(await list()).toHaveLength(1);
+		await send();
+		instances.clear();
+		await send();
+		instances.set(1, source);
+		loadedPlugins.clear();
+		await send();
+		expect(await list()).toEqual([]);
+		signal.abort();
+		expect(cleanup).toHaveBeenCalledOnce();
+		await send();
+		expect(deliver).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps both optional and isolates a failing provider, including setup and teardown", async () => {
+		const absent = harness([], false);
+		expect(await absent.discover()()).toEqual([]);
+		expect(absent.waitFor).not.toHaveBeenCalled();
+		const broken = harness();
+		broken.waitFor.mockRejectedValueOnce(new Error("private detail")).mockResolvedValueOnce({} as never);
+		expect(await broken.discover()()).toEqual([]);
+		expect(await broken.discover()()).toEqual([]);
+		broken.subscribe.mockImplementationOnce(() => { throw new Error("private detail"); });
+		expect(await broken.discover()()).toEqual([]);
+		const list = broken.discover();
+		expect(await list()).toHaveLength(1);
+		broken.cleanup.mockImplementationOnce(() => { throw new Error("private detail"); });
+		broken.signal.abort();
+		expect(await list()).toEqual([]);
+		expect(JSON.stringify(broken.warn.mock.calls)).not.toContain("private detail");
+	});
+
+	it("contains rejected async setup and cleanup without exposing the rejection", async () => {
+		const broken = harness();
+		broken.subscribe.mockRejectedValueOnce(new Error("private detail"));
+		expect(await broken.discover()()).toEqual([]);
+		broken.cleanup.mockRejectedValueOnce(new Error("private detail"));
+		const list = broken.discover();
+		expect(await list()).toHaveLength(1);
+		broken.signal.abort();
+		await new Promise(resolve => setImmediate(resolve));
+		expect(broken.warn).toHaveBeenCalledTimes(2);
+		expect(JSON.stringify(broken.warn.mock.calls)).not.toContain("private detail");
+	});
+
+	it("rejects duplicate, reserved, unsafe or incompatible declarations before subscribing", async () => {
+		for (const events of [
+			[event, event], [{...event, name: "core"}], [{...event, name: "a.b"}], [{...event, name: "a ".repeat(60)}],
+			[{...event, message: "{wrong}"}], [{...event, sample: {surface: "/tmp/private"}}],
+			[{...event, url: "hidden"}], [{...event, label: "<script>alert(1)</script>"}],
+			[{...event, message: "{surface} {other}"}], new Array(33).fill(event),
+		]) {
+			const {discover, subscribe} = harness(events);
+			expect(await discover()()).toEqual([]);
+			expect(subscribe).not.toHaveBeenCalled();
+		}
+	});
+
+	it("accepts only the declared field names, lengths and primitive types", async () => {
+		const invalid = [null, {}, {surface: 1}, {surface: "a\nb"}, {surface: "x".repeat(101)},
+			{surface: "https://private.example"}, {surface: "C:\\private"}, {surface: "ok", destination: "a"}];
+		for (const payload of invalid) {
+			const {discover, send, deliver} = harness();
+			await discover()();
+			await send(payload);
+			expect(deliver).not.toHaveBeenCalled();
+		}
+		const {discover, send, deliver} = harness([{...event, message: "Done {count}", sample: {count: 1}}]);
+		await discover()();
+		await send({count: "1"});
+		await send({count: 1.5});
+		await send({count: 4});
+		expect(deliver).toHaveBeenCalledOnce();
+		expect(deliver).toHaveBeenCalledWith(expect.anything(), key, "Done 4", expect.any(Function));
+	});
+
+	it("escapes markup, neutralizes mentions, limits bursts and keeps errors private", async () => {
+		const {discover, send, deliver, warn} = harness();
+		await discover()();
+		deliver.mockRejectedValueOnce(new Error("private detail"));
+		await Promise.all(Array.from({length: 12}, () => send({surface: "**@everyone**"})));
+		expect(deliver).toHaveBeenCalledTimes(5);
+		expect(deliver).toHaveBeenCalledWith(expect.anything(), key,
+			"Surface export finished for \\*\\*@\u200beveryone\\*\\*", expect.any(Function));
+		expect(JSON.stringify(warn.mock.calls)).not.toContain("private detail");
+	});
+
+	it("audits admin choices without recording provider data", () => {
+		const options = {[key]: {enabled: true, maintenance: true}};
+		const change = auditChange("Controller", PLUGIN_NOTIFICATIONS, options, {});
+		expect(JSON.parse(change!)).toMatchObject({before: "All off", after: `${key} · On (Maintenance Only saved)`});
+	});
+});

@@ -130,6 +130,51 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
+describe("Provider notifications", () => {
+	const key = "surface_export.export_finished";
+	const active = () => true;
+	const pluginNotices = {[key]: {enabled: true, maintenance: true}};
+	const maintenance = {defaultChannel: OTHER, selected: notices};
+
+	it("starts off and uses the live template and chat route when enabled without separate maintenance", async () => {
+		const {relay, world, bot} = setup();
+		const publish = () => relay.pluginNotice(world.instances[0], key, "Completed", active);
+		await publish();
+		world.config = {...world.config, pluginNotices, template: "**{instance_name}** {content}"};
+		await publish();
+		await relay.pluginNotice(world.instances[0], key, "Removed", () => false);
+		world.instances[0] = instance(1, "Nauvis", "off");
+		relay.channelsChanged();
+		await publish();
+		expect(bot.sent).toEqual([{channelId: DEFAULT, message: "**Nauvis** Completed"}]);
+	});
+
+	it.each([null, "invalid", DEFAULT, OTHER])("never falls back from unavailable maintenance %s", async channel => {
+		const {relay, world, bot} = setup(undefined, {
+			pluginNotices, maintenance: {...maintenance, defaultChannel: channel},
+		});
+		bot.servers.set(DEFAULT, "one");
+		bot.servers.set(OTHER, "two");
+		await relay.pluginNotice(world.instances[0], key, "Private", active);
+		await relay.chat(world.instances[0], 100, "Normal chat");
+		expect(bot.sent).toEqual([{channelId: DEFAULT, message: "[Nauvis] Normal chat"}]);
+	});
+
+	it("drops stale deliveries when disabled while verifying servers and routes only same-server notices", async () => {
+		const {relay, world, bot} = setup(undefined, {pluginNotices, maintenance});
+		bot.servers.set(DEFAULT, "one");
+		bot.servers.set(OTHER, "one");
+		const publish = () => relay.pluginNotice(world.instances[0], key, "Completed", active);
+		const sending = publish();
+		world.config = {...world.config, pluginNotices: {}};
+		await sending;
+		expect(bot.sent).toHaveLength(0);
+		world.config = {...world.config, pluginNotices};
+		await publish();
+		expect(bot.sent).toEqual([{channelId: OTHER, message: "[Nauvis] Completed"}]);
+	});
+});
+
 describe("Relay: game to Discord", () => {
 	it("uses cached destination servers for item, GPS and notice icons", async () => {
 		const one = instance(1, "One");

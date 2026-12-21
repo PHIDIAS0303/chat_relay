@@ -1,6 +1,7 @@
 import {useCallback, useContext, useEffect, useState} from "react";
 import * as lib from "@clusterio/lib";
 import {ControlContext, notifyErrorHandler} from "@clusterio/web_ui";
+import {changedChoices, choices, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {
 	TOKEN, batches, keyOf, valuesOf, withEdit, withoutStored, type Edit, type Owner, type Value,
 } from "../lib/settings.js";
@@ -45,6 +46,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const [saved, setSaved] = useState<ReadonlyMap<string, Value> | null>(null);
 	const [unread, setUnread] = useState<ReadonlySet<Owner>>(new Set());
 	const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
+	const [noticeBase, setNoticeBase] = useState<Value>(null);
 	const [saving, setSaving] = useState(false);
 	const [asked, setAsked] = useState(0);
 	const ids = instanceIds.join(",");
@@ -89,12 +91,18 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		return () => { current = false; };
 	}, [control, ids, readController, asked]);
 
-	const savedOf = (owner: Owner, field: string): Value => saved?.get(keyOf(owner, field)) ?? null;
+	const savedOf = (owner: Owner, field: string): Value => {
+		const key = keyOf(owner, field);
+		// A changed instance list reloads controller settings too. Preserve the reviewed event delta.
+		if (field === PLUGIN_NOTIFICATIONS && edits.has(key)) { return noticeBase; }
+		return saved?.get(key) ?? null;
+	};
 	const get = (owner: Owner, field: string): Value => {
 		const edit = edits.get(keyOf(owner, field));
 		return edit ? edit.value : savedOf(owner, field);
 	};
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
+		if (PLUGIN_NOTIFICATIONS in fields) { setNoticeBase(savedOf(null, PLUGIN_NOTIFICATIONS)); }
 		setEdits(before => Object.entries(fields).reduce(
 			(next, [field, value]) => withEdit(next, savedOf(owner, field), {owner, field, value}), before,
 		));
@@ -115,9 +123,23 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			const refused = await Promise.all([...edits.values()].map(isRefused));
 			if (refused.some(Boolean)) { return; }
 
-			for (const [owner, fields] of batches(edits.values())) {
+			const writes = batches(edits.values());
+			const noticeDraft = writes.get(null)?.[PLUGIN_NOTIFICATIONS];
+			const patch = noticeDraft && changedChoices(noticeBase, noticeDraft);
+			let mergedNotices: string | undefined;
+			if (patch) {
+				const fresh = await control.send(new lib.ControllerConfigGetRequest());
+				const latest = choices(fresh[PLUGIN_NOTIFICATIONS]);
+				const concurrent = changedChoices(noticeBase, latest);
+				if (Object.keys(patch).some(key => key in concurrent)) {
+					throw new Error("Plugin notification settings changed. Reload the dashboard and review again.");
+				}
+				mergedNotices = JSON.stringify(choices({...latest, ...patch}));
+			}
+			for (const [owner, fields] of writes) {
 				if (owner === null) {
-					await control.send(new lib.ControllerConfigSetRequest(fields));
+					const update = patch ? {...fields, [PLUGIN_NOTIFICATIONS]: patch} : fields;
+					await control.send(new lib.ControllerConfigSetRequest(update));
 				} else {
 					await control.send(new lib.InstanceConfigSetRequest(owner, fields));
 				}
@@ -128,6 +150,8 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 					done.set(key, edit);
 					if (field === TOKEN) {
 						onTokenStored();
+					} else if (field === PLUGIN_NOTIFICATIONS && mergedNotices) {
+						stored.set(key, mergedNotices);
 					} else {
 						stored.set(key, typeof edit.value === "boolean" ? edit.value : value || null);
 					}

@@ -1,0 +1,107 @@
+# Plugin notifications
+
+A controller plugin can offer outbound text events through its existing Clusterio
+entrypoint. Both plugins can run independently. No extra bot, token, package
+dependency or instance network message is needed.
+
+## Surface Export example
+
+This example shows the provider change needed in Surface Export. Installing
+Chat Relay alone does not add an export event. Return the following property
+alongside the provider's other controller APIs. The Clusterio plugin name
+`surface_export` supplies the namespace.
+
+```js
+// In the provider's controller entrypoint
+let publish;
+const chatRelayV1 = {
+    events: [{
+        name: "export_finished",
+        label: "Surface export finished",
+        description: "Announce completed exports.",
+        message: "Surface export finished for {surface}",
+        sample: {surface: "Nauvis"},
+    }],
+    subscribe(emit) {
+        publish = emit;
+        return () => { publish = undefined; };
+    },
+};
+
+// Call this inside the successful export handler with its verified source.
+async function announceExport(instance, surfaceName) {
+    await publish?.(instance, "export_finished", {surface: surfaceName});
+}
+
+return {chatRelayV1};
+```
+
+Pass the current instance record from the controller's instance manager after
+checking the export's originating connection and assignment. Never forward
+an arbitrary instance ID, download URL, file path, player data or credential.
+With the default template the example reads
+`[Dev One] Surface export finished for Nauvis`.
+
+## Admin controls
+
+1. Load both controller plugins and open **Chat Relay → Notifications**.
+   Find **Surface export finished** under **surface_export**. New events start off.
+2. Open **Extended preview** to see the sample with the draft message template.
+   Viewing the sample does not contact Discord or emit an event.
+3. Enable the event and optionally choose **Maintenance Only** when separate
+   routing is enabled. Review the change and save. Off, missing or invalid
+   routes suppress delivery. A maintenance destination must be distinct and
+   verified on the same server as the instance's chat channel.
+
+The existing controller config read and update permissions apply. Disabled
+or removed providers disappear on reload. Their saved settings remain
+available for a later reinstall. Disabling the controller or instance provider
+stops delivery. Enabling a previously unloaded plugin requires a restart.
+The dashboard saves only the changed event keys. With single-channel routing,
+enabled events use chat and the maintenance preference is remembered.
+To free one of the 256 saved slots, turn off both switches for an event
+or remove an obsolete entry from a fresh settings export and import it again.
+Invalid saved maps are reset to all off when Clusterio loads its config.
+
+Use [settings export and import](seeding.md) to transfer choices. This entry
+replaces the whole plugin notification map, so start with a current export
+to preserve other providers. Omitting the field leaves it unchanged.
+
+```json
+{
+  "version": 1,
+  "controller": {
+    "plugin_notifications": {
+      "surface_export.export_finished": {"enabled": true, "maintenance": false}
+    }
+  }
+}
+```
+
+## Version 1 contract
+
+- Expose `chatRelayV1.events` and synchronous `subscribe(emit)` with a cleanup
+  function. Keep subscription and cleanup fast. A missing or rejected provider
+  does not stop built-in chat.
+- Use lowercase identifiers beginning with a letter, followed by letters,
+  digits or underscores, up to 64 characters. The identifiers `core`,
+  `chat_relay`, `constructor` and `prototype` are reserved. Duplicate names
+  invalidate the provider's batch. Declare up to 32 events per provider,
+  256 across the controller.
+- Use a label up to 64 characters and single-line description and message
+  up to 200 characters each. The sample declares up to eight named fields
+  and their types. Each field must appear in braces in the message. Pass
+  exactly those keys and types to `emit`. Text is limited to 100 characters
+  per value. Numbers must be safe integers. Escaped content is capped at
+  512 characters. Use only public, plain-text values.
+- Chat Relay validates the source and escapes the text, disables Discord
+  mentions and applies its own template, routing and rate limit. A provider
+  can burst up to five events and earns one more per second. Excess events
+  are dropped. Delivery is best effort. A completed call is not a receipt.
+- Only the enabled provider's controller API receives its emitter. The control
+  link exposes display data only. There is no generic remote emit endpoint.
+  The emitter accepts a running, non-template instance record and checks the
+  instance plugin setting when the provider has an instance entrypoint.
+  Clusterio controller plugins share a trusted process. This API cannot sandbox
+  a malicious installed plugin or establish the origin of an export inside
+  the provider. The provider is responsible for authorizing the source action.

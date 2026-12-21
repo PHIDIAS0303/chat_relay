@@ -4,7 +4,7 @@ import {Address, ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
-	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
+	AchievementPreviewRequest, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
 	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
 	AppEmojiNamesRequest, PlanIconSyncRequest, checkIconPlanner,
 	ExternalEmojisRequest, RemoveEmojiRequest, RenameEmojiRequest, checkEmojiRemove, checkEmojiRename,
@@ -33,6 +33,8 @@ import {TokenBuckets} from "./lib/buckets.js";
 import {sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
+import {discoverNotices} from "./lib/pluginEvents.js";
+import {PLUGIN_NOTIFICATIONS, storedChoices} from "./lib/pluginSettings.js";
 
 // Controller-side half of the chat relay: it hands the cluster to the relay (relay.ts), tells it
 // what happens there, and answers what the dashboard asks.
@@ -69,6 +71,7 @@ export default async function(context: ControllerPluginContext) {
 		}
 		return packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId());
 	};
+	let pluginNotices = storedChoices(controller.config.get(PLUGIN_NOTIFICATIONS));
 	const relay = new Relay(bot, {
 		refreshIcons: () => iconWatcher.connected(),
 		refreshServerIcons: () => serverWatcher.changed(),
@@ -77,6 +80,7 @@ export default async function(context: ControllerPluginContext) {
 			icons.lookup(id, {category, id: prototype}, serverId)
 		),
 		config: () => ({
+			pluginNotices,
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
@@ -355,7 +359,8 @@ export default async function(context: ControllerPluginContext) {
 			|| field === DEFAULT_MAINTENANCE
 			|| field === SEPARATE_MAINTENANCE) {
 			relay.channelsChanged();
-		} else if (NOTICE_FIELDS.includes(field)) {
+		} else if (NOTICE_FIELDS.includes(field) || field === PLUGIN_NOTIFICATIONS) {
+			if (field === PLUGIN_NOTIFICATIONS) { pluginNotices = storedChoices(curr); }
 			relay.noticesChanged();
 		} else if (SETTINGS_CHECKED.has(field)) {
 			relay.settingsChanged();
@@ -384,4 +389,8 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	await relay.start();
+	const listNotices = discoverNotices(context, (instance, key, message, active) => (
+		relay.pluginNotice(viewOf(instance), key, message, active)
+	), shutdown.signal);
+	controller.handle(PluginNoticesRequest, () => listNotices());
 }

@@ -1,42 +1,88 @@
-import type {ApplicationEmoji, EmojiSession} from "../discord/index.js";
+import {setTimeout as wait} from "node:timers/promises";
+import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
 import type {CatalogTile} from "./exportedIcons.js";
-import {compare} from "./iconDiff.js";
+import {isDiscordId} from "./channels.js";
+import {compare, isBaseIcon} from "./iconDiff.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, type Registry} from "./iconRegistry.js";
 import {GRAPHICS_REVISION, ICON_CAPACITY, type IconReport} from "./iconReport.js";
 import {itemLabel} from "./items.js";
 
-interface Inventory {
+export interface RemoteInventory {
+	remote: ApplicationEmoji[];
+	server?: IconReport["server"];
+	used: number;
+	remaining: number;
+}
+
+interface Inventory extends Partial<RemoteInventory> {
 	applicationId: string | null;
 	data?: Registry;
-	remote?: ApplicationEmoji[];
 	steps: string[];
 }
 
+/** Only a definite rate limit is safe to retry. A preflight and its create share this budget. */
+export async function retryEmojiLimit<T>(request: () => Promise<T>, check: () => void, signal?: AbortSignal) {
+	for (let attempt = 0; ; attempt++) {
+		signal?.throwIfAborted();
+		check();
+		try {
+			return await request();
+		} catch (err) {
+			if (!(err instanceof EmojiRateLimit) || attempt >= 2
+				|| !(err.retryAfterMs >= 0 && err.retryAfterMs <= 30_000)) {
+				throw err;
+			}
+			await wait(err.retryAfterMs, undefined, {signal});
+		}
+	}
+}
+
+/** Server capacity counts static slots, but even unavailable and animated emojis reserve names. */
+export async function fetchInventory(session: EmojiSession, serverId?: string): Promise<RemoteInventory> {
+	if (serverId === undefined) {
+		const remote = await session.list();
+		return {remote, used: remote.length, remaining: Math.max(0, ICON_CAPACITY - remote.length)};
+	}
+	if (!isDiscordId(serverId) || !session.server) { throw new Error("Server emojis unavailable"); }
+	const {id, name, applicationId, capacity, used, canCreate, emojis} = await session.server.inventory(serverId);
+	if (id !== serverId || applicationId !== session.applicationId || !name || typeof canCreate !== "boolean"
+		|| !Number.isSafeInteger(capacity) || capacity < 0 || !Number.isSafeInteger(used) || used < 0
+		|| !Array.isArray(emojis) || new Set(emojis.map(entry => entry.id)).size !== emojis.length) {
+		throw new Error("Invalid server inventory");
+	}
+	return {
+		server: {id, name, capacity, canCreate}, remote: emojis.map(entry => ({...entry})),
+		used, remaining: Math.max(0, capacity - used),
+	};
+}
+
 /** Keep failures independent. Never put raw Discord or filesystem errors on the control link. */
-export async function readInventory(directory: string, session?: EmojiSession): Promise<Inventory> {
+export async function readInventory(directory: string, session: EmojiSession | undefined, serverId: string | undefined,
+	check: () => void): Promise<Inventory> {
 	if (!session) { return {applicationId: null, steps: ["Connect the Discord bot and refresh."]}; }
 	const result: Inventory = {applicationId: session.applicationId, steps: []};
 	try {
-		result.data = await new IconRegistry(directory, session.applicationId).read();
+		result.data = await new IconRegistry(directory, session.applicationId, serverId).read();
 	} catch {
-		result.steps.push("Check the controller registry file and restore a valid backup for this application.");
+		result.steps.push("Check the controller registry file and restore a valid backup for this destination.");
 	}
 	try {
-		result.remote = await session.list();
+		Object.assign(result, await retryEmojiLimit(() => fetchInventory(session, serverId), check));
 	} catch {
-		result.steps.push("Check Discord application access and retry the inventory read.");
+		result.steps.push(serverId === undefined ? "Check Discord application access and retry the inventory read."
+			: "Check the bot’s access to this Discord server and refresh.");
 	}
 	return result;
 }
 
-function baseReport(instanceId: number, pack: IconPack | undefined, inventory: Inventory): IconReport {
-	const {applicationId, data, remote} = inventory;
+function baseReport(instanceId: number | undefined, pack: IconPack | undefined, inventory: Inventory): IconReport {
+	const {applicationId, data, server, used, remaining} = inventory;
 	const steps = [...inventory.steps];
 	return {
-		instanceId, packId: pack?.id ?? null, packName: pack?.name ?? null,
+		...(instanceId === undefined ? {} : {instanceId}), packId: pack?.id ?? null, packName: pack?.name ?? null,
 		exportedAt: pack?.exportManifest?.exportedAt ?? null, checkedAt: Date.now(), applicationId,
-		used: remote?.length ?? null, remaining: remote ? Math.max(0, ICON_CAPACITY - remote.length) : null,
+		server, used: used ?? null, remaining: remaining ?? null,
 		pending: data?.icons.filter(icon => icon.emojiId === null).length ?? null,
 		usable: null, unique: null, creates: null, counts: null, steps, exitCode: 2,
 		sheet: null, revision: null, qualities: [], rows: [],
@@ -51,40 +97,32 @@ function classify(digest: string | undefined, bound: string | undefined, verifie
 	return verified.has(digest) ? "unchanged" : "missing";
 }
 
-function addQualities(report: IconReport, tiles: CatalogTile[]) {
-	// Tier sprites are inputs to the compositor. Legacy standalone uploads remain untouched.
-	for (const {ref, label, x, y, digest} of tiles) {
-		if (ref.category === "quality" && ref.id !== "normal" && /^[A-Za-z0-9_.-]{1,128}$/.test(ref.id)
-			&& digest) {
-			report.qualities.push({id: ref.id, label, x, y});
-		}
-	}
-}
-
 function inventorySheet(pack: IconPack, revision?: string) {
 	// Mixed sources have no shared coordinate system. Request only visible thumbnails for them.
 	return revision && GRAPHICS_REVISION.test(revision) ? null : pack.exportManifest?.assets.spritesheet ?? null;
 }
 
-export function inspectIcons(instanceId: number, pack: IconPack | undefined, tiles: CatalogTile[] | undefined,
-	inventory: Inventory, revision: string | undefined): IconReport {
+export function inspectIcons(instanceId: number | undefined, pack: IconPack | undefined,
+	tiles: CatalogTile[] | undefined, inventory: Inventory, revision: string | undefined): IconReport {
 	const report = baseReport(instanceId, pack, inventory);
 	const {steps} = report;
 	const {data, remote} = inventory;
 	if (!tiles || !pack) {
-		steps.push("Check the instance and export its effective mod pack with item or location images.");
+		steps.push(instanceId === undefined
+			? "Refresh the mod pack list or export the pack with item or location images."
+			: "Check the instance and export its effective mod pack with item or location images.");
 		return report;
 	}
-	addQualities(report, tiles);
-	tiles = tiles.filter(tile => tile.ref.category !== "quality");
+	tiles = tiles.filter(tile => isBaseIcon(tile.ref));
 	const usable = tiles.filter(tile => tile.digest);
 	report.sheet = inventorySheet(pack, revision);
 	report.revision = revision ?? null;
 	report.usable = usable.length;
 	report.unique = new Set(usable.map(tile => tile.digest)).size;
 	if (usable.length !== tiles.length) { steps.push("Re-export the pack to restore unavailable tiles."); }
-	const diff = data && remote ? compare(tiles, data, remote) : undefined;
-	const bindings = new Map(data?.bindings.filter(b => b.packId === pack.id).map(b => [bindingKey(pack.id, b), b]));
+	const diff = data && remote ? compare(tiles, data, remote, inventory.remaining) : undefined;
+	const bindings = new Map(data?.bindings.filter(b => b.packId === pack.id && isBaseIcon(b))
+		.map(b => [bindingKey(pack.id, b), b]));
 	const counts = {new: 0, unchanged: 0, changed: 0, missing: 0, unavailable: 0, unused: 0};
 	for (const [i, {ref, digest, label, x, y}] of tiles.entries()) {
 		const key = bindingKey(pack.id, ref);
@@ -92,13 +130,13 @@ export function inspectIcons(instanceId: number, pack: IconPack | undefined, til
 		bindings.delete(key);
 		const state = classify(digest, binding?.digest, diff?.verified);
 		if (state !== "unknown") { counts[state] += 1; }
-		const emojiId = state === "unchanged" && digest ? diff?.verified.get(digest)?.id : undefined;
-		report.rows.push({...ref, label, x, y, state, emojiId, conflict: diff?.rows[i].action === "conflict"});
+		const emoji = state === "unchanged" && digest ? diff?.verified.get(digest) : undefined;
+		report.rows.push({...ref, label, x, y, state, emojiId: emoji?.id, emojiName: emoji?.name,
+			conflict: diff?.rows[i].action === "conflict"});
 	}
 	if (!diff || !usable.length) { return report; }
-	for (const {category, id, quality} of bindings.values()) {
-		if (category === "quality") { continue; }
-		report.rows.push({category, id, quality,
+	for (const {category, id} of bindings.values()) {
+		report.rows.push({category, id,
 			label: itemLabel(new Map(), category, id), state: "unused", conflict: false});
 		counts.unused += 1;
 	}
@@ -118,7 +156,7 @@ function addGuidance(
 	}
 	if (counts.missing || counts.changed) { steps.push("Review changed or missing mappings before syncing."); }
 	if (!remaining || creates > remaining) {
-		steps.push("Check application capacity. Reuse existing images or select fewer new icons.");
+		steps.push("Check emoji capacity. Reuse existing images or select fewer new icons.");
 	}
 	// New prototypes are opt-in. Unused bindings are retained and never pruned.
 }

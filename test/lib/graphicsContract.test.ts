@@ -42,6 +42,7 @@ function harness(reader = replay(), scope = snapshot) {
 	let active = pack;
 	const engine = new IconSync({
 		directory, session: () => session, pack: () => active, mayManage: id => id === "operator",
+		packById: id => (id === pack.id ? pack : undefined),
 	}, images);
 	return {...control, engine, images, create, session, reassign() { active = {...pack, id: 43}; }};
 }
@@ -64,7 +65,7 @@ async function checkContract(reader: GraphicsReader, scope = snapshot) {
 	expect(report).toMatchObject({sheet: null, usable: 5, unique: 4, creates: 4, exitCode: 0});
 	expect(formatDoctor(report)).toContain("Graphics • Usable 5");
 	expect(formatDoctor({...report, exportedAt: "2026-01-01"})).toContain("Graphics · Clusterio export 2026-01-01");
-	expect(report.qualities).toEqual([expect.objectContaining({id: "legendary", label: "Sample legendary"})]);
+	expect(report.qualities).toEqual([]);
 	expect(report.rows.map(row => row.id).sort()).toEqual(["iron-plate", "nauvis", "orbit", "plate-alias", "shared"]);
 	expect(JSON.stringify(report)).not.toMatch(/private|catalog|iVBOR|"x":|"y":/);
 	expect(await images.preview(pack)).toMatchObject({achievements: 1, research: 1});
@@ -72,31 +73,31 @@ async function checkContract(reader: GraphicsReader, scope = snapshot) {
 	expect(decode((await images.icon(pack, "achievement", "first-step"))!).width).toBe(128);
 	expect(decode((await images.icon(pack, "technology", "mining-productivity"))!).width).toBe(128);
 	const selection = report.rows.filter(row => row.category === "item").map(({id, category}) => ({category, id}));
-	const thumbs = await engine.thumbnails(1, [plate, variant, planet], report.revision!);
+	const thumbs = await engine.thumbnails(1, [plate, planet], report.revision!);
 	expect(matches(IconThumbnailsRequest.Response.jsonSchema, thumbs)).toBe(true);
 	const previews = thumbs.map(png => decode(png!));
-	expect(previews.map(image => image.width)).toEqual([32, 32, 32]);
-	expect(previews.map(image => image.data[31 * 32 * 4])).toEqual([40, 70, 120]);
-	const plan = await engine.plan("operator", 1, [...selection, variant]);
+	expect(previews.map(image => image.width)).toEqual([32, 32]);
+	expect(previews.map(image => image.data[31 * 32 * 4])).toEqual([40, 120]);
+	const plan = await engine.plan("operator", 1, selection);
 	expect(plan.revision).toBe(report.revision);
-	expect(plan.creates).toBe(3);
+	expect(plan.creates).toBe(2);
 	expect(plan.rows.filter(row => row.action === "reuse")).toHaveLength(1);
 	expect(create).not.toHaveBeenCalled();
 	expect(await readdir(directory)).toHaveLength(3);
 	expect(openReader).toHaveBeenCalledOnce();
 	await engine.apply("operator", plan.id);
-	expect(create).toHaveBeenCalledTimes(3);
-	const id = engine.lookup(1, variant)?.id;
-	expect(id).toBeDefined();
+	expect(create).toHaveBeenCalledTimes(2);
+	expect(engine.lookup(1, plate)).toBeDefined();
+	expect(engine.lookup(1, variant)).toEqual(engine.lookup(1, plate));
 	expect(engine.lookup(1, plate)).toEqual(engine.lookup(1, {...plate, id: "plate-alias"}));
 	expect(engine.lookup(1, planet)).toBeUndefined();
-	const composite = PNG.sync.read(create.mock.calls[2][1]);
-	expect(composite.width).toBe(128);
-	expect(composite.data[127 * 128 * 4]).toBe(previews[1].data[31 * 32 * 4]);
-	expect(composite.data[0]).toBe(previews[1].data[0]);
-	expect((await engine.doctor(1)).counts?.unchanged).toBe(4);
-	expect((await engine.plan("operator", 1, [variant])).creates).toBe(0);
-	expect(create).toHaveBeenCalledTimes(3);
+	const uploaded = PNG.sync.read(create.mock.calls[0][1]);
+	expect(uploaded.width).toBe(128);
+	expect(uploaded.data[127 * 128 * 4]).toBe(previews[0].data[31 * 32 * 4]);
+	expect(uploaded.data[0]).toBe(previews[0].data[0]);
+	expect((await engine.doctor(1)).counts?.unchanged).toBe(3);
+	expect((await engine.plan("operator", 1, [plate])).creates).toBe(0);
+	expect(create).toHaveBeenCalledTimes(2);
 }
 
 describe("published Graphics catalog", () => {
@@ -156,6 +157,16 @@ describe("published Graphics catalog", () => {
 });
 
 describe("Graphics inventory and operator approval", () => {
+	it("keeps a Graphics-only source available to retry after a temporary read failure", async () => {
+		const {images, openReader} = harness();
+		const only = {...pack, exportManifest: undefined};
+		openReader.mockRejectedValueOnce(new Error("temporarily unavailable"));
+		expect(await images.catalog(only)).toBeUndefined();
+		expect(images.revision(only)).toBeUndefined();
+		expect(images.hasExport(only)).toBe(true);
+		expect((await images.catalog(only))?.revision).toMatch(/^graphics:/);
+	});
+
 	it("uses one inventory across previews, review and sync with the same results as older readers", async () => {
 		const reader = batchReader();
 		await checkContract(reader);
@@ -206,7 +217,7 @@ describe("Graphics inventory and operator approval", () => {
 	});
 
 	it.each([
-		{ref: plate, changed: "item"}, {ref: variant, changed: "quality"},
+		{ref: plate, changed: "item"}, {ref: planet, changed: "planet"},
 	])("blocks uploads if reviewed $changed pixels change", async ({ref, changed}) => {
 		const reader = batchReader();
 		const {engine, create} = harness(reader);
@@ -263,23 +274,23 @@ describe("Graphics inventory and operator approval", () => {
 		expect(plugin.messages).toContain(IconThumbnailsRequest);
 		const revision = (await engine.doctor(1)).revision!;
 		const schema = IconThumbnailsRequest.jsonSchema;
-		const query = new IconThumbnailsRequest(1, revision, [variant]);
+		const query = new IconThumbnailsRequest(1, revision, [plate]);
 		expect(matches(schema, query)).toBe(true);
-		expect(IconThumbnailsRequest.fromJSON(query)).toEqual(query);
+		expect(IconThumbnailsRequest.fromJSON(JSON.parse(JSON.stringify(query)))).toEqual(query);
 		expect(matches(schema, {...query, directory: "private"})).toBe(false);
 		expect(matches(schema, {...query, revision: "unbound"})).toBe(false);
 		expect(matches(schema, {...query, selection: [{...plate, png: "data"}]})).toBe(false);
 		expect(matches(schema, {...query, selection: Array(THUMBNAIL_BATCH + 1).fill(plate)})).toBe(false);
-		await engine.thumbnails(1, [variant], revision);
+		await engine.thumbnails(1, [plate], revision);
 		expect(session.list).toHaveBeenCalledOnce();
 		expect(session.create).not.toHaveBeenCalled();
 	});
 
-	it("invalidates reviews and thumbnails on same-revision publication before any Discord write", async () => {
+	it.each([1, {packId: pack.id}])("invalidates reviews and thumbnails for %j on republish", async target => {
 		const {engine, create, publish} = harness();
-		const plan = await engine.plan("operator", 1, [plate]);
+		const plan = await engine.plan("operator", target, [plate]);
 		publish({...snapshot, fingerprint: "f".repeat(64)});
-		await expect(engine.thumbnails(1, [plate], plan.revision)).rejects.toThrow("Export changed");
+		await expect(engine.thumbnails(target, [plate], plan.revision)).rejects.toThrow("Export changed");
 		await expect(engine.apply("operator", plan.id)).rejects.toThrow("Stale icon review");
 		expect(create).not.toHaveBeenCalled();
 		expect(await readdir(directory)).toHaveLength(3);

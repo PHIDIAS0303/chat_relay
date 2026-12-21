@@ -5,7 +5,9 @@ import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
 	AchievementPreviewRequest, ImageExportRequest, type NotificationCard,
-	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, PlanIconSyncRequest, checkIconManager,
+	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
+	AppEmojiNamesRequest, PlanIconSyncRequest, checkIconPlanner,
+	ExternalEmojisRequest, RemoveEmojiRequest, RenameEmojiRequest, checkEmojiRemove, checkEmojiRename,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
@@ -17,14 +19,14 @@ import {IconJobs} from "./lib/iconJobs.js";
 import {IconSync} from "./lib/iconSync.js";
 import {IconDoctorRequest} from "./lib/iconReport.js";
 import {watchIcons} from "./lib/iconWatcher.js";
-import {previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
+import {availableIconPacks, previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
 import {formatPings} from "./lib/pings.js";
 import {secondsOf} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, QUALITY_BADGES, RESEARCH_ICONS,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES,
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
@@ -69,12 +71,14 @@ export default async function(context: ControllerPluginContext) {
 	};
 	const relay = new Relay(bot, {
 		refreshIcons: () => iconWatcher.connected(),
+		refreshServerIcons: () => serverWatcher.changed(),
 		itemNames: async id => await images.itemNames(instancePack(id)) ?? new Map(),
-		emoji: (id, category, prototype, quality) => icons.lookup(id, {category, id: prototype, quality}),
+		emoji: (id, category, prototype, serverId) => (
+			icons.lookup(id, {category, id: prototype}, serverId)
+		),
 		config: () => ({
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),
-			qualityBadges: controller.config.get(QUALITY_BADGES),
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
 			maintenance: controller.config.get(SEPARATE_MAINTENANCE) ? {
 				defaultChannel: controller.config.get(DEFAULT_MAINTENANCE),
@@ -105,49 +109,104 @@ export default async function(context: ControllerPluginContext) {
 	const icons = new IconSync({
 		directory: controller.config.get("controller.database_directory"),
 		session: () => bot.emojiSession(),
-		pack: instancePack,
-		mayManage: operator => {
+		pack: instancePack, packById,
+		mayManage: (operator, target, serverId) => {
 			const user = controller.users.get(operator);
 			if (!user || user.isDeleted) { return false; }
-			checkIconManager(user);
+			checkIconPlanner(user, typeof target !== "number", serverId);
 			return true;
 		},
 	}, images);
 	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
-	controller.handle(IconThumbnailsRequest, ({instanceId, selection, revision}: IconThumbnailsRequest) => (
-		icons.thumbnails(instanceId, selection, revision)
+	controller.handle(IconPacksRequest, async () => (
+		availableIconPacks(defaultPackId(), controller.modPacks.values(), images.hasExport)
+			.map(({id, name}) => ({id, name}))
 	));
-	let lastDrift = "";
+	controller.handle(PackIconDoctorRequest, ({packId, serverId}: PackIconDoctorRequest) => (
+		icons.doctor({packId}, serverId)
+	));
+	controller.handle(IconThumbnailsRequest, ({target, selection, revision}: IconThumbnailsRequest) => (
+		icons.thumbnails(target, selection, revision)
+	));
+	const lastDrift = new Map<string | undefined, string>();
+	const scan = async (ids: number[], serverId?: string) => {
+		const reports = await icons.scan(ids, serverId);
+		const drift = reports.filter(r => r.exitCode && (r.usable !== null || r.pending))
+			.map(r => `pack ${r.packId} (${r.steps.join(" ")})`).join(", ");
+		if (!drift) { lastDrift.delete(serverId); return; }
+		if (drift !== lastDrift.get(serverId)) {
+			const scope = serverId ? `server ${serverId}, ` : "";
+			logger.warn(`[Chat Relay] Check item icons for ${scope}${drift}`);
+			lastDrift.set(serverId, drift);
+		}
+	};
+	const refreshFailed = () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later.");
 	const iconWatcher = watchIcons(async () => {
 		if (!bot.emojiSession()) { return; }
 		const ids = [...controller.instances.values()]
 			.filter(i => i.status !== "deleted" && !i.config.get("instance.is_template"))
 			.map(i => i.id);
-		if (!ids.length) { return; }
-		const reports = await icons.scan(ids);
-		const drift = reports.filter(r => r.exitCode && (r.usable !== null || r.pending))
-			.map(r => `pack ${r.packId} (${r.steps.join(" ")})`).join(", ");
-		if (drift && drift !== lastDrift) { logger.warn(`[Chat Relay] Check item icons for ${drift}`); }
-		lastDrift = drift;
-	}, () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later."), shutdown.signal);
-	controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconWatcher.changed());
-	watchGraphics(graphics, iconWatcher.changed, shutdown.signal, text => logger.warn(text));
+		if (ids.length) { await scan(ids); }
+	}, refreshFailed, shutdown.signal);
+	// Channel checks finish after authentication. Never query servers just because the bot joined them.
+	const serverWatcher = watchIcons(async () => {
+		const session = bot.emojiSession();
+		if (!session) { return; }
+		const registered = await icons.registeredServers();
+		const routes = relay.iconServers();
+		for (const serverId of registered) {
+			if (shutdown.signal.aborted || session !== bot.emojiSession()) { return; }
+			const ids = routes.get(serverId);
+			if (!ids) { continue; }
+			try { await scan(ids, serverId); } catch { refreshFailed(); }
+		}
+	}, refreshFailed, shutdown.signal);
+	const iconsChanged = () => {
+		iconWatcher.changed();
+		serverWatcher.changed();
+	};
+	controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconsChanged());
+	watchGraphics(graphics, iconsChanged, shutdown.signal, text => logger.warn(text));
 	const operatorId = (src: lib.Address) => {
 		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
 		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
 		if (!operator) { throw new Error("Missing icon operator"); }
 		return operator;
 	};
+	const emojiAccess = (src: lib.Address, check: typeof checkEmojiRename, serverId?: string) => {
+		const operator = operatorId(src);
+		return () => {
+			const user = controller.users.get(operator);
+			if (!user || user.isDeleted || operator !== operatorId(src) || shutdown.signal.aborted) {
+				throw new ValidationError("Emoji management unavailable");
+			}
+			check(user, serverId);
+		};
+	};
+	controller.handle(ExternalEmojisRequest, ({serverId}: ExternalEmojisRequest, src: lib.Address) => (
+		icons.external(emojiAccess(src, checkEmojiRename, serverId), serverId)
+	));
+	controller.handle(RenameEmojiRequest, (request: RenameEmojiRequest, src: lib.Address) => (
+		icons.rename(emojiAccess(src, checkEmojiRename, request.serverId), request)
+	));
+	controller.handle(RemoveEmojiRequest, (request: RemoveEmojiRequest, src: lib.Address) => (
+		icons.remove(emojiAccess(src, checkEmojiRemove, request.serverId), request)
+	));
+	controller.handle(AppEmojiNamesRequest, (request: AppEmojiNamesRequest, src: lib.Address) => (
+		icons.names(emojiAccess(src, checkEmojiRename), request)
+	));
 	controller.handle(PlanIconSyncRequest, async (request: PlanIconSyncRequest, src: lib.Address) => {
 		const operator = operatorId(src);
-		const plan = await icons.plan(operator, request.instanceId, request.selection);
-		logger.info(`[Chat Relay] ${operator} reviewed pack ${plan.packId} for application ${plan.applicationId}` +
-			` (${plan.creates} new icons, review ${plan.id.slice(0, 8)}).`);
+		const plan = await icons.plan(operator, request.target, request.selection, request.serverId);
+		const scope = plan.serverId ? ` on server ${plan.serverId}` : "";
+		logger.info(`[Chat Relay] ${operator} checked pack ${plan.packId} for application ${plan.applicationId}` +
+			`${scope} (${plan.creates} uploads, plan ${plan.id.slice(0, 8)}).`);
 		return plan;
 	});
 	const jobs = new IconJobs(icons, (operator, job) => {
 		const prefix = `[Chat Relay] Icon sync ${job.id.slice(0, 8)} by ${operator}`;
-		const summary = `${prefix} ${job.state} (${job.created} created).`;
+		const scope = job.serverId ? ` on server ${job.serverId}` : "";
+		const summary = `${prefix}${scope} ${job.state} (${job.created} created).`;
 		if (job.state === "failed") { logger.warn(summary); } else { logger.info(summary); }
 	});
 	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => (
@@ -172,7 +231,7 @@ export default async function(context: ControllerPluginContext) {
 			card = request.achievement;
 			const icon = card.id && await images.icon(currentPack, "achievement", card.id);
 			if (icon) { card = {...card, icon}; }
-		} else if (request.kind === "RESEARCH" && request.technology && controller.config.get(RESEARCH_ICONS)) {
+		} else if (request.kind === "RESEARCH" && request.technology) {
 			const researchIcon = await images.icon(currentPack, "technology", request.technology);
 			if (researchIcon) { card = {researchIcon}; }
 		}
@@ -223,10 +282,7 @@ export default async function(context: ControllerPluginContext) {
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
 		await sendTestNotification(bot, request, instance()?.name ?? "Nauvis Hub", route, async () => {
 			if (request.kind === "ACHIEVEMENT") { return sampleIcon(); }
-			if (request.researchIcons ?? controller.config.get(RESEARCH_ICONS)) {
-				return images.icon(samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
-			}
-			return undefined;
+			return images.icon(samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
 		});
 		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
 	});
@@ -288,7 +344,7 @@ export default async function(context: ControllerPluginContext) {
 		if (field === TOKEN) {
 			relay.tokenChanged();
 		} else if (field === "controller.default_mod_pack_id") {
-			iconWatcher.changed();
+			iconsChanged();
 		} else if (field === DEFAULT_CHANNEL
 			|| field === DEFAULT_MAINTENANCE
 			|| field === SEPARATE_MAINTENANCE) {
@@ -301,7 +357,7 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	controller.hooks.instanceConfigFieldChanged.attach(plugin.name, async (instance, field, curr, prev) => {
-		if (field === "factorio.mod_pack_id") { iconWatcher.changed(); }
+		if (field === "factorio.mod_pack_id") { iconsChanged(); }
 		audit(`${instance.config.get("instance.name")} (${instance.id})`, field, curr, prev);
 		// The name is in the check lines, so a rename is a change too.
 		if (field === INSTANCE_CHANNEL || field === INSTANCE_MAINTENANCE

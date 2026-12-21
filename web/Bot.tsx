@@ -43,7 +43,6 @@ function BotWarning({bot, onRecheck}: {bot: BotStatus, onRecheck: () => void}) {
 }
 
 export interface BotRowProps {
-	onIcons?: () => void;
 	images?: ImageExport | null;
 	bot: BotStatus | null;
 	/** Whether the controller has said how the bot stands, or the question is over without an answer. */
@@ -89,11 +88,9 @@ function TokenField({bot, rotating, token, mayWrite, onToken, onRotate}: BotRowP
 	</>;
 }
 
-export function BotActions({bot, answered, onRecheck, onRotate, onToken, mayWrite, token, rotating,
-	onIcons}: BotRowProps) {
+export function BotActions({bot, answered, onRecheck, onRotate, onToken, mayWrite, token, rotating}: BotRowProps) {
 	const invite = botInviteUrl(bot?.userId, import.meta.env.VITE_CHAT_RELAY_INVITE_GUILD_ID);
 	const items: MenuProps["items"] = [];
-	if (onIcons) { items.push({key: "icons", label: "Item icons", onClick: onIcons}); }
 	if (bot) {
 		items.push({key: "refresh", label: "Refresh", icon: <ReloadOutlined />, onClick: onRecheck});
 	}

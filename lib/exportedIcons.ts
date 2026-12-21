@@ -158,6 +158,8 @@ export function exportedIconLookup(directory = "static", provider?: GraphicsProv
 	}
 	return {
 		itemNames, revision,
+		// Keep a published source selectable for a retry even if the last read failed.
+		hasExport: (pack: IconPack) => Boolean(source(pack).revision),
 		async catalog(pack: IconPack | undefined, variants: IconRef[] = []) {
 			const [loaded, names] = await Promise.all([load(pack), itemNames(pack)]);
 			const tiles = loaded?.tiles;

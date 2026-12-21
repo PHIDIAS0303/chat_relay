@@ -1,7 +1,9 @@
-import {GRAPHICS_REVISION, IconCategory, IconDoctorRequest} from "./lib/iconReport.js";
+import {
+	emojiNameSchema, GRAPHICS_REVISION, IconCategory, IconDoctorRequest, serverIdSchema, type IconTarget,
+} from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
-import {Type, type Static} from "@sinclair/typebox";
+import {Type, type Static, type TProperties} from "@sinclair/typebox";
 
 // Shared declarations for the chat relay plugin.
 // `sanitiseForFactorio` is run by the instance, the process that calls game.print: whatever
@@ -10,6 +12,12 @@ import {Type, type Static} from "@sinclair/typebox";
 
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
 export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
+export const SERVER_EMOJI_PERMISSION = "chat_relay.server_emojis.manage";
+export const RENAME_EMOJI_PERMISSION = "chat_relay.emojis.rename";
+export const REMOVE_EMOJI_PERMISSION = "chat_relay.emojis.remove";
+export {EMOJI_NAME} from "./lib/iconReport.js";
+// Protect generated names even if an old registry is no longer present.
+export const RESERVED_EMOJI_NAME = /^(?:cr_[a-f0-9]{24}|[a-z0-9_]{1,23}_[a-f0-9]{8})$/i;
 export const MAX_TEMPLATE_LENGTH = 200;
 export const DEFAULT_GAME_PREFIX = "[discord]";
 
@@ -107,33 +115,120 @@ const ImageExportSchema = Type.Object({
 });
 export type ImageExport = Static<typeof ImageExportSchema>;
 
+// Registry files also contain historical quality sprites and badged items.
 export const IconRefSchema = Type.Object({
 	category: IconCategory,
 	quality: Type.Optional(Type.String({pattern: "^[A-Za-z0-9_.-]{1,128}$"})),
 	id: Type.String({minLength: 1, maxLength: 200}),
 }, {additionalProperties: false});
 
+const SelectableIcon = Type.Object({
+	category: Type.Union([Type.Literal("item"), Type.Literal("space-location")]),
+	id: IconRefSchema.properties.id,
+}, {additionalProperties: false});
+
 export const THUMBNAIL_BATCH = 16;
 const Thumbnails = Type.Array(Type.Union([Type.String({maxLength: 8192}), Type.Null()]), {maxItems: THUMBNAIL_BATCH});
 
-/** Read-only previews from one reviewed inventory. No client-supplied path or image data. */
-export class IconThumbnailsRequest {
-	declare ["constructor"]: typeof IconThumbnailsRequest;
+const IconPacks = Type.Array(Type.Object({id: Type.Integer(), name: Type.String()}, {additionalProperties: false}));
+
+function checkPackReader(user: lib.IUser) {
+	user.checkPermission("core.controller.get_config");
+	user.checkPermission("core.mod_pack.list");
+	user.checkPermission(CHECK_CHANNEL_PERMISSION);
+}
+
+export class IconPacksRequest {
+	declare ["constructor"]: typeof IconPacksRequest;
 	static type = "request" as const;
 	static src = "control" as const;
 	static dst = "controller" as const;
 	static plugin = "chat_relay" as const;
-	static permission = IconDoctorRequest.permission;
-	static Response = {jsonSchema: Thumbnails, fromJSON: (result: Static<typeof Thumbnails>) => result};
+	static permission = checkPackReader;
+	static Response = {jsonSchema: IconPacks, fromJSON: (packs: Static<typeof IconPacks>) => packs};
+}
+
+function requestedServer(message?: lib.MessageRequest) {
+	const data = message?.data;
+	return typeof data === "object" && data !== null && "serverId" in data && typeof data.serverId === "string"
+		? data.serverId : undefined;
+}
+
+export class PackIconDoctorRequest {
+	declare ["constructor"]: typeof PackIconDoctorRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		checkPackReader(user);
+		if (requestedServer(message) !== undefined) {
+			checkIconManager(user);
+			user.checkPermission(SERVER_EMOJI_PERMISSION);
+		}
+	}
+
+	static Response = IconDoctorRequest.Response;
 	static jsonSchema = Type.Object({
-		instanceId: Type.Integer(), revision: Type.String({pattern: GRAPHICS_REVISION.source}),
-		selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: THUMBNAIL_BATCH}),
+		packId: Type.Integer(), serverId: Type.Optional(serverIdSchema),
 	}, {additionalProperties: false});
 
-	constructor(public instanceId: number, public revision: string, public selection: Static<typeof IconRefSchema>[]) {}
+	constructor(public packId: number, public serverId?: string) {}
+
+	static fromJSON(json: Static<typeof PackIconDoctorRequest.jsonSchema>) {
+		return new this(json.packId, json.serverId);
+	}
+}
+
+// Accept the original instance-scoped messages and the dashboard's direct pack selection, never both.
+function selectionSchema<T extends TProperties>(fields: T) {
+	return Type.Union([
+		Type.Object({instanceId: Type.Integer(), ...fields}, {additionalProperties: false}),
+		Type.Object({packId: Type.Integer(), ...fields}, {additionalProperties: false}),
+	]);
+}
+
+function targetsPack(message?: lib.MessageRequest) {
+	const data = message?.data;
+	return typeof data === "object" && data !== null && "packId" in data;
+}
+
+class IconSelection {
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	declare readonly instanceId?: number;
+	declare readonly packId?: number;
+
+	constructor(target: IconTarget, public selection: Static<typeof IconRefSchema>[]) {
+		if (typeof target === "number") { this.instanceId = target; } else { this.packId = target.packId; }
+	}
+
+	get target(): IconTarget {
+		return this.packId === undefined ? this.instanceId! : {packId: this.packId};
+	}
+}
+
+/** Read-only previews from one reviewed inventory. No client-supplied path or image data. */
+export class IconThumbnailsRequest extends IconSelection {
+	declare ["constructor"]: typeof IconThumbnailsRequest;
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		if (targetsPack(message)) { checkPackReader(user); } else { IconDoctorRequest.permission(user); }
+	}
+
+	static Response = {jsonSchema: Thumbnails, fromJSON: (result: Static<typeof Thumbnails>) => result};
+	static jsonSchema = selectionSchema({
+		revision: Type.String({pattern: GRAPHICS_REVISION.source}),
+		selection: Type.Array(SelectableIcon, {minItems: 1, maxItems: THUMBNAIL_BATCH}),
+	});
+
+	constructor(target: IconTarget, public revision: string, selection: Static<typeof IconRefSchema>[]) {
+		super(target, selection);
+	}
 
 	static fromJSON(json: Static<typeof IconThumbnailsRequest.jsonSchema>) {
-		return new this(json.instanceId, json.revision, json.selection);
+		return new this("instanceId" in json ? json.instanceId : json, json.revision, json.selection);
 	}
 }
 
@@ -142,14 +237,18 @@ const IconRows = Type.Array(Type.Object({
 	action: Type.Union(["create", "retry", "reuse", "conflict", "unavailable"].map(action => Type.Literal(action))),
 }));
 
+const serverDestination = {serverId: Type.Optional(serverIdSchema), serverName: Type.Optional(Type.String())};
 const IconPlan = Type.Object({
+	...serverDestination,
 	revision: Type.String(),
 	id: Type.String(), expires: Type.Integer(), applicationId: Type.String(), packId: Type.Integer(),
 	rows: IconRows, creates: Type.Integer(), remaining: Type.Integer(),
 });
 export type IconReview = Static<typeof IconPlan>;
 const IconResult = Type.Object({
-	id: Type.String(), instanceId: Type.Integer(), created: Type.Integer(), total: Type.Integer(),
+	...serverDestination,
+	id: Type.String(), packId: Type.Integer(), instanceId: Type.Optional(Type.Integer()),
+	created: Type.Integer(), total: Type.Integer(),
 	state: Type.Union(["running", "stopping", "cancelled", "complete", "failed"].map(s => Type.Literal(s))),
 });
 export type IconJob = Static<typeof IconResult>;
@@ -159,23 +258,151 @@ export function checkIconManager(user: lib.IUser) {
 	user.checkPermission(MANAGE_ICONS_PERMISSION);
 }
 
-/** Only prototype references cross the control link. The controller selects the export and bot. */
-export class PlanIconSyncRequest {
-	declare ["constructor"]: typeof PlanIconSyncRequest;
+export function checkIconPlanner(user: lib.IUser, byPack: boolean, serverId?: string) {
+	checkIconManager(user);
+	if (byPack) { user.checkPermission("core.mod_pack.list"); }
+	if (serverId !== undefined) { user.checkPermission(SERVER_EMOJI_PERMISSION); }
+}
+
+export function checkEmojiRename(user: lib.IUser, serverId?: string) {
+	checkPackReader(user);
+	checkIconPlanner(user, false, serverId);
+	user.checkPermission(RENAME_EMOJI_PERMISSION);
+}
+
+export function checkEmojiRemove(user: lib.IUser, serverId?: string) {
+	checkEmojiRename(user, serverId);
+	user.checkPermission(REMOVE_EMOJI_PERMISSION);
+}
+
+const ExternalEmoji = Type.Object({id: serverIdSchema, name: emojiNameSchema}, {additionalProperties: false});
+const ExternalInventory = Type.Object({
+	applicationId: serverIdSchema, ...serverDestination,
+	canRename: Type.Boolean(), emojis: Type.Array(ExternalEmoji),
+}, {additionalProperties: false});
+export type ExternalEmojis = Static<typeof ExternalInventory>;
+
+/** Separate from the exported artwork inventory. Return only editable external emoji IDs and names. */
+export class ExternalEmojisRequest {
+	declare ["constructor"]: typeof ExternalEmojisRequest;
 	static type = "request" as const;
 	static src = "control" as const;
 	static dst = "controller" as const;
 	static plugin = "chat_relay" as const;
-	static permission = checkIconManager;
-	static Response = {jsonSchema: IconPlan, fromJSON: (result: Static<typeof IconPlan>) => result};
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		checkEmojiRename(user, requestedServer(message));
+	}
+
+	static Response = {jsonSchema: ExternalInventory, fromJSON: (result: ExternalEmojis) => result};
+	static jsonSchema = Type.Object({serverId: Type.Optional(serverIdSchema)}, {additionalProperties: false});
+
+	constructor(public serverId?: string) {}
+
+	static fromJSON(json: Static<typeof ExternalEmojisRequest.jsonSchema>) {
+		return new this(json.serverId);
+	}
+}
+
+export class RenameEmojiRequest {
+	declare ["constructor"]: typeof RenameEmojiRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = ExternalEmojisRequest.permission;
+	static Response = {jsonSchema: ExternalEmoji, fromJSON: (result: Static<typeof ExternalEmoji>) => result};
 	static jsonSchema = Type.Object({
-		instanceId: Type.Integer(), selection: Type.Array(IconRefSchema, {minItems: 1, maxItems: 2000}),
+		applicationId: serverIdSchema, ...serverDestination,
+		id: serverIdSchema, oldName: emojiNameSchema, name: emojiNameSchema,
 	}, {additionalProperties: false});
 
-	constructor(public instanceId: number, public selection: Static<typeof IconRefSchema>[]) {}
+	constructor(
+		public applicationId: string, public id: string, public oldName: string, public name: string,
+		public serverId?: string, public serverName?: string,
+	) {}
+
+	static fromJSON(json: Static<typeof RenameEmojiRequest.jsonSchema>) {
+		return new this(json.applicationId, json.id, json.oldName, json.name, json.serverId, json.serverName);
+	}
+}
+
+const removalTarget = {applicationId: serverIdSchema, id: serverIdSchema, oldName: emojiNameSchema};
+
+export class RemoveEmojiRequest {
+	declare ["constructor"]: typeof RemoveEmojiRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		checkEmojiRemove(user, requestedServer(message));
+	}
+
+	static jsonSchema = Type.Union([
+		Type.Object(removalTarget, {additionalProperties: false}),
+		Type.Object({
+			...removalTarget, serverId: serverIdSchema, serverName: Type.String({minLength: 1}),
+		}, {additionalProperties: false}),
+	]);
+
+	constructor(
+		public applicationId: string, public id: string, public oldName: string,
+		public serverId?: string, public serverName?: string,
+	) {}
+
+	static fromJSON(json: Static<typeof RemoveEmojiRequest.jsonSchema>) {
+		const server = "serverId" in json ? json : undefined;
+		return new this(json.applicationId, json.id, json.oldName, server?.serverId, server?.serverName);
+	}
+}
+
+const NameChange = Type.Object({
+	id: serverIdSchema, oldName: emojiNameSchema, name: emojiNameSchema,
+}, {additionalProperties: false});
+export type AppNameChange = Static<typeof NameChange>;
+export const NAME_BATCH = 8;
+
+/** App-only. Preview by default. Only controller-computed changes can be applied. */
+export class AppEmojiNamesRequest {
+	declare ["constructor"]: typeof AppEmojiNamesRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser) { checkEmojiRename(user); }
+	static Response = {jsonSchema: Type.Array(NameChange), fromJSON: (result: AppNameChange[]) => result};
+	static jsonSchema = Type.Object({
+		applicationId: serverIdSchema, packId: Type.Integer(), restore: Type.Boolean(),
+		changes: Type.Optional(Type.Array(NameChange, {minItems: 1, maxItems: NAME_BATCH})),
+	}, {additionalProperties: false});
+
+	constructor(
+		public applicationId: string, public packId: number, public restore: boolean, public changes?: AppNameChange[],
+	) {}
+
+	static fromJSON(json: Static<typeof AppEmojiNamesRequest.jsonSchema>) {
+		return new this(json.applicationId, json.packId, json.restore, json.changes);
+	}
+}
+
+/** Only prototype references cross the control link. The controller selects the export and bot. */
+export class PlanIconSyncRequest extends IconSelection {
+	declare ["constructor"]: typeof PlanIconSyncRequest;
+	static permission(user: lib.IUser, message?: lib.MessageRequest) {
+		checkIconPlanner(user, targetsPack(message), requestedServer(message));
+	}
+
+	static Response = {jsonSchema: IconPlan, fromJSON: (result: Static<typeof IconPlan>) => result};
+	static jsonSchema = selectionSchema({
+		selection: Type.Array(SelectableIcon, {minItems: 1, maxItems: 2000}), serverId: Type.Optional(serverIdSchema),
+	});
+
+	constructor(target: IconTarget, selection: Static<typeof IconRefSchema>[], public serverId?: string) {
+		super(target, selection);
+	}
 
 	static fromJSON(json: Static<typeof PlanIconSyncRequest.jsonSchema>) {
-		return new this(json.instanceId, json.selection);
+		return new this("instanceId" in json ? json.instanceId : json, json.selection, json.serverId);
 	}
 }
 
@@ -726,7 +953,8 @@ export const NOTICES = {
 	ACHIEVEMENT: notice("achievements", "Achievements",
 		"Show achievement unlocks reported by Factorio. Requires save patching and an eligible save."),
 	ROCKET: notice("rocket_launched", "Rocket launched", "Post rocket launch milestones. Requires save patching."),
-	RESEARCH: notice("research_finished", "Research finished", "Post completed research. Requires save patching."),
+	RESEARCH: notice("research_finished", "Research Complete",
+		"Announce completed research with its technology icon when available. Requires save patching."),
 } as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;
 
 type Notice = typeof NOTICES[NoticeKind];
@@ -773,7 +1001,6 @@ export class TestNotificationRequest {
 		public maintenance: string | null,
 		public server: string,
 		public template: string,
-		public researchIcons?: boolean,
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -783,12 +1010,12 @@ export class TestNotificationRequest {
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
 		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
+		// Older dashboards send this preference. Artwork now follows availability.
 		researchIcons: Type.Optional(Type.Boolean()),
 	});
 
 	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {
-		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template,
-			json.researchIcons);
+		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template);
 	}
 }
 
@@ -801,8 +1028,6 @@ declare module "@clusterio/lib" {
 		"chat_relay.discord_invite": string | null;
 		"chat_relay.in_game_prefix": string | null;
 		"chat_relay.ping_coordinates": PingMode;
-		"chat_relay.show_research_icons": boolean;
-		"chat_relay.show_quality_badges": boolean;
 		"chat_relay.message_template": string;
 	}
 
@@ -814,6 +1039,9 @@ declare module "@clusterio/lib" {
 	interface Permissions {
 		"chat_relay.channel.check": never;
 		"chat_relay.icons.manage": never;
+		"chat_relay.server_emojis.manage": never;
+		"chat_relay.emojis.rename": never;
+		"chat_relay.emojis.remove": never;
 	}
 }
 
@@ -906,20 +1134,6 @@ export const plugin: lib.PluginDeclaration = {
 			initialValue: DEFAULT_PING_MODE,
 			hidden: true,
 		},
-		"chat_relay.show_quality_badges": {
-			title: "Show quality badges",
-			description: "Use a synced item icon with the quality badge in its corner when available.",
-			type: "boolean",
-			initialValue: false,
-			hidden: true,
-		},
-		"chat_relay.show_research_icons": {
-			title: "Show research icons",
-			description: "Attach the technology icon from the instance’s mod pack when available.",
-			type: "boolean",
-			initialValue: true,
-			hidden: true,
-		},
 		...noticeFields(),
 	},
 	instanceConfigFields: {
@@ -943,6 +1157,12 @@ export const plugin: lib.PluginDeclaration = {
 	},
 	messages: [
 		IconDoctorRequest,
+		IconPacksRequest,
+		ExternalEmojisRequest,
+		RenameEmojiRequest,
+		RemoveEmojiRequest,
+		AppEmojiNamesRequest,
+		PackIconDoctorRequest,
 		IconThumbnailsRequest,
 		PlanIconSyncRequest,
 		ApplyIconSyncRequest,
@@ -960,6 +1180,24 @@ export const plugin: lib.PluginDeclaration = {
 		TestNotificationRequest,
 	],
 	permissions: [
+		{
+			name: REMOVE_EMOJI_PERMISSION,
+			title: "Remove external Discord emojis",
+			description: "Allow managers with rename access to permanently remove individual external emojis.",
+			grantByDefault: false,
+		},
+		{
+			name: RENAME_EMOJI_PERMISSION,
+			title: "Rename Discord emojis",
+			description: "Allow icon managers to list and rename other emojis and migrate legacy app emoji names.",
+			grantByDefault: false,
+		},
+		{
+			name: SERVER_EMOJI_PERMISSION,
+			title: "Manage Discord server emojis",
+			description: "Allow icon managers to review and add emojis for everyone on a selected Discord server.",
+			grantByDefault: false,
+		},
 		{
 			name: MANAGE_ICONS_PERMISSION,
 			title: "Manage Discord application icons",

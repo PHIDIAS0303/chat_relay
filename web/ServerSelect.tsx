@@ -30,14 +30,14 @@ export function ServerBadge({place}: {place: ChannelPlace}) {
 }
 
 /** A server by its icon and name, as the dropdown lists it. */
-function ServerLabel({server, dimmed}: {server: ServerEntry, dimmed?: boolean}) {
+export function ServerLabel({server, dimmed, showId}: {server: ServerEntry, dimmed?: boolean, showId?: boolean}) {
 	const icon = dimmed ? "cr-server-icon cr-server-icon-inherited" : "cr-server-icon";
 
 	return <span className="cr-server">
 		<Avatar shape="square" size="small" src={guildIconUrl(server.id, server.icon)} alt="" className={icon}>
 			{initials(server.name)}
 		</Avatar>
-		<span>{server.name}</span>
+		<span>{server.name}{showId && <small>{server.id}</small>}</span>
 	</span>;
 }
 

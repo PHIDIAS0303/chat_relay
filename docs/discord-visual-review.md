@@ -31,10 +31,9 @@ personal login or live Discord channel.
 ![Ada asks for a processing unit on Nauvis with two inline icons in Discord Web](images/discord-inline.jpg)
 
 Try `Bring [item=processing-unit,quality=legendary] to [planet=nauvis]` in a test game.
-Chat Relay looks up the instance's exported mod pack and the bot's verified
-[application emoji mappings](item-icons.md). The screenshot shows the base icon fallback.
-A [synced quality variant](item-icons.md#optional-quality-variants) replaces
-that icon with a single badged image when enabled.
+Repeat with `[item=processing-unit]`. Both messages should show the same
+[verified base icon](item-icons.md#choose-a-destination) and item name,
+with no badge or quality label.
 An explicit planet link needs no map service and triggers no map request.
 
 ## Optional GPS map
@@ -62,7 +61,7 @@ Combining an item link and GPS in the same line exercises both paths.
 | Local automation | Run `pnpm run verify` for the package, tests and dashboard. Run `pnpm run test:game` for isolated two-host routing with a Discord stub. Neither requires a personal Discord session. |
 | Live routing | Use a dedicated test instance and channel. Send from the game, check the intended channel and confirm no duplicate delivery. A replay alone cannot establish routing. |
 | Client appearance | Open the bot message in Discord Web. Check item spacing, one icon per item, the planet label, readable coordinates and the map marker. At narrow widths check wrapping and clipping. |
-| Fallback | Disable badges, try an unmapped item and try a ping without a provider. Names and coordinates should remain readable. With pings **Off**, only the accompanying chat should remain. |
+| Fallback | Try an unmapped item and a ping without a provider. Names and coordinates should remain readable. With pings **Off**, only the accompanying chat should remain. |
 
 For public review, capture only the relevant bot messages. Exclude unrelated
 chat, account details, invite links and private map areas. Label simulated

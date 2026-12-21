@@ -42,6 +42,8 @@
 .cr-identity .ant-avatar, .cr-server .ant-avatar { flex: none; }
 .cr-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
 .cr-images { font: inherit; padding: 0; border: none; background: none; cursor: help; }
+.cr-image-guide { font-size: 13px; color: var(--cr-blue); }
+.cr-image-guide:hover, .cr-image-guide:focus-visible { text-decoration: underline; }
 .cr-connected.cr-partial { color: #f7c561; }
 .cr-connected.cr-none { color: #b2bbce; }
 .cr-connected { color: #65d99d; font-size: 13px; display: flex; align-items: center; gap: 6px; }

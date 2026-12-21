@@ -1,44 +1,82 @@
 # Sync Factorio icons to Discord
 
-Chat Relay shows at most one icon per item or planet. For example,
-`[item=processing-unit,quality=legendary]` reads “Processing unit” with a
-small badge in the lower left of the item icon when that variant is enabled
-and verified. Otherwise the base icon or plain name appears.
+Every item quality uses the same base icon. Both `[item=processing-unit]`
+and `[item=processing-unit,quality=legendary]` show the icon and “Processing unit”.
+Chat Relay checks the receiving server first, then the bot’s app. If neither
+has a verified icon for the game’s mod pack, chat shows the name alone.
+Earlier uploads with quality badges stay on Discord and Chat Relay ignores them.
 See [examples in Discord Web](discord-visual-review.md#inline-icons).
 
-Uploads persist on the Discord application. All servers and clusters using
-that bot share its capacity. Choose one controller to manage uploads and
-check that you can share the artwork, especially for modded packs.
+## Choose a destination
+
+Open **Chat Relay → Emojis**. Use the heading to choose a destination by
+its bot avatar or server icon. The Clusterio breadcrumb shows the current
+destination, for example **Chat Relay → Emojis → FactoBot**.
+
+- **App** is the default. All games using that bot share its application emoji slots.
+- **Server** adds emojis for everyone on the selected Discord server. These use
+  the server’s static emoji slots. You can upload directly from the mod pack
+  even if the app has no slots left.
+
+Syncing never adopts an emoji by name, overwrites it or deletes it.
+Choose one controller to manage uploads and check that you can share the
+artwork, especially for modded packs.
 
 ## Check the export
 
-Open **Chat Relay → Manage bot → Item icons** and choose an instance.
-Check the application ID, mod pack, export date and free slots. You can also
-run [icons doctor](cli.md#icons-doctor) for a read-only report.
+A mod pack supplies the artwork, even before you create a game instance.
+When several exports are available, **Artwork source** starts with the controller’s
+default pack or the most recently updated export. With `core.mod_pack.subscribe`,
+the pack name links to its Clusterio page. Switching packs or destinations clears
+the selection. Different packs can map the same item to different artwork.
+Identical images share a slot within each destination.
 
-Viewing the inventory requires `core.controller.get_config`,
-`core.instance.get_config` and `chat_relay.channel.check`. To review and
-sync icons, grant the operator `core.controller.update_config` and
+Check the destination, mod pack, export date and free slots. For a read-only report
+on one instance’s effective pack and the app inventory, run [icons doctor](cli.md#icons-doctor).
+
+Viewing the dashboard inventory requires `core.controller.get_config`,
+`core.mod_pack.list` and `chat_relay.channel.check`. The instance-based CLI
+report uses `core.instance.get_config` in place of `core.mod_pack.list`. To sync
+icons, grant the operator `core.controller.update_config` and
 `chat_relay.icons.manage`. The latter is disabled by default.
+For server destinations, the operator also needs `chat_relay.server_emojis.manage`.
+This permission is disabled by default. The bot needs Discord’s
+[Create Expressions](https://docs.discord.com/developers/resources/emoji#create-guild-emoji)
+permission on the destination server to add emojis.
 
 ## Optional Clusterio Graphics
 
-Chat Relay works with the ordinary Clusterio export alone. If you also enable the
-`graphics` plugin on the controller and configure its export host, Chat Relay
-automatically uses the catalog for each instance’s effective mod pack. Look for
-**Graphics** next to the pack in **Item icons** or in `icons doctor` output.
+### Enable enhanced images
+
+1. **Start with a Clusterio export.** If the dashboard says **No artwork available**,
+   open a stopped instance using the desired mod pack and choose **Export data**
+   in its actions menu. This requires `core.instance.export_data`. Alternatively,
+   run `clusterioctl instance export-data <instance>`. The export host needs
+   access to matching Factorio client artwork. Reuse a current export if you have one.
+2. **For larger images**, install and enable the optional `graphics` plugin on the
+   controller and the host that will build the catalog. The standard export works
+   on its own. The optional plugin needs the exported defines and prototypes.
+3. **Configure the build host.** Set `graphics.data_directory` on that host to
+   the matching full Factorio client’s `data` directory. Make the matching mods
+   available there. On the controller, set `graphics.host_id` to that host’s ID.
+   The plugin builds catalogs for exported mod packs.
+4. **Check the result.** Open **Chat Relay → Emojis** and choose **Refresh**.
+   Look for **Graphics** next to the pack or in `icons doctor` output.
+   An operator with `graphics.manage` can check `clusterioctl graphics status <pack-id>`.
+
+Chat Relay automatically uses the catalog for each instance’s effective mod pack.
 The lightweight `@solarcloud7/graphics-catalog` library installs with Chat Relay.
 It handles shared icon names, pixel digests and legacy crops. You only need the
 separate Graphics plugin and export host to produce higher-resolution catalogs.
 
 Graphics builds its own catalog when a pack changes. Opening the dashboard,
-reading chat and reviewing emojis never start a build. Chat Relay reads item,
-quality, location, achievement and technology art by name. It keeps Clusterio’s
+reading chat and browsing emojis never start a build. Chat Relay reads item,
+location, achievement and technology art by name. It keeps Clusterio’s
 localized names. While a catalog is unavailable, or if an icon is missing, it
 uses the same pack’s ordinary tile when available. Messages still work as text.
 
 The dashboard requests 32 px previews of visible entries. Discord uploads use
-the original tile up to 128 px, with a lower-left badge for a selected quality.
+the original tile up to 128 px.
 For example, a 128 px planet can use its full detail and a 56 px item scales
 to fit. The controller keeps the catalog files private.
 
@@ -50,57 +88,106 @@ in the coastlines on Nauvis and the lava on Vulcanus.
 
 ![Discord Web showing the same five emojis before and after enabling Graphics, with both sets enlarged below](images/discord-emoji-comparison.jpg)
 
-**Review changes before uploading.** Enabling Graphics can change the artwork
-and the number of emoji slots needed. Changed mappings show text until an
-operator approves the new icons. An identical image can reuse a verified emoji
-even if the sheets were repacked. Publication refreshes the inventory without
-uploading or deleting anything. If the catalog changes during a review, choose
-**Refresh** and review the new selection.
+Enabling Graphics can change the artwork and the number of slots needed.
+Publishing a catalog refreshes the inventory without uploading anything.
+Sync changed icons to use the new artwork. Identical images can reuse a
+verified emoji even if the sheets were repacked.
 
-## Review and sync
+## Sync selected icons
 
-1. Select individual icons or use **Select pilot** to try Iron plate and
-   Processing unit when available. **Text only** previews the fallback
-   without changing live messages.
-2. For a larger batch, choose a category and use **Select all**. This
-   replaces your selection with every eligible entry in that category,
-   including rows hidden by search. Review up to 2,000 entries at a time.
-3. Choose **Review selection**. Check the application, pack, uploads,
-   reused images and remaining slots. Identical images share one slot.
-   Go back and remove blocked entries or reduce the batch if it exceeds capacity.
-4. Choose **Confirm sync** to start the uploads. A review expires after five
-   minutes. If the bot, pack, registry or inventory changes, review again.
-5. Choose **Refresh** to verify the mappings. Synced items and locations
-   appear automatically.
+Choose **Add emoji** beside an icon to add just that icon immediately.
+When Discord confirms the emoji, the row shows its actual name between
+colons, for example `:iron_plate:`. Search by that name or filter by **On Discord**.
 
-## Optional quality variants
+New app and server emojis use the Factorio prototype ID. For example,
+`iron-ore` becomes `:iron_ore:`. Chat Relay uses lowercase letters, numbers
+and underscores, shortens long IDs to 32 characters and adds a suffix such
+as `_2` if the name is taken. Identical artwork shares one emoji and keeps
+the first name. Chat Relay checks the image digest internally.
 
-Choose **Item quality** before selecting items. Pick a tier, then select just
-the items you need. Each distinct combined image takes one application slot.
-**Select all items** covers only the current tier. It can use hundreds of slots.
-Locations are unaffected. Review the combined images and confirm the upload.
+For a batch, check individual rows or use **Select all matching**. Unchecking
+a row only changes the selection. It leaves the emoji on Discord and in chat.
+Deselecting matches preserves selections outside the filter. **Selected** shows
+the full selection and **Clear selection** lets you start over.
 
-Enable **Notifications → Show quality badges** and save to use synced variants
-in chat. Omitted and normal qualities always use the base item. A tier is
-never printed separately. Changing the switch makes no uploads. Standalone
-badges from earlier builds remain on the application and are ignored.
+The button counts only entries that need adding, up to 2,000 at a time.
+For example, **Add 3 to FactoBot** immediately starts adding three entries
+to the app. The **Settings** tab has separate Save and Discard controls.
+
+The controller checks the bot, pack, registry and Discord inventory before
+applying the selection. If they change, choose **Refresh** and check the list
+before syncing again. If the selection exceeds capacity, choose fewer icons.
+
+## Rename existing app icons
+
+Back up the controller registry as described in [Recovery](#recovery).
+With the same permissions as [Rename other emojis](#rename-other-emojis),
+preview the changes for the intended bot application and mod pack.
+
+```sh
+clusterioctl chat-relay icons names --application <application-id> --pack <mod-pack-id>
+```
+
+Add `--apply` to rename verified legacy app emojis in place. The command
+checks the current export, binding, Discord ID and recorded name. It skips
+server emojis, other emojis, old quality variants and unused artwork.
+The IDs and images stay the same. If interrupted, preview again to check
+the remaining changes before resuming.
+
+Use `--restore` to preview reverting migrated names and `--restore --apply`
+to revert them. This applies to all migrated icons still verified for that pack.
+Revert before downgrading. Older versions may reject registries containing
+readable app names. Keep a matching backup of the plugin and registry.
+
+## Rename other emojis
+
+Choose **Other emojis** in the filter beside the search box. Search by name, choose
+**Rename**, edit the name and choose **Save name**. Use 2–32 letters
+(A–Z, a–z), digits or underscores. **Cancel** or Escape discards the edit.
+A mod pack export is optional for this action.
+
+Grant `chat_relay.emojis.rename` in addition to the sync permissions for
+that destination. It is disabled by default. Discord permits the bot to
+[rename its app emojis](https://docs.discord.com/developers/resources/emoji#modify-application-emoji).
+On a server, the bot needs
+[Manage Expressions](https://docs.discord.com/developers/resources/emoji#modify-guild-emoji)
+to rename someone else’s emoji. Create Expressions also allows the bot to
+rename its own eligible server emojis.
+
+The list excludes known Chat Relay uploads, names matching its generated
+patterns and managed or unavailable emojis. Only the name changes. The
+image, roles and occupied slot stay the same. If the result is uncertain,
+refresh before trying again.
+
+## Remove another emoji
+
+In **Other emojis**, choose **Remove** beside an eligible emoji. Check the
+name and destination, then choose **Remove emoji** to delete it from Discord.
+This is permanent and older messages may lose the image. **Cancel** or Escape
+leaves it unchanged. If the result is uncertain, refresh before trying again.
+
+Removal requires the rename permissions above and `chat_relay.emojis.remove`,
+which is off by default. The bot also needs permission to
+[delete the server emoji](https://docs.discord.com/developers/resources/emoji#delete-guild-emoji)
+when the destination is a server. The action never targets registered Chat Relay icons.
 
 ## Recovery
 
-Closing the dialog leaves the job running. Reopen it to check progress or
-choose **Stop after current icon**. After a stop or restart, review the same
+Leaving the **Emojis** tab keeps the job running. Return to check progress or
+choose **Stop after current icon**. After a stop or restart, sync the same
 selection again. Chat Relay reuses verified uploads.
 
 | Symptom | What to do |
 | --- | --- |
-| An icon disappears from chat | Check the active pack and refresh the inventory. Review changed artwork or missing emojis again. |
-| An upload result is uncertain | Check the Discord application inventory before retrying. A pending upload with no matching name can be reviewed as `retry`. |
-| A row shows `conflict` | Inspect the existing emoji and registry. A matching name alone cannot establish ownership. |
+| An icon disappears from chat | Check the active pack and refresh the inventory. Sync changed artwork or missing emojis again. |
+| An upload result is uncertain | Inspect the selected app or server in Discord and refresh the inventory before retrying. |
+| A row shows **Conflict** | Inspect the existing emoji and registry. A matching name alone cannot establish ownership. |
 
-Keep `chat-relay-icons-<applicationId>.json` in the controller database
-directory on persistent storage. It contains the verified mappings and upload
-journal. Stop the controller before backing up or restoring the file. After
-restoring it, refresh against the same Discord application.
+Keep `chat-relay-icons-<applicationId>.json` and each
+`chat-relay-icons-<applicationId>-<serverId>.json` in the controller database
+directory on persistent storage. Each file contains one destination’s mappings
+and upload journal. Stop the controller before backing up or restoring these files.
+After restoring, refresh against the same app and server.
 
 The controller checks active packs on Discord connection, after export or
 pack changes, and every four minutes while connected. These checks never

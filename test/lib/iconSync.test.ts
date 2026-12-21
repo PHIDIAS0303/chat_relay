@@ -5,15 +5,21 @@ import {PNG} from "pngjs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../../discord/index.js";
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
-import type {IconPack} from "../../lib/iconPack.js";
+import {availableIconPacks, type IconPack} from "../../lib/iconPack.js";
 import {IconRegistry, type IconRef} from "../../lib/iconRegistry.js";
+import {emojiName} from "../../lib/iconTiles.js";
 import {IconSync} from "../../lib/iconSync.js";
+import {prototypeName} from "../../lib/iconDiff.js";
 import {IconJobs} from "../../lib/iconJobs.js";
 import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
 import {watchIcons} from "../../lib/iconWatcher.js";
 import {Check as matches} from "@sinclair/typebox/value";
-import {CommandTree, Command} from "@clusterio/lib";
-import register from "../../ctl.js";
+import {Address, CommandTree, Command, MessageRequest, type IUser} from "@clusterio/lib";
+import {
+	AppEmojiNamesRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
+	PlanIconSyncRequest, plugin,
+} from "../../index.js";
+import register, {commands as relayCommands} from "../../ctl.js";
 
 const plate: IconRef = {category: "item", id: "iron-plate"};
 const unit: IconRef = {category: "item", id: "processing-unit"};
@@ -50,7 +56,7 @@ function setup() {
 	const create = vi.fn(async (name: string, png: Buffer) => {
 		const image = PNG.sync.read(png);
 		expect([image.width, image.height]).toEqual([128, 128]);
-		expect(name).toMatch(/^cr_[a-f0-9]{24}$/);
+		expect(name).toMatch(/^[a-z0-9_]{2,32}$/);
 		const entry = {name, id: `99999999999999999${inventory.length}`};
 		inventory.push(entry);
 		return entry;
@@ -60,59 +66,152 @@ function setup() {
 		session: {applicationId: app, generation: Symbol("bot"), list, create} as EmojiSession,
 		pack: {...pack}, allowed: true,
 	};
+	const instancePack = vi.fn((id: number) => (id === 1 ? state.pack : {...pack, id: 88}));
+	const mayManage = vi.fn((operator: string) => state.allowed && operator === admin);
+	const packs = new Map([[77, state.pack], [88, {...pack, id: 88}]]);
 	const restart = () => new IconSync({
 		directory,
 		session: () => state.session,
-		pack: id => (id === 1 ? state.pack : {...pack, id: 88}),
-		mayManage: operator => state.allowed && operator === admin,
+		pack: instancePack,
+		packById: id => packs.get(id),
+		mayManage,
 	}, exportedIconLookup(directory));
 	const engine = restart();
 	const registry = new IconRegistry(directory, app);
-	return {inventory, create, list, state, restart, engine, registry};
+	return {inventory, create, list, state, restart, engine, registry, instancePack, packs, mayManage};
 }
 
 describe("Application emoji registry and synchronization", () => {
-	it("reviews only selected composites, then rechecks both source tiles after restart", async () => {
-		const {engine, create, restart, registry, state} = setup();
-		const variant = {...unit, quality: "legendary"};
-		const before = await engine.doctor(1);
-		expect(before.qualities.map(q => q.id)).toEqual(["legendary"]);
-		expect(before.rows.every(row => !row.quality && row.category !== "quality")).toBe(true);
-		const plan = await engine.plan(admin, 1, [unit, variant, variant]);
-		expect(plan.creates).toBe(2);
+	it("pins an instance report and review to its pack even when another has identical art", async () => {
+		const {engine, state, create} = setup();
+		const report = await engine.doctor(1);
+		expect(report).toMatchObject({instanceId: 1, packId: 77});
+		expect(formatDoctor(report)).toContain("Instance 1");
+		const plan = await engine.plan(admin, 1, [plate]);
+		state.pack = {...state.pack, id: 88};
+		expect((await engine.doctor(1)).packId).toBe(88);
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Stale icon review");
 		expect(create).not.toHaveBeenCalled();
-		await engine.apply(admin, plan.id);
-		const png = PNG.sync.read(create.mock.calls[1][1]);
-		expect(png.data.readUInt32BE(0)).toBe(0x3355ffff);
-		expect(png.data.readUInt32BE(64 * 128 * 4)).toBe(0xffaa0040);
-		const next = restart();
-		const after = await next.doctor(1);
-		expect(after.counts?.unchanged).toBe(2);
-		expect(next.lookup(1, variant)).toBeDefined();
-		expect(next.lookup(1, variant)).not.toEqual(next.lookup(1, unit));
-		expect(next.lookup(1, {...plate, quality: "legendary"})).toBeUndefined();
-		const old = await registry.read();
-		old.bindings.push({...old.bindings[0], category: "quality", id: "legendary"});
-		await registry.write(old);
-		const metadata = `metadata.${"c".repeat(40)}.json`;
-		const data = JSON.parse(await readFile(join(directory, assets.metadata), "utf8"));
-		data.quality[0].icon.x = 0;
-		await writeFile(join(directory, metadata), JSON.stringify(data));
-		state.pack.exportManifest = {assets: {...assets, metadata}};
-		expect((await next.doctor(1)).counts).toMatchObject({changed: 1, unchanged: 1, unused: 0});
-		expect(next.lookup(1, variant)).toBeUndefined();
-		expect(next.lookup(1, unit)).toBeDefined();
-		expect(await registry.read()).toEqual(old);
-		expect(create).toHaveBeenCalledTimes(2);
 	});
 
-	it("blocks standalone badges and refuses to upload a base tile for a missing quality", async () => {
-		const {engine, create} = setup();
-		expect(() => engine.plan(admin, 1, [{category: "quality", id: "legendary"}])).toThrow();
-		expect(() => engine.plan(admin, 1, [{...planet, quality: "rare"}])).toThrow();
-		expect(() => engine.plan(admin, 1, [{...unit, quality: "normal"}])).toThrow();
-		const plan = await engine.plan(admin, 1, [{...unit, quality: "missing"}]);
-		expect(plan.rows[0].action).toBe("unavailable");
+	it("rejects reassignment to identical artwork while rechecking inventory for an upload", async () => {
+		const {engine, list, state, create, registry} = setup();
+		const plan = await engine.plan(admin, 1, [plate]);
+		list.mockImplementationOnce(async () => {
+			state.pack = {...state.pack, id: 88};
+			return [];
+		});
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Bot or export changed");
+		expect(create).not.toHaveBeenCalled();
+		expect((await registry.read()).bindings).toEqual([]);
+	});
+
+	it("lists exported packs in preview order without needing an instance", () => {
+		const latest = {...pack, id: 88, name: "Latest", updatedAtMs: 2};
+		const sameAge = {...latest, id: 87, name: "Same age"};
+		const deleted = {...latest, id: 99, isDeleted: true};
+		const incomplete = {...latest, id: 100, exportManifest: undefined};
+		const packs = [sameAge, deleted, pack, latest, incomplete];
+		const images = exportedIconLookup(directory);
+		const available = (id: number) => availableIconPacks(id, packs, images.hasExport);
+		expect(available(pack.id)).toEqual([pack, latest, sameAge]);
+		expect(available(deleted.id)).toEqual([latest, sameAge, pack]);
+		expect(availableIconPacks(null, [], () => true)).toEqual([]);
+	});
+
+	it("requires pack list access for pack reads and review, without requiring instance access", () => {
+		const checkPermission = vi.fn();
+		const user = {checkPermission} as unknown as IUser;
+		const scope = {packId: 77};
+		const message = new MessageRequest(1, new Address(Address.control, 1),
+			new Address(Address.controller, 0), "test", scope);
+		const permissions = [["core.controller.get_config"], ["core.mod_pack.list"], ["chat_relay.channel.check"]];
+		for (const request of [IconPacksRequest, PackIconDoctorRequest, IconThumbnailsRequest]) {
+			expect(plugin.messages).toContain(request);
+			request.permission(user, message);
+			expect(checkPermission.mock.calls).toEqual(permissions);
+			checkPermission.mockClear();
+		}
+		PlanIconSyncRequest.permission(user, message);
+		expect(checkPermission.mock.calls).toEqual([
+			["core.controller.update_config"], ["chat_relay.icons.manage"], ["core.mod_pack.list"],
+		]);
+		checkPermission.mockClear();
+		PlanIconSyncRequest.permission(user, new MessageRequest(2, message.src, message.dst, "test", {instanceId: 1}));
+		expect(checkPermission.mock.calls).toEqual([["core.controller.update_config"], ["chat_relay.icons.manage"]]);
+	});
+
+	it("only accepts one source on the wire", () => {
+		const source = {packId: 77};
+		const report = new PackIconDoctorRequest(77);
+		expect(PackIconDoctorRequest.fromJSON(source)).toEqual(report);
+		expect(matches(PackIconDoctorRequest.jsonSchema, {...source, instanceId: 1})).toBe(false);
+		const review = new PlanIconSyncRequest(source, [plate]);
+		const query = new IconThumbnailsRequest(source, `graphics:${"a".repeat(64)}`, [plate]);
+		for (const [message, request] of [[PlanIconSyncRequest, review], [IconThumbnailsRequest, query]] as const) {
+			expect(matches(message.jsonSchema, request)).toBe(true);
+			expect(message.fromJSON(JSON.parse(JSON.stringify(request)))).toEqual(request);
+			expect(matches(message.jsonSchema, {...request, instanceId: 1})).toBe(false);
+			expect(matches(message.jsonSchema, {...request, packId: undefined})).toBe(false);
+			expect(matches(message.jsonSchema, {...request, directory: "other"})).toBe(false);
+		}
+	});
+
+	it("tracks a sync by pack through completion and binds only that pack without any instance lookup", async () => {
+		const {engine, instancePack, create, registry} = setup();
+		instancePack.mockImplementation(() => { throw new Error("No instances"); });
+		const source = {packId: 77};
+		const report = await engine.doctor(source);
+		expect(report).toMatchObject({packId: 77, usable: 5});
+		expect(report).not.toHaveProperty("instanceId");
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		const plan = await engine.plan(admin, source, [plate]);
+		expect(plan).toMatchObject({packId: 77, revision: report.revision, creates: 1});
+		expect(create).not.toHaveBeenCalled();
+		const jobs = new IconJobs(engine, vi.fn());
+		const job = jobs.start(admin, plan.id);
+		expect(job).toMatchObject({packId: 77, state: "running"});
+		expect(job).not.toHaveProperty("instanceId");
+		expect(matches(IconJobRequest.Response.jsonSchema, {job})).toBe(true);
+		await vi.waitFor(() => expect(jobs.status(admin)).toMatchObject({packId: 77, state: "complete", created: 1}));
+		expect((await registry.read()).bindings).toEqual([expect.objectContaining({packId: 77})]);
+		expect((await engine.doctor(source)).counts?.unchanged).toBe(1);
+		expect((await engine.doctor({packId: 88})).counts?.unchanged).toBe(0);
+		expect(instancePack).not.toHaveBeenCalled();
+	});
+
+	it("does not substitute another export for a missing, deleted or revoked pack", async () => {
+		const {engine, create, instancePack, packs, state} = setup();
+		const target = {packId: 77};
+		await expect(engine.plan("other", target, [plate])).rejects.toThrow("denied");
+		const review = await engine.plan(admin, target, [plate]);
+		state.pack.isDeleted = true;
+		await expect(engine.apply(admin, review.id)).rejects.toThrow("Missing icon export");
+		packs.delete(77);
+		await expect(engine.plan(admin, target, [plate])).rejects.toThrow("Missing icon export");
+		expect((await engine.doctor(target)).steps.join(" ")).not.toMatch(/instance/i);
+		expect(instancePack).not.toHaveBeenCalled();
+		expect(create).not.toHaveBeenCalled();
+	});
+
+	it("rejects quality selections before reading or writing for either sync source", async () => {
+		const {engine, create, list} = setup();
+		const revision = `graphics:${"a".repeat(64)}`;
+		const refs: IconRef[] = [
+			{category: "quality", id: "legendary"}, {...planet, quality: "rare"},
+			{...unit, quality: "normal"}, {...unit, quality: "legendary"}, {...unit, quality: "missing"},
+		];
+		for (const source of [1, {packId: pack.id}]) {
+			for (const ref of refs) {
+				const selection = [plate, ref];
+				expect(matches(PlanIconSyncRequest.jsonSchema, new PlanIconSyncRequest(source, selection))).toBe(false);
+				const query = new IconThumbnailsRequest(source, revision, selection);
+				expect(matches(IconThumbnailsRequest.jsonSchema, query)).toBe(false);
+				expect(() => engine.plan(admin, source, selection)).toThrow("Invalid icon reference");
+				await expect(engine.thumbnails(source, selection, revision)).rejects.toThrow("Invalid icon reference");
+			}
+		}
+		expect(list).not.toHaveBeenCalled();
 		expect(create).not.toHaveBeenCalled();
 	});
 
@@ -394,6 +493,20 @@ describe("Application emoji registry and synchronization", () => {
 		expect(engine.lookup(2, plate)).toBeDefined();
 	});
 
+	it("recreates a missing upload under the same name when that name is free", async () => {
+		const {engine, inventory} = setup();
+		async function addPlate() {
+			const plan = await engine.plan(admin, 1, [plate]);
+			await engine.apply(admin, plan.id);
+			return inventory.at(-1)?.name;
+		}
+		expect(await addPlate()).toBe("iron_plate");
+		inventory.length = 0;
+		expect(await addPlate()).toBe("iron_plate");
+		inventory[0] = {id: "111111111111111111", name: "IRON_PLATE"};
+		expect(await addPlate()).toBe("iron_plate_2");
+	});
+
 	it("persists intent before a lost response and never adopts a remote emoji by name", async () => {
 		const {engine, create, inventory, restart, registry} = setup();
 		create.mockImplementationOnce(async name => {
@@ -539,5 +652,497 @@ describe("Application emoji registry and synchronization", () => {
 		await expect(engine.plan(admin, 1, pilot)).rejects.toThrow("registry");
 		expect(await readFile(path, "utf8")).toBe("damaged");
 		expect(create).not.toHaveBeenCalled();
+	});
+});
+
+const serverId = "223456789012345678";
+const elsewhere = "323456789012345678";
+const target = {packId: pack.id};
+const variant = {...unit, quality: "legendary"};
+
+async function legacyApp() {
+	const ctx = setup();
+	const plan = await ctx.engine.plan(admin, target, [plate, {...plate, id: "copy"}, planet]);
+	await ctx.engine.apply(admin, plan.id);
+	const data = await ctx.registry.read();
+	for (const icon of data.icons) {
+		delete icon.name;
+		ctx.inventory.find(e => e.id === icon.emojiId)!.name = emojiName(icon.digest);
+	}
+	await ctx.registry.write(data);
+	const rename = vi.fn(async (id: string, name: string) => {
+		const entry = ctx.inventory.find(e => e.id === id)!;
+		entry.name = name;
+		return {...entry};
+	});
+	ctx.state.session.rename = rename;
+	const check = vi.fn();
+	const engine = ctx.restart();
+	return {...ctx, engine, rename, check, data};
+}
+
+describe("readable application emoji migration", () => {
+	const preview = () => new AppEmojiNamesRequest(app, pack.id, false);
+	it("uses Discord-safe prototype names and keeps suffixes inside the length limit", () => {
+		const name = (id: string, ...taken: string[]) => prototypeName({...plate, id}, new Set(taken));
+		expect(name("iron-ore")).toBe("iron_ore");
+		expect(name("Iron.Ore", "iron_ore", "iron_ore_2")).toBe("iron_ore_3");
+		expect(name("x")).toBe("item_x");
+		expect(name("鉄")).toBe("item_icon");
+		const full = "a".repeat(32);
+		expect(name(`${full}x`)).toBe(full);
+		expect(name(`${full}x`, full)).toBe(`${"a".repeat(30)}_2`);
+	});
+
+	it("previews by default and only submits explicit batches for the requested application", async () => {
+		const icons = relayCommands.subCommands.get("icons") as CommandTree;
+		const names = icons.subCommands.get("names") as Command;
+		const plan = Array.from({length: 9}, (_, i) => ({id: app + i, name: `item_${i}`, oldName: "old_name"}));
+		const result = vi.fn();
+		const send = vi.fn(async (req: AppEmojiNamesRequest) => req.changes ?? plan);
+		const ctl = {send, output: {result}} as never;
+		const options = {application: app, pack: pack.id};
+		await names.run(options, ctl);
+		expect(send.mock.calls).toEqual([[preview()]]);
+		expect(result).toHaveBeenCalledWith({...options, applied: false, restore: false, changes: plan});
+		send.mockClear();
+		await names.run({...options, apply: true, restore: true}, ctl);
+		const batches = [undefined, plan.slice(0, 8), plan.slice(8)];
+		expect(send.mock.calls).toEqual(batches.map(rows => [new AppEmojiNamesRequest(app, pack.id, true, rows)]));
+	});
+
+	it("stops before the first write if Discord changes after planning", async () => {
+		const {engine, registry, inventory, list, rename, check, data} = await legacyApp();
+		const plan = await engine.names(check, preview());
+		list.mockResolvedValueOnce(structuredClone(inventory))
+			.mockResolvedValueOnce([...inventory, {id: elsewhere, name: "IRON_PLATE"}]);
+		await expect(engine.names(check, new AppEmojiNamesRequest(app, pack.id, false, plan))).rejects.toThrow();
+		expect(rename).not.toHaveBeenCalled();
+		expect(await registry.read()).toEqual(data);
+	});
+
+	it("previews without writes, renames each verified image once and restores the same IDs", async () => {
+		const {engine, registry, inventory, rename, check, data, restart} = await legacyApp();
+		const before = structuredClone(inventory);
+		const plan = await engine.names(check, preview());
+		expect(plan.map(change => change.name)).toEqual(["iron_plate", "nauvis"]);
+		expect(await registry.read()).toEqual(data);
+		expect(rename).not.toHaveBeenCalled();
+		const apply = new AppEmojiNamesRequest(app, pack.id, false, plan);
+		expect(matches(AppEmojiNamesRequest.jsonSchema, apply)).toBe(true);
+		expect(matches(AppEmojiNamesRequest.jsonSchema, {...apply, serverId})).toBe(false);
+		expect(AppEmojiNamesRequest.fromJSON(JSON.parse(JSON.stringify(apply)))).toEqual(apply);
+		await engine.names(check, apply);
+		expect(rename).toHaveBeenCalledTimes(2);
+		expect(inventory.map(e => e.id)).toEqual(before.map(e => e.id));
+		expect(engine.lookup(1, {...plate, id: "copy"})).toEqual(inventory[0]);
+		const next = restart();
+		await next.refresh();
+		expect(next.lookup(1, plate)?.name).toBe("iron_plate");
+		expect(await next.names(check, preview())).toEqual([]);
+		const undo = await next.names(check, new AppEmojiNamesRequest(app, pack.id, true));
+		await next.names(check, new AppEmojiNamesRequest(app, pack.id, true, undo));
+		expect(inventory).toEqual(before);
+		expect(await registry.read()).toEqual(data);
+	});
+
+	it("excludes unverified and external records and rejects a changed plan, bot or permissions", async () => {
+		const {engine, inventory, rename, check, state} = await legacyApp();
+		inventory[0].name = "manual";
+		inventory.push({id: elsewhere, name: "NAUVIS"});
+		const plan = await engine.names(check, preview());
+		expect(plan.map(e => e.name)).toEqual(["nauvis_2"]);
+		const changed = new AppEmojiNamesRequest(app, pack.id, false, [{...plan[0], name: "other"}]);
+		await expect(engine.names(check, changed)).rejects.toThrow();
+		const apply = new AppEmojiNamesRequest(app, pack.id, false, plan);
+		await expect(engine.names(() => { throw new Error("Denied"); }, apply)).rejects.toThrow();
+		state.session = {...state.session, applicationId: elsewhere};
+		await expect(engine.names(check, apply)).rejects.toThrow();
+		expect(rename).not.toHaveBeenCalled();
+	});
+
+	it("recovers an ambiguous rename by ID on the next explicit apply without replay", async () => {
+		const {engine, registry, inventory, rename, check, restart} = await legacyApp();
+		const [change] = await engine.names(check, preview());
+		rename.mockImplementationOnce(async (_id, name) => {
+			expect((await registry.read()).icons[0].pendingName).toBe(name);
+			inventory[0].name = name;
+			throw new Error("timeout");
+		});
+		await expect(engine.names(check, new AppEmojiNamesRequest(app, pack.id, false, [change]))).rejects.toThrow();
+		const next = restart();
+		await next.refresh();
+		expect(next.lookup(1, plate)).toEqual(inventory[0]);
+		const plan = await next.names(check, preview());
+		await next.names(check, new AppEmojiNamesRequest(app, pack.id, false, plan));
+		expect(rename).toHaveBeenCalledTimes(2);
+		expect((await registry.read()).icons[0].pendingName).toBeUndefined();
+	});
+
+	it.each([true, false])("keeps both names if a reversal fails after a lost reply (restore %s)", async restore => {
+		const {engine, inventory, rename, check, restart} = await legacyApp();
+		const first = async (reverse: boolean, context = engine) => {
+			const [change] = await context.names(check, new AppEmojiNamesRequest(app, pack.id, reverse));
+			expect(change?.id).toBe(inventory[0].id);
+			return context.names(check, new AppEmojiNamesRequest(app, pack.id, reverse, [change]));
+		};
+		if (restore) { await first(false); }
+		rename.mockImplementationOnce(async (_id, name) => {
+			inventory[0].name = name;
+			throw new Error("Lost response");
+		}).mockRejectedValueOnce(new Error("Interrupted before write"));
+		await expect(first(restore)).rejects.toThrow("Preview again");
+		await expect(first(!restore)).rejects.toThrow("Preview again");
+		const next = restart();
+		await next.refresh();
+		expect(next.lookup(1, plate)).toEqual(inventory[0]);
+		await first(!restore, next);
+		expect(inventory[0].name === "iron_plate").toBe(restore);
+	});
+});
+
+function withServer() {
+	const mocks = setup();
+	const server = {
+		id: serverId, name: "Factory", applicationId: app, capacity: 50, used: 48, canCreate: true,
+		emojis: [] as ApplicationEmoji[],
+	};
+	const listServer = vi.fn(async (id: string) => {
+		expect(id).toBe(serverId);
+		return structuredClone(server);
+	});
+	const upload = vi.fn(async (id: string, name: string, png: Buffer) => {
+		expect(id).toBe(serverId);
+		expect(PNG.sync.read(png).width).toBe(128);
+		expect(name).toMatch(/^[a-z0-9_]{2,32}$/);
+		const emoji = {id: String(700000000000000000n + BigInt(server.used)), name};
+		server.used += 1;
+		server.emojis.push(emoji);
+		return emoji;
+	});
+	mocks.state.session = {...mocks.state.session, server: {inventory: listServer, create: upload}};
+	return {...mocks, server, listServer, upload};
+}
+
+describe("Server emoji synchronization", () => {
+	it.each([undefined, serverId])("creates readable names, preserving IDs and avoiding collisions on %s", async id => {
+		const {engine, restart, inventory, server} = withServer();
+		const remote = id ? server.emojis : inventory;
+		remote.push({name: "IRON_PLATE", id: "800000000000000001"});
+		const plan = await engine.plan(admin, target, [plate, unit], id);
+		await engine.apply(admin, plan.id);
+		expect(remote.map(e => e.name)).toEqual(["IRON_PLATE", "iron_plate_2", "processing_unit"]);
+		const next = restart();
+		await next.refresh(id);
+		expect(next.lookup(1, plate, id)).toEqual(remote[1]);
+		expect(next.lookup(1, unit, id)).toEqual(remote[2]);
+		expect((await next.plan(admin, target, [plate, unit], id)).creates).toBe(0);
+	});
+
+	it.each([undefined, serverId])("reports the verified Discord name for bound aliases on %s", async id => {
+		const {engine, restart, inventory, server} = withServer();
+		const alias = {...planet, id: "copy"};
+		const plan = await engine.plan(admin, target, [alias, plate], id);
+		expect(plan.creates).toBe(1);
+		await engine.apply(admin, plan.id);
+		const [emoji] = id ? server.emojis : inventory;
+		const next = restart();
+		const report = await next.doctor(target, id);
+		const bound = report.rows.filter(row => row.state === "unchanged");
+		expect(bound.map(row => row.emojiId)).toEqual([emoji.id, emoji.id]);
+		expect(next.lookup(1, alias, id)).toEqual(next.lookup(1, plate, id));
+		expect(bound.map(row => row.emojiName)).toEqual([emoji.name, emoji.name]);
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		const rowSchema = IconReportSchema.properties.rows.items;
+		expect(matches(rowSchema, {...bound[0], emojiName: undefined})).toBe(true);
+		expect(matches(rowSchema, {...bound[0], emojiName: "<:unsafe:123>"})).toBe(false);
+		// The item named "copy" shares these pixels but was never bound.
+		const unbound = report.rows.find(row => row.category === "item" && row.id === "copy")!;
+		expect(unbound.state).toBe("new");
+		expect(unbound.emojiName).toBeUndefined();
+		emoji.name = "renamed_by_owner";
+		const stale = await next.doctor(target, id);
+		expect(stale.counts?.missing).toBe(2);
+		expect(stale.rows.every(row => !row.emojiId && !row.emojiName)).toBe(true);
+	});
+
+	it.each([undefined, serverId])("preserves old badges but uses only base bindings on destination %s", async id => {
+		const {engine, restart, inventory, server, create, upload} = withServer();
+		const registry = new IconRegistry(directory, app, id);
+		const old = await registry.read();
+		const revision = (await engine.doctor(target, id)).revision!;
+		const [art] = await exportedIconLookup(directory).selection(pack, [variant], revision);
+		const digest = art.digest!;
+		const name = id ? `legendary_unit_${digest.slice(0, 8)}` : emojiName(digest);
+		const emoji = {id: "888888888888888888", name};
+		(id ? server.emojis : inventory).push(emoji);
+		if (id) { server.used += 1; }
+		old.icons.push({digest, emojiId: emoji.id, ...(id && {name})});
+		old.bindings.push(
+			{packId: pack.id, ...variant, digest, revision},
+			{packId: pack.id, category: "quality", id: "legendary", digest, revision},
+		);
+		await registry.write(old);
+		const next = restart();
+		await next.refresh(id);
+		expect(next.lookup(1, variant, id)).toBeUndefined();
+		expect(next.lookup(1, {category: "quality", id: "legendary"}, id)).toBeUndefined();
+		const before = await next.doctor(target, id);
+		expect(before).toMatchObject({qualities: [], usable: 5, used: id ? 49 : 1, counts: {unused: 0, new: 5}});
+		expect(before.rows).toHaveLength(5);
+		expect(before.rows.every(row => !row.quality && row.category !== "quality")).toBe(true);
+		expect(await registry.read()).toEqual(old);
+
+		const review = await next.plan(admin, target, [unit], id);
+		expect(review.creates).toBe(1);
+		await next.apply(admin, review.id);
+		expect((await next.doctor(target, id)).counts).toMatchObject({unchanged: 1, unused: 0});
+		const base = next.lookup(1, unit, id);
+		expect(base).toBeDefined();
+		expect(base).not.toEqual(emoji);
+		expect(next.lookup(1, variant, id)).toEqual(base);
+		expect(next.lookup(1, {...unit, quality: "modded"}, id)).toEqual(base);
+		expect(create).toHaveBeenCalledTimes(id ? 0 : 1);
+		expect(upload).toHaveBeenCalledTimes(id ? 1 : 0);
+		const after = await registry.read();
+		expect(after.bindings.slice(0, 2)).toEqual(old.bindings);
+		expect(after.icons[0]).toEqual(old.icons[0]);
+	});
+
+	it("reviews export pixels directly, deduplicates and restores the server journal independently", async () => {
+		const {engine, create, list, server, upload, restart, registry, instancePack, mayManage} = withServer();
+		const report = await engine.doctor(target, serverId);
+		expect(report).toMatchObject({server: {id: serverId, name: "Factory", capacity: 50, canCreate: true},
+			remaining: 2, used: 48, counts: {new: 5}});
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		const refs = [plate, {...plate, id: "copy"}, unit];
+		const plan = await engine.plan(admin, target, refs, serverId);
+		expect(plan).toMatchObject({serverId, serverName: "Factory", creates: 2, remaining: 2});
+		expect(plan.rows.map(r => r.action)).toEqual(["create", "reuse", "create"]);
+		expect(mayManage).toHaveBeenCalledWith(admin, target, serverId);
+		expect(upload).not.toHaveBeenCalled();
+		expect(await readdir(directory)).toHaveLength(2);
+		const jobs = new IconJobs(engine, vi.fn());
+		const job = jobs.start(admin, plan.id);
+		expect(job).toMatchObject({serverId, serverName: "Factory", total: 2});
+		await vi.waitFor(() => expect(jobs.status(admin)).toMatchObject({state: "complete", created: 2}));
+		expect(instancePack).not.toHaveBeenCalled();
+		expect(server.emojis[0].name).toContain("iron_plate");
+		expect(server.emojis[1].name).toContain("processing_unit");
+		expect(list).not.toHaveBeenCalled();
+		expect(create).not.toHaveBeenCalled();
+		expect((await registry.read()).bindings).toEqual([]);
+		expect(engine.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
+		expect(engine.lookup(1, variant, serverId)).toEqual(server.emojis[1]);
+		expect(engine.lookup(1, variant)).toBeUndefined();
+		expect(engine.lookup(1, plate, elsewhere)).toBeUndefined();
+		const next = restart();
+		expect(await next.registeredServers()).toEqual([serverId]);
+		expect((await next.scan([1, 2], serverId))[0]).toMatchObject({counts: {unchanged: 3}, remaining: 0});
+		expect(next.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
+		expect(next.lookup(2, plate, serverId)).toBeUndefined();
+		const again = await next.plan(admin, target, refs, serverId);
+		expect(again.creates).toBe(0);
+		await next.apply(admin, again.id);
+		expect(upload).toHaveBeenCalledTimes(2);
+	});
+
+	it("prefers the server in its own guild, falling back to the independently verified app", async () => {
+		const {engine, server, inventory, listServer, state} = withServer();
+		await engine.apply(admin, (await engine.plan(admin, target, [plate])).id);
+		await engine.apply(admin, (await engine.plan(admin, target, [plate], serverId)).id);
+		expect(engine.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
+		expect(engine.lookup(1, plate, elsewhere)).toEqual(inventory[0]);
+		await engine.refresh();
+		expect(engine.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
+		server.emojis[0].usable = false;
+		const report = await engine.doctor(target, serverId);
+		expect(report.rows[0]).toMatchObject({conflict: true, state: "missing"});
+		expect(engine.lookup(1, plate, serverId)).toEqual(inventory[0]);
+		server.emojis[0].usable = true;
+		await engine.scan([1], serverId);
+		expect(engine.lookup(1, plate, serverId)?.id).toEqual(server.emojis[0].id);
+		listServer.mockRejectedValueOnce(new Error("private"));
+		const failure = await engine.doctor(target, serverId);
+		expect(failure).toMatchObject({counts: null, remaining: null, exitCode: 2});
+		expect(JSON.stringify(failure)).not.toContain("private");
+		expect(engine.lookup(1, plate, serverId)).toEqual(inventory[0]);
+		state.session = {...state.session, generation: Symbol("replacement")};
+		expect(engine.lookup(1, plate, serverId)).toBeUndefined();
+	});
+
+	it("does not adopt a server emoji by name after an uncertain result, including from another alias", async () => {
+		const {engine, upload, restart, server} = withServer();
+		const create = upload.getMockImplementation()!;
+		upload.mockImplementationOnce(async (...args) => {
+			await create(...args);
+			throw new Error("lost response");
+		});
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("lost response");
+		const next = restart();
+		const review = await next.plan(admin, target, [{...plate, id: "copy"}], serverId);
+		expect(review.rows[0].action).toBe("conflict");
+		expect(next.lookup(1, plate, serverId)).toBeUndefined();
+		server.emojis[0].name = server.emojis[0].name.toUpperCase();
+		server.emojis[0].usable = false;
+		const reserved = await next.plan(admin, target, [plate], serverId);
+		expect(reserved.rows[0].action).toBe("conflict");
+		await expect(next.apply(admin, reserved.id)).rejects.toThrow("Blocked");
+		expect(upload).toHaveBeenCalledOnce();
+	});
+
+	it("drops stale server lookups when inventory fails during review and keeps the app fallback", async () => {
+		const {engine, inventory, listServer} = withServer();
+		await engine.apply(admin, (await engine.plan(admin, target, [plate])).id);
+		await engine.apply(admin, (await engine.plan(admin, target, [plate], serverId)).id);
+		listServer.mockRejectedValueOnce(new Error("offline"));
+		await expect(engine.plan(admin, target, [plate], serverId)).rejects.toThrow();
+		expect(engine.lookup(1, plate, serverId)).toEqual(inventory[0]);
+	});
+
+	it("does not scan a previous bot's server through a new authenticated session", async () => {
+		const {engine, state, listServer} = withServer();
+		const scan = engine.scan([1], serverId);
+		state.session = {...state.session, generation: Symbol("new bot")};
+		await expect(scan).rejects.toThrow("Bot changed");
+		expect(listServer).not.toHaveBeenCalled();
+	});
+
+	it("stops between uploads if a server changes and reuses confirmed creates on the next review", async () => {
+		const {engine, server, upload} = withServer();
+		const plan = await engine.plan(admin, target, [plate, unit], serverId);
+		const send = upload.getMockImplementation()!;
+		upload.mockImplementationOnce(async (...args) => {
+			server.name = "New name";
+			return send(...args);
+		});
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Server inventory changed");
+		expect(upload).toHaveBeenCalledOnce();
+		const retry = await engine.plan(admin, target, [plate, unit], serverId);
+		expect(retry).toMatchObject({serverName: "New name", creates: 1, remaining: 1});
+		await engine.apply(admin, retry.id);
+		expect(upload).toHaveBeenCalledTimes(2);
+	});
+
+	it.each(["id", "app", "rename", "access", "permission", "capacity", "inventory", "bot"])(
+		"refuses server review after a change to %s", async change => {
+			const {engine, state, server, upload, create} = withServer();
+			const plan = await engine.plan(admin, target, [plate], serverId);
+			if (change === "id") { server.id = elsewhere; }
+			if (change === "app") { server.applicationId = elsewhere; }
+			if (change === "rename") { server.name = "Different"; }
+			if (change === "access") { server.canCreate = false; }
+			if (change === "permission") { state.allowed = false; }
+			if (change === "capacity") { server.capacity += 1; }
+			if (change === "inventory") { server.emojis.push({name: "manual", id: elsewhere}); }
+			if (change === "bot") { state.session = {...state.session, generation: Symbol("new bot")}; }
+			await expect(engine.apply(admin, plan.id)).rejects.toThrow();
+			expect(upload).not.toHaveBeenCalled();
+			expect(create).not.toHaveBeenCalled();
+			expect(await readdir(directory)).toHaveLength(2);
+		},
+	);
+
+	it("keeps inspection read-only without create access and refuses an oversized job before writing", async () => {
+		const {engine, server, upload} = withServer();
+		server.canCreate = false;
+		expect((await engine.doctor(target, serverId)).server?.canCreate).toBe(false);
+		await expect(engine.plan(admin, target, [plate], serverId)).rejects.toThrow();
+		server.canCreate = true;
+		const plan = await engine.plan(admin, target, pilot, serverId);
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("capacity");
+		expect(upload).not.toHaveBeenCalled();
+		expect(await readdir(directory)).toHaveLength(2);
+	});
+
+	it("retries a limited second preflight without replaying the first upload or leaving pending entries", async () => {
+		const {engine, upload, listServer} = withServer();
+		const plan = await engine.plan(admin, target, [plate, unit], serverId);
+		const send = upload.getMockImplementation()!;
+		upload.mockImplementationOnce(async (...args) => {
+			const emoji = await send(...args);
+			listServer.mockRejectedValueOnce(new EmojiRateLimit(2));
+			return emoji;
+		});
+		await expect(engine.apply(admin, plan.id)).resolves.toMatchObject({created: 2});
+		expect(upload).toHaveBeenCalledTimes(2);
+		const data = await new IconRegistry(directory, app, serverId).read();
+		expect(data.bindings).toHaveLength(2);
+		expect(data.icons.every(entry => entry.emojiId)).toBe(true);
+	});
+
+	it("recovers from rate limits on dashboard, review and apply inventory reads", async () => {
+		const {engine, listServer, upload} = withServer();
+		listServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		expect((await engine.doctor(target, serverId)).server?.id).toBe(serverId);
+		listServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		expect(upload).not.toHaveBeenCalled();
+		listServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		await engine.apply(admin, plan.id);
+		expect(upload).toHaveBeenCalledOnce();
+	});
+
+	it("stops an apply inventory retry immediately when cancelled", async () => {
+		const {engine, listServer, upload} = withServer();
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		const controller = new AbortController();
+		listServer.mockClear().mockImplementationOnce(async () => {
+			setTimeout(() => controller.abort(), 5);
+			throw new EmojiRateLimit(1000);
+		});
+		await expect(engine.apply(admin, plan.id, controller.signal)).rejects.toMatchObject({name: "AbortError"});
+		expect(listServer).toHaveBeenCalledOnce();
+		expect(upload).not.toHaveBeenCalled();
+	});
+
+	it("honors lost permissions when retrying a server preflight", async () => {
+		const {engine, listServer, server, upload} = withServer();
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		listServer.mockImplementationOnce(listServer.getMockImplementation()!).mockImplementationOnce(async () => {
+			server.canCreate = false;
+			throw new EmojiRateLimit(1);
+		});
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Server inventory changed");
+		expect(upload).not.toHaveBeenCalled();
+	});
+
+	it("shares one bounded retry budget across preflight and create", async () => {
+		const {engine, listServer, upload} = withServer();
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		listServer.mockImplementationOnce(listServer.getMockImplementation()!)
+			.mockRejectedValueOnce(new EmojiRateLimit(1));
+		upload.mockRejectedValue(new EmojiRateLimit(1));
+		await expect(engine.apply(admin, plan.id)).rejects.toBeInstanceOf(EmojiRateLimit);
+		expect(upload).toHaveBeenCalledTimes(2);
+	});
+
+	it("revalidates Discord permissions after rate limiting before retrying a create", async () => {
+		const {engine, upload, server} = withServer();
+		const plan = await engine.plan(admin, target, [plate], serverId);
+		upload.mockImplementationOnce(async () => {
+			server.canCreate = false;
+			throw new EmojiRateLimit(1);
+		});
+		await expect(engine.apply(admin, plan.id)).rejects.toThrow();
+		expect(upload).toHaveBeenCalledOnce();
+	});
+
+	it("rejects unsafe filenames and foreign registries without crossing server or bot boundaries", async () => {
+		const {engine, listServer, state} = withServer();
+		expect(() => new IconRegistry(directory, app, "../bad")).toThrow();
+		await engine.apply(admin, (await engine.plan(admin, target, [plate], serverId)).id);
+		const file = join(directory, `chat-relay-icons-${app}-${serverId}.json`);
+		const data = await readFile(file, "utf8");
+		await writeFile(`${file}.backup`, data);
+		await writeFile(join(directory, `chat-relay-icons-${elsewhere}-${serverId}.json`), data);
+		expect(await engine.registeredServers()).toEqual([serverId]);
+		await writeFile(file, JSON.stringify({...JSON.parse(data), serverId: elsewhere}));
+		await expect(engine.plan(admin, target, [plate], serverId)).rejects.toThrow("registry");
+		state.session = {...state.session, applicationId: "423456789012345678", generation: Symbol("other app")};
+		listServer.mockClear();
+		expect(await engine.registeredServers()).toEqual([]);
+		expect(listServer).not.toHaveBeenCalled();
 	});
 });

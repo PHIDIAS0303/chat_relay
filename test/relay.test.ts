@@ -1,9 +1,13 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import type {ControllerPluginContext} from "@clusterio/controller";
 
-import type {ChannelAccess, SendOutcome} from "../discord/index.js";
+import loadController from "../controller.js";
+import {DiscordBot, type ChannelAccess, type SendOutcome} from "../discord/index.js";
 import {BotStatus, mapNotices} from "../index.js";
 import type {ChannelId, InstanceView} from "../lib/channels.js";
+import {IconSync} from "../lib/iconSync.js";
 import {watchIcons} from "../lib/iconWatcher.js";
+import {INSTANCE_CHANNEL} from "../lib/settings.js";
 import {Relay, type Cluster, type RelayBot, type RelayConfig} from "../relay.js";
 
 const DEFAULT = "111111111111111111";
@@ -91,7 +95,6 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 		config: {
 			token: "token-one",
 			pingMode: "map-preview",
-			qualityBadges: false,
 			defaultChannel: DEFAULT,
 			maintenance: null,
 			template: "[{instance_name}] {content}",
@@ -105,6 +108,7 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 	const cluster: Cluster = {
 		config: () => world.config,
 		refreshIcons: vi.fn(),
+		refreshServerIcons: vi.fn(),
 		itemNames: async () => new Map(),
 		emoji: () => undefined,
 		instances: () => world.instances,
@@ -127,24 +131,68 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("Relay: game to Discord", () => {
-	it("shows verified planet, item and explicit quality together without changing the map attachment", async () => {
-		const {relay, bot, cluster} = setup(undefined, {qualityBadges: true});
+	it("uses cached destination servers for item, GPS and notice icons", async () => {
+		const one = instance(1, "One");
+		const two = instance(2, "Two", OTHER);
+		const {relay, bot, cluster} = setup([one, two]);
+		bot.servers = new Map([[DEFAULT, "alpha"], [OTHER, "beta"]]);
+		vi.spyOn(cluster, "emoji").mockImplementation((_instance, _category, _id, serverId) => ({
+			id: DEFAULT, name: serverId ?? "app",
+		}));
+		const item = "\\[item=iron-plate,quality=rare\\]";
+		await relay.chat(two, 100, item);
+		expect(bot.inspected).toEqual([]);
+		expect(bot.sent[0].message).toBe(`[Two] <:app:${DEFAULT}> Iron plate`);
+		await relay.start();
+		await settle();
+		expect(bot.inspected.splice(0)).toEqual([DEFAULT, OTHER]);
+		await relay.chat(one, 101, `${item} \\[gps=1,2,nauvis\\]`);
+		await relay.chat(two, 102, item);
+		await relay.chat(two, 103, "\\[planet=gleba\\]", "ROCKET");
+		expect(bot.sent.slice(1)).toEqual([
+			{channelId: DEFAULT, message: `[One] <:alpha:${DEFAULT}> Iron plate <:alpha:${DEFAULT}> Nauvis (1, 2)`},
+			{channelId: OTHER, message: `[Two] <:beta:${DEFAULT}> Iron plate`},
+			{channelId: OTHER, message: `[Two] <:beta:${DEFAULT}> Gleba`},
+		]);
+		expect(bot.inspected).toEqual([]);
+	});
+
+	it("limits server refreshes to known instance routes and drops stale server IDs on reroute", async () => {
+		const {relay, bot, cluster, world} = setup([
+			instance(1, "One"), instance(2, "Two", OTHER), instance(3, "Three"), instance(4, "Four", "off"),
+		]);
+		bot.servers = new Map([[DEFAULT, "alpha"], [OTHER, "beta"]]);
+		await relay.start();
+		await settle();
+		expect(cluster.refreshServerIcons).toHaveBeenCalledOnce();
+		expect(relay.iconServers()).toEqual(new Map([["alpha", [1, 3]], ["beta", [2]]]));
+		world.config = {...world.config, defaultChannel: OTHER};
+		relay.channelsChanged();
+		expect(relay.iconServers().size).toBe(0);
+		await settle();
+		expect(relay.iconServers()).toEqual(new Map([["beta", [1, 2, 3]]]));
+		expect(cluster.refreshServerIcons).toHaveBeenCalledTimes(2);
+	});
+
+	it("uses the base item and planet with a map even when the old badge setting was on", async () => {
+		const {relay, bot, cluster, world} = setup();
+		Object.assign(world.config, {qualityBadges: true});
 		const lookup = vi.spyOn(cluster, "emoji").mockImplementation((_instance, category) => ({
-			id: DEFAULT, name: category === "space-location" ? "planet" : category,
+			id: DEFAULT, name: category === "space-location" ? "planet" : "item",
 		}));
 		const send = vi.spyOn(bot, "send");
 		const map = Buffer.from("jpeg");
 		const message = "Bring \\[item=processing-unit,quality=legendary\\] to \\[gps=12,34,nauvis\\]";
 		await relay.chat(instance(1, "Dev"), 100, message, "CHAT", undefined, async () => map);
 		expect(lookup.mock.calls).toContainEqual([1, "space-location", "nauvis", undefined]);
-		expect(lookup.mock.calls).toContainEqual([1, "item", "processing-unit", "legendary"]);
+		expect(lookup.mock.calls).toContainEqual([1, "item", "processing-unit", undefined]);
 		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT,
 			`[Dev] Bring <:item:${DEFAULT}> Processing unit to ` +
 			`<:planet:${DEFAULT}> Nauvis (12, 34)`, {mapJpeg: map}, expect.any(Function));
 	});
 
 	it("removes all emoji tokens before splitting long mixed messages, including GPS-only links", async () => {
-		const {relay, bot, cluster} = setup(undefined, {qualityBadges: true});
+		const {relay, bot, cluster} = setup();
 		vi.spyOn(cluster, "emoji").mockReturnValue({id: DEFAULT, name: "cr_123456789012345678901234"});
 		const long = "a".repeat(1910);
 		await relay.chat(instance(1, "Dev"), 100, `${long}\\[gps=1,2,nauvis\\]`);
@@ -179,7 +227,9 @@ describe("Relay: game to Discord", () => {
 		const lookup = vi.spyOn(cluster, "emoji").mockReturnValue({id: DEFAULT, name: "cr_a1"});
 		const link = "\\[item=iron-plate,quality=rare\\]";
 		await relay.chat(instance(1, "Nauvis"), 100, link, "CHAT");
-		expect(lookup).toHaveBeenCalledExactlyOnceWith(1, "item", "iron-plate", undefined);
+		expect(lookup.mock.calls).toEqual([
+			[1, "item", "iron-plate", undefined],
+		]);
 		expect(bot.sent[0].message).toBe(`[Nauvis] <:cr_a1:${DEFAULT}> Iron plate`);
 		const long = "a".repeat(1910);
 		await relay.chat(instance(1, "Nauvis"), 100, long + link, "CHAT");
@@ -661,6 +711,101 @@ describe("Relay: Discord to game", () => {
 });
 
 describe("Relay: the connection", () => {
+	it("recovers server icons after a transient startup check without probing on chat", async () => {
+		const {bot, cluster, relay, world} = setup();
+		bot.access = {label: DEFAULT, problems: ["temporarily offline"], unasked: true};
+		vi.spyOn(cluster, "emoji").mockImplementation((_instance, _category, _id, serverId) => ({
+			id: DEFAULT, name: serverId ?? "app",
+		}));
+		await relay.start();
+		await settle();
+		bot.access = {label: "#chat", problems: []};
+		bot.servers.set(DEFAULT, "alpha");
+		const send = () => relay.chat(world.instances[0], 100, "\\[item=iron-plate\\]");
+		await send();
+		await vi.advanceTimersByTimeAsync(29_999);
+		expect(bot.inspected).toEqual([DEFAULT]);
+		expect(cluster.refreshServerIcons).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		await send();
+		await vi.advanceTimersByTimeAsync(20 * 60_000);
+		expect(bot.sent.map(line => line.message)).toEqual([
+			`[Nauvis] <:app:${DEFAULT}> Iron plate`, `[Nauvis] <:alpha:${DEFAULT}> Iron plate`,
+		]);
+		expect(bot.inspected).toEqual([DEFAULT, DEFAULT]);
+		expect(cluster.refreshServerIcons).toHaveBeenCalledOnce();
+	});
+
+	it("backs off transient channel checks and cancels retries on shutdown", async () => {
+		const {bot, relay} = setup();
+		bot.access = {label: DEFAULT, problems: ["temporarily offline"], unasked: true};
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(89_999);
+		expect(bot.inspected).toHaveLength(2);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(bot.inspected).toHaveLength(3);
+		await relay.shutdown();
+		await vi.advanceTimersByTimeAsync(3_600_000);
+		expect(bot.inspected).toHaveLength(3);
+	});
+
+	it("does not retry a definitive channel refusal or a late answer after shutdown", async () => {
+		const {bot, relay} = setup();
+		bot.access = {label: DEFAULT, problems: ["missing access"]};
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(3_600_000);
+		expect(bot.inspected).toEqual([DEFAULT]);
+		const pending = Promise.withResolvers<ChannelAccess>();
+		const inspect = vi.fn(() => pending.promise);
+		vi.spyOn(bot, "inspector").mockReturnValue(inspect);
+		relay.channelsChanged();
+		await settle();
+		await relay.shutdown();
+		pending.resolve({label: DEFAULT, problems: ["offline"], unasked: true});
+		await vi.advanceTimersByTimeAsync(3_600_000);
+		expect(inspect).toHaveBeenCalledOnce();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("refreshes registered routes independently when one server fails", async () => {
+		const channels = [DEFAULT, OTHER, "333333333333333333"];
+		const bot = new FakeBot();
+		bot.servers = new Map([[DEFAULT, "alpha"], [OTHER, "beta"], [channels[2], "unregistered"]]);
+		vi.spyOn(DiscordBot.prototype, "connect").mockResolvedValue(true);
+		vi.spyOn(DiscordBot.prototype, "listen").mockResolvedValue(true);
+		vi.spyOn(DiscordBot.prototype, "inspector").mockReturnValue(bot.inspector());
+		vi.spyOn(DiscordBot.prototype, "emojiSession").mockReturnValue({
+			generation: Symbol("session"), applicationId: DEFAULT, list: vi.fn(), create: vi.fn(),
+		});
+		vi.spyOn(IconSync.prototype, "registeredServers").mockResolvedValue(["alpha", "unused", "beta"]);
+		const scan = vi.spyOn(IconSync.prototype, "scan").mockImplementation(async (_targets, serverId) => {
+			if (serverId === "alpha") { throw new Error("private inventory failure"); }
+			return [];
+		});
+		const instances = channels.map((channel, id) => ({
+			id, status: "running", config: {get: (key: string) => (key === INSTANCE_CHANNEL ? channel : undefined)},
+		}));
+		const hook = {attach: vi.fn()};
+		const shutdown = {attach: vi.fn()};
+		const hooks = {
+			modPacksUpdated: hook, playerEvent: hook, instanceConfigFieldChanged: hook, instanceStatusChanged: hook,
+			hostConnectionEvent: hook, shutdown,
+		};
+		const controller = {instances, config: {get: vi.fn(), on: vi.fn()}, hooks, handle: vi.fn()};
+		const logger = {warn: vi.fn(), info: vi.fn(), error: vi.fn()};
+		try {
+			const context = {controller, plugin: {name: "chat_relay"}, logger};
+			await loadController(context as unknown as ControllerPluginContext);
+			await vi.advanceTimersByTimeAsync(2001);
+			expect(scan.mock.calls).toEqual([[[0, 1, 2], undefined], [[0], "alpha"], [[1], "beta"]]);
+			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Could not refresh item icons"));
+			expect(logger.warn.mock.calls.flat().join(" ")).not.toContain("private inventory failure");
+			await shutdown.attach.mock.calls[0][1]();
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+
 	it("scans icons as soon as slow authentication finishes, without waiting for the gateway", async () => {
 		const {bot, cluster, relay} = setup();
 		const scan = vi.fn(async () => {});

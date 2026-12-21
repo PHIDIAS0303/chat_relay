@@ -1,12 +1,14 @@
+import {Link as RouterLink} from "react-router-dom";
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	PlanIconSyncRequest, ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest,
+	ExternalEmojisRequest, RenameEmojiRequest, RemoveEmojiRequest, PlanIconSyncRequest,
+	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
+	PackIconDoctorRequest,
 	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
-import {IconDoctorRequest} from "../lib/iconReport";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
 const server = {id: "100000000000000001", name: "Solar", icon: null};
@@ -36,6 +38,10 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "same-name") { remote.name = server.name; }
+if (outage === "no-instances") { instances.clear(); }
+if (outage === "partial") { config["chat_relay.show_research_icons"] = false; }
+if (outage === "badged") { config["chat_relay.show_quality_badges"] = false; }
 if (outage === "legacy-prefix") { config[fields.GAME_PREFIX] = "[Our Discord]"; }
 if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
@@ -77,70 +83,190 @@ let failServers = outage === "lists";
 let failChannels = outage === "lists";
 let pendingStatus;
 let bot = new BotStatus("connected", "FactoBot", true, server.id);
+if (outage === "avatars") {
+	bot.avatar = "avatar";
+	remote.icon = "moon";
+}
 let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
 const revision = graphics ? `graphics:${fixture.fingerprint}` : "export";
+const replacement = "100000000000000005";
+const inventoryBot = outage === "changed-bot" ? replacement : server.id;
+const serverName = entry => (entry && outage === "changed-server" ? "Solar Two" : entry?.name);
+const packName = id => (graphics && id === 7 ? "Space Age 2.0" : `Pack ${id}`);
+const synced = new Map();
+const saved = new Map();
+const key = request => `${request.serverId || "app"}/${request.packId}`;
+function freeSlots(request) {
+	const external = otherEmojis.get(request.serverId ?? "app")?.length ?? 2;
+	return (request.serverId ? 34 : 2000) - external - saved.get(key(request)).size;
+}
+
+function iconReport(request) {
+	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
+	const destination = [server, remote].find(s => s.id === request.serverId);
+	if (request.serverId && !destination) { throw new Error("Unknown server"); }
+	if (destination && outage === "missing-server") { throw new Error("Unavailable"); }
+	const guild = destination && {
+		id: destination.id, name: serverName(destination), capacity: 50, canCreate: outage !== "cannot-create",
+	};
+	const rows = [
+		["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"],
+		["nauvis", "Nauvis"],
+	];
+	const category = id => ({nauvis: "space-location"}[id] ?? "item");
+	if (outage === "mixed-icons") {
+		rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
+			["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
+			["removed", "Removed", "unused"], ["foreign", "Foreign", "new", true]);
+	}
+	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
+	const scope = key(request);
+	if (!synced.has(scope)) {
+		const initial = outage === "synced" || outage === "badged" ? ["iron-plate", "processing-unit"] : [];
+		synced.set(scope, new Set(initial));
+		saved.set(scope, new Set(initial));
+	}
+	if (graphics) {
+		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
+	}
+	for (const row of rows) { if (synced.get(scope).has(row[0])) { row[2] = "unchanged"; } }
+	const coord = graphics ? {} : {x: 0, y: 0};
+	return {
+		applicationId: inventoryBot, packName: packName(request.packId),
+		sheet: outage === "sheet" ? `spritesheet.${"b".repeat(40)}.png` : null,
+		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
+		qualities: [{id: "legendary", label: "Legendary", ...coord}],
+		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
+		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
+		rows: rows.map(([id, label, state = "new", conflict = false, quality]) => ({
+			id, label, category: category(id), state, conflict, quality, ...coord,
+			emojiName: state === "unchanged" ? id.replaceAll("-", "_") : undefined,
+		})),
+	};
+}
+
+function iconPlan(request) {
+	window.iconPack = request.packId;
+	window.review = request.selection;
+	window.destination = request.serverId;
+	const existing = saved.get(key(request));
+	const remaining = freeSlots(request);
+	const action = id => (existing.has(id) ? "reuse" : "create");
+	window.created = request.selection.filter(row => !existing.has(row.id)).length;
+	return {
+		serverId: outage === "other-server" ? remote.id : request.serverId,
+		serverName: serverName([server, remote].find(s => s.id === request.serverId)),
+		id: "review", applicationId: inventoryBot, packId: request.packId,
+		expires: Date.now() + (outage === "expired" ? -1 : 300000),
+		revision: outage === "stale" ? "replacement" : revision,
+		creates: window.created, remaining: outage === "capacity" ? 1 : remaining,
+		rows: (outage === "mismatch" ? [] : request.selection).map(row => ({
+			...row, action: outage === "blocked" ? "conflict" : action(row.id),
+		})),
+	};
+}
+
+// Two external emojis occupy slots on each destination before the first edit.
+const otherEmojis = new Map();
+function otherResponse(request) {
+	if (request instanceof ExternalEmojisRequest) {
+		window.externalReads = (window.externalReads ?? 0) + 1;
+		const scope = request.serverId ?? "app";
+		if (!otherEmojis.has(scope)) {
+			otherEmojis.set(scope, [
+				{id: "300000000000000001", name: "waving"}, {id: "300000000000000002", name: "wink"},
+			]);
+		}
+		return {applicationId: server.id, serverId: request.serverId, canRename: outage !== "cannot-rename",
+			serverName: serverName([server, remote].find(s => s.id === request.serverId)),
+			emojis: otherEmojis.get(scope).map(emoji => ({...emoji}))};
+	}
+	if (request instanceof RenameEmojiRequest) {
+		const {serverId, id, name, oldName} = request;
+		(window.renamed ??= []).push({serverId, name, oldName});
+		if (outage === "rename-failure") { throw new Error("Unavailable"); }
+		const found = otherEmojis.get(serverId ?? "app").find(emoji => emoji.id === id && emoji.name === oldName);
+		found.name = name;
+		return {...found};
+	}
+	if (request instanceof RemoveEmojiRequest) {
+		(window.removed ??= []).push({...request});
+		const entries = otherEmojis.get(request.serverId ?? "app");
+		const index = entries.findIndex(entry => entry.id === request.id && entry.name === request.oldName);
+		if (index < 0) { throw new Error("Emoji changed"); }
+		entries.splice(index, 1);
+		if (outage === "lost-remove-reply") { throw new Error("Connection closed after removal"); }
+		return Promise.resolve();
+	}
+}
+
+function applySelection(request) {
+	window.applied = request.reviewId;
+	window.addAttempts = (window.addAttempts ?? 0) + 1;
+	const running = outage === "progress";
+	const scope = key({serverId: window.destination, packId: window.iconPack});
+	if (!running && outage !== "unverified") {
+		for (const row of window.review) {
+			synced.get(scope).add(row.id);
+			saved.get(scope).add(row.id);
+		}
+	}
+	window.job = {
+		serverId: window.destination,
+		id: request.reviewId, packId: window.iconPack, total: window.review.length,
+		created: running ? 1 : window.created, state: running ? "running" : "complete",
+	};
+	if (outage === "lost-add-reply") { throw new Error("Connection closed after applying the selection"); }
+	return window.job;
+}
+
 function iconResponse(request) {
 	if (request instanceof ImageExportRequest) { return imageExport(); }
+	if (request instanceof IconPacksRequest) {
+		window.packReads = (window.packReads ?? 0) + 1;
+		if (outage === "no-packs" && window.packReads === 1) { return []; }
+		const sources = [{id: 7, name: packName(7)}];
+		if (outage === "multiple-packs" || outage === "broken-pack") {
+			sources.push({id: 12, name: "Pack 12"});
+		}
+		return sources;
+	}
 	if (request instanceof IconThumbnailsRequest) {
 		(window.thumbnails ??= []).push(request);
 		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }
 		return request.selection.map(({id, quality}) => (
-			fixture.icons.find(icon => icon.name === (quality ?? id)) ?? fixture.icons[0]
-		).png);
+			fixture.icons.find(icon => icon.name === (quality ?? id))?.png ?? null
+		));
 	}
-	if (request instanceof IconDoctorRequest) {
-		const rows = [
-			["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"],
-			["nauvis", "Nauvis"],
-		];
-		const category = id => ({nauvis: "space-location"}[id] ?? "item");
-		if (outage === "mixed-icons") {
-			rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
-				["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
-				["removed", "Removed", "unused"], ["foreign", "Foreign", "new", true]);
-		}
-		if (outage === "synced") {
-			for (const row of rows) { if (category(row[0]) === "item") { row[2] = "unchanged"; } }
-		}
-		if (graphics) {
-			rows[1] = ["plate-alias", "Plate alias"];
-			for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
-		}
-		const coord = graphics ? {} : {x: 0, y: 0};
-		return {
-			instanceId: request.instanceId, applicationId: server.id, packName: `Pack ${request.instanceId}`,
-			packId: request.instanceId, revision, checkedAt: Date.now(), steps: [],
-			qualities: [{id: "legendary", label: "Legendary", ...coord}],
-			usable: rows.length, unique: rows.length, remaining: 2000, counts: {unchanged: 0},
-			rows: rows.map(([id, label, state = "new", conflict = false]) => ({
-				id, label, category: category(id), state, conflict, ...coord,
-			})),
-		};
-	}
+	if (request instanceof PackIconDoctorRequest) { return iconReport(request); }
 	if (request instanceof PlanIconSyncRequest) {
-		window.iconInstance = request.instanceId;
-		window.review = request.selection;
-		return {
-			id: "review", applicationId: server.id, packId: request.instanceId, expires: Date.now() + 300000,
-			revision: outage === "stale" ? "replacement" : revision,
-			creates: request.selection.length, remaining: outage === "capacity" ? 1 : 2000,
-			rows: (outage === "mismatch" ? [] : request.selection).map(row => ({...row, action: "create"})),
-		};
+		const plan = iconPlan(request);
+		if (outage === "delayed") { return new Promise(resolve => { window.finishPlan = () => resolve(plan); }); }
+		return plan;
 	}
-	if (request instanceof ApplyIconSyncRequest) {
-		window.applied = request.reviewId;
-		const running = outage === "progress";
-		window.job = {
-			id: request.reviewId, instanceId: window.iconInstance, total: window.review.length,
-			created: running ? 1 : window.review.length, state: running ? "running" : "complete",
-		};
-		return window.job;
-	}
+	if (request instanceof ApplyIconSyncRequest) { return applySelection(request); }
 	if (request instanceof IconJobRequest) {
 		if (request.cancelId && request.cancelId === window.job?.id) { window.job.state = "cancelled"; }
 		return {job: window.job};
 	}
+	return otherResponse(request);
+}
+
+function readStatus() {
+	statusChecks += 1;
+	if (outage === "missing-status") { throw new Error("No status"); }
+	if (outage === "changed-bot" && statusChecks > 1) {
+		return new BotStatus("connected", "ReplacementBot", true, replacement);
+	}
+	if (outage === "rotation" && statusChecks === 2) {
+		return new Promise(resolve => { pendingStatus = resolve; });
+	}
+	return bot;
+}
+
+function listedServer() {
+	return outage === "changed-server" && statusChecks > 1 ? {...server, name: "Solar Two"} : server;
 }
 
 export const ControlContext = createContext({
@@ -157,13 +283,7 @@ export const ControlContext = createContext({
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
 			return request.id === 2 ? {[fields.INSTANCE_CHANNEL]: second.id} : {};
 		}
-		if (request instanceof BotStatusRequest) {
-			statusChecks += 1;
-			if (outage === "rotation" && statusChecks === 2) {
-				return new Promise(resolve => { pendingStatus = resolve; });
-			}
-			return bot;
-		}
+		if (request instanceof BotStatusRequest) { return readStatus(); }
 		if (request instanceof ControllerConfigSetRequest && outage === "rotation" && pendingStatus) {
 			// Deliver the obsolete health check after saving, before the next connecting poll.
 			window.setTimeout(pendingStatus, 100, bot);
@@ -185,7 +305,7 @@ export const ControlContext = createContext({
 				failServers = false;
 				throw new Error("Server lookup interrupted");
 			}
-			return {listed: true, servers: [server, remote]};
+			return {listed: true, servers: [listedServer(), remote]};
 		}
 		if (request instanceof ListChannelsRequest) {
 			if (failChannels) {
@@ -198,9 +318,24 @@ export const ControlContext = createContext({
 		throw new Error("Unexpected request in dashboard fixture");
 	},
 });
-export const useAccount = () => ({
-	hasPermission: permission => outage !== "reader" || permission !== "chat_relay.icons.manage",
-});
+export function useAccount() {
+	const [canRemove, setCanRemove] = useState(outage !== "no-remove");
+	useEffect(() => {
+		if (outage !== "remove-revoked") { return; }
+		const change = event => setCanRemove(event.detail);
+		window.addEventListener("remove-access", change);
+		return () => window.removeEventListener("remove-access", change);
+	}, []);
+	return {
+		hasPermission: permission => !(outage === "reader" && permission === "chat_relay.icons.manage")
+			&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
+			&& (canRemove || permission !== "chat_relay.emojis.remove")
+			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
+			&& !(outage === "no-instances" && permission === "core.instance.get_config")
+			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
+			&& !(outage === "no-access" && permission === "core.mod_pack.list"),
+	};
+}
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {
@@ -212,11 +347,16 @@ export function useInstances() {
 	return [current];
 }
 export const notifyErrorHandler = () => error => { throw error; };
-export const PageLayout = ({children}) => <main>{children}</main>;
+export const PageLayout = ({children, nav}) => <main>
+	{nav.length > 1 && <nav style={{marginBottom: 12}}>{nav.map(({path, name}, i) => <span key={i}>
+		{i > 0 && " / "}{path ? <Link to={path}>{name}</Link> : name}
+	</span>)}</nav>}
+	{children}
+</main>;
 export const PageHeader = ({title, extra}) => (
 	<header style={{display: "flex", flexWrap: "wrap", alignItems: "center", marginBottom: 16}}>
 		<h2 style={{margin: 0}}>{title}</h2>
 		<div style={{marginLeft: "auto"}}>{extra}</div>
 	</header>
 );
-export const Link = ({to, children}) => <a style={{color: "#79b7ff"}} href={to}>{children}</a>;
+export const Link = props => <RouterLink style={{color: "#79b7ff"}} {...props} />;

@@ -8,7 +8,9 @@ import {pathToFileURL} from "node:url";
 import {PNG} from "pngjs";
 import {ControllerHooks} from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
-import {IconThumbnailsRequest, ImageExportRequest} from "../dist/node/index.js";
+import {
+	IconPacksRequest, IconThumbnailsRequest, ImageExportRequest, PackIconDoctorRequest,
+} from "../dist/node/index.js";
 import {IconDoctorRequest} from "../dist/node/lib/iconReport.js";
 
 const checkout = process.env.GRAPHICS_CHECKOUT;
@@ -79,15 +81,25 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 		assert.equal(report.applicationId, null);
 		assert.equal(report.usable, 5);
 		assert.equal(report.sheet, null);
+		assert.deepEqual(report.qualities, []);
 		const query = new IconThumbnailsRequest(1, report.revision, [
 			{category: "item", id: "iron-plate"},
-			{category: "item", id: "iron-plate", quality: "legendary"},
 			{category: "space-location", id: "nauvis"},
 		]);
 		const icons = await control.send(query);
 		const pixels = icons.map(icon => PNG.sync.read(Buffer.from(icon, "base64")));
-		assert.deepEqual(pixels.map(tile => tile.width), [32, 32, 32]);
-		assert.deepEqual(pixels.map(tile => tile.data[31 * 32 * 4]), [40, 70, 120]);
+		assert.deepEqual(pixels.map(tile => tile.width), [32, 32]);
+		assert.deepEqual(pixels.map(tile => tile.data[31 * 32 * 4]), [40, 120]);
+		// A Graphics-only export stays usable even when no instance references it.
+		instances.clear();
+		assert.deepEqual(await control.send(new IconPacksRequest()), [{id: pack.id, name: pack.name}]);
+		const direct = await control.send(new PackIconDoctorRequest(pack.id));
+		assert.equal(direct.packId, pack.id);
+		assert.equal(direct.instanceId, undefined);
+		assert.equal(direct.revision, report.revision);
+		assert.equal(direct.usable, report.usable);
+		const byPack = new IconThumbnailsRequest({packId: pack.id}, direct.revision, query.selection);
+		assert.deepEqual(await control.send(byPack), icons);
 		pack.isDeleted = true;
 		await hooks.modPacksUpdated.invoke([pack]);
 		assert.equal(provider.catalog(pack.id), undefined);
@@ -95,6 +107,8 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 		const removed = await control.send(new ImageExportRequest());
 		assert.equal(removed.achievements, 0);
 		assert.equal(removed.research, 0);
+		assert.deepEqual(await control.send(new IconPacksRequest()), []);
+		await assert.rejects(control.send(byPack), /Export changed/);
 		await assert.rejects(control.send(query), /Export changed/);
 	} finally {
 		await hooks.shutdown.invoke();

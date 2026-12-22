@@ -177,7 +177,7 @@ describe("completed autosaves", () => {
 		expect(sendTo).toHaveBeenCalledTimes(1);
 		expect(sendTo.mock.calls[0][1]).toMatchObject({
 			kind: "AUTOSAVE",
-			message: modern ? ":floppy_disk: `_autosave2.zip`" : ":floppy_disk: `_autosave_po1.zip`",
+			message: modern ? "💾 `_autosave2.zip`" : "💾 `_autosave_po1.zip`",
 		});
 	});
 
@@ -189,7 +189,7 @@ describe("completed autosaves", () => {
 		instance._hadPlayersOnline = true;
 		await finish("_autosave5");
 		expect(sendTo.mock.calls.map(([, line]) => line.message)).toEqual([
-			":floppy_disk: `_autosave4.zip`", ":floppy_disk: `_autosave_po2.zip`",
+			"💾 `_autosave4.zip`", "💾 `_autosave_po2.zip`",
 		]);
 	});
 });
@@ -213,7 +213,7 @@ describe("instance queue", () => {
 			await connection(event);
 			await connection("resume");
 			expect(sendTo.mock.calls.map(([, line]) => line)).toEqual([
-				new ChatEvent("Dev", first, ":floppy_disk: `_autosave4.zip`", "AUTOSAVE"),
+				new ChatEvent("Dev", first, "💾 `_autosave4.zip`", "AUTOSAVE"),
 				new ChatEvent("Dev", second, "**`Ada`**: hi", "CHAT"),
 			]);
 		} finally {

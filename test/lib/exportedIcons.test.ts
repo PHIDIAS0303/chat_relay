@@ -60,20 +60,23 @@ describe("Clusterio icon exports", () => {
 		const assets = {metadata, spritesheet, locale};
 		const key = "item-name.gear";
 		files.set(join("static", locale), JSON.stringify([[key, "Iron gear wheel"]]));
-		const found = await lookup.itemAssets(pack(1, assets));
-		expect(found.names.get(key)).toBe("Iron gear wheel");
+		const first = pack(1, assets);
+		expect((await lookup.itemNames(first))?.get(key)).toBe("Iron gear wheel");
 		const pixel = (icon: string) => [...PNG.sync.read(Buffer.from(icon, "base64")).data.subarray(0, 4)];
-		expect(pixel((await found.icon("item", "gear"))!)).toEqual([255, 0, 0, 255]);
-		expect(pixel((await found.icon("quality", "rare"))!)).toEqual([0, 0, 255, 255]);
-		expect((await found.icon("item", "rare"))).toBeUndefined();
+		expect(pixel((await lookup.icon(first, "item", "gear"))!)).toEqual([255, 0, 0, 255]);
+		expect(pixel((await lookup.icon(first, "quality", "rare"))!)).toEqual([0, 0, 255, 255]);
+		expect(await lookup.icon(first, "item", "rare")).toBeUndefined();
 		const next = {...assets, locale: `locale.${"c".repeat(40)}.json`};
 		files.set(join("static", next.locale), "bad locale");
-		const partial = await lookup.itemAssets(pack(1, next));
-		expect(partial.names.size).toBe(0);
-		expect((await partial.icon("item", "gear"))).toEqual((await found.icon("item", "gear")));
+		const partial = pack(1, next);
+		expect(await lookup.itemNames(partial)).toBeUndefined();
+		expect((await lookup.catalog(partial))?.entries.map(({label}) => label)).toEqual(["Gear", "Rare"]);
+		const gear = await lookup.icon(partial, "item", "gear");
+		expect(gear).toBeDefined();
+		expect(gear).toEqual(await lookup.icon(first, "item", "gear"));
 		files.set(join("static", next.locale), JSON.stringify([[key, "Gear"]]));
-		expect((await lookup.itemAssets(pack(1, next))).names.get(key)).toBe("Gear");
-		expect((await lookup.itemAssets({...pack(1, assets), isDeleted: true})).names.size).toBe(0);
+		expect((await lookup.itemNames(partial))?.get(key)).toBe("Gear");
+		expect(await lookup.itemNames({...first, isDeleted: true})).toBeUndefined();
 	});
 
 	it("prefers the default and skips deleted and incomplete packs when selecting the newest export", () => {

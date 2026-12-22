@@ -26,10 +26,6 @@ export const PLAYER_CHAT = "chat_relay.player_chat_template";
 export const TEMPLATE = "chat_relay.message_template";
 export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;
 export const HOST_NOTICES = NOTICES.HOST.field;
-export const AUTOSAVE_NOTICES = NOTICES.AUTOSAVE.field;
-export const JOIN_NOTICES = NOTICES.JOIN.field;
-export const LEAVE_NOTICES = NOTICES.LEAVE.field;
-export const KICK_NOTICES = NOTICES.KICK.field;
 
 export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(item => [
 	item.field, item.maintenanceField, item.bothField,

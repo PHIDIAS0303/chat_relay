@@ -100,5 +100,13 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 	assert.equal(destination, channel);
 	assert.equal(line, "[Synthetic] Ada: Iron plate");
 	assert.equal(card, undefined);
+	// A 2.2 host still includes its own artwork. The announcement must survive validation without it.
+	const achievement = {id: "getting-on-track", title: "Getting on track", icon: "iVBORw0KGgo="};
+	player.send(new relay.ChatEvent("Synthetic", new Date().toISOString(), "Ada unlocked it", "ACHIEVEMENT", achievement));
+	await t.waitFor(() => assert.equal(send.mock.callCount(), 3));
+	assert.deepEqual(send.mock.calls[2].arguments.slice(0, 2), [channel, "[Synthetic] Ada unlocked it"]);
+	assert.deepEqual(send.mock.calls[2].arguments[2], {
+		id: achievement.id, title: achievement.title, description: undefined,
+	});
 	assert.deepEqual(problems, ["[Chat Relay] Discord bot token not configured."]);
 });

@@ -53,8 +53,10 @@ permission on the destination server to add emojis.
 
 ## Optional Clusterio Graphics
 
-Chat and notifications work as text without the Asset Library or Graphics. Emoji sync,
-previews and event artwork need both, plus a catalog published for the controller’s
+Artwork is optional. Without the Asset Library or Graphics, chat, notifications, pings,
+test messages, settings and unlinked emoji management work normally, and emojis
+already added keep appearing in chat. Icon previews, new icons to add and event
+thumbnails need both, plus a catalog published for the controller’s
 default mod pack. A Clusterio export alone no longer supplies images.
 
 Package managers install the optional `@solarcloud7/clusterio-asset-library` package
@@ -65,7 +67,7 @@ it with optional dependencies enabled and restart the controller.
 
 1. **Choose the default pack** in Clusterio’s controller settings. Confirm enabled
    mod versions and startup settings. No instance or Clusterio data export is required.
-2. **Enable Graphics** 0.4.0 or newer on the controller and the designated build host.
+2. **Enable Graphics** from release v0.4.0 or newer on the controller and designated build host.
    Set `graphics.data_directory` on the host to the matching full Factorio client’s
    `data` directory and provide the matching mods. Set `graphics.host_id` on
    the controller to the host ID. For a partial release such as 2.1, pin the exact
@@ -78,17 +80,23 @@ Chat Relay asks the Asset Library for item, entity, virtual signal, fluid, locat
 achievement and technology art by name. It uses existing Clusterio locale text for
 labels when available. Opening the dashboard, reading chat and browsing emojis never
 start a build. If a publication disappears, the relay discards stale previews and
-approvals for pending uploads. Messages remain readable as text. Existing Discord
-emojis can be reused after the catalog returns and their artwork has been verified.
+approvals for pending uploads. Messages remain readable as text.
 
 ### Upgrade from Clusterio exports
 
 Chat Relay 2.2 and earlier could read icons from a Clusterio export and from the pack
-of each instance. After upgrading, publish a catalog and open **Emojis**. The registry
-and Discord emojis stay in place. A catalog image can have a different resolution, so
-entries added from an export can show **Changed** and appear as text until you sync
-them again. Each new image needs an emoji slot. Entries for other mod packs stay
-registered and return if that pack becomes the default.
+of each instance. The registry and Discord emojis stay in place after upgrading.
+Nothing needs to be removed or uploaded again.
+
+- **Without a catalog**, chat keeps using each registered emoji for the mod pack it was
+  added for, while the emoji still exists on Discord. There is no current artwork to
+  compare, so Chat Relay relies on your earlier approval. The same applies to
+  instances using another mod pack.
+- **With a catalog**, Chat Relay compares the artwork. Catalog images often have a higher
+  resolution than an export, so those entries can show **Changed** and appear as text
+  until you sync them. Each new image needs an emoji slot.
+
+Registered emojis are listed and removable once their pack has a catalog.
 
 The dashboard requests 32 px previews of visible entries. Discord uploads use
 the original tile up to 128 px.

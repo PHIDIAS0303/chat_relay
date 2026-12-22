@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changes
+
+- Factorio artwork is an optional feature that needs the Clusterio Graphics provider and a catalog for the controller's default mod pack. Chat, notifications, settings and Discord emoji management work the same without it. Without Graphics, you no longer see images that came from an ordinary Clusterio export or installed game files: icon previews in the dashboard, achievement and research thumbnails, and new icons to add. Instances using another mod pack also show text for these. #63
+- Emojis already added to Discord stay registered and keep appearing in chat without a catalog. Once you publish one, entries with different artwork show **Changed** and use text until you sync them. #63
+- Chat Relay installs `@solarcloud7/clusterio-asset-library` 0.4.0. It remains optional and the relay starts without it. #63
+
+### Fixes
+
+- A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
+
 ### Meta
 
 - Dependabot checks pnpm dependencies and GitHub Actions weekly. It groups minor and patch updates to development dependencies and opens separate pull requests for major upgrades. #8

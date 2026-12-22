@@ -205,7 +205,8 @@ describe("Removing an individual app icon", () => {
 describe("Registries written by 2.2", () => {
 	const guild = "223456789012345678";
 	const refs = [
-		plate, planet, {category: "entity", id: "steel-chest"}, {category: "virtual-signal", id: "signal-a"},
+		{category: "item", id: plate.id}, {category: "space-location", id: planet.id},
+		{category: "entity", id: "steel-chest"}, {category: "virtual-signal", id: "signal-a"},
 		{category: "fluid", id: "crude-oil"},
 	] as const;
 	const icons = [
@@ -856,7 +857,7 @@ describe("Application emoji registry and synchronization", () => {
 		expect(create).not.toHaveBeenCalled();
 	});
 
-	it("restores only matching approved catalog pixels after a restart", async () => {
+	it("restores approved bindings after a restart unless the catalog shows different pixels", async () => {
 		const {engine, restart, create} = setup();
 		await engine.apply(admin, (await engine.plan(admin, 1, [plate, unit])).id);
 		const next = restart();
@@ -865,8 +866,10 @@ describe("Application emoji registry and synchronization", () => {
 		expect(next.lookup(1, plate)).toBeUndefined();
 		expect(next.lookup(1, unit)).toBeDefined();
 		catalog.publish();
-		await next.refresh();
 		expect(next.lookup(1, unit)).toBeUndefined();
+		await next.refresh();
+		expect(next.lookup(1, plate)).toBeDefined();
+		expect(next.lookup(1, unit)).toBeDefined();
 		expect(create).toHaveBeenCalledTimes(2);
 	});
 

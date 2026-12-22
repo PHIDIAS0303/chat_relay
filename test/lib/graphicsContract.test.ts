@@ -379,7 +379,11 @@ describe("Graphics inventory and operator approval", () => {
 		expect((await engine.doctor(1)).counts?.changed).toBe(1);
 		expect(engine.lookup(1, plate)).toBeUndefined();
 		publish();
+		// Without a catalog there is no mismatch to report. Chat keeps the image the operator approved.
 		expect((await engine.doctor(1)).counts).toBeNull();
+		expect(engine.lookup(1, plate)).toEqual(original);
+		publish(replay(changed));
+		expect((await engine.doctor(1)).counts?.changed).toBe(1);
 		expect(engine.lookup(1, plate)).toBeUndefined();
 		expect(create).toHaveBeenCalledOnce();
 	});

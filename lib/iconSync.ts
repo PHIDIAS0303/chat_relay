@@ -30,10 +30,14 @@ interface IconContext {
 	mayManage(operator: string, target: IconTarget, serverId?: string): boolean;
 }
 
+type Images = ReturnType<typeof exportedIconLookup>;
+type Catalog = Awaited<ReturnType<Images["catalog"]>>;
+type Revisions = Map<string, string | undefined>;
+
 interface VerifiedIcons {
 	generation: symbol;
 	until: number;
-	entries: Map<string, {emoji: ApplicationEmoji; revision: string; digest: string}>;
+	entries: Map<string, {emoji: ApplicationEmoji; revision?: string; digest: string}>;
 }
 
 interface Review {
@@ -123,7 +127,7 @@ export class IconSync {
 
 	constructor(
 		private readonly context: IconContext,
-		private readonly images: ReturnType<typeof exportedIconLookup>,
+		private readonly images: Images,
 	) {}
 
 	/** Synchronous, fail-closed lookup. No inventory or disk reads in the message path. */
@@ -149,7 +153,7 @@ export class IconSync {
 	}
 
 	private publish(session: EmojiSession, data: Registry, verified: Map<string, ApplicationEmoji>,
-		revisions = new Map<string, string>(), inspected = new Set<number | undefined>()) {
+		revisions: Revisions = new Map(), inspected = new Set<number | undefined>()) {
 		const cache = this.verified.get(data.serverId);
 		const previous = cache?.generation === session.generation ? cache.entries : undefined;
 		const entries: VerifiedIcons["entries"] = new Map();
@@ -160,11 +164,28 @@ export class IconSync {
 			const key = bindingKey(ref.packId, ref);
 			if (inspected.has(ref.packId) && !revisions.has(key)) { continue; }
 			const old = previous?.get(key);
-			const revision = revisions.get(key) ?? (old?.digest === ref.digest ? old.revision : ref.revision);
+			const known = old?.digest === ref.digest ? old.revision : ref.revision;
+			const revision = revisions.has(key) ? revisions.get(key) : known;
 			entries.set(key, {emoji: {...emoji}, revision, digest: ref.digest});
 		}
 		if (!entries.size) { this.verified.delete(data.serverId); return; }
 		this.verified.set(data.serverId, {generation: session.generation, until: Date.now() + INVENTORY_MS, entries});
+	}
+
+	/**
+	 * With a catalog, a binding is usable only while its pixels still match. Without one there is nothing to
+	 * compare, so keep the emoji the operator approved for this pack. The undefined revision ends that trust
+	 * once a catalog has been read, until its pixels are checked.
+	 */
+	private approve(pack: IconPack | undefined, data: Registry | undefined, catalog: Catalog, revisions: Revisions) {
+		if (!pack || pack.isDeleted) { return; }
+		const revision = this.images.revision(pack);
+		const current = catalog && new Map(catalog.entries.map(row => [bindingKey(pack.id, row.ref), row.digest]));
+		for (const binding of data?.bindings ?? []) {
+			if (binding.packId !== pack.id) { continue; }
+			const key = bindingKey(pack.id, binding);
+			if (!current || current.get(key) === binding.digest) { revisions.set(key, revision); }
+		}
 	}
 
 	private resolve(target: IconTarget) {
@@ -406,9 +427,7 @@ export class IconSync {
 			const inventory = await readInventory(this.context.directory, session, serverId, check);
 			const reports = [];
 			const seen = new Set<number | undefined>();
-			const revisions = new Map<string, string>();
-			// The management list omits placeholders. Chat still verifies every existing binding.
-			const bound = new Map(inventory.data?.bindings.map(b => [bindingKey(b.packId, b), b.digest]));
+			const revisions: Revisions = new Map();
 			for (const target of targets) {
 				const pack = this.resolve(target);
 				if (seen.has(pack?.id)) { continue; }
@@ -422,12 +441,8 @@ export class IconSync {
 				const instanceId = typeof target === "number" ? target : undefined;
 				const report = inspectIcons(instanceId, pack, catalog?.entries, inventory, revision);
 				reports.push(report);
-				if (pack && revision && catalog) {
-					for (const {ref, digest} of catalog.entries) {
-						const key = bindingKey(pack.id, ref);
-						if (digest && bound.get(key) === digest) { revisions.set(key, revision); }
-					}
-				}
+				// The management list omits placeholders. Chat still verifies every existing binding.
+				this.approve(pack, inventory.data, catalog, revisions);
 			}
 			check();
 			const {data, remote} = inventory;
@@ -451,19 +466,14 @@ export class IconSync {
 			const data = await new IconRegistry(this.context.directory, session.applicationId, serverId).read();
 			const {remote} = await retryEmojiLimit(() => fetchInventory(session, serverId), check);
 			const {verified} = compare([], data, remote);
-			// A catalog revision belongs to the current connection. Restore a binding only
-			// after matching its approved pixel digest against this pack's current catalog.
+			// A catalog revision belongs to the current connection, so derive it again for every pack.
 			const inspected = new Set(data.bindings.map(row => row.packId));
-			const digests = new Map(data.bindings.map(row => [bindingKey(row.packId, row), row.digest]));
-			const revisions = new Map<string, string>();
+			const revisions: Revisions = new Map();
 			for (const packId of inspected) {
-				const catalog = await this.images.catalog(this.resolve({packId}));
+				const pack = this.resolve({packId});
+				const catalog = await this.images.catalog(pack);
 				check();
-				if (!catalog) { continue; }
-				for (const {ref, digest} of catalog.entries) {
-					const key = bindingKey(packId, ref);
-					if (digest && digest === digests.get(key)) { revisions.set(key, catalog.revision); }
-				}
+				this.approve(pack, data, catalog, revisions);
 			}
 			check();
 			this.publish(session, data, verified, revisions, inspected);

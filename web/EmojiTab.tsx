@@ -14,6 +14,7 @@ import {ServerLabel} from "./ServerSelect.js";
 import {useRemovalQueue} from "./EmojiRemoval.js";
 import type {OtherEmojiProps} from "./OtherEmojis.js";
 import {IconRegistry, SwitchingInventory} from "./IconRegistry.js";
+import {imageGuide} from "./ImageExport.js";
 import type {BotRowProps} from "./Bot.js";
 
 function jobName(job: IconJob, destination: Destination) {
@@ -378,7 +379,8 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 			: <Spin />)}
 		{report === null && (packs?.length === 0
 			? <p role="status">
-				No artwork available. Publish a Graphics catalog for the default mod pack, then refresh.
+				No artwork available. Chat, notifications and emojis already added keep working.
+				To add icons, <a target="_blank" rel="noopener noreferrer" href={imageGuide}>set up a catalog</a>.
 			</p>
 			: <p role="alert">{source.serverId ? "Couldn’t read server emojis. Check access and refresh."
 				: "Couldn’t read the registry. Check permissions and refresh."}</p>)}

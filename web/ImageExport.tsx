@@ -24,7 +24,8 @@ export function useImageExport(enabled: boolean) {
 	return {images: enabled ? images : undefined, refreshImages: () => setRevision(n => n + 1)};
 }
 
-const imageGuide = "https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics";
+export const imageGuide =
+	"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics";
 
 export function ImageStatus({images}: {images?: ImageExport | null}) {
 	const [open, setOpen] = useState(false);

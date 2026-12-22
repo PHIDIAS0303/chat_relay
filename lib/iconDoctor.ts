@@ -144,9 +144,8 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	const {steps} = report;
 	const {data, remote} = inventory;
 	if (!tiles || !pack) {
-		steps.push(instanceId === undefined
-			? "Check the default mod pack and its Asset Library catalog."
-			: "Check that the instance uses the default mod pack and that its Asset Library catalog is ready.");
+		steps.push("No artwork catalog for this mod pack. Text and emojis already added keep working. " +
+			"Publish a Graphics catalog for the default mod pack to check or add icons.");
 		return report;
 	}
 	tiles = tiles.filter(tile => isCatalogIcon(tile.ref));

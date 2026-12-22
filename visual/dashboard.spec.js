@@ -1828,10 +1828,13 @@ test("renaming requires a separate permission and never offers bulk deletion", a
 	expect(await page.evaluate(() => window.externalReads)).toBeUndefined();
 });
 
-test("no export gives a recovery step and refresh picks up new artwork", async ({page}) => {
+test("no catalog calmly gives a setup step and refresh picks up new artwork", async ({page}) => {
 	await openDashboard(page, "no-packs");
 	await page.getByRole("tab", {name: "Emojis"}).click();
-	await expect(page.getByText(/No artwork available/)).toBeVisible();
+	const status = page.getByRole("status").filter({hasText: "No artwork available"});
+	await expect(status).toContainText("Chat, notifications and emojis already added keep working");
+	await expect(status.getByRole("link", {name: "set up a catalog"})).toHaveAttribute("href", /item-icons\.md/);
+	await expect(page.getByRole("tabpanel", {name: "Emojis"}).getByRole("alert")).toHaveCount(0);
 	await page.getByRole("button", {name: "Refresh"}).click();
 	await expect(page.getByText("Pack 7", {exact: true})).toBeVisible();
 	expect(await page.evaluate(() => window.applied)).toBeUndefined();

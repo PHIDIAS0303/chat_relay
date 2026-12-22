@@ -371,7 +371,7 @@ export class DiscordBot {
 		if (readsMessages !== true || this.rest !== discord || this.current !== before) { return false; }
 
 		this.current = new BotStatus("connected", before.name, true, before.userId, before.avatar);
-		this.logger.info("[Chat Relay] The bot now has the Message Content intent.");
+		this.logger.verbose("[Chat Relay] The bot now has the Message Content intent.");
 		return true;
 	}
 

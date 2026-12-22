@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest";
 
 import {RemoveAppIconRequest, RemoveServerIconRequest, type IconReview} from "../../index.js";
 import type {IconReport, ReportRow} from "../../lib/iconReport.js";
-import {planProblem, removalRequest, UNVERIFIED_SELECTION} from "../../lib/iconReview.js";
+import {planProblem, removalTarget, UNVERIFIED_SELECTION} from "../../lib/iconReview.js";
 
 const APP = "100000000000000001";
 const SERVER = {id: "100000000000000002", name: "Solar", capacity: 50, canCreate: true};
@@ -68,25 +68,19 @@ describe("planProblem", () => {
 	});
 });
 
-describe("removalRequest", () => {
+describe("removalTarget", () => {
 	const removal = {entries: 1, packs: 1, fingerprint: "a".repeat(64)};
 	const row: ReportRow = {...plate, state: "unchanged", emojiId: EMOJI, emojiName: "iron_plate", removal};
-	const target = {applicationId: APP, packId: 7, server: undefined};
-	const fields = {
-		applicationId: APP, id: EMOJI, oldName: "iron_plate", packId: 7,
-		ref: {category: "item", id: "iron-plate"}, fingerprint: removal.fingerprint,
-	};
 
-	it("removes from the app only when the report has no server", () => {
-		const request = removalRequest(target, row);
-		expect(request).toBeInstanceOf(RemoveAppIconRequest);
-		expect({...request}).toEqual(fields);
-	});
-
-	it("names the server of the report", () => {
-		const request = removalRequest({...target, server: SERVER}, row);
-		expect(request).toBeInstanceOf(RemoveServerIconRequest);
-		expect({...request}).toEqual({...fields, serverId: SERVER.id, serverName: SERVER.name});
+	it("names the reviewed emoji, icon and fingerprint in the order the requests take them", () => {
+		const args = removalTarget(APP, 7, row);
+		const fields = {
+			applicationId: APP, id: EMOJI, oldName: "iron_plate", packId: 7,
+			ref: {category: "item", id: "iron-plate"}, fingerprint: removal.fingerprint,
+		};
+		expect({...new RemoveAppIconRequest(...args)}).toEqual(fields);
+		expect({...new RemoveServerIconRequest(...args, SERVER.id, SERVER.name)})
+			.toEqual({...fields, serverId: SERVER.id, serverName: SERVER.name});
 	});
 
 	it.each<[string, Partial<ReportRow>]>([
@@ -99,8 +93,6 @@ describe("removalRequest", () => {
 		["that is missing", {state: "missing"}],
 		["of unknown state", {state: "unknown"}],
 	])("refuses a row %s", (_name, changes) => {
-		for (const server of [undefined, SERVER]) {
-			expect(() => removalRequest({...target, server}, {...row, ...changes})).toThrow("Invalid removal target");
-		}
+		expect(() => removalTarget(APP, 7, {...row, ...changes})).toThrow("Invalid removal target");
 	});
 });

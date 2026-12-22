@@ -477,6 +477,8 @@ test("choose a new default server and maintenance thread with no regular channel
 	const server = page.getByRole("combobox", {name: "Discord server for Default"});
 	await server.press("ArrowDown");
 	await page.locator(".ant-select-dropdown").getByText("Solar", {exact: true}).click();
+	// Flush rc-select's deferred focus return before moving to the next picker.
+	await page.clock.runFor(1);
 	await page.getByRole("combobox", {name: "Maintenance channel for Default"}).press("ArrowDown");
 	await page.getByText("Build notes", {exact: true}).click();
 	await page.getByRole("button", {name: "Save changes"}).click();

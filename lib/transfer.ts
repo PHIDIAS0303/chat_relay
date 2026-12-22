@@ -80,7 +80,7 @@ function settingValue(field: string, raw: unknown, cli: boolean): Value {
 	throw new CommandError(`${field} needs true or false`);
 }
 
-// Older version 1 exports included switches for dashboard tests and artwork.
+// Older version 1 exports included switches for dashboard tests and artwork. See docs/compatibility.md.
 const retiredFields = [
 	"chat_relay.notify_debug", "chat_relay.maintenance_debug",
 	"chat_relay.show_research_icons", "chat_relay.show_quality_badges",

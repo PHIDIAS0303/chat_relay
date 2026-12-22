@@ -152,6 +152,9 @@ To check a version without publishing anything, run `pnpm run release:status 2.1
 GitHub CLI. It reports staging evidence, npm publication, the channel and the GitHub release separately.
 Only npm can confirm an unpublished submission is still awaiting approval. Scheduled checks can be delayed.
 
+Before a major release, or when raising a Clusterio peer version, check which
+[compatibility code](compatibility.md) can go.
+
 Merge the version bump and a matching, nonempty `## v2.0.0` section in `CHANGELOG.md` into main,
 substituting the release version. Create and push **one** matching tag on that commit. Both
 `v2.0.0` and the historical `2.0.0` spelling work. Only a newly created upstream tag can stage a release.

@@ -91,7 +91,8 @@ export class ChannelDirectory {
 	constructor(defaultChannel: unknown, instances: Iterable<InstanceView>, maintenance?: unknown,
 		private readonly server?: string | null) {
 		const regular = parseChannelSetting(defaultChannel);
-		// Older controllers stored a cleared default as "off". An instance's own Off still wins.
+		// Older controllers stored a cleared default as "off" (docs/compatibility.md).
+		// An instance's own Off still wins.
 		this.defaultSetting = server && regular.kind === "off" ? UNSET : regular;
 		this.defaultMaintenance = parseChannelSetting(maintenance);
 		this.instances = [...instances];

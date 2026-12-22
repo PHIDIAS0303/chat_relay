@@ -25,6 +25,7 @@ export type CatalogTile = {ref: IconRef; label: string; x?: number; y?: number; 
 // All image selection, including cross-source ambiguity, belongs to the library.
 function coordinates(tiles: Tiles, metadata: ExportMetadata) {
 	for (const category of inventory) {
+		// Older Clusterio exports list planets separately. See docs/compatibility.md.
 		const rows = metadata[category] ?? (category === "space-location" ? metadata.planet : undefined);
 		if (!Array.isArray(rows)) { continue; }
 		const ordered = new Map<string, Tile>();

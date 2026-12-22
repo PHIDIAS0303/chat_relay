@@ -19,7 +19,7 @@ export const PLACEHOLDER = new RegExp(
 	String.raw`\{(?:(instance_name|host_name|user|content)|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
 	"g",
 );
-// Older saved templates can still render after the server clock was retired.
+// Older saved templates can still render after the server clock was retired. See docs/compatibility.md.
 const LEGACY_CLOCK = new RegExp(String.raw`\{servertime(?=${STYLE}\})`, "g");
 /** Textareas count a Windows line ending as one character, including in selection offsets. */
 export function normalizeTemplate(text: string) {

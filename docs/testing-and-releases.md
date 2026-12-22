@@ -41,6 +41,10 @@ artifact and open `index.html` for details. The dashboard has [separate browser 
 It groups minor and patch updates to development dependencies. Review major upgrades,
 runtime dependencies and workflow actions individually.
 
+Major updates to React, its types, Ant Design and its icons are ignored because the Clusterio web UI
+provides those packages. Remove the matching `ignore` entry once the supported Clusterio release
+adopts the new major.
+
 On the first update PR, check that the workspace build, unit tests and Windows browser tests run.
 For pnpm updates, review the lockfile diff and confirm the package job passes its frozen install.
 If a grouped update fails, use the failing check to isolate the incompatible package before merging.

@@ -134,6 +134,32 @@ function freeSlots(request) {
 	return (request.serverId ? 34 : 2000) - external - saved.get(key(request)).size;
 }
 
+const imageGroups = {
+	"steam-engine": 12, "burner-generator": 12, "steel-chest": 12, "copper-plate": 20, wire: 21,
+};
+
+// The two plates shared one emoji before their artwork changed. The third entry left the pack.
+const held = {"copper-plate": "copper_plate", wire: "copper_plate", removed: "removed"};
+function oldArtwork() {
+	const gone = id => window.removedIcons?.some(entry => entry.oldName === held[id]);
+	const rows = [["copper-plate", "Copper plate"], ["wire", "Wire"]]
+		.map(row => [...row, gone(row[0]) ? "new" : "changed"]);
+	return gone("removed") ? rows : [...rows, ["removed", "Removed", "unused"]];
+}
+
+function emojiFor(rows, id, state) {
+	if (outage === "old-artwork" && ["changed", "unused"].includes(state)) {
+		return {emojiId: `50000000000000000${id === "removed" ? 1 : 0}`, emojiName: held[id],
+			removal: {entries: id === "removed" ? 1 : 2, packs: 1, fingerprint: "b".repeat(64)}};
+	}
+	if (state !== "unchanged") { return {}; }
+	return {
+		emojiId: `40000000000000000${id === "plate-copy" ? 0 : rows.findIndex(row => row[0] === id)}`,
+		removal: {entries: 3, packs: 2, fingerprint: "a".repeat(64)},
+		emojiName: (id === "plate-copy" ? "iron-plate" : id).replaceAll("-", "_"),
+	};
+}
+
 function iconReport(request) {
 	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
 	const destination = [server, remote].find(s => s.id === request.serverId);
@@ -180,6 +206,7 @@ function iconReport(request) {
 	if (outage === "shared-art") {
 		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
 	}
+	if (outage === "old-artwork") { rows.push(...oldArtwork()); }
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
@@ -189,12 +216,8 @@ function iconReport(request) {
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality, kind]) => ({
 			id, label, category: kind ?? category(id), state, conflict, quality,
-			imageGroup: ["steam-engine", "burner-generator", "steel-chest"].includes(id) ? 12 : undefined,
-			emojiId: state === "unchanged"
-				? `40000000000000000${id === "plate-copy" ? 0 : rows.findIndex(row => row[0] === id)}` : undefined,
-			removal: state === "unchanged" ? {entries: 3, packs: 2, fingerprint: "a".repeat(64)} : undefined,
-			emojiName: state === "unchanged"
-				? (id === "plate-copy" ? "iron-plate" : id).replaceAll("-", "_") : undefined,
+			imageGroup: imageGroups[id],
+			...emojiFor(rows, id, state),
 		})),
 	};
 }

@@ -32,16 +32,16 @@ export function ImageStatus({images}: {images?: ImageExport | null}) {
 	if (images === undefined) { return null; }
 	const complete = images?.research && images.achievements;
 	const partial = images?.research || images?.achievements || images?.ironPlateIcon;
-	let label = images ? "No exported images" : "Images unknown";
+	let label = images ? "No catalog images" : "Images unknown";
 	let color = "cr-none";
 	if (complete) {
 		label = "Images available";
 		color = "";
 	} else if (partial) {
-		label = "Partial image export";
+		label = "Some images missing";
 		color = "cr-partial";
 	}
-	const title = !images ? "Couldn’t check image exports." : <>
+	const title = !images ? "Couldn’t check images." : <>
 		<strong>{images.pack ?? "No default catalog"}</strong>
 		{images.ironPlateIcon && <div>Iron plate preview available</div>}
 		<div>Live alerts show icons for instances using the default mod pack.</div>

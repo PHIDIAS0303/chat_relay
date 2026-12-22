@@ -12,12 +12,6 @@ completed PR run. The release workflow alone cannot enforce branch protection.
 
 Use Node 24, the pnpm version in `package.json`, Lua 5.2 and Docker Compose with Linux containers.
 
-During development this branch links Asset Library 0.4.0 from the adjacent
-`../clusterio-graphics/packages/asset-library` checkout. Install the Graphics
-workspace first. The registry-only Docker test and independent release require
-the published package and a refreshed lockfile. Keep this change in draft until
-the paired dependency is available.
-
 ```sh
 pnpm install --frozen-lockfile
 pnpm run docs:check
@@ -33,7 +27,7 @@ as a new installation would. BuildKit caches the pnpm store on the same builder.
 as an unprivileged user with a read-only filesystem. It checks the plugin declaration, controller, instance,
 CLI, save module, dashboard route and manifest bundle. The startup tests use the normal
 install and a second install with `--no-optional`. They exercise the controller, dashboard
-requests, player chat and research notifications without exported images. Two more containers share a temporary
+requests, player chat and research notifications without images. Two more containers share a temporary
 database volume. A synthetic Asset Library catalog and fake emoji API exercise approval, a rate limit, an
 interrupted upload, recovery after replacement, bot isolation and a second sync with zero uploads.
 The test removes its own Compose project and volume. It does not start games or connect to Discord.

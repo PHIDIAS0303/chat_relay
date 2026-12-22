@@ -86,7 +86,6 @@ approvals for pending uploads. Messages remain readable as text.
 
 Chat Relay 2.2 and earlier could read icons from a Clusterio export and from the pack
 of each instance. The registry and Discord emojis stay in place after upgrading.
-Nothing needs to be removed or uploaded again.
 
 - **Without a catalog**, chat keeps using each registered emoji for the mod pack it was
   added for, while the emoji still exists on Discord. There is no current artwork to
@@ -94,9 +93,13 @@ Nothing needs to be removed or uploaded again.
   instances using another mod pack.
 - **With a catalog**, Chat Relay compares the artwork. Catalog images often have a higher
   resolution than an export, so those entries can show **Changed** and appear as text
-  until you sync them. Each new image needs an emoji slot.
+  until you sync them. Each new image needs an emoji slot. Syncing leaves the old emoji
+  on Discord, so choose **Remove** on a **Changed** entry before adding it again if you
+  want to reuse its slot.
 
-Registered emojis are listed and removable once their pack has a catalog.
+The Emojis tab lists registered emojis for the default mod pack once it has a catalog.
+Without one, or for emojis added only for another pack, delete them in Discord if you
+need their slots.
 
 The dashboard requests 32 px previews of visible entries. Discord uploads use
 the original tile up to 128 px.
@@ -165,7 +168,7 @@ Choose the bot’s **App** destination and filter by **On Discord**. Choose **Re
 
 This permanently deletes one Discord app emoji and frees one slot. All entries sharing that emoji lose their app binding, even in other packs. Server emojis and source artwork stay intact. Older messages may lose the image. To use the artwork again, choose **Add emoji** for the entries you want. The replacement has a new Discord ID.
 
-Removal requires the usual icon management and pack access plus `chat_relay.icons.remove`, disabled by default. The separate permission for **Unlinked Discord emojis** does not grant this access. Chat Relay checks the current artwork, bindings and Discord inventory again before deleting. If confirmation fails, check the refreshed inventory before acting. An interrupted removal can leave an entry marked **Missing**. You can add it again.
+Removal requires the usual icon management and pack access plus `chat_relay.icons.remove`, disabled by default. The separate permission for **Unlinked Discord emojis** does not grant this access. **Changed** and **Unused** entries can be removed too. Chat Relay checks the bindings and Discord inventory again before deleting. If confirmation fails, check the refreshed inventory before acting. An interrupted removal can leave an entry marked **Missing**. You can add it again.
 
 ## Remove selected emojis
 

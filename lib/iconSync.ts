@@ -134,7 +134,7 @@ export class IconSync {
 	lookup(instanceId: number, ref: IconRef, serverId?: string) {
 		const pack = this.context.pack(instanceId);
 		const session = this.context.session();
-		if (!pack || !session) { return undefined; }
+		if (!pack || pack.isDeleted || !session) { return undefined; }
 		const key = bindingKey(pack.id, {category: ref.category, id: ref.id});
 		const find = (id?: string) => {
 			const cache = this.verified.get(id);
@@ -164,7 +164,9 @@ export class IconSync {
 			const key = bindingKey(ref.packId, ref);
 			if (inspected.has(ref.packId) && !revisions.has(key)) { continue; }
 			const old = previous?.get(key);
-			const known = old?.digest === ref.digest ? old.revision : ref.revision;
+			// A pack without a catalog has no current revision. Its journal can still name an old export.
+			const saved = this.images.revision(this.context.packById(ref.packId)) && ref.revision;
+			const known = old?.digest === ref.digest ? old.revision : saved;
 			const revision = revisions.has(key) ? revisions.get(key) : known;
 			entries.set(key, {emoji: {...emoji}, revision, digest: ref.digest});
 		}
@@ -345,23 +347,18 @@ export class IconSync {
 			const check = () => { checkAccess(); this.checkSession(session); };
 			check();
 			validateSelection(ref);
-			const pack = this.resolve(target);
-			if (!pack) { throw new ValidationError("Invalid emoji target"); }
+			if (!this.resolve(target)) { throw new ValidationError("Invalid emoji target"); }
 			const registry = new IconRegistry(this.context.directory, applicationId, serverId);
-			const revision = await this.images.prepare(pack);
-			if (!revision) { throw new ValidationError("Refresh the default mod pack catalog."); }
-			const [data, inventory, [tile]] = await Promise.all([
+			const [data, inventory] = await Promise.all([
 				registry.read(), retryEmojiLimit(() => fetchInventory(session, serverId), check),
-				this.images.selection(pack, [ref], revision),
 			]).catch(() => { throw new ValidationError("Could not verify the emoji. Refresh and try again."); });
 			const {remote} = inventory;
-			const digest = tile?.digest;
-			if (!digest) { throw new ValidationError("Missing artwork"); }
-			const emoji = compare([], data, remote).verified.get(digest);
+			// The journal identifies the slot. The catalog may already show different artwork for this entry.
 			const key = bindingKey(packId, ref);
-			const bound = data.bindings.some(b => b.digest === digest && bindingKey(b.packId, b) === key);
-			if (inventory.server?.name !== server?.name || !bound || emoji?.id !== id || emoji.name !== oldName
-				|| this.images.revision(this.resolve(target)) !== revision
+			const digest = data.bindings.find(b => bindingKey(b.packId, b) === key)?.digest;
+			const emoji = digest && compare([], data, remote).verified.get(digest);
+			if (inventory.server?.name !== server?.name || !emoji || emoji.id !== id || emoji.name !== oldName
+				|| !this.resolve(target)
 				|| removalImpacts(data, remote).get(id)?.fingerprint !== fingerprint) {
 				throw new ValidationError("Emoji or shared entries changed. Refresh before removing it.");
 			}

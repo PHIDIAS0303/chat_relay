@@ -5,7 +5,7 @@ import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} f
 import {Link, useAccount} from "@clusterio/web_ui";
 import {Modal} from "antd";
 import {
-	addable, catalog, categoryNames, keyOf, matchedRow, matches, normalized, type Group, type View,
+	addable, catalog, categoryNames, keyOf, matchedRow, matches, normalized, removable, type Group, type View,
 } from "./emojiCatalog.js";
 import {DeleteOutlined, ExportOutlined, InfoCircleOutlined, PlusOutlined} from "@ant-design/icons";
 import {
@@ -17,7 +17,7 @@ const states: Record<IconState, string> = {
 	new: "Not added", unchanged: "On Discord", changed: "Changed", missing: "Missing",
 	unused: "Unused", unavailable: "No image", unknown: "Unknown",
 };
-const selectable = (row: ReportRow) => addable(row)
+const selectable = (row: ReportRow) => addable(row) || removable(row)
 	|| Boolean(!row.conflict && row.state === "unchanged" && row.emojiName);
 const number = (value?: number | null) => value?.toLocaleString() ?? "Unknown";
 interface Props {
@@ -90,7 +90,7 @@ function IconRow({group, checked, toggle, busy, remove, add, full, display}: {
 		{(row.conflict || row.state !== "new") && <span className={`ir-state ir-${row.state}`}>
 			{rowStatus(row)}
 		</span>}
-		{remove && row.removal && row.state === "unchanged" && !row.conflict && <button
+		{remove && removable(row) && <button
 			className="ir-remove" disabled={busy} aria-label={`Remove emoji for ${display.label}`}
 			aria-description={kind}
 			onClick={remove}><DeleteOutlined aria-hidden /> Remove</button>}
@@ -164,8 +164,8 @@ function selectionData(props: Props, groups: Group[], selected: Set<string>, edi
 	const eligible = visible
 		.filter(({row}) => (sync ? selectable(row) : Boolean(row.removal))).map(({row}) => keyOf(row));
 	const additions = picked.filter(({row}) => addable(row));
-	const removals = picked.map(group => group.row).filter(row => row.removal && row.emojiId && row.emojiName
-		&& row.state === "unchanged" && !row.conflict);
+	// Entries that shared an old image can now show different artwork. Remove their emoji once.
+	const removals = [...new Map(picked.filter(({row}) => removable(row)).map(({row}) => [row.emojiId, row])).values()];
 	const slots = additions.filter(({row}) => !row.reusable).length;
 	const free = report?.remaining;
 	const over = typeof free === "number" && slots > free;
@@ -231,7 +231,7 @@ function Selection(props: Props) {
 	const [error, setError] = useState("");
 	const [editing, setEditing] = useState(false);
 	const [otherCount, setOtherCount] = useState(0);
-	const installed = groups.filter(group => group.row.emojiId).length + otherCount;
+	const installed = new Set(groups.flatMap(({row}) => row.emojiId ?? [])).size + otherCount;
 	const [only, setOnly] = useState(false);
 	const [removing, setRemoving] = useState<ReportRow[]>();
 	if (removing && (!remove || removing.some(row => !report?.rows.includes(row)))) { setRemoving(undefined); }
@@ -267,7 +267,7 @@ function Selection(props: Props) {
 			<CatalogActions data={data} props={props} choose={choose} review={() => setOnly(!only)}
 				confirm={setRemoving} submit={items => { void submit(items); }} />
 			{error && <p role="alert">{error}</p>}
-			<div className="ir-list" role="group" aria-label="Exported icons"
+			<div className="ir-list" role="group" aria-label="Factorio icons"
 				key={view + filter + query + shared + only}>
 				{visible.map(group => <IconRow key={keyOf(group.row)} group={group}
 					display={only ? group.row : matchedRow(group, filter, normalized(query)) ?? group.row}

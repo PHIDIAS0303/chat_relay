@@ -166,18 +166,20 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 		bindings.delete(key);
 		const state = classify(digest, binding?.digest, diff?.verified);
 		if (state !== "unknown") { counts[state] += 1; }
-		const emoji = state === "unchanged" && digest ? diff?.verified.get(digest) : undefined;
+		// A changed entry still holds the slot of its old image, so name that emoji and let it be removed.
+		const emoji = binding && diff?.verified.get(binding.digest);
 		report.rows.push({...ref, label, state, ...imageInfo(groups, digest, diff?.verified),
 			emojiId: emoji?.id, emojiName: emoji?.name,
 			conflict: diff?.rows[i].action === "conflict"});
 	}
 	if (!diff || !usable.length) { return report; }
-	addRemovalImpacts(report, inventory);
-	for (const {category, id} of bindings.values()) {
-		report.rows.push({category, id,
-			label: itemLabel(new Map(), category, id), state: "unused", conflict: false});
+	for (const {category, id, digest} of bindings.values()) {
+		const emoji = diff.verified.get(digest);
+		report.rows.push({category, id, label: itemLabel(new Map(), category, id), state: "unused",
+			emojiId: emoji?.id, emojiName: emoji?.name, conflict: false});
 		counts.unused += 1;
 	}
+	addRemovalImpacts(report, inventory);
 	report.counts = counts;
 	report.creates = diff.creates.size;
 	addGuidance(report, counts, diff.remaining, diff.creates.size);

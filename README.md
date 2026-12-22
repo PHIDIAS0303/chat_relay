@@ -108,7 +108,7 @@ players are online on that instance after the event, for example **2 online**.
 Chat, routing and notifications work without a catalog or the optional Asset Library.
 The image status beside **Connected** shows whether preview artwork is available. Open the
 [Asset Library guide](docs/item-icons.md#optional-clusterio-graphics) to set up a catalog.
-**Partial image export** means some sample artwork is missing. Live research and
+**Some images missing** means the catalog lacks some sample artwork. Live research and
 achievement alerts show artwork for instances using the controller’s default mod pack. **Research Complete**
 controls whether to announce finished research. Older configurations and imports can
 still contain `show_research_icons` and `show_quality_badges`. The relay ignores both.

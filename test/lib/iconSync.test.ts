@@ -152,6 +152,25 @@ describe("Removing an individual app icon", () => {
 		expect(fresh.lookup(1, plate)?.name).toBe("iron_plate");
 	});
 
+	it.each(["changed", "unused"])("frees the slot of an emoji whose artwork is %s", async state => {
+		const {engine, check, remove, registry, inventory} = await removalSetup();
+		const [old] = inventory;
+		catalog.publish(replay([tile("item", unit.id, "shared"),
+			...(state === "changed" ? [tile("item", plate.id, "nauvis")] : [])]));
+		const report = await engine.doctor({packId: 77});
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		const row = report.rows.find(r => r.id === plate.id)!;
+		expect(row).toMatchObject({state, emojiId: old.id, emojiName: old.name, removal: {entries: 3, packs: 2}});
+		const args = [app, old.id, old.name, 77, {category: "item", id: plate.id}] as const;
+		await expect(engine.removeAppIcon(check, new RemoveAppIconRequest(...args, "f".repeat(64)))).rejects.toThrow();
+		await engine.removeAppIcon(check, new RemoveAppIconRequest(...args, row.removal!.fingerprint));
+		expect(remove.mock.calls).toEqual([[old.id]]);
+		expect((await registry.read()).bindings.map(b => b.id)).toEqual([unit.id]);
+		const after = await engine.doctor({packId: 77});
+		expect(after.remaining).toBe(report.remaining! + 1);
+		expect(after.rows.find(r => r.id === plate.id)?.state).toBe(state === "changed" ? "new" : undefined);
+	});
+
 	it("refuses stale aliases, mismatched IDs and external or renamed emojis", async () => {
 		const {engine, check, request, inventory, remove, registry} = await removalSetup();
 		for (const change of [{applicationId: "123456789012345679"}, {packId: 99}, {id: inventory[1].id},
@@ -871,6 +890,28 @@ describe("Application emoji registry and synchronization", () => {
 		expect(next.lookup(1, plate)).toBeDefined();
 		expect(next.lookup(1, unit)).toBeDefined();
 		expect(create).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps other packs without a catalog working when only one pack is checked", async () => {
+		const {engine, restart, state} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 2, [plate])).id);
+		catalog = publishing(replay(catalogIcons), [77]);
+		const fresh = restart();
+		await fresh.scan([{packId: 77}]);
+		expect(fresh.lookup(2, plate)).toMatchObject({name: "iron_plate"});
+		expect(fresh.lookup(1, plate)).toBeUndefined();
+		expect(state.session.create).toHaveBeenCalledOnce();
+	});
+
+	it("stops using an emoji as soon as its pack is deleted", async () => {
+		const {engine, restart, state} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
+		catalog = publishing(replay(catalogIcons), []);
+		const fresh = restart();
+		await fresh.scan([1]);
+		expect(fresh.lookup(1, plate)).toBeDefined();
+		state.pack.isDeleted = true;
+		expect(fresh.lookup(1, plate)).toBeUndefined();
 	});
 
 	it("isolates applications and fails closed when inventory disappears", async () => {

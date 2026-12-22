@@ -163,8 +163,9 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 		setStarting(true);
 		setResult("");
 		const outcome = await run(rows, async row => {
-			if (!row.emojiName || !row.emojiId || !row.removal || row.category === "quality" || row.conflict
-				|| row.state !== "unchanged") { throw new Error("Invalid removal target"); }
+			if (!row.emojiName || !row.emojiId || !row.removal || row.category === "quality" || row.conflict) {
+				throw new Error("Invalid removal target");
+			}
 			const args = [app, row.emojiId, row.emojiName, packId,
 				{category: row.category, id: row.id}, row.removal.fingerprint] as const;
 			if (report.server) {

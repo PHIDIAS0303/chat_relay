@@ -757,7 +757,7 @@ test("Pings Off keeps the chat text and leaves the timestamp choice alone", asyn
 
 test("image status links to the Asset Library guide without changing settings", async ({page}) => {
 	for (const [outage, status] of [
-		["", "No exported images"], ["partial", "Partial image export"],
+		["", "No catalog images"], ["partial", "Some images missing"],
 		["exported", "Images available"], ["artwork", "Images unknown"],
 	]) {
 		await openDashboard(page, outage);
@@ -784,7 +784,7 @@ test("image status links to the Asset Library guide without changing settings", 
 
 test("reports partial exports and ignores the retired research artwork preference", async ({page}) => {
 	await openDashboard(page, "partial");
-	await page.getByRole("button", {name: "Partial image export"}).focus();
+	await page.getByRole("button", {name: "Some images missing"}).focus();
 	const tip = page.getByRole("tooltip");
 	await expect(tip).toContainText("Space");
 	await expect(tip).not.toContainText(/Research icons|Achievement icons|303/);
@@ -843,7 +843,7 @@ test("the Factorio sample uses an exported iron plate and limits pasted prefixes
 test("an item-only export shows a partial status alongside the iron plate", async ({page}) => {
 	await openDashboard(page, "item-only");
 	await expect(page.getByLabel("Factorio preview").locator("img")).toBeVisible();
-	await page.getByRole("button", {name: "Partial image export"}).focus();
+	await page.getByRole("button", {name: "Some images missing"}).focus();
 	await expect(page.getByRole("tooltip")).toContainText("Iron plate preview available");
 });
 
@@ -1468,6 +1468,25 @@ test("remove one app emoji only after confirmation and refresh the remaining slo
 	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(2);
 });
 
+test("changed and unused entries can free the slot of their old emoji", async ({page}) => {
+	const tab = await openIcons(page, "old-artwork");
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(3);
+	await expect(tab.getByRole("button", {name: "Add emoji for Copper plate"})).toBeVisible();
+	await allMatches(tab).check();
+	await tab.getByRole("button", {name: "Remove 2 app emojis"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText(":copper_plate:");
+	await expect(dialog).toContainText(":removed:");
+	await dialog.getByRole("button", {name: "Remove 2 emojis"}).click();
+	await expect(tab).toContainText("Removed 2 of 2 emojis");
+	expect(await page.evaluate(() => window.removedIcons.map(entry => entry.oldName)))
+		.toEqual(["copper_plate", "removed"]);
+	await tab.getByRole("button", {name: "All", exact: true}).click();
+	await expect(tab.getByRole("button", {name: "Add emoji for Wire"})).toBeVisible();
+	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+});
+
 for (const type of ["app", "server"]) {
 	test(`bulk removal confirms only selected ${type} slots and keeps additions`, async ({page}) => {
 		await page.setViewportSize({width: type === "app" ? 1040 : 390, height: 850});
@@ -2001,7 +2020,7 @@ for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 850});
 		const tab = await openIcons(page, "mixed-icons");
 		const box = allMatches(tab);
-		const list = tab.getByRole("group", {name: "Exported icons"});
+		const list = tab.getByRole("group", {name: "Factorio icons"});
 		await expect(tab.getByText("Select pilot")).toHaveCount(0);
 		await expect(tab.getByText("Chat preview")).toHaveCount(0);
 		await expect(list.getByLabel("Broken", {exact: true}).locator("..").locator(".ir-placeholder")).toBeVisible();
@@ -2142,7 +2161,7 @@ test("read-only operators can inspect icons without a sync action", async ({page
 	await expect(dialog.getByText("Select pilot")).toHaveCount(0);
 	await expect(allMatches(dialog)).toHaveCount(0);
 	await expect(syncAction(dialog)).toHaveCount(0);
-	const list = dialog.getByRole("group", {name: "Exported icons"});
+	const list = dialog.getByRole("group", {name: "Factorio icons"});
 	await expect(list).not.toContainText("Legendary");
 	await expect(list).toContainText("Iron plate");
 });

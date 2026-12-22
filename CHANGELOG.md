@@ -1,5 +1,36 @@
 # Changelog
 
+## v2.2.0
+
+### Chat and routing
+
+- Choose a default Discord server without selecting a regular channel. You can run maintenance alerts alone, route to active threads and clear an individual destination with the inline × or Delete. Clearing an instance override restores inheritance. #64
+- Turn each direction of player chat on or off independently. Both start enabled. Turn both off to keep notifications only. With separate channels enabled, each alert can go to Regular, Maintenance or Both. If both routes point to the same channel, it receives one copy. #64
+- Customize the in-game Discord prefix, preview it or clear it. Discord display names remain readable when formatting is unavailable. #28 #50
+- GPS pings show a location and coordinates by default. Choose As typed to keep the original tag, Off to suppress pings or an Atlas map preview with coordinates as a fallback. #36 #37
+
+### Notifications and templates
+
+- Use `{user}` and `{host_name}` in message templates. Give player chat and `/shout` their own format. Override individual built-in notifications and check the result in Extended preview. Clear an override to restore the shared format. #58 #59
+- Joins, leaves and kicks include the online player count. Joins and leaves share a switch and retain separate templates. Existing mixed settings stay intact until edited. #35 #59
+- Research Complete controls the announcement. Available artwork appears automatically. The dashboard links to setup instructions when exports are missing or incomplete. #35 #54
+- Controller plugins can offer notifications such as Surface export finished, with optional Factorio icons and a text fallback. New plugin notifications start disabled. #53 #57
+
+### Discord emojis
+
+- Manage app and server emojis in the Emojis tab. Search and filters persist across destinations. See free slots, shared artwork and which emojis are already on Discord. #54 #56 #62
+- Add emojis with readable names and remove them individually or in bulk. Review shared entries and recovered slots before confirming a permanent deletion. #54 #61 #62
+- Item, entity, fluid, virtual signal, planet and location links can show verified emojis alongside readable names. Item qualities use the base icon. #44 #62
+- Diagnose artwork, capacity and mappings with `clusterioctl chat-relay icons doctor`. The persistent registry supports recovery after interrupted uploads and container replacement. #44 #52
+
+### Operations and upgrade notes
+
+- Update the controller and hosts together. The default in-game prefix is `[discord]`. Saved prefixes longer than 10 characters fall back to the default until edited. #28 #50
+- Give the bot **Send Messages in Threads** for thread destinations and **Attach Files** for Atlas previews. Missing destinations are skipped. Settings changes now log at verbose level. #37 #64
+- Chat Relay installs `@solarcloud7/clusterio-asset-library` 0.3.0 automatically. Graphics remains optional. The relay can use the same mod pack's standard Clusterio export when the enhanced catalog is unavailable. Invalid tiles no longer hide valid neighboring icons. #47 #48 #49 #55 #60
+- The old `show_research_icons` and `show_quality_badges` settings are ignored. Keep the emoji registry on persistent storage and review operator permissions for renaming and removing emojis. #52 #54 #61 #62
+- Added deployment and rollback tools, isolated two-host game tests and package checks. npm releases now use staged approval with automated GitHub release finalization. #21 #22 #30 #51
+
 ## v2.1.0
 
 ### Features

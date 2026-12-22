@@ -90,8 +90,9 @@ Controller config
 
 ### Patched game events
 
-Deaths, achievements, rocket launches and research use regular chat by default. Use **Maintenance Only** to move individual events. Try them in
-**Extended preview** or use **Send test** to post a sample to the saved route.
+Deaths, achievements, rocket launches and research use regular chat by default. With **Separate maintenance channel**
+enabled, choose **Regular**, **Maintenance** or **Both** for each event. Preview events in **Extended preview**
+or use **Send test** to post a sample to the saved route.
 
 Install the plugin on the controller and hosts. These four events require `factorio.enable_save_patching`
 and an instance restart to load the bundled Lua module. Chat, joins, leaves and kicks still work without patching.
@@ -99,8 +100,8 @@ Achievements depend on Factorio raising [on_achievement_gained](https://lua-api.
 Clusterio's `factorio.enable_script_commands` can disable achievements for a save. A test card works
 independently of game eligibility.
 
-**Player joins and leaves** updates both event switches together. Its **Maintenance Only** checkbox
-works the same way for routing. If the individual CLI settings differ, the dashboard preserves those
+**Player joins and leaves** has one switch and one destination picker for both events.
+If the individual CLI settings differ, the dashboard shows **Mixed** and preserves those
 values until you change the corresponding control. Join, leave and kick messages show how many
 players are online on that instance after the event, for example **2 online**.
 

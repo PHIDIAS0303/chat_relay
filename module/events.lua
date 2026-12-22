@@ -54,10 +54,14 @@ events[e.on_pre_player_died] = function(event)
 	api.send_json("chat_relay", data)
 end
 
--- Announce 1, 2 and 5 in each power of ten.
+-- The highest 1, 2 or 5 times a power of ten that a launch count has reached.
 local function rocket_milestone(count)
-	while count > 0 and count % 10 == 0 do count = count / 10 end
-	return count == 1 or count == 2 or count == 5
+	if count < 1 then return 0 end
+	local scale = 1
+	while scale * 10 <= count do scale = scale * 10 end
+	if count >= 5 * scale then return 5 * scale end
+	if count >= 2 * scale then return 2 * scale end
+	return scale
 end
 
 if e.on_cargo_pod_finished_ascending then
@@ -66,22 +70,26 @@ if e.on_cargo_pod_finished_ascending then
 		local force = event.cargo_pod.force
 		if not force then return end
 		local count = force.rockets_launched
-		if not rocket_milestone(count) then return end
+		local milestone = rocket_milestone(count)
 
-		-- Pods can report the same total and scripts can reset a force's counter.
-		storage.chat_relay_rockets = storage.chat_relay_rockets or {}
-		local history = storage.chat_relay_rockets
-		local seen = history[force.index] or {}
-		if seen[count] then return end
-		seen[count] = true
-		history[force.index] = seen
-		api.send_json("chat_relay", {kind = "ROCKET", count = count})
+		-- Overlapping launches can move the total past a milestone before a pod reports it.
+		-- Remember the highest one, so that it is announced late rather than never, and only
+		-- once even if pods report the same total or a script resets the counter.
+		storage.chat_relay_rocket_milestones = storage.chat_relay_rocket_milestones or {}
+		local reached = storage.chat_relay_rocket_milestones
+		local previous = reached[force.index]
+		if previous and milestone <= previous then return end
+		reached[force.index] = milestone
+		-- A save without history may have passed its latest milestone long ago.
+		if milestone > 0 and (previous or count == milestone) then
+			api.send_json("chat_relay", {kind = "ROCKET", count = milestone})
+		end
 	end
 
 	-- Factorio can reuse a removed force's index.
 	events[e.on_forces_merged] = function(event)
-		local history = storage.chat_relay_rockets
-		if history then history[event.source_index] = nil end
+		local reached = storage.chat_relay_rocket_milestones
+		if reached then reached[event.source_index] = nil end
 	end
 end
 

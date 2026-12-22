@@ -1,0 +1,70 @@
+import {useSyncExternalStore} from "react";
+import {maintenanceRow, rowChannel, type RowChannel} from "../lib/places.js";
+import {channelLabel} from "./ChannelLabel.js";
+import {useLookups, type Lookups} from "./DiscordLookupContext.js";
+import type {ChannelRow} from "./useChannelRouting.js";
+
+export type Route = (NonNullable<RowChannel["place"]> & {channelId: string}) | "missing" | "checking" | "unavailable";
+type Target = {name: string; regular: Route; maintenance: Route};
+
+function summarize(targets: Target[], key: "regular" | "maintenance", host: boolean) {
+	const name = key === "regular" ? "Regular" : "Maintenance";
+	const routes = targets.map(target => target[key]);
+	const active = routes.filter(route => typeof route !== "string");
+	const first = active[0];
+	const multiple = active.some(place => place.channelId !== first.channelId);
+	const single = first ? channelLabel(first.channelName, first.kind) : name;
+	const label = multiple ? "Multiple channels" : single;
+	const missing = targets.filter(target => target[key] === "missing");
+	const empty = targets.length > 0 && missing.length === targets.length;
+	function problem() {
+		if (!targets.length) { return "All instances are off"; }
+		if (routes.includes("checking")) { return "Checking channels…"; }
+		if (routes.includes("unavailable")) { return `Check ${key} channel access`; }
+		if (empty) { return `No ${host ? "default " : ""}${key} channel set`; }
+		return missing.length ? `No ${key} channel for ${missing.map(t => t.name).join(", ")}` : "";
+	}
+	const hint = <><strong>{name}</strong>{targets.map((target, i) => {
+		const route = routes[i];
+		const text = typeof route === "string" ? route : channelLabel(route.channelName, route.kind);
+		return <div key={i}>{target.name} · {text === "missing" ? "No channel" : text}</div>;
+	})}</>;
+	return {label, name, hint, problem: problem(), empty};
+}
+
+/** Read the pickers' existing lookups. Draft channel names never authorize a send. */
+export function noticeTargets(rows: readonly ChannelRow[], channels: Lookups["channels"]) {
+	function verified(row: RowChannel): Route {
+		if (!row.channel) { return "missing"; }
+		const lookup = channels.get(row.channel);
+		if (!lookup || lookup.state === "asking") { return "checking"; }
+		return lookup.state === "answered" && lookup.result.verdict === "ok" && row.place
+			? {...row.place, channelId: row.channel} : "unavailable";
+	}
+
+	return rows.map(({cells, name, unread, owner}) => {
+		const {selection, maintenance, defaultServer} = cells;
+		const chat = rowChannel(selection, selection.id ? channels.get(selection.id) : undefined);
+		const invalid = unread || ["incomplete", "invalid", "unknown"].includes(selection.assignment);
+		const regular = invalid ? "unavailable" : verified(chat);
+		const server = selection.assignment === "unset" ? defaultServer : chat.server;
+		const aux = maintenance?.selection;
+		const row = aux && maintenanceRow({...chat, server}, aux, aux.id ? channels.get(aux.id) : undefined);
+		let destination: Route = row ? verified(row) : "missing";
+		if (regular === "checking") { destination = "checking"; }
+		if (regular === "unavailable" || aux?.assignment === "invalid") { destination = "unavailable"; }
+		const skipped = Boolean(aux?.id && destination === "missing");
+		return {name, owner, regular, maintenance: destination, skipped, off: selection.assignment === "off"};
+	});
+}
+
+export function useNoticeRoutes(rows: ChannelRow[]) {
+	const {channels} = useLookups();
+	useSyncExternalStore(channels.subscribe, channels.getVersion);
+	const targets = noticeTargets(rows, channels).filter(row => !row.off);
+	const group = (host: boolean) => {
+		const scope = targets.filter(row => (row.owner === null) === (host || rows.length === 1));
+		return [summarize(scope, "regular", host), summarize(scope, "maintenance", host)] as const;
+	};
+	return {host: group(true), instances: group(false)};
+}

@@ -5,14 +5,14 @@
 ### Chat and routing
 
 - Choose a default Discord server without selecting a regular channel. You can run maintenance alerts alone, route to active threads and clear an individual destination with the inline × or Delete. Clearing an instance override restores inheritance. #64
-- Use the Game and Discord buttons to choose which side can send player chat. The arrow shows the direction. Both start enabled. Turn both off to keep notifications only. With separate channels enabled, each alert can go to Regular, Maintenance or Both. If both routes point to the same channel, it receives one copy. #64
+- Use the Game and Discord buttons to choose which side can send player chat. The arrow shows the direction. In Player chat and Notifications, select one side and then the other to enable both. With both selected, click a side to keep just that one. Click it again to turn it off. The center icon toggles both together. Both chat directions start enabled. Turn both off to keep notifications only. With separate channels enabled, each alert can go to Regular, Maintenance or Both. If both routes point to the same channel, it receives one copy. #64
 - Customize the in-game Discord prefix, preview it or clear it. Discord display names remain readable when formatting is unavailable. #28 #50
 - GPS pings show a location and coordinates by default. Choose As typed to keep the original tag, Off to suppress pings or an Atlas map preview with coordinates as a fallback. #36 #37
 
 ### Notifications and templates
 
 - Use `{user}` and `{host_name}` in message templates. Give player chat and `/shout` their own format. Override individual built-in notifications and check the result in Extended preview. Clear an override to restore the shared format. #58 #59
-- Joins, leaves and kicks include the online player count. Joins and leaves share a switch and retain separate templates. Existing mixed settings stay intact until edited. #35 #59
+- Joins, leaves and kicks include the online player count. Joins and leaves share a row and retain separate templates. Existing mixed settings stay intact until edited. #35 #59
 - Research Complete controls the announcement. Available artwork appears automatically. The dashboard links to setup instructions when exports are missing or incomplete. #35 #54
 - Controller plugins can offer notifications such as Surface export finished, with optional Factorio icons and a text fallback. New plugin notifications start disabled. #53 #57
 

@@ -1,4 +1,4 @@
-import {useState, type ReactNode} from "react";
+import {Fragment, useState, type ReactNode} from "react";
 import {CheckCircleOutlined} from "@ant-design/icons";
 import {Button, Modal, Space, Typography} from "antd";
 import "./ChangeReview.css";
@@ -10,6 +10,7 @@ export interface Change {
 	label: string;
 	before: string;
 	after: string;
+	detail?: ReactNode;
 }
 
 interface ChangeReviewProps {
@@ -48,11 +49,14 @@ export function ChangeReview({changes, extra, saving, problem, onDiscard, onSave
 			<div className="change-review-list">
 				<table>
 					<thead><tr><th>Setting</th><th>Current</th><th>New</th></tr></thead>
-					<tbody>{changes.map(change => <tr key={change.key}>
-						<th scope="row"><small>{change.group}</small>{change.label}</th>
-						<td>{change.before}</td>
-						<td>{change.after}</td>
-					</tr>)}</tbody>
+					<tbody>{changes.map(change => <Fragment key={change.key}>
+						<tr>
+							<th scope="row"><small>{change.group}</small>{change.label}</th>
+							<td>{change.before}</td>
+							<td>{change.after}</td>
+						</tr>
+						{change.detail && <tr className="change-detail"><td colSpan={3}>{change.detail}</td></tr>}
+					</Fragment>)}</tbody>
 				</table>
 			</div>
 		</Modal>

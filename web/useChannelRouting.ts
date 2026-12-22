@@ -1,5 +1,4 @@
 import {useState} from "react";
-import {NOTICES, NOTICE_KINDS} from "../index.js";
 import {channelSelection, OFF_CHOICE, type Selection} from "../lib/places.js";
 import {
 	DEFAULT_SERVER, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, SEPARATE_MAINTENANCE,
@@ -21,7 +20,6 @@ export interface ChannelRow extends Row {
 export interface ChannelCellProps {
 	maintenance?: {
 		selection: Selection;
-		needed: boolean;
 		onChange: (value: string | null) => void;
 	};
 	shared: boolean;
@@ -35,7 +33,6 @@ export interface ChannelCellProps {
 }
 
 interface RoutingPermissions {
-	pluginMaintenance?: boolean;
 	canReadController: boolean;
 	canWriteController: boolean;
 	canWriteInstances: boolean;
@@ -51,13 +48,6 @@ export function useChannelRouting(settings: RelaySettings, rows: Row[], permissi
 	const defaultServer = canReadController ? text(null, DEFAULT_SERVER) : null;
 	const fallback = canReadController ? text(null, DEFAULT_CHANNEL) : undefined;
 	const separate = get(null, SEPARATE_MAINTENANCE) === true;
-	const maintenanceNeeded = (host: boolean) => NOTICE_KINDS.some(kind => {
-		const {field, maintenanceField} = NOTICES[kind];
-		return (kind === "HOST") === host && get(null, field) && get(null, maintenanceField);
-	});
-	const hostMaintenance = maintenanceNeeded(true);
-	const instanceMaintenance = maintenanceNeeded(false) || Boolean(permissions.pluginMaintenance);
-
 	const pick = (row: Row, server: string | null) => setPicked((before) => {
 		const next = new Map(before);
 		if (server === null) {
@@ -83,7 +73,6 @@ export function useChannelRouting(settings: RelaySettings, rows: Row[], permissi
 			name, shared, disabled: !mayEdit(owner) || Boolean(unread),
 			maintenance: separate ? {
 				selection: channelSelection(current, shared || unread ? null : text(null, DEFAULT_MAINTENANCE), null),
-				needed: shared ? hostMaintenance : instanceMaintenance,
 				onChange: value => set(owner, maintenance, value),
 			} : undefined,
 			onChoose: (value, server, changedServer) => {

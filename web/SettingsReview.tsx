@@ -11,6 +11,8 @@ import {
 	GAME_PREFIX, NOTICE_TEMPLATES, PING_COORDINATES, PLAYER_CHAT, TEMPLATE, TOKEN,
 	describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
 } from "../lib/settings.js";
+import {NoticeDelivery} from "./NoticeDelivery.js";
+import {noticeTargets} from "./useNoticeRoutes.js";
 import {ChangeReview, type Change} from "./ChangeReview.js";
 import {ALL_SERVERS, type Lookups} from "./DiscordLookupContext.js";
 import type {ChannelRow} from "./useChannelRouting.js";
@@ -134,15 +136,28 @@ export function SettingsReview(props: SettingsReviewProps) {
 		});
 	};
 
+	const targets = edits.length ? noticeTargets(rows, lookups.channels) : [];
+	const separate = settings.get(null, SEPARATE_MAINTENANCE) === true;
 	return <ChangeReview
 		extra={extra}
 		changes={edits.flatMap(edit => {
 			const notice = Object.values(NOTICES).find(item => (
-				item.maintenanceField === edit.field || item.bothField === edit.field
+				item.field === edit.field || item.maintenanceField === edit.field || item.bothField === edit.field
 			));
 			if (notice) {
-				const {label, maintenanceField, bothField} = notice;
-				if (edit.field === bothField && edits.some(other => other.field === maintenanceField)) { return []; }
+				const {label, field, maintenanceField, bothField} = notice;
+				const changed = (key: string) => settings.edits.has(keyOf(null, key));
+				if (edit.field === bothField && changed(maintenanceField)) { return []; }
+				const detail = <NoticeDelivery label={label} host={notice === NOTICES.HOST} separate={separate}
+					targets={targets} choice={{
+						enabled: settings.get(null, field) === true,
+						maintenance: settings.get(null, maintenanceField) === true,
+						both: settings.get(null, bothField) === true,
+					}} />;
+				if (edit.field === field) {
+					const routeChanged = changed(maintenanceField) || changed(bothField);
+					return [{...reviewChange(edit, props), detail: routeChanged ? undefined : detail}];
+				}
 				const destination = (get: RelaySettings["get"]) => {
 					if (!get(null, maintenanceField)) { return "Regular"; }
 					const mode = get(null, bothField) ? "Both" : "Maintenance";
@@ -150,7 +165,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 				};
 				return [{
 					key: maintenanceField, group: "Controller", label: `${label} · Destination`,
-					before: destination(settings.savedOf), after: destination(settings.get),
+					before: destination(settings.savedOf), after: destination(settings.get), detail,
 				}];
 			}
 			if (edit.field !== PLUGIN_NOTIFICATIONS) { return [reviewChange(edit, props)]; }
@@ -158,7 +173,9 @@ export function SettingsReview(props: SettingsReviewProps) {
 			return Object.entries(changedChoices(before, edit.value)).map(([key, value]) => ({
 				key, group: "Plugin notifications", label: key,
 				before: describeChoice(before[key], settings.savedOf(null, SEPARATE_MAINTENANCE) === true),
-				after: describeChoice(value, settings.get(null, SEPARATE_MAINTENANCE) === true),
+				after: describeChoice(value, separate),
+				detail: <NoticeDelivery label={key} host={false} separate={separate}
+					targets={targets} choice={value} />,
 			}));
 		})}
 		problem={problem}

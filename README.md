@@ -25,7 +25,7 @@ Channels
 | `chat_relay.channel_id` | Instance config | Channel for that instance. `off` relays nothing for it. |
 
 - A value that is not a channel ID relays nothing. The instance does not fall back to the default.
-- Under **Player chat**, turn on **Game** to send Factorio chat and `/shout` to Discord. Turn on **Discord** to send messages from the regular channel to each running instance using it. Both buttons start on. Turn both off for notifications alone. These settings apply to the whole cluster.
+- Under **Player chat**, turn on **Game** to send Factorio chat and `/shout` to Discord. Turn on **Discord** to send messages from the regular channel to each running instance using it. Both directions start on. When both are on, select a side to keep only that direction. Select the other side to restore both, or the active side to turn chat off and keep notifications. The center icon turns both on or, if both are already on, turns both off. These settings apply to the whole cluster.
 - Both channel pickers include accessible active threads under their parent channel. The bot needs **Send Messages in Threads**. You can also paste a channel or thread ID.
 - Hover over a picker and use the × inside it, or focus the closed picker and press Delete. Clearing a channel removes only that assignment. Clearing an instance override restores inheritance. The row reset clears the whole row.
 
@@ -100,9 +100,9 @@ Achievements depend on Factorio raising [on_achievement_gained](https://lua-api.
 Clusterio's `factorio.enable_script_commands` can disable achievements for a save. A test card works
 independently of game eligibility.
 
-**Player joins and leaves** has one switch and one destination picker for both events.
-If the individual CLI settings differ, the dashboard shows **Mixed** and preserves those
-values until you change the corresponding control. Join, leave and kick messages show how many
+**Player joins and leaves** shares one set of buttons for both events.
+If the individual CLI settings differ, a dash marks a channel used by just one event.
+The dashboard preserves those values until you change the shared control. Join, leave and kick messages show how many
 players are online on that instance after the event, for example **2 online**.
 
 The image status beside **Connected** shows whether preview artwork is available. Open the
@@ -139,11 +139,11 @@ Separate maintenance channel
 
 1. Choose a Discord server in the **Default** row. You can save just the server. Leave the regular channel empty if you only need maintenance alerts.
 2. Select **Separate maintenance channel** and choose a maintenance channel. Each instance can inherit it or override it on its own Discord server.
-3. In **Notifications**, enable the desired events. Choose **Regular**, **Maintenance** or **Both** for each one. Review and save.
+3. In **Notifications**, select the channels for each alert. Select the left button for regular chat and the right for maintenance. With one channel selected, choose the other to add it or the selected channel to turn off the alert. With both selected, choose a channel to keep only that one. The center button toggles both together. Before confirming, check **After saving** for each changed alert. It lists the server and channel for each instance or the default route for host connections. Empty destinations are skipped. If none are set, nothing is sent.
 
 Host connections use the Default row. Other alerts use the instance row. **Both** sends one copy per distinct, usable destination. A missing regular channel skips the regular copy. Maintenance requires a verified match with the regular channel’s server or, when regular is empty, the saved default server. An invalid regular assignment or **Off** blocks the row. Only regular channels relay incoming player chat.
 
-**Single channel** returns enabled notifications to chat and remembers your maintenance choices. New configurations preselect instance status, host connections, and autosaves for maintenance. Autosave posts still require the Autosaves switch.
+**Single channel** returns enabled notifications to chat and remembers your maintenance choices. New configurations preselect instance status, host connections, and autosaves for maintenance. Autosaves start off. Select a channel to enable them.
 
 Notices
 ------------------------
@@ -181,7 +181,7 @@ The config pages show only `Load Plugin` for the plugin.
 | In-game prefix | **Factorio preview** shows your draft with an iron plate icon when the mod pack includes one. Clear the field for `Ada: hello` or reset it for `[discord] Ada: hello`. A saved prefix longer than 10 characters falls back to `[discord]` until you shorten it. The outbound Discord template is independent. |
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
 | Message template | Include `{content}` and press Enter for a new line. Open **Extended preview** to insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
-| Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
+| Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Player chat has separate controls. |
 | Plugin notifications | Enabled controller plugins can [offer their own events](docs/plugin-notifications.md). They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text under Extended preview and opt in by provider. |
 | Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item, entity, virtual signal, fluid or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Unlinked Discord emojis** to rename or remove eligible emojis outside the registry. |
 | Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |

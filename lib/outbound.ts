@@ -45,7 +45,7 @@ export function researchLine(technology: string, level?: number): OutboundLine {
 	// Prototype names are stable strings. LocalisedString values can be Lua tables.
 	const base = level === undefined ? technology : technology.replace(/-\d+$/, "");
 	const name = escapeMarkup(base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase()));
-	const suffix = level === undefined ? "" : ` at level ${level}`;
+	const suffix = level === undefined ? "" : ` at level ${formatCount.format(level)}`;
 	return {kind: "RESEARCH", technology, message: `${name}${suffix} has been researched`};
 }
 

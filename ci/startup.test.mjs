@@ -29,7 +29,7 @@ function setupController(t, infos, relay) {
 	server.validateSent = true;
 	const problems = [];
 	const record = message => problems.push(message);
-	const logger = {info() {}, warn: record, error: record, child() { return this; }};
+	const logger = {verbose() {}, info() {}, warn: record, error: record, child() { return this; }};
 	const hooks = new ControllerHooks(logger);
 	t.after(() => hooks.shutdown.invoke());
 	const instance = {id: 1, status: "running", config: new lib.InstanceConfig("controller")};

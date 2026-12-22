@@ -11,6 +11,7 @@ import {watchIcons} from "../lib/iconWatcher.js";
 import {discoverNotices, type Emit, type PluginMessage} from "../lib/pluginEvents.js";
 import {INSTANCE_CHANNEL} from "../lib/settings.js";
 import {Relay, type Cluster, type RelayBot, type RelayConfig} from "../relay.js";
+import {mockLogger} from "./logger.js";
 
 const DEFAULT = "111111111111111111";
 const OTHER = "222222222222222222";
@@ -119,7 +120,7 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 			world.printed.push({instanceId, authorName, message});
 		},
 	};
-	const logger = {info: vi.fn(), warn: vi.fn(), error: vi.fn()};
+	const logger = mockLogger();
 	const relay = new Relay(bot, cluster, logger);
 	const logged = (level: "info" | "warn" | "error") => logger[level].mock.calls.map(([text]) => String(text));
 
@@ -1080,7 +1081,7 @@ describe("Relay: the connection", () => {
 			hostConnectionEvent: hook, shutdown,
 		};
 		const controller = {instances, config: {get: vi.fn(), on: vi.fn()}, hooks, handle: vi.fn()};
-		const logger = {warn: vi.fn(), info: vi.fn(), error: vi.fn()};
+		const logger = mockLogger();
 		try {
 			const context = {controller, plugin: {name: "chat_relay"}, logger};
 			await loadController(context as unknown as ControllerPluginContext);

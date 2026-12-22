@@ -10,6 +10,12 @@ To block merges as well, require pull requests and passing status checks in a Gi
 for `main`. Select the Lua lint, workspace test, package, visual and changelog checks from a
 completed PR run. The release workflow alone cannot enforce branch protection.
 
+The `test` check builds against the supported Clusterio release. When moving the `@clusterio`
+development versions in `package.json`, update `CLUSTERIO_REF` in [ci.yml](../.github/workflows/ci.yml)
+to match. `test-clusterio-master` runs the same steps against Clusterio's `master` branch on the newest
+Node LTS. It warns of upcoming breakage and may fail without blocking a merge or release. Leave it out
+of the required checks.
+
 Use Node 24, the pnpm version in `package.json`, Lua 5.2 and Docker Compose with Linux containers.
 
 ```sh

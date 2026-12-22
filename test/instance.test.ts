@@ -263,11 +263,12 @@ describe("ChatEvent", () => {
 		expect(ChatEvent.fromJSON({...stamp, message}).kind).toBe(kind);
 	});
 
-	it("accepts achievement text and rejects artwork supplied by an instance", () => {
+	it("accepts an achievement from an older host that still includes its own artwork", () => {
 		const achievement = {id: "getting-on-track", title: "Getting on track"};
 		const event = {...stamp, kind: "ACHIEVEMENT", message: "Unlocked", achievement};
 		expect(matches(ChatEvent.jsonSchema, event)).toBe(true);
-		expect(matches(ChatEvent.jsonSchema, {...event, achievement: {...achievement, icon: "AAAA"}})).toBe(false);
+		expect(matches(ChatEvent.jsonSchema, {...event, achievement: {...achievement, icon: "AAAA"}})).toBe(true);
+		expect(matches(ChatEvent.jsonSchema, {...event, achievement: {...achievement, title: ""}})).toBe(false);
 	});
 
 	it("uses the explicit kind even if the text has changed", () => {

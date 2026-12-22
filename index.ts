@@ -99,11 +99,13 @@ const ChatKindSchema = Type.Union([
 ]);
 export type ChatKind = Static<typeof ChatKindSchema>;
 
+// Hosts up to 2.2 also send their own `icon`. Accept and ignore it so a host that updates later
+// than the controller keeps its announcements. Only the controller selects artwork.
 const AchievementSchema = Type.Object({
 	id: Type.Optional(Type.String({minLength: 1, maxLength: 200})),
 	title: Type.String({minLength: 1, maxLength: 200}),
 	description: Type.Optional(Type.String({maxLength: 1000})),
-}, {additionalProperties: false});
+});
 export type Achievement = Static<typeof AchievementSchema>;
 
 // The controller adds catalog artwork after it receives the instance event.

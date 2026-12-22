@@ -3,6 +3,7 @@ import {describe, expect, it, vi} from "vitest";
 
 import {DiscordBot, type DiscordConnections, type GatewayClient} from "../../discord/bot.js";
 import {parseChannelSetting, type ChannelId} from "../../lib/channels.js";
+import {mockLogger} from "../logger.js";
 
 /** A channel ID the way the plugin gets one: through the parser. */
 function channelId(text: string): ChannelId {
@@ -94,7 +95,7 @@ function fakeDiscord() {
 
 function setup() {
 	const {world, connections} = fakeDiscord();
-	const logger = {info: vi.fn(), warn: vi.fn(), error: vi.fn()};
+	const logger = mockLogger();
 	const onMessage = vi.fn(async () => {});
 	const onGatewayLost = vi.fn();
 	const bot = new DiscordBot(logger, onMessage, onGatewayLost, connections);
@@ -164,14 +165,14 @@ describe("DiscordBot.connect", () => {
 		await bot.connect("secret-token");
 		await bot.listen(true);
 
-		const lines = [logger.info, logger.warn, logger.error].flatMap(log => log.mock.calls.flat());
+		const lines = [logger.verbose, logger.info, logger.warn, logger.error].flatMap(log => log.mock.calls.flat());
 		expect(lines.join("\n")).not.toContain("secret-token");
 	});
 });
 
 describe("DiscordBot.refreshIntent", () => {
 	it("finds the intent that was turned on since the bot connected", async () => {
-		const {bot, world} = setup();
+		const {bot, world, logger} = setup();
 		world.flags = 0;
 		await bot.connect("token-1");
 
@@ -180,6 +181,9 @@ describe("DiscordBot.refreshIntent", () => {
 		world.flags = ApplicationFlags.GatewayMessageContentLimited;
 		expect(await bot.refreshIntent()).toBe(true);
 		expect(bot.status.readsMessages).toBe(true);
+		const update = expect.stringContaining("now has the Message Content intent");
+		expect(logger.verbose).toHaveBeenCalledExactlyOnceWith(update);
+		expect(logger.info).not.toHaveBeenCalledWith(update);
 	});
 
 	it("asks nothing while the bot has the intent", async () => {

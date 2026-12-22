@@ -225,7 +225,7 @@ export default async function(context: ControllerPluginContext) {
 		const operator = operatorId(src);
 		const plan = await icons.plan(operator, request.target, request.selection, request.serverId);
 		const scope = plan.serverId ? ` on server ${plan.serverId}` : "";
-		logger.info(`[Chat Relay] ${operator} checked pack ${plan.packId} for application ${plan.applicationId}` +
+		logger.verbose(`[Chat Relay] ${operator} checked pack ${plan.packId} for application ${plan.applicationId}` +
 			`${scope} (${plan.creates} uploads, plan ${plan.id.slice(0, 8)}).`);
 		return plan;
 	});
@@ -233,7 +233,7 @@ export default async function(context: ControllerPluginContext) {
 		const prefix = `[Chat Relay] Icon sync ${job.id.slice(0, 8)} by ${operator}`;
 		const scope = job.serverId ? ` on server ${job.serverId}` : "";
 		const summary = `${prefix}${scope} ${job.state} (${job.created} created).`;
-		if (job.state === "failed") { logger.warn(summary); } else { logger.info(summary); }
+		if (job.state === "failed") { logger.warn(summary); } else { logger.verbose(summary); }
 	});
 	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => (
 		jobs.start(operatorId(src), request.reviewId)

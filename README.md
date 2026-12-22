@@ -177,7 +177,7 @@ The config pages show only `Load Plugin` for the plugin.
 
 | Section | What it does |
 |---|---|
-| Discord bot | Open **Manage bot** beside **Discard changes** and **Save changes** for connection and token actions. **Invite bot** opens Discord’s server picker. After authorization, **Refresh** checks bot status and reloads servers and channels without discarding edits. **Rotate token** replaces the token. **Remove token** clears it and disconnects the bot when you save. The stored token is never sent to the browser. |
+| Discord bot | Open **Manage bot** at the top of Settings for connection and token actions. **Invite bot** opens Discord’s server picker. After authorization, **Refresh** checks bot status and reloads servers and channels without discarding edits. **Rotate token** replaces the token. **Remove token** clears it and disconnects the bot when you save. The stored token is never sent to the browser. |
 | Player invite | Shows where the Discord link for joining players leads and when it expires. |
 | In-game prefix | **Factorio preview** shows your draft with an iron plate icon when the mod pack includes one. Clear the field for `Ada: hello` or reset it for `[discord] Ada: hello`. A saved prefix longer than 10 characters falls back to `[discord]` until you shorten it. The outbound Discord template is independent. |
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
@@ -187,7 +187,7 @@ The config pages show only `Load Plugin` for the plugin.
 | Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item, entity, virtual signal, fluid or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Unlinked Discord emojis** to rename or remove eligible emojis outside the registry. |
 | Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
-**Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
+When you edit a setting, a bar appears at the bottom of the screen. **Revert** discards all pending edits. **Apply** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
 
 See the [CLI reference](docs/cli.md) and [Docker seeding examples](docs/seeding.md) to configure, export and import the same settings from the command line.
 

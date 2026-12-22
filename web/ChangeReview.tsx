@@ -1,5 +1,4 @@
-import {Fragment, useState, type ReactNode} from "react";
-import {CheckCircleOutlined} from "@ant-design/icons";
+import {Fragment, useLayoutEffect, useRef, useState, type ReactNode} from "react";
 import {Button, Modal, Space, Typography} from "antd";
 import "./ChangeReview.css";
 
@@ -15,33 +14,57 @@ export interface Change {
 
 interface ChangeReviewProps {
 	changes: readonly Change[];
-	extra?: ReactNode;
 	saving: boolean;
 	problem?: string;
 	onDiscard: () => void;
 	onSave: () => Promise<void>;
 }
 
-export function ChangeReview({changes, extra, saving, problem, onDiscard, onSave}: ChangeReviewProps) {
+export function ChangeReview({changes, saving, problem, onDiscard, onSave}: ChangeReviewProps) {
 	const [open, setOpen] = useState(false);
 	const count = changes.length;
 	const blocked = !count || Boolean(problem);
 	const summary = `${count} ${count === 1 ? "change" : "changes"}`;
+	const visible = Boolean(count || problem);
+	const bar = useRef<HTMLElement>(null);
+	useLayoutEffect(() => {
+		const element = bar.current;
+		if (!element) { return; }
+		const page = element.parentElement!;
+		// The browser may reveal only the caret when tabbing into a partially hidden field.
+		const revealFocus = () => {
+			page.querySelector(".cr-dashboard :focus-visible")?.scrollIntoView({block: "nearest"});
+		};
+		page.addEventListener("focusin", revealFocus);
+		const observer = new ResizeObserver(() => {
+			page.style.setProperty("--cr-bar-height", `${element.offsetHeight}px`);
+			// The first edit can put the floating bar over the field that just changed.
+			page.querySelector(".cr-dashboard :focus")?.scrollIntoView({block: "nearest"});
+		});
+		observer.observe(element);
+		return () => {
+			page.removeEventListener("focusin", revealFocus);
+			observer.disconnect();
+			page.style.removeProperty("--cr-bar-height");
+		};
+	}, [visible]);
+
+	if (!visible) { return null; }
 	const confirm = async () => {
 		if (saving || blocked) { return; }
 		await onSave();
 		setOpen(false);
 	};
-	return <div className="change-review">
-		<div role="status">
-			{problem && <Typography.Text type="warning">{problem}</Typography.Text>}
-			{!problem && (count ? summary : <><CheckCircleOutlined /> All changes saved</>)}
-		</div>
-		{extra}
-		<Space wrap>
-			<Button disabled={saving || (!count && !problem)} onClick={onDiscard}>Discard changes</Button>
-			<Button type="primary" disabled={blocked || saving} onClick={() => setOpen(true)}>Save changes</Button>
-		</Space>
+	return <>
+		<section className="change-review" aria-label="Unsaved changes" ref={bar}>
+			<span role="status" title={summary}>
+				{problem ? <Typography.Text type="warning">{problem}</Typography.Text> : "You have unsaved changes"}
+			</span>
+			<Space>
+				<Button disabled={saving} onClick={onDiscard}>Revert</Button>
+				<Button type="primary" disabled={blocked || saving} onClick={() => setOpen(true)}>Apply</Button>
+			</Space>
+		</section>
 		<Modal title={`Review ${summary}`} open={open} width={720} okText="Confirm save" cancelText="Back to editing"
 			confirmLoading={saving} okButtonProps={{disabled: blocked}} cancelButtonProps={{disabled: saving}}
 			onCancel={() => { if (!saving) { setOpen(false); } }} onOk={confirm}
@@ -60,5 +83,5 @@ export function ChangeReview({changes, extra, saving, problem, onDiscard, onSave
 				</table>
 			</div>
 		</Modal>
-	</div>;
+	</>;
 }

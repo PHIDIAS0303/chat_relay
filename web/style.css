@@ -8,9 +8,10 @@
 	background: #141414;
 }
 
-/* Leave room for navigation and the wrapped action rows when tabbing backwards. */
-.cr-settings-header ~ * :is(input, textarea, button, a, [tabindex]) {
+/* Keep focused controls clear of both fixed bars. */
+.cr-settings-header ~ * :is(input, textarea, button, a, summary, [tabindex]) {
 	scroll-margin-top: calc(var(--cr-navigation-height, 0px) + var(--cr-settings-height, 0px) + 8px);
+	scroll-margin-bottom: calc(var(--cr-bar-height, 0px) + 32px);
 }
 
 /* The Clusterio sidebar can open or close independently of the viewport. */

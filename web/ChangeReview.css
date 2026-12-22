@@ -1,12 +1,28 @@
+/* Match Clusterio's UnsavedChangesBar, which isn't exported by the web UI. */
 .change-review {
+	position: fixed;
+	bottom: 24px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 999;
+	width: max-content;
+	max-width: calc(100% - 24px);
+	box-sizing: border-box;
 	display: flex;
 	align-items: center;
-	justify-content: flex-end;
+	justify-content: center;
 	flex-wrap: wrap;
-	gap: 8px;
-	margin-block: 4px;
+	gap: 12px;
+	padding: 10px 14px;
+	background: #2a1912;
+	color: #fff;
+	border-radius: 8px;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
-.change-review [role="status"] { margin-right: 8px; color: #adb2bd; font-size: 13px; }
+.cr-settings-header:has(~ .change-review) ~ .ant-tabs,
+.cr-settings-header:has(~ .change-review) ~ .cr-dashboard {
+	padding-bottom: calc(var(--cr-bar-height, 0px) + 32px);
+}
 .change-review-list { max-height: 54vh; overflow: auto; }
 .change-review-list table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .change-review-list th, .change-review-list td {

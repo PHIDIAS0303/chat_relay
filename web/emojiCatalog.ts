@@ -62,6 +62,9 @@ export function catalog(rows: ReportRow[]) {
 	return [...groups.values()].sort((a, b) => byName.compare(a.row.label, b.row.label));
 }
 
+/** Adding an image links all its eligible entries, including those listed apart. */
+export const additionsOf = (groups: Group[]) => [...new Set(groups.flatMap(group => group.aliases.filter(addable)))];
+
 export function matchedRow(group: Group, type: string, search: string) {
 	return group.members.find(row => (type === "all" || type === row.category)
 		&& [row.label, row.id, row.emojiName ?? ""].some(text => normalized(text).includes(search)));

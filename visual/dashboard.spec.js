@@ -1508,6 +1508,11 @@ test("removing an old emoji names its own entry and the entries still using it",
 	await tab.getByRole("searchbox").fill("");
 	for (const name of ["Copper plate", "Wire", "Lamp"]) { await tab.getByLabel(name, {exact: true}).check(); }
 	await expect(tab).toContainText("1,997 slots free after adding");
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
+	await tab.getByRole("button", {name: "Clear selection"}).click();
+	await tab.getByRole("button", {name: "Add emoji for Lamp"}).click();
+	await expect.poll(() => page.evaluate(() => window.review?.map(row => row.id).sort()))
+		.toEqual(["copper-plate", "lamp", "wire"]);
 });
 
 for (const type of ["app", "server"]) {

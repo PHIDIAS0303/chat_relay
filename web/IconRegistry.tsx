@@ -5,7 +5,7 @@ import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} f
 import {Link, useAccount} from "@clusterio/web_ui";
 import {Modal} from "antd";
 import {
-	addable, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
+	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
 	type Group, type View,
 } from "./emojiCatalog.js";
 import {DeleteOutlined, ExportOutlined, InfoCircleOutlined, PlusOutlined} from "@ant-design/icons";
@@ -171,12 +171,16 @@ function selectionData(props: Props, groups: Group[], selected: Set<string>, edi
 	const slots = new Set(additions.filter(({row}) => !row.reusable).map(({row}) => imageOf(row))).size;
 	const free = report?.remaining;
 	const over = typeof free === "number" && slots > free;
-	const tooMany = additions.reduce((sum, group) => sum + group.members.length, 0) > ICON_CAPACITY;
+	const images = new Set(additions.map(({row}) => imageOf(row))).size;
+	const tooMany = additionsOf(additions).length > ICON_CAPACITY;
 	const blocked = Boolean(busy || editing);
 
 	const showCatalog = filter !== "other" && groups.length > 0
 		&& Boolean(visible.length || selected.size || !showExternal(props, only));
-	return {selected, only, showCatalog, visible, eligible, additions, removals, slots, free, over, tooMany, blocked};
+	return {
+		selected, only, showCatalog, visible, eligible, additions, images, removals,
+		slots, free, over, tooMany, blocked,
+	};
 }
 
 function CatalogActions({props, data, choose, review, confirm, submit}: {
@@ -184,11 +188,11 @@ function CatalogActions({props, data, choose, review, confirm, submit}: {
 	review(): void; confirm(rows: ReportRow[]): void; submit(groups: Group[]): void;
 }) {
 	const {remove, sync, report, name, busy, view} = props;
-	const {eligible, selected, only, blocked, removals, additions, tooMany, slots, over, free} = data;
+	const {eligible, selected, only, blocked, removals, additions, images, tooMany, slots, over, free} = data;
 	const server = Boolean(report?.server);
 	const canSelect = Boolean(sync || remove);
 	const kind = server ? "server" : "app";
-	const noun = additions.length === 1 ? "emoji" : "emojis";
+	const noun = images === 1 ? "emoji" : "emojis";
 	return <>
 		{canSelect && <SelectionBar matches={eligible} selected={selected} choose={choose} busy={blocked}
 			scope="Factorio" only={only} review={review}>
@@ -196,7 +200,7 @@ function CatalogActions({props, data, choose, review, confirm, submit}: {
 				onClick={() => confirm(removals)}>{removalLabel(removals.length, server)}</button>}
 			{sync && additions.length > 0 && <button className="ir-primary" title={`Add to ${name}`}
 				disabled={blocked || props.tokenDraft || tooMany || over} onClick={() => submit(additions)}>
-				{busy ? "Checking…" : `Add ${number(additions.length)} ${kind} ${noun}`}</button>}
+				{busy ? "Checking…" : `Add ${number(images)} ${kind} ${noun}`}</button>}
 		</SelectionBar>}
 		{tooMany && <p role="alert">Add up to {number(ICON_CAPACITY)} entries at a time.</p>}
 		{over && typeof free === "number"
@@ -251,11 +255,11 @@ function Selection(props: Props) {
 		choose(next);
 	}
 	async function submit(targets: Group[]) {
-		const items = targets.flatMap(group => group.members);
+		const items = additionsOf(targets);
 		if (!sync || blocked || props.tokenDraft || !items.length) { return; }
 		if (items.length > ICON_CAPACITY) { setError("Too many entries to add at once."); return; }
 		const remaining = new Set(selected);
-		for (const group of targets) { remaining.delete(keyOf(group.row)); }
+		for (const row of items) { remaining.delete(keyOf(row)); }
 		setError("");
 		const failure = await sync(items, remaining);
 		if (failure) { setError(failure); }

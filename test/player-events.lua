@@ -9,7 +9,7 @@ package.preload["modules/clusterio/api"] = function()
 end
 local e = {
 	on_pre_player_died = 1, on_achievement_gained = 2, on_player_joined_game = 3,
-	on_player_left_game = 4, on_cargo_pod_finished_ascending = 5, on_research_finished = 6,
+	on_player_left_game = 4, on_cargo_pod_finished_ascending = 5, on_research_finished = 6, on_forces_merged = 7,
 }
 local reason = {quit = 0, afk = 1, kicked = 2, kicked_and_deleted = 3}
 defines = {events = e, disconnect_reason = reason}
@@ -57,13 +57,31 @@ check(e.on_player_left_game, {player_index = 1, reason = 99},
 check(e.on_player_left_game, {player_index = 1, reason = reason.kicked})
 check(e.on_player_left_game, {player_index = 1, reason = reason.kicked_and_deleted})
 
-local function launch(count, expected)
+storage = {}
+local function launch(count, expected, index)
 	check(e.on_cargo_pod_finished_ascending, {
-		launched_by_rocket = true, cargo_pod = {valid = true, force = {rockets_launched = count}},
+		launched_by_rocket = true, cargo_pod = {valid = true, force = {index = index or 1, rockets_launched = count}},
 	}, expected and {kind = "ROCKET", count = count})
 end
-for _, n in ipairs({1, 2, 5, 10, 20, 50, 100, 200, 500, 1000}) do launch(n, true) end
 for _, n in ipairs({0, 3, 201, 499, 501}) do launch(n, false) end
+for _, n in ipairs({1, 2, 5, 10, 20, 50, 100, 200, 500, 1000}) do launch(n, true) end
+launch(1500, false)
+for _, n in ipairs({2000, 5000, 10000, 20000, 50000, 1000000, 2000000000}) do
+	launch(n - 1, false)
+	launch(n, true)
+	launch(n + 1, false)
+end
+launch(2000, true, 2)
+events = dofile(module_path).events -- the same save after a reload
+launch(2000, false, 2)
+launch(2000000000, false)
+launch(5000, true, 2)
+launch(2500000000, false)
+launch(2000, false, 2) -- a script reset the force's launch counter
+check(e.on_forces_merged, {source_index = 2})
+launch(5000, true, 2) -- a new force can reuse the deleted force's index
+launch(2000000000, false) -- the other force keeps its history
+check(e.on_cargo_pod_finished_ascending, {launched_by_rocket = true, cargo_pod = {valid = false}})
 check(e.on_cargo_pod_finished_ascending, {launched_by_rocket = false})
 
 check(e.on_research_finished, {by_script = true})

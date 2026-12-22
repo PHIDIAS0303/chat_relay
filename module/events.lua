@@ -54,16 +54,34 @@ events[e.on_pre_player_died] = function(event)
 	api.send_json("chat_relay", data)
 end
 
-local milestones = {[1]=true, [2]=true, [5]=true, [10]=true, [20]=true, [50]=true, [100]=true, [200]=true}
+-- Announce 1, 2 and 5 in each power of ten.
+local function rocket_milestone(count)
+	while count > 0 and count % 10 == 0 do count = count / 10 end
+	return count == 1 or count == 2 or count == 5
+end
+
 if e.on_cargo_pod_finished_ascending then
 	events[e.on_cargo_pod_finished_ascending] = function(event)
 		if not event.launched_by_rocket or not event.cargo_pod.valid then return end
 		local force = event.cargo_pod.force
 		if not force then return end
 		local count = force.rockets_launched
-		if milestones[count] or (count > 0 and count % 500 == 0) then
-			api.send_json("chat_relay", {kind = "ROCKET", count = count})
-		end
+		if not rocket_milestone(count) then return end
+
+		-- Pods can report the same total and scripts can reset a force's counter.
+		storage.chat_relay_rockets = storage.chat_relay_rockets or {}
+		local history = storage.chat_relay_rockets
+		local seen = history[force.index] or {}
+		if seen[count] then return end
+		seen[count] = true
+		history[force.index] = seen
+		api.send_json("chat_relay", {kind = "ROCKET", count = count})
+	end
+
+	-- Factorio can reuse a removed force's index.
+	events[e.on_forces_merged] = function(event)
+		local history = storage.chat_relay_rockets
+		if history then history[event.source_index] = nil end
 	end
 end
 

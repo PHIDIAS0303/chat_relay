@@ -33,6 +33,16 @@ The test removes its own Compose project and volume. It does not start games or 
 Unit coverage covers the root TypeScript files, `lib/` and `discord/`. Download the `unit-coverage`
 artifact and open `index.html` for details. The dashboard has [separate browser tests](../README.md#dashboard-regression-tests).
 
+### Dependency updates
+
+[Dependabot](../.github/dependabot.yml) checks pnpm dependencies and GitHub Actions on Mondays.
+It groups minor and patch updates to development dependencies. Review major upgrades,
+runtime dependencies and workflow actions individually.
+
+On the first update PR, check that the workspace build, unit tests and Windows browser tests run.
+For pnpm updates, review the lockfile diff and confirm the package job passes its frozen install.
+If a grouped update fails, use the failing check to isolate the incompatible package before merging.
+
 ### Optional Graphics contract
 
 `pnpm test` opens [synthetic icons](../test/fixtures/chat-relay-v1.json) with the

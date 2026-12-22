@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Meta
+
+- Dependabot checks pnpm dependencies and GitHub Actions weekly. It groups minor and patch updates to development dependencies and opens separate pull requests for major upgrades. #8
+
 ## v2.2.0
 
 ### Chat and routing

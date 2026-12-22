@@ -90,7 +90,7 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 /** Older server events supply the basename. The newer instance hook includes .zip. */
 export function autosaveLine(name: string): string {
 	const base = name.split(/[\\/]/).pop()!.replace(/[`\r\n]/g, "").replace(/\.zip$/i, "");
-	return `:floppy_disk: \`${base}.zip\``;
+	return `💾 \`${base}.zip\``;
 }
 
 /** What the queue tells its owner, for the log. */

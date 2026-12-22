@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
+import {assetLibrary} from "./assetLibrary.js";
 import type {AssetConnection, AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {ValidationError, type ExportLocale, type ExportMetadata} from "@clusterio/lib";
 import {itemLabel, type ItemAssets} from "./items.js";
@@ -102,7 +103,9 @@ function assetCache<T>() {
 	};
 }
 
-export function exportedIconLookup(directory = "static", connection?: AssetConnection) {
+// Omitted connections read a standalone directory. A failed controller connection disables artwork.
+export function exportedIconLookup(directory = "static", connection?: AssetConnection | null) {
+	const enabled = Boolean(assetLibrary) && connection !== null;
 	const namesFor = assetCache<Map<string, string>>();
 	const indices = assetCache<Index | undefined>();
 	const states = new Map<number, {revision?: string; key?: string; generation: number; stop?: () => void}>();
@@ -131,7 +134,7 @@ export function exportedIconLookup(directory = "static", connection?: AssetConne
 	}
 
 	function revision(pack: IconPack | undefined) {
-		if (!pack || pack.isDeleted) { return undefined; }
+		if (!enabled || !pack || pack.isDeleted) { return undefined; }
 		const state = states.get(pack.id);
 		const key = exportKey(pack);
 		if (state && state.key === key) { return state.revision; }
@@ -139,7 +142,7 @@ export function exportedIconLookup(directory = "static", connection?: AssetConne
 	}
 
 	async function load(pack: IconPack | undefined): Promise<Index | undefined> {
-		if (!pack || pack.isDeleted) { return undefined; }
+		if (!enabled || !pack || pack.isDeleted) { return undefined; }
 		for (let attempt = 0; attempt < 2; attempt++) {
 			const key = exportKey(pack);
 			const state = observe(pack);
@@ -189,6 +192,7 @@ export function exportedIconLookup(directory = "static", connection?: AssetConne
 			return revision(pack) ?? (await load(pack))?.revision;
 		},
 		async available(packs: Iterable<IconPack>) {
+			if (!enabled) { return () => false; }
 			const ids = new Set<number>();
 			for (const pack of packs) {
 				if (!pack.isDeleted && (standardFiles(pack) || await this.prepare(pack))) { ids.add(pack.id); }

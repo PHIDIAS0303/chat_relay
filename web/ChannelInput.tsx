@@ -59,28 +59,26 @@ export function ChannelCells(props: ChannelCellProps) {
 				onChange={value => (value ? props.onChoose(value, row.server) : props.clearChannel(server ?? null))} />
 		</td>
 		{props.maintenance && <MaintenanceCell {...props.maintenance} chat={row}
-			name={props.name} disabled={props.disabled} shared={props.shared} />}
+			name={props.name} disabled={props.disabled} />}
 	</>;
 }
 
 type MaintenanceProps = NonNullable<ChannelCellProps["maintenance"]>
-	& Pick<ChannelCellProps, "name" | "disabled" | "shared"> & {chat: RowChannel};
+	& Pick<ChannelCellProps, "name" | "disabled"> & {chat: RowChannel};
 
-function MaintenanceCell({selection, chat, name, disabled, shared, needed, onChange}: MaintenanceProps) {
+function MaintenanceCell({selection, chat, name, disabled, onChange}: MaintenanceProps) {
 	const {channels} = useLookups();
 	const lookup = useLookup(channels, chat.server && chat.server !== "off" ? selection.id : null);
 	const row = useDisplayPlace(maintenanceRow(chat, selection, lookup));
 	const own = selection.setting.kind !== "unset";
 	let issue = channelIssue(selection.assignment === "invalid", lookup);
-	if (!issue && chat.server && chat.server !== "off" && !row.channel && (needed || own)) {
+	if (!issue && chat.server && chat.server !== "off" && !row.channel && own) {
 		const place = lookup?.state === "answered" && lookup.result.place;
 		let text = "Choose a separate maintenance channel on this server. Otherwise these alerts are skipped.";
-		if (own && place && place.guildId !== chat.server) {
+		if (place && place.guildId !== chat.server) {
 			text = `#${place.channelName} belongs to ${place.guildName}. Clear the override or choose a channel here.`;
-		} else if (own && selection.id === chat.channel) {
+		} else if (selection.id === chat.channel) {
 			text = "Chat and maintenance use the same channel. Clear the override or select another channel.";
-		} else if (!shared && !own && chat.inherited) {
-			text = "Choose a default maintenance channel or set one for this instance.";
 		}
 		issue = {status: "warning", text};
 	}

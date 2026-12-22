@@ -28,6 +28,7 @@ const remote = {id: "200000000000000001", name: "Lunar", icon: null};
 const lunarChat = {id: "200000000000000002", name: "lunar-chat", category: null};
 const lunarOps = {id: "200000000000000003", name: "lunar-ops", category: null};
 const remoteChannels = [lunarChat, lunarOps];
+const instanceOverrides = new Map([[2, {[fields.INSTANCE_CHANNEL]: second.id}]]);
 const instances = new Map([[1, {id: 1, name: "Dev One"}], [2, {id: 2, name: "Dev Two"}]]);
 const config = {
 	[fields.DEFAULT_CHANNEL]: chat.id,
@@ -41,6 +42,11 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "provider-route-spaces-default") {
+	for (const id of instances.keys()) {
+		instanceOverrides.set(id, {...instanceOverrides.get(id), [fields.INSTANCE_MAINTENANCE]: "   "});
+	}
+}
 if (outage === "provider-full") {
 	config["chat_relay.plugin_notifications"] = Object.fromEntries(Array.from({length: 256},
 		(_, i) => [`former.event_${i}`, {enabled: true, maintenance: false}]));
@@ -55,6 +61,7 @@ if (outage === "same-name") { remote.name = server.name; }
 if (outage === "no-instances") { instances.clear(); }
 if (outage === "partial") { config["chat_relay.show_research_icons"] = false; }
 if (outage === "badged") { config["chat_relay.show_quality_badges"] = false; }
+if (outage === "game-only") { config[fields.TO_GAME] = false; }
 if (outage === "legacy-prefix") { config[fields.GAME_PREFIX] = "[Our Discord]"; }
 if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
@@ -354,7 +361,7 @@ export const ControlContext = createContext({
 		if (request instanceof ControllerConfigGetRequest) { return config; }
 		if (request instanceof InstanceConfigGetRequest) {
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
-			return request.id === 2 ? {[fields.INSTANCE_CHANNEL]: second.id} : {};
+			return instanceOverrides.get(request.id) ?? {};
 		}
 		if (request instanceof BotStatusRequest) { return readStatus(); }
 		if (request instanceof ControllerConfigSetRequest && outage === "rotation" && pendingStatus) {
@@ -410,6 +417,7 @@ export function useAccount() {
 			&& ((canRemove && outage !== "no-app-remove") || permission !== "chat_relay.icons.remove")
 			&& ((canRemove && outage !== "no-server-remove") || permission !== "chat_relay.server_emojis.remove")
 			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
+			&& !(outage === "controller-reader" && permission === "core.controller.update_config")
 			&& !(outage === "no-instances" && permission === "core.instance.get_config")
 			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
 			&& !(outage === "no-access" && permission === "core.mod_pack.list"),
@@ -418,8 +426,23 @@ export function useAccount() {
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {
-		if (outage === "provider-mode-conflict") {
-			const changeMode = () => { config[fields.SEPARATE_MAINTENANCE] = false; };
+		if (outage?.startsWith("provider-route-")) {
+			const reroute = () => {
+				if (outage.endsWith("-default")) { config[fields.DEFAULT_MAINTENANCE] = second.id; }
+				if (outage.endsWith("-instance")) { instanceOverrides.set(1, {[fields.INSTANCE_CHANNEL]: second.id}); }
+				if (outage.endsWith("-aux")) { instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: second.id}); }
+			};
+			window.addEventListener("other-admin", reroute);
+			return () => window.removeEventListener("other-admin", reroute);
+		}
+		const conflict = {
+			"provider-mode-conflict": fields.SEPARATE_MAINTENANCE,
+			"chat-conflict": fields.TO_DISCORD,
+			"autosave-conflict": NOTICES.AUTOSAVE.maintenanceField,
+			"join-conflict": NOTICES.LEAVE.field,
+		}[outage];
+		if (conflict) {
+			const changeMode = () => { config[conflict] = false; };
 			window.addEventListener("other-admin", changeMode);
 			return () => window.removeEventListener("other-admin", changeMode);
 		}
@@ -443,7 +466,10 @@ export function useInstances() {
 	return [current];
 }
 export const notifyErrorHandler = () => error => {
-	if (outage.endsWith("-conflict")) { window.saveError = error.message; return; }
+	if (outage.endsWith("-conflict") || outage.startsWith("provider-route-")) {
+		window.saveError = error.message;
+		return;
+	}
 	throw error;
 };
 export const PageLayout = ({children, nav}) => <main>

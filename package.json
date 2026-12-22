@@ -1,6 +1,6 @@
 {
 	"name": "@phidias0303/chat_relay",
-	"version": "2.1.0",
+	"version": "2.2.0",
 	"description": "Clusterio plugin for two-way chat between Factorio and Discord with shared or per-instance channels",
 	"author": "PHIDIAS <phidias@aperx.org>",
 	"contributors": ["solarcloud7"],

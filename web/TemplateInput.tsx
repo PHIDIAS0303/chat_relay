@@ -71,6 +71,11 @@ export function TemplateField({
 				{FIELDS.map(word => <Button size="small" key={word} disabled={disabled}
 					onClick={() => editor.insert(word)}
 				>{word}</Button>)}
+				{!disabled && <Button size="small" className="cr-reset" icon={<UndoOutlined />}
+					disabled={text === DEFAULT_TEMPLATE} onClick={editor.reset}
+				>Reset template</Button>}
+			</Flex>
+			<Flex align="center" wrap gap={18} className="cr-modes cr-muted">
 				<TimestampGuide disabled={disabled} insert={editor.insert}
 					mode={clocks.custom ? null : clocks.mode} change={editor.changeClock} />
 				<div className="cr-clock">
@@ -82,9 +87,6 @@ export function TemplateField({
 						</Radio.Button>)}
 					</Radio.Group>
 				</div>
-				{!disabled && <Button size="small" className="cr-reset" icon={<UndoOutlined />}
-					disabled={text === DEFAULT_TEMPLATE} onClick={editor.reset}
-				>Reset template</Button>}
 			</Flex>
 			{preview.pingMode === "map-preview" && <Text type="secondary">
 				Atlas adds a 64 × 64 map for the first ping. Without an authorized map or file permissions,

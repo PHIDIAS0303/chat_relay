@@ -54,6 +54,7 @@ events[e.on_pre_player_died] = function(event)
 	api.send_json("chat_relay", data)
 end
 
+-- Older Factorio versions lack some of the events below. See docs/compatibility.md.
 local milestones = {[1]=true, [2]=true, [5]=true, [10]=true, [20]=true, [50]=true, [100]=true, [200]=true}
 if e.on_cargo_pod_finished_ascending then
 	events[e.on_cargo_pod_finished_ascending] = function(event)

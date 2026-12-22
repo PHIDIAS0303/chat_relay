@@ -102,7 +102,8 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 	assert.equal(card, undefined);
 	// A 2.2 host still includes its own artwork. The announcement must survive validation without it.
 	const achievement = {id: "getting-on-track", title: "Getting on track", icon: "iVBORw0KGgo="};
-	player.send(new relay.ChatEvent("Synthetic", new Date().toISOString(), "Ada unlocked it", "ACHIEVEMENT", achievement));
+	const stamp = new Date().toISOString();
+	player.send(new relay.ChatEvent("Synthetic", stamp, "Ada unlocked it", "ACHIEVEMENT", achievement));
 	await t.waitFor(() => assert.equal(send.mock.callCount(), 3));
 	assert.deepEqual(send.mock.calls[2].arguments.slice(0, 2), [channel, "[Synthetic] Ada unlocked it"]);
 	assert.deepEqual(send.mock.calls[2].arguments[2], {

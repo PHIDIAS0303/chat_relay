@@ -2,10 +2,10 @@ import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
+import {AssetLibrary, type AssetSnapshot} from "@solarcloud7/clusterio-asset-library";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
-import type {AssetSnapshot} from "@solarcloud7/clusterio-asset-library";
 import {connectGraphics} from "../../lib/graphics.js";
 import {exportKey, pixelDigest, readTile, thumbnail, uploadPng} from "../../lib/iconTiles.js";
 import {watchIcons} from "../../lib/iconWatcher.js";
@@ -22,6 +22,24 @@ afterEach(async () => {
 });
 
 describe("optional Graphics controller", () => {
+	it("keeps the controller running if both reader connections fail, without trusting unchecked files", async () => {
+		const connect = vi.spyOn(AssetLibrary, "connect").mockRejectedValue(new Error("unavailable"));
+		try {
+			const warn = vi.fn();
+			const connection = await connectGraphics({controller: {}, logger: {warn}} as never);
+			expect(connect).toHaveBeenCalledTimes(2);
+			expect(warn).toHaveBeenCalledOnce();
+			const images = exportedIconLookup(directory, connection);
+			expect((await images.available([pack]))(pack)).toBe(false);
+			expect(await images.prepare(pack)).toBeUndefined();
+			expect(await images.preview(pack)).toEqual({achievements: 0, research: 0});
+			expect(await images.catalog(pack)).toBeUndefined();
+			await images.close();
+		} finally {
+			connect.mockRestore();
+		}
+	});
+
 	it("tracks artwork for manual reads without scheduling Discord checks when reconciliation is off", async () => {
 		vi.useFakeTimers();
 		const {provider, publish, listeners} = publishing();

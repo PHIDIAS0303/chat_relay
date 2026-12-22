@@ -53,6 +53,11 @@ permission on the destination server to add emojis.
 
 ## Optional Clusterio Graphics
 
+Chat and notifications work without a mod pack export, the Asset Library or Graphics.
+The controller needs the optional `@solarcloud7/clusterio-asset-library` package to read
+standard and enhanced icons. If your Docker image omits optional dependencies, rebuild
+it with optional dependencies enabled and restart the controller before trying another export.
+
 ### Enable enhanced images
 
 1. **Start with a Clusterio export.** If the dashboard says **No artwork available**,
@@ -72,7 +77,7 @@ permission on the destination server to add emojis.
    An operator with `graphics.manage` can check `clusterioctl graphics status <pack-id>`.
 
 Chat Relay automatically uses the catalog for each instance’s effective mod pack.
-The `@solarcloud7/clusterio-asset-library` package installs with Chat Relay.
+Package managers install the Asset Library by default with Chat Relay.
 It handles shared icon names, pixel digests and standard crops. You only need the
 separate Graphics plugin and export host to produce higher-resolution catalogs.
 For enhanced artwork, upgrade the Graphics plugin to a build that supports

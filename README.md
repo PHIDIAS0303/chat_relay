@@ -229,7 +229,7 @@ Development
 | `test/` | Tests. `test/lib/` and `test/discord/` follow the source folders; the files in `test/` itself test `index.ts`, `instance.ts` and `relay.ts`. |
 | `docs/` | Longer reference pages. |
 
-The plugin builds independently with Node 24 and pnpm 12.4.1, matching Clusterio. Use the version pinned in `package.json`. With Corepack you can run `corepack pnpm` in place of `pnpm`.
+The plugin builds independently with Node 24 and the pnpm version pinned in `package.json`. With Corepack you can run `corepack pnpm` in place of `pnpm`.
 
 ```
 pnpm install --frozen-lockfile

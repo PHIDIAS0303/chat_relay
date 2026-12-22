@@ -152,9 +152,10 @@ async function run() {
 	await Promise.all(games.map(game => startGame(game, control)));
 	await until("gateway", () => events.some(event => event.listening));
 	for (const game of games) {
-		const started = events.find(e => e.channelId === game.channel && e.content?.includes("STARTED"));
-		assert.ok(started?.content.startsWith(`${version} ${34190 + game.id} Open Base Game `),
-			`Missing startup details for ${game.name}: ${started?.content}`);
+		const started = () => events.find(e => e.channelId === game.channel && e.content?.includes("STARTED"));
+		await until(`startup notice for ${game.name}`, started, 10);
+		assert.ok(started().content.startsWith(`${version} ${34190 + game.id} Open Base Game `),
+			`Missing startup details for ${game.name}: ${started().content}`);
 		controller.send({channelId: game.channel, authorName: "Ada", content: `route-${game.name}`});
 		await until(`route to ${game.name}`, async () => (await log(game)).includes(`Ada: route-${game.name}`), 20);
 	}

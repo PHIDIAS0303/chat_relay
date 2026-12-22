@@ -16,6 +16,18 @@ export function useLookup<T>(cache: LookupCache<T>, key: string | null): Lookup<
 	return key === null ? undefined : cache.get(key);
 }
 
+/** Keep the hover-only clear affordance usable without a pointer or deleting search text. */
+export function clearOnDelete(clear: () => void) {
+	return (event: React.KeyboardEvent<HTMLInputElement>) => {
+		const input = event.currentTarget;
+		if (event.key === "Delete" && !event.repeat && !input.value
+			&& input.getAttribute("aria-expanded") === "false") {
+			event.preventDefault();
+			clear();
+		}
+	};
+}
+
 /** Share the same lookup cache as routing and saving. Results only apply to the current search text. */
 export function useDiscordSearch(entries: readonly {id: string}[]) {
 	const {channels} = useLookups();

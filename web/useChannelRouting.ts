@@ -2,7 +2,7 @@ import {useState} from "react";
 import {NOTICES, NOTICE_KINDS} from "../index.js";
 import {channelSelection, OFF_CHOICE, type Selection} from "../lib/places.js";
 import {
-	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, SEPARATE_MAINTENANCE,
+	DEFAULT_SERVER, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, SEPARATE_MAINTENANCE,
 	type Owner, type Value,
 } from "../lib/settings.js";
 import type {RelaySettings} from "./useRelaySettings.js";
@@ -25,6 +25,8 @@ export interface ChannelCellProps {
 		onChange: (value: string | null) => void;
 	};
 	shared: boolean;
+	defaultServer: string | null;
+	clearChannel(server: string | null): void;
 	name: string;
 	disabled?: boolean;
 	selection: Selection;
@@ -39,13 +41,14 @@ interface RoutingPermissions {
 	canWriteInstances: boolean;
 }
 
-/** A server selection is a draft until the user picks a channel on it. */
+/** The default server persists independently. A different instance server still needs its own channel. */
 export function useChannelRouting(settings: RelaySettings, rows: Row[], permissions: RoutingPermissions) {
 	const {canReadController, canWriteController, canWriteInstances} = permissions;
 	const {get, text, set, setMany} = settings;
 	const [picked, setPicked] = useState<ReadonlyMap<string, string>>(new Map());
 
 	const mayEdit = (owner: Owner) => (owner === null ? canWriteController : canWriteInstances);
+	const defaultServer = canReadController ? text(null, DEFAULT_SERVER) : null;
 	const fallback = canReadController ? text(null, DEFAULT_CHANNEL) : undefined;
 	const separate = get(null, SEPARATE_MAINTENANCE) === true;
 	const maintenanceNeeded = (host: boolean) => NOTICE_KINDS.some(kind => {
@@ -71,6 +74,11 @@ export function useChannelRouting(settings: RelaySettings, rows: Row[], permissi
 		const maintenance = shared ? DEFAULT_MAINTENANCE : INSTANCE_MAINTENANCE;
 		const current = text(owner, maintenance);
 		const cells: ChannelCellProps = {
+			defaultServer,
+			clearChannel: server => {
+				setMany(owner, shared ? {[chat]: null, [DEFAULT_SERVER]: server} : {[chat]: null});
+				pick(row, null);
+			},
 			selection: channelSelection(text(owner, chat), shared || unread ? null : fallback, picked.get(key) ?? null),
 			name, shared, disabled: !mayEdit(owner) || Boolean(unread),
 			maintenance: separate ? {
@@ -80,11 +88,15 @@ export function useChannelRouting(settings: RelaySettings, rows: Row[], permissi
 			} : undefined,
 			onChoose: (value, server, changedServer) => {
 				const fields: Record<string, Value> = {[chat]: value};
-				if (changedServer || !value || value === OFF_CHOICE || value === current) {
+				if (shared) { fields[DEFAULT_SERVER] = value ? null : server; }
+				// Selecting a server to recover a cleared, unreachable default must keep
+				// the maintenance ID. Runtime still verifies its server before delivery.
+				const recovering = shared && !fallback && !defaultServer && server && !value;
+				if (!recovering && (changedServer || !value || value === OFF_CHOICE || value === current)) {
 					fields[maintenance] = null;
 				}
 				setMany(owner, fields);
-				pick(row, server);
+				pick(row, shared && !value ? null : server);
 			},
 		};
 		return {...row, cells};

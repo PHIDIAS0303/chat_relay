@@ -6,12 +6,13 @@ import {parseChannelSetting} from "../lib/channels.js";
 import {parseInviteSetting} from "../lib/invites.js";
 import {saveable} from "../lib/lookups.js";
 import {
+	DEFAULT_SERVER, TO_GAME, TO_DISCORD,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
 	GAME_PREFIX, NOTICE_TEMPLATES, PING_COORDINATES, PLAYER_CHAT, TEMPLATE, TOKEN,
 	describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
 } from "../lib/settings.js";
 import {ChangeReview, type Change} from "./ChangeReview.js";
-import type {Lookups} from "./DiscordLookupContext.js";
+import {ALL_SERVERS, type Lookups} from "./DiscordLookupContext.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import type {RelaySettings, SaveOptions} from "./useRelaySettings.js";
 
@@ -44,17 +45,26 @@ function reviewLabel(field: string) {
 	if (field === TEMPLATE) { return "Message template"; }
 	if (field === PLAYER_CHAT) { return "Player chat template"; }
 	if (field === SEPARATE_MAINTENANCE) { return "Separate maintenance channel"; }
+	if (field === DEFAULT_SERVER) { return "Default Discord server"; }
+	if (field === TO_GAME) { return "Discord to Factorio"; }
+	if (field === TO_DISCORD) { return "Factorio to Discord"; }
 	if (field === DEFAULT_CHANNEL || field === INSTANCE_CHANNEL) { return "Chat channel"; }
 	if (field === DEFAULT_MAINTENANCE || field === INSTANCE_MAINTENANCE) { return "Maintenance channel"; }
 	for (const item of Object.values(NOTICES)) {
 		if (item.field === field) { return item.label; }
 		if (item.templateField === field) { return `${item.label} template`; }
-		if (item.maintenanceField === field) { return `${item.label} · Maintenance Only`; }
+
 	}
 	return field;
 }
 
-function reviewValue(field: string, value: Value, channels: Lookups["channels"]) {
+function reviewValue(field: string, value: Value, {channels, servers}: Lookups) {
+	if (field === DEFAULT_SERVER && value) {
+		const list = servers.get(ALL_SERVERS);
+		if (list?.state === "answered" && list.result.listed) {
+			return list.result.servers.find(server => server.id === value)?.name ?? String(value);
+		}
+	}
 	if ((field === PLAYER_CHAT || NOTICE_TEMPLATES.includes(field)) && !value) { return "Use message template"; }
 	if (isChannelField(field) && value) {
 		const lookup = channels.get(String(value));
@@ -86,8 +96,8 @@ function reviewChange({owner, field, value}: Edit, {settings, rows, lookups, bot
 		};
 	}
 	const previous = settings.savedOf(owner, field);
-	const before = reviewValue(field, previous, lookups.channels);
-	let after = reviewValue(field, value, lookups.channels);
+	const before = reviewValue(field, previous, lookups);
+	let after = reviewValue(field, value, lookups);
 	if (field === INVITE && previous && value) { after = "Replace invite"; }
 	if (field === TEMPLATE) { after = validateTemplate(value).effective; }
 	return {...change, before, after};
@@ -105,6 +115,10 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const invalid = edits.find(edit => messageSetting(edit.field, edit.value)?.problem);
 	let problem = invalid ? `Invalid ${reviewLabel(invalid.field).toLowerCase()}` : undefined;
 	if (refused.length) { problem = `Invalid settings (${refused.length})`; }
+	if (settings.edits.has(keyOf(null, DEFAULT_CHANNEL)) && !settings.get(null, DEFAULT_CHANNEL)
+		&& settings.get(null, DEFAULT_MAINTENANCE) && !settings.get(null, DEFAULT_SERVER)) {
+		problem = "Select a default server to keep maintenance routing, or clear the row.";
+	}
 	if (incomplete.length) { problem = `Choose a channel (${incomplete.length})`; }
 
 	const save = async () => {
@@ -123,6 +137,22 @@ export function SettingsReview(props: SettingsReviewProps) {
 	return <ChangeReview
 		extra={extra}
 		changes={edits.flatMap(edit => {
+			const notice = Object.values(NOTICES).find(item => (
+				item.maintenanceField === edit.field || item.bothField === edit.field
+			));
+			if (notice) {
+				const {label, maintenanceField, bothField} = notice;
+				if (edit.field === bothField && edits.some(other => other.field === maintenanceField)) { return []; }
+				const destination = (get: RelaySettings["get"]) => {
+					if (!get(null, maintenanceField)) { return "Regular"; }
+					const mode = get(null, bothField) ? "Both" : "Maintenance";
+					return get(null, SEPARATE_MAINTENANCE) ? mode : `Regular (${mode} saved)`;
+				};
+				return [{
+					key: maintenanceField, group: "Controller", label: `${label} · Destination`,
+					before: destination(settings.savedOf), after: destination(settings.get),
+				}];
+			}
 			if (edit.field !== PLUGIN_NOTIFICATIONS) { return [reviewChange(edit, props)]; }
 			const before = choices(settings.savedOf(null, edit.field));
 			return Object.entries(changedChoices(before, edit.value)).map(([key, value]) => ({

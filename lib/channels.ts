@@ -73,8 +73,7 @@ export function sameServer(first?: string, second?: string): boolean {
 
 /** A requested maintenance destination must never fall back to chat. */
 export function resolveDestination(chat: ChannelId | null, maintenance: ChannelRoute | null) {
-	if (!chat) { return null; }
-	if (!maintenance) { return {chat, maintenance: null}; }
+	if (!maintenance) { return chat ? {chat, maintenance: null} : null; }
 	if (maintenance.kind !== "channel" || maintenance.id === chat) { return null; }
 	return {chat, maintenance: maintenance.id};
 }
@@ -89,8 +88,11 @@ export class ChannelDirectory {
 	private readonly defaultMaintenance: ChannelSetting;
 	private readonly instances: readonly InstanceView[];
 
-	constructor(defaultChannel: unknown, instances: Iterable<InstanceView>, maintenance?: unknown) {
-		this.defaultSetting = parseChannelSetting(defaultChannel);
+	constructor(defaultChannel: unknown, instances: Iterable<InstanceView>, maintenance?: unknown,
+		private readonly server?: string | null) {
+		const regular = parseChannelSetting(defaultChannel);
+		// Older controllers stored a cleared default as "off". An instance's own Off still wins.
+		this.defaultSetting = server && regular.kind === "off" ? UNSET : regular;
 		this.defaultMaintenance = parseChannelSetting(maintenance);
 		this.instances = [...instances];
 	}
@@ -116,7 +118,12 @@ export class ChannelDirectory {
 
 	/** Outbound only. The relay verifies the server with Discord before posting. */
 	destination(instance: InstanceView | undefined, separate: boolean) {
-		const chat = instance ? this.channelFor(instance) : this.defaultChannel;
+		const regular = instance ? this.routeFor(instance) : this.defaultSetting;
+		if (regular.kind === "invalid" || regular.kind === "off") { return null; }
+		const chat = regular.kind === "channel" ? regular.id : null;
+		// Existing installations may have dormant maintenance settings. Only an explicit
+		// default server opts into delivery when no regular channel is configured.
+		if (!chat && (!this.server || !isDiscordId(this.server))) { return null; }
 		const target = separate
 			? resolveChannel(parseChannelSetting(instance?.maintenance), this.defaultMaintenance) : null;
 		return resolveDestination(chat, target);
@@ -137,7 +144,7 @@ export class ChannelDirectory {
 
 	/** Every channel something is sent to, with the names of what uses it. */
 	usage({host, instanceMaintenance}: {
-		host: "chat" | "maintenance" | null, instanceMaintenance: boolean,
+		host: "chat" | "maintenance" | "both" | null, instanceMaintenance: boolean,
 	}): Map<ChannelId, string[]> {
 		const usage = new Map<ChannelId, string[]>();
 
@@ -154,13 +161,13 @@ export class ChannelDirectory {
 			add(this.channelFor(instance), instance.name);
 			if (instanceMaintenance) { add(this.maintenanceFor(instance), `${instance.name} maintenance`); }
 		}
-		if (host === "chat") { add(this.defaultChannel, "host notices"); }
-		if (host === "maintenance") { add(this.maintenanceFor(), "host maintenance"); }
+		if (host === "chat" || host === "both") { add(this.defaultChannel, "host notices"); }
+		if (host === "maintenance" || host === "both") { add(this.maintenanceFor(), "host maintenance"); }
 		return usage;
 	}
 
 	/** Every setting that cannot work as written. Known without sending anything. */
-	problems(): Diagnostic[] {
+	problems(chatEnabled = true): Diagnostic[] {
 		const problems: string[] = [];
 
 		if (this.defaultSetting.kind === "invalid") {
@@ -179,7 +186,9 @@ export class ChannelDirectory {
 				);
 			}
 
-			if (this.routeFor(instance).kind === "unset") { withoutChannel.push(instance.name); }
+			if (chatEnabled && this.routeFor(instance).kind === "unset" && !this.maintenanceFor(instance)) {
+				withoutChannel.push(instance.name);
+			}
 		}
 
 		if (withoutChannel.length > 0) {

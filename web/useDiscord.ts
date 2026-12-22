@@ -22,9 +22,11 @@ function connectionOf(bot: BotStatus | null) {
 function visibleChannels(rows: readonly ChannelRow[]) {
 	const channelIds = new Set<string>();
 	for (const row of rows) {
-		const {selection, maintenance} = row.cells;
-		if (row.unread || !selection.id) { continue; }
-		channelIds.add(selection.id);
+		const {selection, maintenance, defaultServer} = row.cells;
+		if (row.unread) { continue; }
+		if (selection.id) {
+			channelIds.add(selection.id);
+		} else if (!defaultServer || selection.assignment !== "unset") { continue; }
 		if (maintenance?.selection.id) { channelIds.add(maintenance.selection.id); }
 	}
 	return [...channelIds].sort().join(",");

@@ -2,7 +2,7 @@ import {Avatar, Select, Space, Typography} from "antd";
 import {discordImageUrl, type ChannelPlace, type ServerEntry} from "../index.js";
 import {OFF_CHOICE, type RowChannel} from "../lib/places.js";
 import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
-import {useDiscordSearch, useLookup} from "./SelectById.js";
+import {clearOnDelete, useDiscordSearch, useLookup} from "./SelectById.js";
 import {channelLabel} from "./ChannelLabel.js";
 import type {ChannelCellProps} from "./useChannelRouting.js";
 
@@ -64,7 +64,8 @@ export function ServerSelect({name, shared, disabled, onChoose, row}: Pick<
 
 	return <Select
 		aria-label={`Discord server for ${name}`}
-		allowClear
+		allowClear={!row.inherited}
+		onInputKeyDown={row.server && !row.inherited ? clearOnDelete(() => onChoose(null, null)) : undefined}
 		{...searchProps}
 		options={[
 			...found ? [{value: found.id, label: <ServerBadge place={found.place} />}] : [],

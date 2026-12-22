@@ -1,10 +1,10 @@
-import {CloseCircleOutlined, ExclamationCircleOutlined} from "@ant-design/icons";
+import {ExclamationCircleOutlined} from "@ant-design/icons";
 import {Select, Tooltip, type SelectProps} from "antd";
 import type {ChannelEntry} from "../index.js";
 import {OFF_CHOICE, type RowChannel} from "../lib/places.js";
 import {useLookups} from "./DiscordLookupContext.js";
 import {channelLabel} from "./ChannelLabel.js";
-import {useDiscordSearch, useLookup} from "./SelectById.js";
+import {clearOnDelete, useDiscordSearch, useLookup} from "./SelectById.js";
 
 export interface ChannelIssue {
 	status: "warning" | "error";
@@ -57,7 +57,7 @@ function useChannelChoices(row: RowChannel, chat?: RowChannel) {
 		const {channelName, kind} = match.place;
 		options.unshift({value: match.id, name: channelName, label: channelLabel(channelName, kind)});
 	}
-	const unavailable = !available || Boolean(chat && !chat.channel);
+	const unavailable = !available || Boolean(chat?.incomplete);
 	return {options, shown, searchProps, unavailable, loading: row.loading || list?.state === "asking"};
 }
 
@@ -82,32 +82,30 @@ export function ChannelSelect({name, disabled, row, issue, chat, override, onCha
 	const {options, shown, searchProps, unavailable, loading} = useChannelChoices(row, chat);
 	const label = `${chat ? "Maintenance" : "Discord"} channel for ${name}`;
 	const hiddenOverride = override && !shown && !loading;
-	const clearOverride = !disabled && hiddenOverride;
+	const value = hiddenOverride ? "unavailable" : shown;
+	const editable = override && !disabled;
 	const placeholder = hiddenOverride ? "Unavailable override" : channelPlaceholder(row, issue);
 
 	const select = <Select
 		aria-label={label}
-		allowClear={Boolean(chat)}
 		{...searchProps}
 		options={options}
-		value={row.inherited ? undefined : shown}
+		value={row.inherited ? undefined : value}
+		allowClear={editable}
+		labelRender={hiddenOverride ? () => placeholder : undefined}
+		onInputKeyDown={editable ? clearOnDelete(() => onChange(null)) : undefined}
+		open={unavailable ? false : undefined}
 		placeholder={placeholder}
 		status={issue?.status}
 		aria-invalid={issue?.status === "error"}
 		aria-description={issue?.text}
 		loading={loading}
-		disabled={disabled || unavailable}
+		disabled={disabled || (unavailable && !hiddenOverride)}
 		onChange={(next?: string) => onChange(next ?? null)}
 	/>;
 	const detail = issue && row.channel && !row.place ? `Channel ${row.channel}. ${issue.text}` : issue?.text;
 	return <div className="cr-channel-control">
 		{select}
-		{clearOverride && <Tooltip title="Clear maintenance override">
-			<button type="button" className="cr-info" aria-label={`Clear maintenance override for ${name}`}
-				onClick={() => onChange(null)}>
-				<CloseCircleOutlined />
-			</button>
-		</Tooltip>}
 		{issue && <Tooltip title={detail} trigger={["hover", "focus", "click"]}>
 			<button type="button" className={`cr-info cr-${issue.status}`} aria-label={`${label}. ${detail}`}>
 				<ExclamationCircleOutlined />

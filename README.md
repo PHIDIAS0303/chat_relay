@@ -25,7 +25,9 @@ Channels
 | `chat_relay.channel_id` | Instance config | Channel for that instance. `off` relays nothing for it. |
 
 - A value that is not a channel ID relays nothing. The instance does not fall back to the default.
-- A message written in a Discord channel is printed in every running instance that uses that channel.
+- Under **Player chat**, turn either direction on or off for the whole cluster. Turn both off for notifications alone. When **Discord to Factorio** is on, each running instance using that regular channel receives its messages.
+- Both channel pickers include accessible active threads under their parent channel. The bot needs **Send Messages in Threads**. You can also paste a channel or thread ID.
+- Hover over a picker and use the × inside it, or focus the closed picker and press Delete. Clearing a channel removes only that assignment. Clearing an instance override restores inheritance. The row reset clears the whole row.
 
 Chat lines
 ------------------------
@@ -61,6 +63,10 @@ Controller config
 | Field | Default | Meaning |
 |---|---|---|
 | `chat_relay.discord_bot_token` | empty | Bot token. See [Discord bot](docs/discord-bot.md) for creating the bot and what it needs. |
+| `chat_relay.default_server_id` | empty | Discord server ID for routing without a default regular channel. When a regular channel is set, its server applies. |
+| `chat_relay.factorio_to_discord` | `true` | Send player chat and shouts to Discord. |
+| `chat_relay.discord_to_factorio` | `true` | Print incoming Discord chat in running instances. |
+| `chat_relay.both_*` | `false` | Also post to regular when the matching `maintenance_*` flag and separate routing are enabled. |
 | `chat_relay.default_channel_id` | empty | Chat channel for instances without their own. Host notices use the Default row. |
 | `chat_relay.separate_maintenance_channel` | `false` | Allow selected Discord notifications to use a second channel. |
 | `chat_relay.default_maintenance_channel_id` | empty | Default maintenance channel on the same server as chat. |
@@ -130,11 +136,11 @@ Instance config
 Separate maintenance channel
 ------------------------
 
-1. In **Channel routing**, select **Separate maintenance channel**.
-2. Choose a second channel in the **Default** row. Each instance can inherit it or choose another channel on its own chat server. Clear an instance’s maintenance selection to inherit again. If a server change leaves an **Unavailable override**, use **Clear maintenance override** beside that field to keep the chat selection and restore inheritance.
-3. In **Notifications**, turn on the events you want. Select **Maintenance Only** beside any event that should go only to the second channel. Choose **Save changes**.
+1. Choose a Discord server in the **Default** row. You can save just the server. Leave the regular channel empty if you only need maintenance alerts.
+2. Select **Separate maintenance channel** and choose a maintenance channel. Each instance can inherit it or override it on its own Discord server.
+3. In **Notifications**, enable the desired events. Choose **Regular**, **Maintenance** or **Both** for each one. Review and save.
 
-Host connections use the Default row. All other notifications use the instance row. A checked event is skipped if the maintenance destination is missing, matches the regular channel, or cannot be verified on the same server. If a route changes during Discord verification, the relay drops the pending alert. **Off** still silences an instance. Only regular chat assignments relay Discord messages back to the game.
+Host connections use the Default row. Other alerts use the instance row. **Both** sends one copy per distinct, usable destination. A missing regular channel skips the regular copy. Maintenance requires a verified match with the regular channel’s server or, when regular is empty, the saved default server. An invalid regular assignment or **Off** blocks the row. Only regular channels relay incoming player chat.
 
 **Single channel** returns enabled notifications to chat and remembers your maintenance choices. New configurations preselect instance status, host connections, and autosaves for maintenance. Autosave posts still require the Autosaves switch.
 
@@ -177,7 +183,7 @@ The config pages show only `Load Plugin` for the plugin.
 | Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
 | Plugin notifications | Enabled controller plugins can [offer their own events](docs/plugin-notifications.md). They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text under Extended preview and opt in by provider. |
 | Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item, entity, virtual signal, fluid or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Unlinked Discord emojis** to rename or remove eligible emojis outside the registry. |
-| Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. The send button names the destination channel. Sending posts one message ending in `-test` using the current template. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
+| Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 **Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
 

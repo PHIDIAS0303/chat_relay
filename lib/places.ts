@@ -7,14 +7,8 @@ import type {Lookup} from "./lookups.js";
 
 // What a row of the channel table shows in its server and channel dropdowns.
 //
-// Only the channel ID is stored. The server a row shows is worked out from it, by looking the
-// channel up, except between choosing another server and choosing a channel in it: then the
-// row holds a server and no channel, which is not a setting and cannot be saved.
-//
-// Nothing here imports React or Clusterio, so it runs on plain data.
-//
-
-/** What the server dropdown holds for "off": no channel, and no default either. */
+// The controller can remember a server before the first channel is assigned.
+// A server chosen for an individual override remains a draft until a channel is selected.
 export const OFF_CHOICE = "off";
 
 /** Prefer exact IDs over name matches, even for servers with a numeric name. */
@@ -80,7 +74,7 @@ export function maintenanceRow(
 	const place = placeOf(lookup);
 	const row = {...NONE, server: chat.server};
 	const route = resolveDestination(chat.channel, selection.route);
-	if (!route?.maintenance || !chat.server) { return row; }
+	if (!route?.maintenance || !chat.server || chat.server === OFF_CHOICE) { return row; }
 	if (place && !sameServer(place.guildId, chat.server)) { return row; }
 	return {
 		...row, channel: route.maintenance, place,

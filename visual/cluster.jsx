@@ -19,6 +19,7 @@ const maintenance = {id: "100000000000000003", name: "operations", category: nul
 const second = {id: "100000000000000004", name: "outpost", category: null};
 const channels = [
 	chat, maintenance, second,
+	{id: "100000000000000009", name: "Build notes", category: "Threads in #chat", kind: "thread"},
 	{id: "100000000000000006", name: "lounge", category: null, kind: "voice"},
 	{id: "100000000000000007", name: "news", category: null, kind: "announcement"},
 	{id: "100000000000000008", name: "events", category: null, kind: "stage"},
@@ -83,7 +84,8 @@ function channelCheck(id) {
 	const channel = [...channels, ...remoteChannels].find(item => item.id === id);
 	const count = (checks.get(id) ?? 0) + 1;
 	checks.set(id, count);
-	if (outage === channel.name && count === 2) {
+	const missing = outage === "missing-both" && (channel === chat || channel === maintenance);
+	if (missing || (outage === "missing-regular" && channel === chat) || (outage === channel.name && count === 2)) {
 		return new ChannelCheckResult("refused", "no access", null, ["Missing View Channel"], null);
 	}
 	return new ChannelCheckResult("ok", null, null, [], {
@@ -416,8 +418,17 @@ export function useAccount() {
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {
-		if (outage === "provider-stale" || outage === "provider-conflict") {
+		if (outage === "provider-mode-conflict") {
+			const changeMode = () => { config[fields.SEPARATE_MAINTENANCE] = false; };
+			window.addEventListener("other-admin", changeMode);
+			return () => window.removeEventListener("other-admin", changeMode);
+		}
+		if (["provider-stale", "provider-conflict", "destination-conflict"].includes(outage)) {
 			const optOut = () => {
+				if (outage === "destination-conflict") {
+					config[NOTICES.RESEARCH.maintenanceField] = true;
+					config[NOTICES.RESEARCH.bothField] = true;
+				}
 				config["chat_relay.plugin_notifications"] = {};
 				setCurrent(new Map(instances).set(3, {id: 3, name: "Dev Three"}));
 			};
@@ -432,7 +443,7 @@ export function useInstances() {
 	return [current];
 }
 export const notifyErrorHandler = () => error => {
-	if (outage === "provider-conflict") { window.saveError = error.message; return; }
+	if (outage.endsWith("-conflict")) { window.saveError = error.message; return; }
 	throw error;
 };
 export const PageLayout = ({children, nav}) => <main>

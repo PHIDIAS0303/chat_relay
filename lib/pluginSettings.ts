@@ -8,7 +8,9 @@ export function validName(name: string) {
 	return /^[a-z][a-z0-9_]{0,63}$/.test(name) && !reserved.has(name);
 }
 
-const Choice = Type.Object({enabled: Type.Boolean(), maintenance: Type.Boolean()}, {additionalProperties: false});
+const Choice = Type.Object({
+	enabled: Type.Boolean(), maintenance: Type.Boolean(), both: Type.Optional(Type.Boolean()),
+}, {additionalProperties: false});
 export type Choices = Record<string, Static<typeof Choice>>;
 export const disabled = {enabled: false, maintenance: false};
 
@@ -29,7 +31,8 @@ export function choices(raw: unknown): Choices {
 			throw new Error("Expected plugin.event with enabled and maintenance switches");
 		}
 		if (value.enabled || value.maintenance) {
-			entries[key] = {enabled: value.enabled, maintenance: value.maintenance};
+			entries[key] = {enabled: value.enabled, maintenance: value.maintenance,
+				...value.maintenance && value.both ? {both: true} : {}};
 		}
 	}
 	// stageProp stores an explicit Off value when a dashboard choice is cleared.
@@ -52,15 +55,19 @@ export function changedChoices(previous: unknown, next: unknown) {
 	for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
 		const old = before[key] ?? disabled;
 		const value = after[key] ?? disabled;
-		if (old.enabled !== value.enabled || old.maintenance !== value.maintenance) { patch[key] = value; }
+		if (old.enabled !== value.enabled || old.maintenance !== value.maintenance || old.both !== value.both) {
+			patch[key] = value;
+		}
 	}
 	return patch;
 }
 
-export function describeChoice(value = disabled, separate?: boolean) {
+export function describeChoice(value: Choices[string] = disabled, separate?: boolean) {
+	if (value.both && value.maintenance && value.enabled && separate) { return "Both"; }
 	if (separate && value.enabled && value.maintenance) { return "Maintenance"; }
 	const on = separate === undefined ? "On" : "Chat";
 	const state = value.enabled ? on : "Off";
+	if (value.both) { return `${state} (Both saved)`; }
 	return value.maintenance ? `${state} (Maintenance Only saved)` : state;
 }
 

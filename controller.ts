@@ -25,7 +25,8 @@ import {AtlasClient} from "./lib/atlas.js";
 import {formatPings} from "./lib/pings.js";
 import {secondsOf} from "./lib/messages.js";
 import {
-	auditChange, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
+	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
+	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
 	GAME_PREFIX, INVITE, NOTICE_FIELDS, NOTICE_TEMPLATES, PING_COORDINATES, PLAYER_CHAT,
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
@@ -88,10 +89,14 @@ export default async function(context: ControllerPluginContext) {
 			pluginNotices,
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),
+			defaultServer: controller.config.get(DEFAULT_SERVER),
+			toGame: controller.config.get(TO_GAME),
+			toDiscord: controller.config.get(TO_DISCORD),
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
 			maintenance: controller.config.get(SEPARATE_MAINTENANCE) ? {
 				defaultChannel: controller.config.get(DEFAULT_MAINTENANCE),
 				selected: mapNotices(item => controller.config.get(item.maintenanceField)),
+				both: mapNotices(item => controller.config.get(item.bothField)),
 			} : null,
 			template: controller.config.get(TEMPLATE),
 			playerChat: controller.config.get(PLAYER_CHAT),
@@ -308,7 +313,9 @@ export default async function(context: ControllerPluginContext) {
 			if (request.kind === "ACHIEVEMENT") { return sampleIcon(); }
 			return images.icon(await samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
 		}, selected ? selected.hostName : "Example host");
-		logger.info(`[Chat Relay] Sent ${request.kind} test to channel ${request.maintenance ?? request.chat}`);
+		const destinations = request.both
+			? `${request.chat} and ${request.maintenance}` : request.maintenance ?? request.chat;
+		logger.info(`[Chat Relay] Sent ${request.kind} test to ${destinations}`);
 	});
 
 	// The dashboard's channel fields: the server and channel of what is typed there.
@@ -361,7 +368,7 @@ export default async function(context: ControllerPluginContext) {
 
 	const audit = (owner: string, field: string, curr: unknown, prev: unknown) => {
 		const change = auditChange(owner, field, curr, prev);
-		if (change) { logger.info(`[Chat Relay] Settings changed ${change}`); }
+		if (change) { logger.verbose(`[Chat Relay] Settings changed ${change}`); }
 	};
 	controller.config.on("fieldChanged", (field, curr, prev) => {
 		audit("Controller", field, curr, prev);
@@ -369,7 +376,7 @@ export default async function(context: ControllerPluginContext) {
 			relay.tokenChanged();
 		} else if (field === "controller.default_mod_pack_id") {
 			iconsChanged();
-		} else if (field === DEFAULT_CHANNEL
+		} else if (field === DEFAULT_CHANNEL || field === DEFAULT_SERVER || field === TO_GAME || field === TO_DISCORD
 			|| field === DEFAULT_MAINTENANCE
 			|| field === SEPARATE_MAINTENANCE) {
 			relay.channelsChanged();

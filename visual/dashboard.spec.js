@@ -27,20 +27,182 @@ async function openDashboard(page, outage = "") {
 		return;
 	}
 	await expect(page.getByText("#outpost", {exact: true})).toBeVisible();
-	await expect(page.getByText("#operations", {exact: true})).toHaveCount(3);
+	if (!["missing-regular", "missing-both"].includes(outage)) {
+		await expect(page.getByText("#operations", {exact: true})).toHaveCount(3);
+	}
 }
+
+async function clearPicker(page, name) {
+	const picker = page.locator(".ant-select").filter({has: page.getByRole("combobox", {name, exact: true})});
+	await picker.hover();
+	await picker.locator(".ant-select-clear").click();
+}
+
+test("clearing a focused channel with Delete does not interrupt a search", async ({page}) => {
+	await openDashboard(page);
+	const picker = page.getByRole("combobox", {name: "Discord channel for Default"});
+	await picker.fill("chat");
+	await picker.press("Delete");
+	await expect(page.getByText("All changes saved")).toBeVisible();
+	await picker.press("Escape");
+	await picker.press("Delete");
+	await expect(page.getByRole("row", {name: /Default Clear/})).not.toContainText("#chat");
+	await expect(page.getByRole("row", {name: /Default Clear/})).toContainText("#operations");
+});
+
+test("all routing fields use the server picker’s inline clear affordance only on their own values", async ({page}) => {
+	await openDashboard(page);
+	const row = page.getByRole("row", {name: /Default Clear/});
+	await expect(row.locator(".ant-select .ant-select-clear")).toHaveCount(3);
+	await expect(page.getByRole("row", {name: /Dev One/}).locator(".ant-select-clear")).toHaveCount(0);
+	await expect(row.locator(".cr-channel-control > button")).toHaveCount(0);
+});
+
+for (const label of ["Research Complete", "Surface export finished"]) {
+	test(`concurrent switch to single channel prevents a stale ${label} save`, async ({page}) => {
+		await openDashboard(page, "provider-mode-conflict");
+		if (label === "Surface export finished") { await page.getByRole("switch", {name: label}).click(); }
+		await page.getByLabel(`Destination for ${label}`).selectOption("maintenance");
+		await page.getByRole("button", {name: "Save changes"}).click();
+		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+		await page.getByText("Confirm save").click();
+		await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	});
+}
+
+test("clearing an inaccessible regular channel keeps the verified maintenance server", async ({page}) => {
+	await openDashboard(page, "missing-regular");
+	await clearPicker(page, "Discord channel for Default");
+	await expect(page.getByRole("row", {name: /Default Clear/})).toContainText("#operations");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Solar");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+	});
+});
+
+test("choosing a recovery server preserves maintenance when both channel lookups fail", async ({page}) => {
+	await openDashboard(page, "missing-both");
+	await clearPicker(page, "Discord channel for Default");
+	await expect(page.getByRole("button", {name: "Save changes"})).toBeDisabled();
+	await expect(page.getByText(/Select a default server to keep maintenance/)).toBeVisible();
+	await page.getByRole("combobox", {name: "Discord server for Default"}).press("ArrowDown");
+	await page.locator(".ant-select-dropdown").getByText("Solar", {exact: true}).click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Solar");
+	await expect(page.getByRole("dialog")).not.toContainText("Maintenance channel");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+	});
+});
+
+test("clear only regular, keep server and maintenance, then save directions independently", async ({page}) => {
+	await openDashboard(page);
+	const row = page.getByRole("row", {name: /Default Clear/});
+	await clearPicker(page, "Discord channel for Default");
+	await expect(row).toContainText("Solar");
+	await expect(row).toContainText("#operations");
+	await page.getByRole("switch", {name: "Factorio to Discord"}).click();
+	await expect(page.getByRole("switch", {name: "Discord to Factorio"})).toBeChecked();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Default Discord server");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+		"chat_relay.factorio_to_discord": "false",
+	});
+	await expect(row).toContainText("#operations");
+});
+
+test("choose a Discord thread and route both kinds of notification to both destinations", async ({page}) => {
+	await openDashboard(page, "provider");
+	await page.getByRole("combobox", {name: "Discord channel for Default"}).press("ArrowDown");
+	await page.getByText("Build notes", {exact: true}).click();
+	await page.getByLabel("Destination for Research Complete").selectOption("both");
+	await page.getByRole("switch", {name: "Surface export finished"}).click();
+	await page.getByLabel("Destination for Surface export finished").selectOption("both");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Both");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toMatchObject({
+		"chat_relay.default_channel_id": "100000000000000009",
+		"chat_relay.maintenance_research_finished": "true", "chat_relay.both_research_finished": "true",
+		"chat_relay.plugin_notifications": {"surface_export.export_finished": {
+			enabled: true, maintenance: true, both: true,
+		}},
+	});
+});
+
+test("maintenance-only routing rechecks permissions without a regular channel", async ({page}) => {
+	await openDashboard(page, "operations");
+	await clearPicker(page, "Discord channel for Default");
+	await clearPicker(page, "Discord channel for Dev Two");
+	const warnings = page.getByRole("button", {name: /Missing View Channel/});
+	await page.clock.fastForward(61_000);
+	await expect(warnings).toHaveCount(3);
+	await page.clock.fastForward(61_000);
+	await expect(warnings).toHaveCount(0);
+});
+
+test("default server can be saved on its own and cancel does not write", async ({page}) => {
+	await openDashboard(page);
+	await clearPicker(page, "Discord channel for Default");
+	await clearPicker(page, "Maintenance channel for Default");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Solar");
+	await page.getByText("Back to editing").click();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+		"chat_relay.default_maintenance_channel_id": "",
+	});
+});
+
+test("choose a new default server and maintenance thread with no regular channel", async ({page}) => {
+	await openDashboard(page);
+	await page.getByRole("button", {name: "Clear default channel"}).click();
+	const server = page.getByRole("combobox", {name: "Discord server for Default"});
+	await server.press("ArrowDown");
+	await page.locator(".ant-select-dropdown").getByText("Solar", {exact: true}).click();
+	await page.getByRole("combobox", {name: "Maintenance channel for Default"}).press("ArrowDown");
+	await page.getByText("Build notes", {exact: true}).click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+		"chat_relay.default_maintenance_channel_id": "100000000000000009",
+	});
+});
+
+test("a stale destination cannot turn a maintenance-only alert into Both", async ({page}) => {
+	await openDashboard(page, "destination-conflict");
+	await page.getByLabel("Destination for Research Complete").selectOption("maintenance");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+	await expect(page.getByText("#operations", {exact: true})).toHaveCount(4);
+	await expect(page.getByRole("dialog")).toContainText("Maintenance");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
 
 test("plugin notices limit preserves dormant settings and explains recovery", async ({page}) => {
 	await openDashboard(page, "provider-full");
 	await expect(page.getByRole("switch", {name: "Surface export finished"})).toBeDisabled();
-	await expect(page.getByRole("checkbox", {name: "Maintenance Only for Surface export finished"})).toBeDisabled();
+	await expect(page.getByRole("combobox", {name: "Destination for Surface export finished"})).toBeDisabled();
 	await expect(page.getByText(/256 saved/)).toBeVisible();
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
 test("plugin notices review distinguishes a remembered route from single-channel delivery", async ({page}) => {
 	await openDashboard(page, "provider");
-	await page.getByRole("checkbox", {name: "Maintenance Only for Surface export finished"}).click();
+	await page.getByRole("combobox", {name: "Destination for Surface export finished"}).selectOption("maintenance");
 	await page.getByText("Single channel", {exact: true}).click();
 	await page.getByRole("switch", {name: "Surface export finished"}).click();
 	await page.getByRole("button", {name: "Save changes"}).click();
@@ -61,7 +223,7 @@ test("plugin notices save patches only reviewed events, preserving another admin
 
 test("plugin notices reject stale edits to the same event before any writes", async ({page}) => {
 	await openDashboard(page, "provider-conflict");
-	await page.getByRole("checkbox", {name: "Maintenance Only for Surface export finished"}).click();
+	await page.getByRole("combobox", {name: "Destination for Surface export finished"}).selectOption("maintenance");
 	await page.getByRole("switch", {name: "Autosaves"}).click();
 	await page.getByRole("button", {name: "Save changes"}).click();
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
@@ -127,11 +289,11 @@ for (const width of [1040, 390]) {
 		await expect(preview.getByRole("row", {name: /Surface export finished/}))
 			.toContainText("[Nauvis Hub] Surface export finished for Nauvis_7 *ok*");
 		await toggle.click();
-		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`}).click();
+		await page.getByRole("combobox", {name: `Destination for ${label}`}).selectOption("maintenance");
 		await page.getByRole("button", {name: "Discard changes"}).click();
 		await expect(toggle).not.toBeChecked();
 		await toggle.click();
-		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`}).click();
+		await page.getByRole("combobox", {name: `Destination for ${label}`}).selectOption("maintenance");
 		await page.getByRole("button", {name: "Save changes"}).click();
 		await expect(page.getByRole("dialog")).toContainText("surface_export.export_finished");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
@@ -146,7 +308,7 @@ for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 960});
 		await openDashboard(page);
 		await page.getByText("Extended preview").click();
-		await expect(page.getByText("Both", {exact: true})).toHaveCount(0);
+		await expect(page.locator(".cr-extended").getByText("Both", {exact: true})).toHaveCount(0);
 		await page.getByText("Discord", {exact: true}).click();
 		const preview = page.getByRole("table", {name: "Discord preview"});
 		await expect(preview.getByRole("row")).toHaveCount(previewCount + 1);
@@ -277,18 +439,19 @@ test("keeps mixed join and leave settings until each shared control is changed",
 	await openDashboard(page, "mixed");
 	const label = "Player joins and leaves";
 	const both = page.getByRole("checkbox", {name: label, exact: true});
-	const route = page.getByRole("checkbox", {name: `Maintenance Only for ${label}`});
+	const route = page.getByRole("combobox", {name: `Destination for ${label}`});
 	await expect(both).toHaveJSProperty("indeterminate", true);
-	await expect(route).toHaveJSProperty("indeterminate", true);
+	await expect(route).toHaveValue("mixed");
 	await expect(page.getByText("All changes saved")).toBeVisible();
 	await both.click();
 	await expect(page.getByRole("switch", {name: label})).toBeChecked();
-	await expect(route).toHaveJSProperty("indeterminate", true);
-	await route.click();
+	await expect(route).toHaveValue("mixed");
+	await route.selectOption("maintenance");
 	await page.getByRole("button", {name: "Save changes"}).click();
 	await page.getByText("Confirm save").click();
 	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
 		"chat_relay.notify_player_leaves": "true", "chat_relay.maintenance_player_leaves": "true",
+		"chat_relay.both_player_leaves": "false",
 	});
 });
 
@@ -1700,12 +1863,13 @@ for (const reason of ["stale", "mismatch", "blocked", "expired"]) {
 	});
 }
 
-test("every switch and maintenance checkbox has its own reviewed change", async ({page}) => {
+test("every switch and destination has its own reviewed change", async ({page}) => {
 	await openDashboard(page);
 	const combined = labels.filter(label => !["Player joins", "Player leaves"].includes(label));
 	for (const label of [...combined, "Player joins and leaves"]) {
 		await page.getByRole("switch", {name: label, exact: true}).click();
-		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`, exact: true}).click();
+		const route = page.getByRole("combobox", {name: `Destination for ${label}`, exact: true});
+		await route.selectOption(await route.inputValue() === "regular" ? "maintenance" : "regular");
 	}
 	await page.getByRole("button", {name: "Save changes"}).click();
 	const review = page.getByRole("dialog", {name: `Review ${labels.length * 2} changes`});
@@ -1713,10 +1877,11 @@ test("every switch and maintenance checkbox has its own reviewed change", async 
 	for (const label of labels) {
 		await expect(review.getByRole("rowheader").filter({hasText: label})).toHaveCount(2);
 		const enabled = label === "Autosaves" ? "Off On" : "On Off";
-		const routed = ["Instance status", "Host connections", "Autosaves"].includes(label) ? "On Off" : "Off On";
+		const routed = ["Instance status", "Host connections", "Autosaves"].includes(label)
+			? "Maintenance Regular" : "Regular Maintenance";
 		await expect(review.getByRole("row", {name: `Controller ${label} ${enabled}`, exact: true})).toBeVisible();
 		await expect(review.getByRole("row", {
-			name: `Controller ${label} · Maintenance Only ${routed}`, exact: true,
+			name: `Controller ${label} · Destination ${routed}`, exact: true,
 		})).toBeVisible();
 	}
 	await review.getByText("Back to editing").click();
@@ -1815,7 +1980,7 @@ test("pasting another server’s channel exposes stale overrides and allows inde
 	await expect(page.getByText("2 changes")).toBeVisible();
 	await page.getByRole("combobox", {name: "Maintenance channel for Default"}).press("ArrowDown");
 	await page.getByText("#lunar-ops", {exact: true}).click();
-	await row.getByRole("button", {name: "Clear maintenance override for Dev One"}).click();
+	await clearPicker(page, "Maintenance channel for Dev One");
 	await expect(row).toContainText("#lunar-ops");
 	await expect(row).toContainText("#lunar-chat");
 	await expect(row.getByRole("button", {name: /override/})).toHaveCount(0);

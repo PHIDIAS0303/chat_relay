@@ -75,7 +75,10 @@ function TestForm(props: TestProps & {close: () => void}) {
 			return usesMaintenance(kind, field => savedOf(null, field))
 				? "No saved maintenance route for this event." : "No saved chat channel for this event.";
 		}
-		if (!sameServer(chat?.guildId, place?.guildId)) { return "Couldn’t verify the saved channel."; }
+		if (route.both && !route.chat) { return "Both saved channels are required for this test."; }
+		if (!sameServer(route.chat ? chat?.guildId : String(route.server), place?.guildId)) {
+			return "Couldn’t verify the saved channel.";
+		}
 		return null;
 	};
 	const blocked = reason();
@@ -85,21 +88,26 @@ function TestForm(props: TestProps & {close: () => void}) {
 		try {
 			await control.send(new TestNotificationRequest(
 				kind, owner, route.chat, route.maintenance, place.guildId,
-				noticeTemplate(template, props.templates[kind]),
+				noticeTemplate(template, props.templates[kind]), route.both,
 			));
 			close();
-			message.success(`Test sent to ${place.guildName} / #${place.channelName}`);
+			message.success(route.both
+				? "Test sent to both channels" : `Test sent to ${place.guildName} / #${place.channelName}`);
 		} catch (err) {
-			void channels.refresh(route.chat);
+			if (route.chat) { void channels.refresh(route.chat); }
 			if (route.maintenance) { void channels.refresh(route.maintenance); }
 			message.error(err instanceof Error ? err.message : "Check Discord before retrying.");
 		} finally {
 			setSending(false);
 		}
 	};
+	const action = () => {
+		if (blocked || !place) { return "Send"; }
+		return route?.both ? "Send to both" : `Send to #${place.channelName}`;
+	};
 	return <Modal open title="Send test" width={440}
 		onCancel={() => { if (!sending) { close(); } }} onOk={send}
-		okText={place && !blocked ? `Send to #${place.channelName}` : "Send"}
+		okText={action()}
 		okButtonProps={{disabled: Boolean(blocked), className: "cr-send-test", title: place?.guildName}}
 		cancelButtonProps={{disabled: sending}}
 		confirmLoading={sending}>
@@ -114,6 +122,7 @@ function TestForm(props: TestProps & {close: () => void}) {
 				<Select id="cr-test-route" value={selected?.key} disabled={sending} onChange={setKey}
 					options={rows.map(row => ({value: row.key, label: row.name}))} />
 			</div>}
+			{route?.both && !blocked && <span>#{chat?.channelName} and #{second?.channelName}</span>}
 			{blocked && <Typography.Text type="warning">{blocked}</Typography.Text>}
 		</div>
 	</Modal>;

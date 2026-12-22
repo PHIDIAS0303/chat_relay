@@ -169,9 +169,6 @@ importers:
       '@sinclair/typebox':
         specifier: ^0.34.52
         version: 0.34.52
-      '@solarcloud7/clusterio-asset-library':
-        specifier: 0.3.0
-        version: 0.3.0(@types/node@24.19.5)
       discord.js:
         specifier: ^14.27.0
         version: 14.28.1
@@ -242,6 +239,10 @@ importers:
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+    optionalDependencies:
+      '@solarcloud7/clusterio-asset-library':
+        specifier: 0.3.0
+        version: 0.3.0(@types/node@24.19.5)
 
 packages:
 
@@ -3670,6 +3671,7 @@ snapshots:
       sharp: 0.35.6(@types/node@24.19.5)
     transitivePeerDependencies:
       - '@types/node'
+    optional: true
 
   '@stylistic/eslint-plugin@5.10.0(eslint@10.17.0)':
     dependencies:

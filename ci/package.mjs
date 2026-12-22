@@ -10,6 +10,8 @@ function compose(...args) {
 
 try {
 	compose("run", "--rm", "--build", "smoke");
+	compose("run", "--rm", "smoke", "node", "startup.test.mjs", "installed");
+	compose("run", "--rm", "smoke", "node", "/text-only/startup.test.mjs", "absent");
 	for (const phase of ["create", "restore"]) {
 		compose("run", "--rm", "smoke", "node", "registry.mjs", phase);
 	}

@@ -80,8 +80,8 @@ describe("MessageTemplate", () => {
 		const format = MessageTemplate.parse("**{instance_name}** **{content}**");
 		expect(format.render("Demo", "**`Ada`**: $& \\* {content}", 0))
 			.toBe("**Demo** **`Ada`: $& \\* {content}**");
-		expect(format.render("Demo", ":floppy_disk: `_autosave2.zip`", 0))
-			.toBe("**Demo** **:floppy_disk: `_autosave2.zip`**");
+		expect(format.render("Demo", "💾 `_autosave2.zip`", 0))
+			.toBe("**Demo** **💾 `_autosave2.zip`**");
 	});
 
 	it("preserves internal blank lines and normalizes Windows line endings in live templates", () => {

@@ -4,7 +4,7 @@ env:
   # Also build in the supported Clusterio workspace to catch integration issues.
   CLUSTERIO_REPOSITORY: clusterio/clusterio
   # Latest clusterio release
-  CLUSTERIO_REF: v2.1.2
+  CLUSTERIO_REF: master
   # Node version to use for the tests. This is used by the setup-node action
   NODE_VERSION: lts/*
 

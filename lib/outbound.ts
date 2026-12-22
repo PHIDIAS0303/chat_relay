@@ -1,5 +1,6 @@
 import type {Achievement, ChatKind} from "../index.js";
 import {escapeMarkup} from "./markup.js";
+const formatCount = new Intl.NumberFormat("en-US");
 
 export interface OutboundLine {
 	kind: ChatKind;
@@ -37,14 +38,14 @@ export function achievementLine(player: string, achievement: Achievement): Outbo
 }
 
 export function rocketLine(count: number): OutboundLine {
-	return {kind: "ROCKET", message: count === 1 ? "1 rocket launched" : `${count} rockets launched`};
+	return {kind: "ROCKET", message: `${formatCount.format(count)} ${count === 1 ? "rocket" : "rockets"} launched`};
 }
 
 export function researchLine(technology: string, level?: number): OutboundLine {
 	// Prototype names are stable strings. LocalisedString values can be Lua tables.
 	const base = level === undefined ? technology : technology.replace(/-\d+$/, "");
 	const name = escapeMarkup(base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase()));
-	const suffix = level === undefined ? "" : ` at level ${level}`;
+	const suffix = level === undefined ? "" : ` at level ${formatCount.format(level)}`;
 	return {kind: "RESEARCH", technology, message: `${name}${suffix} has been researched`};
 }
 
@@ -89,7 +90,7 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 /** Older server events supply the basename. The newer instance hook includes .zip. */
 export function autosaveLine(name: string): string {
 	const base = name.split(/[\\/]/).pop()!.replace(/[`\r\n]/g, "").replace(/\.zip$/i, "");
-	return `:floppy_disk: \`${base}.zip\``;
+	return `💾 \`${base}.zip\``;
 }
 
 /** What the queue tells its owner, for the log. */

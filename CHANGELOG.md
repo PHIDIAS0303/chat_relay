@@ -6,6 +6,16 @@
 
 - Dependabot checks pnpm dependencies and GitHub Actions weekly. It groups minor and patch updates to development dependencies and opens separate pull requests for major upgrades. #8
 
+## v2.2.1
+
+### Fixes
+
+- Chat Relay now starts when the optional Asset Library is missing or fails to connect. Player chat and notifications still reach Discord as text without exported images. No configuration change is needed.
+
+### Changes
+
+- Rocket counts and research levels use thousands separators for readability. #66
+
 ## v2.2.0
 
 ### Chat and routing

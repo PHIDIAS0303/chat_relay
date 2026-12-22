@@ -74,7 +74,8 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 	const server = new lib.Link(b);
 	control.validateSent = true;
 	server.validateSent = true;
-	const logger = {info() {}, warn: t.diagnostic.bind(t), error: t.diagnostic.bind(t), child() { return this; }};
+	const diagnostic = t.diagnostic.bind(t);
+	const logger = {verbose() {}, info() {}, warn: diagnostic, error: diagnostic, child() { return this; }};
 	const hooks = new ControllerHooks(logger);
 	const instances = new Map([[1, {id: 1, status: "stopped", config: new lib.InstanceConfig("controller")}]]);
 	const modPacks = new Map([[pack.id, pack]]);

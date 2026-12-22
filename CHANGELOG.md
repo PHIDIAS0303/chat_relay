@@ -5,7 +5,7 @@
 ### Chat and routing
 
 - Choose a default Discord server without selecting a regular channel. You can run maintenance alerts alone, route to active threads and clear an individual destination with the inline × or Delete. Clearing an instance override restores inheritance. #64
-- Turn each direction of player chat on or off independently. Both start enabled. Turn both off to keep notifications only. With separate channels enabled, each alert can go to Regular, Maintenance or Both. If both routes point to the same channel, it receives one copy. #64
+- Use the Game and Discord buttons to choose which side can send player chat. The arrow shows the direction. Both start enabled. Turn both off to keep notifications only. With separate channels enabled, each alert can go to Regular, Maintenance or Both. If both routes point to the same channel, it receives one copy. #64
 - Customize the in-game Discord prefix, preview it or clear it. Discord display names remain readable when formatting is unavailable. #28 #50
 - GPS pings show a location and coordinates by default. Choose As typed to keep the original tag, Off to suppress pings or an Atlas map preview with coordinates as a fallback. #36 #37
 

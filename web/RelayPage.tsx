@@ -207,19 +207,7 @@ export default function RelayPage() {
 
 				{canReadController && <>
 					<section className="cr-panel">
-						<div className="cr-chat-direction">
-							<h3><MessageOutlined />Player chat</h3>
-							{[
-								[TO_DISCORD, "Factorio to Discord"], [TO_GAME, "Discord to Factorio"],
-							].map(([field, label]) => (
-								<div key={field}>
-									<label htmlFor={field}>{label}</label>
-									<Switch id={field} aria-label={label} disabled={!canWriteController}
-										checked={settings.get(null, field) !== false}
-										onChange={value => set(null, field, value)} />
-								</div>
-							))}
-						</div>
+						<ChatDirection settings={settings} disabled={!canWriteController} />
 						<GamePrefixField
 							ironPlateIcon={images?.ironPlateIcon}
 							value={text(null, GAME_PREFIX) ?? ""}
@@ -265,6 +253,45 @@ type Destination = "regular" | "maintenance" | "both";
 interface Routing {
 	value: Destination | "mixed";
 	update(value: Destination): void;
+}
+
+function chatFlow(game: boolean, discord: boolean) {
+	if (game && discord) { return "both"; }
+	if (game) { return "right"; }
+	return discord ? "left" : "off";
+}
+
+function ChatDirection({settings, disabled: readOnly}: {settings: RelaySettings, disabled: boolean}) {
+	const game = settings.get(null, TO_DISCORD) !== false;
+	const discord = settings.get(null, TO_GAME) !== false;
+	const flow = chatFlow(game, discord);
+	const status = {
+		both: "Player chat goes both ways.",
+		right: "Only game chat and /shout go to Discord.",
+		left: "Only Discord messages go to the game.",
+		off: "Player chat is off. Enabled notifications still go to Discord.",
+	}[flow];
+
+	return <div className="cr-chat-direction">
+		<h3><MessageOutlined />Player chat</h3>
+		<div className="cr-chat-buttons" role="group" aria-label="Player chat direction" data-flow={flow}>
+			<button type="button" id={TO_DISCORD} disabled={readOnly} aria-pressed={game}
+				title="Send game chat and /shout to Discord" onClick={() => settings.set(null, TO_DISCORD, !game)}>
+				Game
+			</button>
+			<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+				strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+				<path className="cr-to-discord" d="M3 12h18m-4.5-4.5L21 12l-4.5 4.5" />
+				<path className="cr-to-game" d="M21 12H3m4.5-4.5L3 12l4.5 4.5" />
+				<path className="cr-chat-off" d="M6 6l12 12M18 6L6 18" />
+			</svg>
+			<button type="button" id={TO_GAME} disabled={readOnly} aria-pressed={discord}
+				title="Send Discord messages to the game" onClick={() => settings.set(null, TO_GAME, !discord)}>
+				Discord
+			</button>
+		</div>
+		<span role="status" className={flow === "off" ? "cr-muted" : "cr-chat-sr"}>{status}</span>
+	</div>;
 }
 
 interface Choice {

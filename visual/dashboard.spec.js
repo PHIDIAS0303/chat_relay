@@ -99,14 +99,63 @@ test("choosing a recovery server preserves maintenance when both channel lookups
 	});
 });
 
+test("direction buttons restore saved settings on discard and expose all four states", async ({page}) => {
+	await openDashboard(page, "game-only");
+	const group = page.getByRole("group", {name: "Player chat direction"});
+	const game = page.getByRole("button", {name: "Game", exact: true});
+	const discord = page.getByRole("button", {name: "Discord", exact: true});
+	const check = async (flow, fromGame, fromDiscord) => {
+		await expect(group).toHaveAttribute("data-flow", flow);
+		await expect(game).toHaveAttribute("aria-pressed", String(fromGame));
+		await expect(discord).toHaveAttribute("aria-pressed", String(fromDiscord));
+	};
+	await check("right", true, false);
+	await discord.press("Enter");
+	await check("both", true, true);
+	await game.click();
+	await check("left", false, true);
+	await discord.click();
+	await check("off", false, false);
+	await expect(page.getByRole("status").filter({hasText: "Enabled notifications"})).toBeVisible();
+	await page.getByRole("button", {name: "Discard changes"}).click();
+	await check("right", true, false);
+	await expect(page.getByText("All changes saved")).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("direction buttons stay disabled without controller write access", async ({page}) => {
+	await openDashboard(page, "controller-reader");
+	await expect(page.getByRole("button", {name: "Game", exact: true})).toBeDisabled();
+	await expect(page.getByRole("button", {name: "Discord", exact: true})).toBeDisabled();
+});
+
+test("player chat can be turned off without changing any notifications", async ({page}) => {
+	await openDashboard(page);
+	const game = page.getByRole("button", {name: "Game", exact: true});
+	const discord = page.getByRole("button", {name: "Discord", exact: true});
+	await expect(game).toHaveAttribute("aria-pressed", "true");
+	await expect(discord).toHaveAttribute("aria-pressed", "true");
+	await discord.press("Space");
+	await game.press("Space");
+	await expect(page.getByRole("switch", {name: "Research Complete", exact: true})).toBeChecked();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Factorio to Discord");
+	await expect(page.getByRole("dialog")).toContainText("Discord to Factorio");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.factorio_to_discord": "false", "chat_relay.discord_to_factorio": "false",
+	});
+});
+
 test("clear only regular, keep server and maintenance, then save directions independently", async ({page}) => {
 	await openDashboard(page);
 	const row = page.getByRole("row", {name: /Default Clear/});
 	await clearPicker(page, "Discord channel for Default");
 	await expect(row).toContainText("Solar");
 	await expect(row).toContainText("#operations");
-	await page.getByRole("switch", {name: "Factorio to Discord"}).click();
-	await expect(page.getByRole("switch", {name: "Discord to Factorio"})).toBeChecked();
+	await page.getByRole("button", {name: "Game", exact: true}).click();
+	await expect(page.getByRole("button", {name: "Discord", exact: true})).toHaveAttribute("aria-pressed", "true");
 	await page.getByRole("button", {name: "Save changes"}).click();
 	await expect(page.getByRole("dialog")).toContainText("Default Discord server");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
@@ -309,7 +358,7 @@ for (const width of [1040, 390]) {
 		await openDashboard(page);
 		await page.getByText("Extended preview").click();
 		await expect(page.locator(".cr-extended").getByText("Both", {exact: true})).toHaveCount(0);
-		await page.getByText("Discord", {exact: true}).click();
+		await page.getByLabel("Timestamp format", {exact: true}).getByText("Discord", {exact: true}).click();
 		const preview = page.getByRole("table", {name: "Discord preview"});
 		await expect(preview.getByRole("row")).toHaveCount(previewCount + 1);
 		await expect(preview.getByRole("row", {name: /Rocket launched/})).toContainText("100 rockets launched");

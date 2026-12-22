@@ -25,7 +25,7 @@ Channels
 | `chat_relay.channel_id` | Instance config | Channel for that instance. `off` relays nothing for it. |
 
 - A value that is not a channel ID relays nothing. The instance does not fall back to the default.
-- Under **Player chat**, turn either direction on or off for the whole cluster. Turn both off for notifications alone. When **Discord to Factorio** is on, each running instance using that regular channel receives its messages.
+- Under **Player chat**, turn on **Game** to send Factorio chat and `/shout` to Discord. Turn on **Discord** to send messages from the regular channel to each running instance using it. Both buttons start on. Turn both off for notifications alone. These settings apply to the whole cluster.
 - Both channel pickers include accessible active threads under their parent channel. The bot needs **Send Messages in Threads**. You can also paste a channel or thread ID.
 - Hover over a picker and use the × inside it, or focus the closed picker and press Delete. Clearing a channel removes only that assignment. Clearing an instance override restores inheritance. The row reset clears the whole row.
 

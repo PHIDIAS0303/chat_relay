@@ -37,9 +37,7 @@ export function Notifications({settings, separate, canWriteController, events, r
 	const original = choices(settings.savedOf(null, PLUGIN_NOTIFICATIONS));
 	const full = Object.keys(preferences).length >= MAX_PLUGIN_NOTICES;
 	const routes = useNoticeRoutes(rows);
-	const empty = routes.instances.map((item, i) => item.empty && routes.host[i].empty);
-	const heading = (i: number) => <span>{routes.instances[i].name}
-		{empty[i] && <small>No channel set</small>}</span>;
+	const heading = (i: number) => <span>{routes.instances[i].name}</span>;
 
 	function row({field, label, description}: Notice, values: Choice[], saved: Choice[],
 		save: (next: Choice[]) => void, locked = false) {
@@ -47,9 +45,12 @@ export function Notifications({settings, separate, canWriteController, events, r
 		const pairs: Pair[] = values.map(({enabled, maintenance, both}) => [
 			enabled && (!separate || !maintenance || Boolean(both)), enabled && separate && maintenance,
 		]);
-		const side = (i: number) => ({...targets[i], name: `${label} · ${targets[i].name}`});
+		const side = (i: number) => {
+			const target = targets[i];
+			return {...target, name: `${label} · ${target.name}${target.empty ? ` · ${target.label}` : ""}`};
+		};
 		const issues = targets.flatMap(({problem}, i) => (
-			problem && !empty[i] && pairs.some(pair => pair[i]) ? [problem] : []
+			problem && pairs.some(pair => pair[i]) ? [problem] : []
 		));
 		return <div key={field} className="cr-notice">
 			<div>

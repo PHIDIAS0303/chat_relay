@@ -7,21 +7,22 @@ import type {ChannelRow} from "./useChannelRouting.js";
 export type Route = (NonNullable<RowChannel["place"]> & {channelId: string}) | "missing" | "checking" | "unavailable";
 type Target = {name: string; regular: Route; maintenance: Route};
 
-function summarize(targets: Target[], key: "regular" | "maintenance", host: boolean) {
+function summarize(targets: Target[], key: "regular" | "maintenance") {
 	const name = key === "regular" ? "Regular" : "Maintenance";
 	const routes = targets.map(target => target[key]);
+	if (routes.length && routes.every(route => route === "missing")) {
+		return {name, label: "No Channel Selected", empty: true, problem: "", hint: undefined};
+	}
 	const active = routes.filter(route => typeof route !== "string");
 	const first = active[0];
 	const multiple = active.some(place => place.channelId !== first.channelId);
 	const single = first ? channelLabel(first.channelName, first.kind) : name;
 	const label = multiple ? "Multiple channels" : single;
 	const missing = targets.filter(target => target[key] === "missing");
-	const empty = targets.length > 0 && missing.length === targets.length;
 	function problem() {
 		if (!targets.length) { return "All instances are off"; }
 		if (routes.includes("checking")) { return "Checking channels…"; }
 		if (routes.includes("unavailable")) { return `Check ${key} channel access`; }
-		if (empty) { return `No ${host ? "default " : ""}${key} channel set`; }
 		return missing.length ? `No ${key} channel for ${missing.map(t => t.name).join(", ")}` : "";
 	}
 	const hint = <><strong>{name}</strong>{targets.map((target, i) => {
@@ -29,7 +30,7 @@ function summarize(targets: Target[], key: "regular" | "maintenance", host: bool
 		const text = typeof route === "string" ? route : channelLabel(route.channelName, route.kind);
 		return <div key={i}>{target.name} · {text === "missing" ? "No channel" : text}</div>;
 	})}</>;
-	return {label, name, hint, problem: problem(), empty};
+	return {label, name, hint, problem: problem(), empty: false};
 }
 
 /** Read the pickers' existing lookups. Draft channel names never authorize a send. */
@@ -64,7 +65,7 @@ export function useNoticeRoutes(rows: ChannelRow[]) {
 	const targets = noticeTargets(rows, channels).filter(row => !row.off);
 	const group = (host: boolean) => {
 		const scope = targets.filter(row => (row.owner === null) === (host || rows.length === 1));
-		return [summarize(scope, "regular", host), summarize(scope, "maintenance", host)] as const;
+		return [summarize(scope, "regular"), summarize(scope, "maintenance")] as const;
 	};
 	return {host: group(true), instances: group(false)};
 }

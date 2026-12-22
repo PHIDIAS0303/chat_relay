@@ -135,7 +135,8 @@ function freeSlots(request) {
 }
 
 const imageGroups = {
-	"steam-engine": 12, "burner-generator": 12, "steel-chest": 12, "copper-plate": 20, wire: 21,
+	"steam-engine": 12, "burner-generator": 12, "steel-chest": 12, "copper-plate": 20, lamp: 20, "copper-cable": 22,
+	wire: outage === "old-shared-artwork" ? 20 : 21,
 };
 
 // The two plates shared one emoji before their artwork changed. The third entry left the pack.
@@ -147,7 +148,17 @@ function oldArtwork() {
 	return gone("removed") ? rows : [...rows, ["removed", "Removed", "unused"]];
 }
 
+// Three entries show one new image. The cable still matches the image the plate used before.
+const heldShared = {
+	"copper-plate": ["500000000000000000", "copper_plate"], "copper-cable": ["500000000000000000", "copper_plate"],
+	wire: ["500000000000000001", "wire"],
+};
+
 function emojiFor(rows, id, state) {
+	if (outage === "old-shared-artwork" && heldShared[id]) {
+		const [emojiId, emojiName] = heldShared[id];
+		return {emojiId, emojiName, removal: {entries: 2, packs: 1, fingerprint: "c".repeat(64)}};
+	}
 	if (outage === "old-artwork" && ["changed", "unused"].includes(state)) {
 		return {emojiId: `50000000000000000${id === "removed" ? 1 : 0}`, emojiName: held[id],
 			removal: {entries: id === "removed" ? 1 : 2, packs: 1, fingerprint: "b".repeat(64)}};
@@ -207,6 +218,10 @@ function iconReport(request) {
 		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
 	}
 	if (outage === "old-artwork") { rows.push(...oldArtwork()); }
+	if (outage === "old-shared-artwork") {
+		rows.push(["copper-plate", "Copper plate", "changed"], ["copper-cable", "Copper cable", "unchanged"],
+			["wire", "Wire", "changed"], ["lamp", "Lamp"]);
+	}
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],

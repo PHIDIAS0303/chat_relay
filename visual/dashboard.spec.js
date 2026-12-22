@@ -1485,6 +1485,29 @@ test("changed and unused entries can free the slot of their old emoji", async ({
 	await tab.getByRole("button", {name: "All", exact: true}).click();
 	await expect(tab.getByRole("button", {name: "Add emoji for Wire"})).toBeVisible();
 	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+	await expect(tab.getByRole("checkbox", {checked: true})).toHaveCount(0);
+});
+
+test("removing an old emoji names its own entry and the entries still using it", async ({page}) => {
+	const tab = await openIcons(page, "old-shared-artwork");
+	await tab.getByRole("searchbox").fill("copper plate");
+	await tab.getByRole("button", {name: "Remove emoji for Copper plate"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText(":copper_plate:");
+	await expect(dialog).toContainText("Also used by Copper cable");
+	await dialog.getByRole("button", {name: "Cancel"}).click();
+	// Wire has the same new image but holds a different emoji. Lamp has the image and no emoji.
+	await tab.getByRole("searchbox").fill("wire");
+	await tab.getByRole("button", {name: "Remove emoji for Wire"}).click();
+	await expect(dialog).toContainText(":wire:");
+	await expect(dialog).not.toContainText("Also used by");
+	await dialog.getByRole("button", {name: "Cancel"}).click();
+	await tab.getByRole("searchbox").fill("lamp");
+	await expect(tab.getByRole("button", {name: "Add emoji for Lamp"})).toBeVisible();
+	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+	await tab.getByRole("searchbox").fill("");
+	for (const name of ["Copper plate", "Wire", "Lamp"]) { await tab.getByLabel(name, {exact: true}).check(); }
+	await expect(tab).toContainText("1,997 slots free after adding");
 });
 
 for (const type of ["app", "server"]) {

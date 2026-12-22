@@ -95,7 +95,8 @@ of each instance. The registry and Discord emojis stay in place after upgrading.
   resolution than an export, so those entries can show **Changed** and appear as text
   until you sync them. Each new image needs an emoji slot. Syncing leaves the old emoji
   on Discord, so choose **Remove** on a **Changed** entry before adding it again if you
-  want to reuse its slot.
+  want to reuse its slot. The confirmation names other entries that still use that emoji
+  and counts the mod packs that lose it. You can't add it back for a pack without a catalog.
 
 The Emojis tab lists registered emojis for the default mod pack once it has a catalog.
 Without one, or for emojis added only for another pack, delete them in Discord if you

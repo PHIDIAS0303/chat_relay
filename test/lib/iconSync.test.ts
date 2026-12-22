@@ -903,6 +903,18 @@ describe("Application emoji registry and synchronization", () => {
 		expect(state.session.create).toHaveBeenCalledOnce();
 	});
 
+	it("does not bring back a changed emoji when only another pack is checked", async () => {
+		const {engine} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
+		const replacement = [tile("item", plate.id, "nauvis"), tile("item", unit.id, "shared")];
+		catalog.publish(replay(replacement));
+		await engine.doctor(1);
+		expect(engine.lookup(1, plate)).toBeUndefined();
+		catalog.publish(replay(replacement));
+		await engine.doctor(2);
+		expect(engine.lookup(1, plate)).toBeUndefined();
+	});
+
 	it("stops using an emoji as soon as its pack is deleted", async () => {
 		const {engine, restart, state} = setup();
 		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);

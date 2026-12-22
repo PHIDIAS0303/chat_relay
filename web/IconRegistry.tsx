@@ -5,7 +5,8 @@ import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} f
 import {Link, useAccount} from "@clusterio/web_ui";
 import {Modal} from "antd";
 import {
-	addable, catalog, categoryNames, keyOf, matchedRow, matches, normalized, removable, type Group, type View,
+	addable, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
+	type Group, type View,
 } from "./emojiCatalog.js";
 import {DeleteOutlined, ExportOutlined, InfoCircleOutlined, PlusOutlined} from "@ant-design/icons";
 import {
@@ -61,7 +62,8 @@ function Shared({group, label}: {group: Group; label: string}) {
 			Shared <InfoCircleOutlined aria-hidden />
 		</button>
 		<Modal open={open} title="Shared image" footer={null} onCancel={() => setOpen(false)}>
-			<p>These entries use one Discord emoji slot. Removing the emoji affects every linked entry.</p>
+			<p>These entries have the same image and need one Discord emoji slot.
+				{" "}Removing an emoji affects every entry that uses it.</p>
 			<ul className="ir-removal-list">{group.aliases.map(item => <li key={keyOf(item)}>
 				{item.label} · {categoryNames[item.category]} · {item.id} · {states[item.state]}
 				{" "}{item.emojiName && <code>:{item.emojiName}:</code>}
@@ -166,7 +168,7 @@ function selectionData(props: Props, groups: Group[], selected: Set<string>, edi
 	const additions = picked.filter(({row}) => addable(row));
 	// Entries that shared an old image can now show different artwork. Remove their emoji once.
 	const removals = [...new Map(picked.filter(({row}) => removable(row)).map(({row}) => [row.emojiId, row])).values()];
-	const slots = additions.filter(({row}) => !row.reusable).length;
+	const slots = new Set(additions.filter(({row}) => !row.reusable).map(({row}) => imageOf(row))).size;
 	const free = report?.remaining;
 	const over = typeof free === "number" && slots > free;
 	const tooMany = additions.reduce((sum, group) => sum + group.members.length, 0) > ICON_CAPACITY;
@@ -285,11 +287,14 @@ function Selection(props: Props) {
 			setQuery={props.setQuery} onEditing={setEditing}
 			combined={showCatalog} />}
 		{removing && remove && <RemovalDialog
-			entries={removing.map(row => ({id: row.emojiId!, name: row.emojiName!, removal: row.removal}))}
+			entries={removing.map(row => ({id: row.emojiId!, name: row.emojiName!, removal: row.removal,
+				also: row.state === "unchanged" ? [] : report!.rows
+					.filter(entry => entry.emojiId === row.emojiId && entry !== row).map(entry => entry.label)}))}
 			server={server} destinationId={destinationId} progress={progress} name={name} busy={busy}
 			close={() => setRemoving(undefined)} confirm={() => {
 				const remaining = new Set(selected);
-				for (const row of removing) { remaining.delete(keyOf(row)); }
+				const removed = new Set(removing.map(row => row.emojiId));
+				for (const {row} of groups) { if (removed.has(row.emojiId)) { remaining.delete(keyOf(row)); } }
 				void remove(removing, remaining).finally(() => setRemoving(undefined));
 			}} />}
 	</section>;

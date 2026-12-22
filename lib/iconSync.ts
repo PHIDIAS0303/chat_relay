@@ -152,8 +152,13 @@ export class IconSync {
 		return session === this.context.session() ? ids : [];
 	}
 
-	private publish(session: EmojiSession, data: Registry, verified: Map<string, ApplicationEmoji>,
+	private async publish(session: EmojiSession, data: Registry, verified: Map<string, ApplicationEmoji>,
 		revisions: Revisions = new Map(), inspected = new Set<number | undefined>()) {
+		// Read every other pack first. Only a pack that really has no catalog keeps its earlier approval.
+		for (const packId of new Set(data.bindings.map(ref => ref.packId))) {
+			if (!inspected.has(packId)) { await this.images.prepare(this.resolve({packId})); }
+		}
+		if (session !== this.context.session()) { return; }
 		const cache = this.verified.get(data.serverId);
 		const previous = cache?.generation === session.generation ? cache.entries : undefined;
 		const entries: VerifiedIcons["entries"] = new Map();
@@ -241,7 +246,7 @@ export class IconSync {
 				const {verified} = compare([], data, latest);
 				const results = new Map([...verified.values()].map(e => [e.id, e.name]));
 				if (changes.some(e => results.get(e.id) !== e.name)) { throw new Error("Unverified rename"); }
-				this.publish(session, data, verified);
+				await this.publish(session, data, verified);
 				return changes;
 			} catch {
 				if (changes) { this.verified.delete(undefined); }
@@ -444,7 +449,7 @@ export class IconSync {
 			check();
 			const {data, remote} = inventory;
 			if (session && data && remote) {
-				this.publish(session, data, compare([], data, remote).verified, revisions, seen);
+				await this.publish(session, data, compare([], data, remote).verified, revisions, seen);
 			} else {
 				this.verified.delete(serverId);
 			}
@@ -473,7 +478,7 @@ export class IconSync {
 				this.approve(pack, data, catalog, revisions);
 			}
 			check();
-			this.publish(session, data, verified, revisions, inspected);
+			await this.publish(session, data, verified, revisions, inspected);
 		});
 	}
 
@@ -501,7 +506,7 @@ export class IconSync {
 		});
 		check();
 		const diff = compare(tiles, data, inventory.remote, inventory.remaining);
-		this.publish(session, data, diff.verified);
+		await this.publish(session, data, diff.verified);
 		if (inventory.server && !inventory.server.canCreate) {
 			throw new Error("Missing Create Expressions permission");
 		}
@@ -615,7 +620,7 @@ export class IconSync {
 				await registry.write(data);
 			}
 			check();
-			this.publish(session, data, snap.verified, revisions);
+			await this.publish(session, data, snap.verified, revisions);
 			return {created: snap.creates.size, rows: snap.rows};
 		});
 	}

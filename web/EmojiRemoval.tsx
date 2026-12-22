@@ -74,7 +74,9 @@ export function useRemovalQueue(enabled: boolean, scope: unknown) {
 export type Progress = ReturnType<typeof useRemovalQueue>["progress"];
 
 export function RemovalDialog({entries, name, server, destinationId, busy, progress, close, confirm}: {
-	entries: {id: string; name: string; separateQuota?: boolean; removal?: {entries: number; packs: number}}[];
+	entries: {
+		id: string; name: string; separateQuota?: boolean; removal?: {entries: number; packs: number}; also?: string[];
+	}[];
 	name: string; server: boolean; destinationId: string; busy: boolean; progress: Progress;
 	close(): void; confirm(): void;
 }) {
@@ -98,7 +100,8 @@ export function RemovalDialog({entries, name, server, destinationId, busy, progr
 					const impact = entry.removal;
 					return <li key={entry.id}><strong>:{entry.name}:</strong>
 						{impact && ` · ${impact.entries} ${impact.entries === 1 ? "entry" : "entries"} across ` +
-							`${impact.packs} mod ${impact.packs === 1 ? "pack" : "packs"}`}</li>;
+							`${impact.packs} mod ${impact.packs === 1 ? "pack" : "packs"}`}
+						{entry.also?.length ? <div>Also used by {entry.also.join(", ")}</div> : null}</li>;
 				})}
 			</ul>
 			<div>This frees {slots} {type} emoji {slots === 1 ? "slot" : "slots"}.{" "}

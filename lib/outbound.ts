@@ -1,5 +1,6 @@
 import type {Achievement, ChatKind} from "../index.js";
 import {escapeMarkup} from "./markup.js";
+const formatCount = new Intl.NumberFormat("en-US");
 
 export interface OutboundLine {
 	kind: ChatKind;
@@ -37,7 +38,7 @@ export function achievementLine(player: string, achievement: Achievement): Outbo
 }
 
 export function rocketLine(count: number): OutboundLine {
-	return {kind: "ROCKET", message: count === 1 ? "1 rocket launched" : `${count} rockets launched`};
+	return {kind: "ROCKET", message: `${formatCount.format(count)} ${count === 1 ? "rocket" : "rockets"} launched`};
 }
 
 export function researchLine(technology: string, level?: number): OutboundLine {

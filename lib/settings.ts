@@ -25,7 +25,6 @@ export const PING_COORDINATES = "chat_relay.ping_coordinates";
 export const PLAYER_CHAT = "chat_relay.player_chat_template";
 export const TEMPLATE = "chat_relay.message_template";
 export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;
-export const HOST_NOTICES = NOTICES.HOST.field;
 
 export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(item => [
 	item.field, item.maintenanceField, item.bothField,

@@ -103,8 +103,9 @@ fingerprints remain separate checks.
 
 ### Full game tests
 
-Run `pnpm run test:game` with Linux x86-64 containers. This is the optional integration test for
-[#7](https://github.com/PHIDIAS0303/chat_relay/issues/7). It packs the checkout and uses the same
+Run `pnpm run test:game` with Linux x86-64 containers. This integration test for
+[#7](https://github.com/PHIDIAS0303/chat_relay/issues/7) is optional for pull requests and
+[required before a release tag](#ship-a-version). It packs the checkout and uses the same
 Dockerfile as the smoke test. The container runs as an unprivileged user with no external network,
 no published ports, a read-only filesystem and disposable state in `/tmp`. It starts one Clusterio
 controller, two host processes and two real headless games. A controller-only Discord stub lets the
@@ -163,8 +164,28 @@ GitHub CLI. It reports staging evidence, npm publication, the channel and the Gi
 Only npm can confirm an unpublished submission is still awaiting approval. Scheduled checks can be delayed.
 
 Merge the version bump and a matching, nonempty `## v2.0.0` section in `CHANGELOG.md` into main,
-substituting the release version. Create and push **one** matching tag on that commit. Both
-`v2.0.0` and the historical `2.0.0` spelling work. Only a newly created upstream tag can stage a release.
+substituting the release version.
+
+Before tagging, run the two-host game test on that commit. Select **Actions → Two-host game test →
+Run workflow** on `main`, or run
+
+```sh
+gh workflow run game.yml --repo PHIDIAS0303/chat_relay --ref main
+```
+
+It passes when all three hold.
+
+- The `game` job succeeds. A skipped job is not a pass.
+- Its `pnpm run test:game` step logs
+  `Verified two-host routing, gateway recovery and autosave filename`.
+- The run's commit is the one you will tag. The workflow always tests the tip of `main`, so run it
+  before merging anything else.
+
+If it fails, fix the cause on main and repeat it before tagging. Tag CI neither runs nor checks this
+test, so the maintainer confirms it.
+
+Create and push **one** matching tag on that commit. Both `v2.0.0` and the historical `2.0.0` spelling
+work. Only a newly created upstream tag can stage a release.
 
 | Example tag | npm channel | GitHub release |
 | --- | --- | --- |

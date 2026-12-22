@@ -2,19 +2,31 @@ import {createHash} from "node:crypto";
 import {readFile, stat} from "node:fs/promises";
 import {join} from "node:path";
 import type {ControllerPluginContext} from "@clusterio/controller";
-import {AssetLibrary, type AssetSnapshot, type InventoryIcon} from "@solarcloud7/clusterio-asset-library";
+import type {AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
+import {assetLibrary, loadFailed} from "./assetLibrary.js";
 import type {IconPack} from "./iconPack.js";
 import {pixelDigest} from "./iconTiles.js";
 
 export async function connectGraphics({controller, plugins, logger}: ControllerPluginContext) {
+	if (!assetLibrary) {
+		if (loadFailed) { logger.warn("[Chat Relay] Asset Library failed to load. Exported icons are disabled."); }
+		return null;
+	}
+	const {AssetLibrary} = assetLibrary;
 	try {
 		return await AssetLibrary.connect({controller, plugins});
 	} catch {
-		logger.warn("[Chat Relay] Asset connection unavailable. Using ordinary Clusterio exports.");
 		// Keep standard checksums and decoding in the library even without plugin hooks.
 		const {modPacks, instances, config} = controller;
-		return AssetLibrary.connect({controller: {modPacks, instances, config}});
+		try {
+			const standard = await AssetLibrary.connect({controller: {modPacks, instances, config}});
+			logger.warn("[Chat Relay] Asset connection unavailable. Using ordinary Clusterio exports.");
+			return standard;
+		} catch {
+			logger.warn("[Chat Relay] Asset Library connection failed. Exported icons are disabled.");
+			return null;
+		}
 	}
 }
 
@@ -27,7 +39,7 @@ export function standardFiles(pack: IconPack) {
 /** A provider failure may fall back only to this pack's own verified standard pair. */
 export async function standardSnapshot(directory: string, pack: IconPack, verify: boolean) {
 	const files = standardFiles(pack);
-	if (!files) { return undefined; }
+	if (!assetLibrary || !files) { return undefined; }
 	async function read(name: string, maxMiB: number) {
 		const path = join(directory, name);
 		if (verify) {
@@ -42,7 +54,7 @@ export async function standardSnapshot(directory: string, pack: IconPack, verify
 	}
 	const [data, spritesheet] = await Promise.all([read(files.metadata, 32), read(files.spritesheet, 80)]);
 	const metadata = JSON.parse(data.toString());
-	return (await AssetLibrary.openStandard({metadata, spritesheet, tolerant: true})).snapshot();
+	return (await assetLibrary.AssetLibrary.openStandard({metadata, spritesheet, tolerant: true})).snapshot();
 }
 
 /** Read only selected pixels. A bad tile cannot substitute different artwork under an approved digest. */

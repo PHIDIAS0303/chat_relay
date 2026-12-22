@@ -105,6 +105,7 @@ If the individual CLI settings differ, a dash marks a channel used by just one e
 The dashboard preserves those values until you change the shared control. Join, leave and kick messages show how many
 players are online on that instance after the event, for example **2 online**.
 
+Chat, routing and notifications work without an image export or the optional Asset Library.
 The image status beside **Connected** shows whether preview artwork is available. Open the
 [enhanced images guide](docs/item-icons.md#optional-clusterio-graphics) to set up an export
 or add higher resolution artwork. **Partial image export** means some artwork is missing.

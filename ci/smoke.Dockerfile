@@ -18,6 +18,12 @@ COPY dist/chat_relay.tgz .
 RUN --mount=type=cache,target=/pnpm/store \
     pnpm install --store-dir=/pnpm/store --prod --ignore-scripts --no-frozen-lockfile
 
+# A sibling install prevents Node from finding the normal consumer's optional dependencies.
+RUN --mount=type=cache,target=/pnpm/store \
+    mkdir /text-only && cp package.json pnpm-lock.yaml chat_relay.tgz /text-only/ && \
+    cd /text-only && pnpm install --store-dir=/pnpm/store --prod --ignore-scripts --frozen-lockfile --no-optional
+
 RUN install -d -m 0700 -o node -g node /consumer/database
-COPY ci/smoke.mjs ci/registry.mjs ./
+COPY ci/smoke.mjs ci/registry.mjs ci/startup.test.mjs ./
+COPY ci/startup.test.mjs /text-only/
 CMD ["node", "smoke.mjs"]

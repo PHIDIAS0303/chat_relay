@@ -1,5 +1,6 @@
 **
 !package.json
 !ci/smoke.mjs
+!ci/startup.test.mjs
 !ci/registry.mjs
 !dist/chat_relay.tgz

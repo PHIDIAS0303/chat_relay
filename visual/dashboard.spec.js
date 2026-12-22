@@ -2515,7 +2515,7 @@ test("the preview is mounted only while expanded and bold content renders once f
 	await expect(lines).toHaveCount(previewCount);
 	await expect(lines.locator(":scope > strong")).toHaveCount(previewCount);
 	await expect(page.getByRole("table", {name: "Discord preview"})).not.toContainText("**");
-	await expect(lines.filter({hasText: ":floppy_disk:"}).locator("strong code")).toHaveText("_autosave2.zip");
+	await expect(lines.filter({hasText: "💾"}).locator("strong code")).toHaveText("_autosave2.zip");
 	await toggle.click();
 	await expect(lines).toHaveCount(0);
 });

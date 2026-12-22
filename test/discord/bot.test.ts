@@ -456,7 +456,7 @@ describe("DiscordBot.send", () => {
 	it("preserves internal newlines in one Discord post", async () => {
 		const {bot, world} = setup();
 		await bot.connect("token-1");
-		const line = "01:12 UTC - <t:123:t>\n[Dev One] :floppy_disk: `_autosave2.zip`";
+		const line = "01:12 UTC - <t:123:t>\n[Dev One] 💾 `_autosave2.zip`";
 		expect(await bot.send(CHANNEL, line)).toEqual({sent: 1});
 		expect(world.posts).toEqual([{
 			route: Routes.channelMessages(CHANNEL), body: {content: line, allowed_mentions: {parse: []}},

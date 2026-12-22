@@ -85,7 +85,7 @@
 		"@types/pngjs": "6.0.5",
 		"@types/react": "^18.3.31",
 		"@vitest/coverage-v8": "^5.1.2",
-		"antd": "^5.29.3",
+		"antd": "^6.7.4",
 		"oxlint": "^1.88.0",
 		"react": "^18.3.1",
 		"react-dom": "^18.3.1",

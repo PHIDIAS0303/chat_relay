@@ -7,11 +7,12 @@ import {ValidationError, type ExportLocale} from "@clusterio/lib";
 import {itemLabel, type ItemAssets} from "./items.js";
 import {readTile, thumbnail} from "./iconTiles.js";
 import {readImage} from "./graphics.js";
+import {ICON_TYPES} from "./iconReport.js";
 import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./iconPack.js";
 
-const inventory = ["item", "quality", "space-location"] as const;
+const inventory = [...ICON_TYPES, "quality"] as const;
 const categories = ["achievement", "technology", ...inventory] as const;
 type Category = typeof categories[number];
 type Tile = {row: InventoryIcon; encoded?: string};
@@ -22,6 +23,7 @@ export type CatalogTile = {ref: IconRef; label: string; digest?: string};
 async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<Index | undefined> {
 	const tiles: Tiles = {
 		achievement: new Map(), technology: new Map(), item: new Map(), quality: new Map(), "space-location": new Map(),
+		entity: new Map(), "virtual-signal": new Map(), fluid: new Map(),
 	};
 	const rows = await snapshot.getInventory(categories);
 	for (const row of rows) {
@@ -76,13 +78,14 @@ function assetCache<T>() {
 	};
 }
 
-export function exportedIconLookup(directory: string, connection: AssetConnection) {
+// A null connection means the optional library is absent or failed. Names still work without artwork.
+export function exportedIconLookup(directory: string, connection: AssetConnection | null) {
 	const namesFor = assetCache<Map<string, string>>();
 	const indices = assetCache<Index | undefined>();
 	const states = new Map<number, {revision?: string; generation: number; stop?: () => void}>();
 	let changed = () => {};
 
-	function observe(pack: IconPack) {
+	function observe(pack: IconPack, assets: AssetConnection) {
 		const id = pack.id;
 		let state = states.get(id);
 		if (!state) {
@@ -92,7 +95,7 @@ export function exportedIconLookup(directory: string, connection: AssetConnectio
 		if (!state.stop) {
 			const current = state;
 			try {
-				current.stop = connection.forPack(id).onChange(() => {
+				current.stop = assets.forPack(id).onChange(() => {
 					current.generation += 1;
 					current.revision = undefined;
 					changed();
@@ -110,8 +113,8 @@ export function exportedIconLookup(directory: string, connection: AssetConnectio
 	}
 
 	async function load(pack: IconPack | undefined): Promise<Index | undefined> {
-		if (!pack || pack.isDeleted) { return undefined; }
-		const state = observe(pack);
+		if (!connection || !pack || pack.isDeleted) { return undefined; }
+		const state = observe(pack, connection);
 		if (!state) { return undefined; }
 		for (let attempt = 0; attempt < 2; attempt++) {
 			const generation = state.generation;
@@ -148,17 +151,10 @@ export function exportedIconLookup(directory: string, connection: AssetConnectio
 		async close() {
 			for (const state of states.values()) { state.stop?.(); }
 			states.clear();
-			await connection.close();
+			await connection?.close();
 		},
 		async prepare(pack: IconPack | undefined) {
 			return revision(pack) ?? (await load(pack))?.revision;
-		},
-		async available(packs: Iterable<IconPack>) {
-			const ids = new Set<number>();
-			for (const pack of packs) {
-				if (!pack.isDeleted && await this.prepare(pack)) { ids.add(pack.id); }
-			}
-			return (pack: IconPack) => ids.has(pack.id);
 		},
 		async catalog(pack: IconPack | undefined, variants: IconRef[] = []) {
 			const [loaded, names] = await Promise.all([load(pack), itemNames(pack)]);

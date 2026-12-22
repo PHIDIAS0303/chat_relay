@@ -10,6 +10,9 @@ import {choices, describeChoices, PLUGIN_NOTIFICATIONS, storedChoices} from "./p
 // The config fields the page edits. The ones of the controller are the token, the defaults
 // and how lines are written; an instance has a channel of its own.
 export const TOKEN = "chat_relay.discord_bot_token";
+export const DEFAULT_SERVER = "chat_relay.default_server_id";
+export const TO_GAME = "chat_relay.discord_to_factorio";
+export const TO_DISCORD = "chat_relay.factorio_to_discord";
 export const DEFAULT_CHANNEL = "chat_relay.default_channel_id";
 export const INSTANCE_CHANNEL = "chat_relay.channel_id";
 export const SEPARATE_MAINTENANCE = "chat_relay.separate_maintenance_channel";
@@ -29,14 +32,14 @@ export const LEAVE_NOTICES = NOTICES.LEAVE.field;
 export const KICK_NOTICES = NOTICES.KICK.field;
 
 export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(item => [
-	item.field, item.maintenanceField,
+	item.field, item.maintenanceField, item.bothField,
 ]);
 
 export const NOTICE_TEMPLATES: readonly string[] = Object.values(NOTICES).map(item => item.templateField);
 
 // The token is not among them: the controller never sends it out.
 export const CONTROLLER_FIELDS: readonly string[] = [
-	DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PLAYER_CHAT, PING_COORDINATES,
+	DEFAULT_SERVER, TO_GAME, TO_DISCORD, DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PLAYER_CHAT, PING_COORDINATES,
 	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
 	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS, ...NOTICE_TEMPLATES,
 ];
@@ -115,6 +118,10 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 			return [keyOf(owner, field), parsePingMode(fields[field]) ?? DEFAULT_PING_MODE];
 		}
 		if (field === GAME_PREFIX && fields[field] === undefined) { return [keyOf(owner, field), DEFAULT_GAME_PREFIX]; }
+		if (fields[field] === undefined) {
+			if (field === TO_GAME || field === TO_DISCORD) { return [keyOf(owner, field), true]; }
+			if (field.startsWith("chat_relay.both_")) { return [keyOf(owner, field), false]; }
+		}
 		const value = valueOf(fields[field]);
 		// Legacy defaults of "off" and a cleared default have the same effect.
 		const clear = field === DEFAULT_CHANNEL && parseChannelSetting(value).kind === "off";

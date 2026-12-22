@@ -10,7 +10,7 @@ What the bot needs
 | Permission | View Channels | Seeing the channel. |
 | Permission | Send Messages | Game to Discord. |
 | Permission | Embed Links | Optional for achievement cards. Without it the bot sends the achievement name as text. |
-| Permission | Attach Files | Optional for thumbnails from a mod pack export or installed game files. |
+| Permission | Attach Files | Optional for thumbnails from the default mod pack’s catalog. |
 | Permission | [Create Expressions](https://docs.discord.com/developers/resources/emoji#create-guild-emoji) | Optional for adding [server emojis](item-icons.md#choose-a-destination). Only grant it on servers where the bot should add emojis. |
 | Permission | Send Messages in Threads | Only when the channel is a thread. |
 | Privileged intent | Message Content | Discord to game. |
@@ -50,7 +50,8 @@ Connect it to the cluster
 ------------------------
 
 1. Web UI → **Chat Relay** → **Bot** row → paste the token → **Save changes**.
-2. **Channels** → **Default** row → pick the server and channel → **Save changes**.
+2. In **Channel routing**, pick the default server. Select the regular channel, a separate maintenance channel, or both. For a thread, look under **Threads in #parent**. Private threads require the bot to be a member.
+3. For one-way relay or notifications alone, adjust **Player chat**. Review **Notifications** and choose **Save changes**.
 
 - Without the web UI: `chat_relay.discord_bot_token` and `chat_relay.default_channel_id` in the controller config.
 - The Bot row and the controller log say what is missing: the intent, or a permission in a channel.

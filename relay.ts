@@ -9,7 +9,7 @@ import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
 import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
 import {parseInviteSetting} from "./lib/invites.js";
-import {emojiText, formatItems, type EmojiLookup, type ItemAssets} from "./lib/items.js";
+import {emojiText, formatItems, hasIconLink, type EmojiLookup, type ItemAssets} from "./lib/items.js";
 import type {IconCategory} from "./lib/iconReport.js";
 import {MessageTemplate, noticeTemplate, validateTemplateOverride, type HostEvent} from "./lib/messages.js";
 import {formatPings, type PingMode} from "./lib/pings.js";
@@ -59,10 +59,14 @@ export interface RelayConfig {
 	readonly pluginNotices?: Choices;
 	readonly token: string | undefined;
 	readonly pingMode: PingMode;
+	readonly defaultServer?: string | null;
+	readonly toDiscord?: boolean;
+	readonly toGame?: boolean;
 	readonly defaultChannel: unknown;
 	readonly maintenance: {
 		readonly defaultChannel: unknown;
 		readonly selected: Readonly<Record<NoticeKind, boolean>>;
+		readonly both?: Partial<Record<NoticeKind, boolean>>;
 	} | null;
 	readonly template: unknown;
 	readonly playerChat?: unknown;
@@ -82,16 +86,18 @@ type LiveEvent =
 
 /** Delivery and access checks must agree on which destinations are active. */
 function routeForKind(config: RelayConfig, kind: Exclude<LiveEvent["kind"], "PLUGIN">) {
-	if (kind === "CHAT") { return "chat"; }
+	if (kind === "CHAT") { return config.toDiscord === false ? null : "chat"; }
 	if (!config.notices[kind]) { return null; }
-	return config.maintenance?.selected[kind] ? "maintenance" : "chat";
+	if (!config.maintenance?.selected[kind]) { return "chat"; }
+	return config.maintenance.both?.[kind] ? "both" : "maintenance";
 }
 
 function targetFor(config: RelayConfig, event: LiveEvent) {
 	if (event.kind !== "PLUGIN") { return routeForKind(config, event.kind); }
 	const option = config.pluginNotices?.[event.key];
 	if (!option?.enabled || !event.active() || !event.instance.running) { return null; }
-	return config.maintenance && option.maintenance ? "maintenance" : "chat";
+	if (!config.maintenance || !option.maintenance) { return "chat"; }
+	return option.both ? "both" : "maintenance";
 }
 
 /** What the relay needs of the cluster. Read each time, so it is what the cluster is right now. */
@@ -183,7 +189,8 @@ export class Relay {
 		if (!this.currentDirectory) {
 			config ??= this.cluster.config();
 			this.currentDirectory = new ChannelDirectory(
-				config.defaultChannel, this.cluster.instances(), config.maintenance?.defaultChannel,
+				config.defaultChannel, this.cluster.instances(),
+				config.maintenance?.defaultChannel, config.defaultServer,
 			);
 		}
 		return this.currentDirectory;
@@ -192,7 +199,7 @@ export class Relay {
 	/** Everything that is known to be wrong from the config alone. */
 	private checkSettings(): void {
 		const config = this.cluster.config();
-		const problems = this.directory(config).problems();
+		const problems = this.directory(config).problems(config.toGame !== false || config.toDiscord !== false);
 
 		if (MessageTemplate.parse(config.template).isFallback) {
 			problems.push({
@@ -237,7 +244,7 @@ export class Relay {
 		const usage = this.directory(config).usage({
 			host: routeForKind(config, "HOST"),
 			instanceMaintenance: NOTICE_KINDS.some(kind => (
-				kind !== "HOST" && routeForKind(config, kind) === "maintenance"
+				kind !== "HOST" && Boolean(config.notices[kind] && config.maintenance?.selected[kind])
 			)) || Boolean(config.maintenance && Object.values(config.pluginNotices ?? {}).some(
 				option => option.enabled && option.maintenance
 			)),
@@ -261,10 +268,14 @@ export class Relay {
 	/** Only servers with an instance route can supply local emojis. Maintenance must share that server. */
 	iconServers(): Map<string, number[]> {
 		const servers = new Map<string, number[]>();
-		const directory = this.directory();
+		const config = this.cluster.config();
+		const directory = this.directory(config);
 		for (const instance of this.cluster.instances()) {
 			const channel = directory.channelFor(instance);
-			const serverId = channel && this.serverIds.get(channel);
+			const route = channel ?? (config.maintenance && directory.maintenanceFor(instance));
+			if (!route) { continue; }
+			const serverId = this.serverIds.get(route);
+			if (!channel && serverId !== config.defaultServer) { continue; }
 			if (!serverId) { continue; }
 			const ids = servers.get(serverId);
 			if (ids) { ids.push(instance.id); } else { servers.set(serverId, [instance.id]); }
@@ -337,36 +348,34 @@ export class Relay {
 
 	// A channel cannot move between servers. Reuse the IDs learned by the normal access check.
 	// A startup notice can arrive before that check, so resolve missing IDs on demand.
-	private async verifyServers(chat: ChannelId, maintenance: ChannelId): Promise<boolean> {
-		if (!this.serverIds.has(chat) || !this.serverIds.has(maintenance)) {
-			const inspect = this.bot.inspector();
-			if (!inspect) { return false; }
-			for (const id of [chat, maintenance]) {
-				if (this.serverIds.has(id)) { continue; }
-				const {place} = await inspect(id);
-				if (!place) { return false; }
-				this.serverIds.set(id, place.guildId);
-			}
+	private async verifyServers(chat: ChannelId | null, maintenance: ChannelId, server?: string | null) {
+		for (const id of [chat, maintenance]) {
+			if (!id || this.serverIds.has(id)) { continue; }
+			const access = await this.bot.inspector()?.(id);
+			if (!access?.place) { return false; }
+			this.serverIds.set(id, access.place.guildId);
 		}
-		return sameServer(this.serverIds.get(chat), this.serverIds.get(maintenance));
+		return sameServer(chat ? this.serverIds.get(chat) : server ?? undefined, this.serverIds.get(maintenance));
 	}
 
 	// A config edit or deletion can race Discord's checks. Drop the old notice instead of rerouting it.
 	private stillRouted(
-		event: LiveEvent, target: "chat" | "maintenance", config: RelayConfig,
-		route: {chat: ChannelId, maintenance: ChannelId | null},
+		event: LiveEvent, target: "chat" | "maintenance" | "both", config: RelayConfig,
+		route: {chat: ChannelId | null, maintenance: ChannelId | null},
 	): boolean {
 		const latest = this.cluster.config();
 		if (this.shuttingDown || config.token !== latest.token || targetFor(latest, event) !== target) { return false; }
 		const instance = event.kind === "HOST" ? undefined : event.instance;
 		const updated = instance && this.cluster.instances().find(item => item.id === instance.id);
 		if ((instance && !updated) || (event.kind === "PLUGIN" && !updated?.running)) { return false; }
-		const now = this.directory(latest).destination(updated, target === "maintenance");
+		if (!route.chat && latest.defaultServer !== config.defaultServer) { return false; }
+		const now = this.directory(latest).destination(updated, Boolean(route.maintenance));
 		return now?.chat === route.chat && now.maintenance === route.maintenance;
 	}
 
 	private stillRoutesChat(id: number, channel: ChannelId, token: string | undefined) {
-		if (this.shuttingDown || this.cluster.config().token !== token) { return false; }
+		const latest = this.cluster.config();
+		if (this.shuttingDown || latest.token !== token || latest.toDiscord === false) { return false; }
 		const live = this.cluster.instances().find(item => item.id === id);
 		return live?.running === true && this.directory().destination(live, false)?.chat === channel;
 	}
@@ -429,7 +438,7 @@ export class Relay {
 			latest = this.cluster.config();
 			if (jpeg && latest.pingMode === pingMode) { card = {mapJpeg: jpeg}; }
 		}
-		const linked = /\\\[(?:item|planet|space-location)=/.test(message);
+		const linked = hasIconLink.test(message);
 		const names = linked ? await this.cluster.itemNames(event.instance.id) : undefined;
 		if (linked) {
 			if (!current()) { return; }
@@ -442,7 +451,7 @@ export class Relay {
 		const hasPing = message.includes("\\[gps=");
 		const renderedMode = latest.pingMode;
 		const canDeliver = () => current() && (!hasPing || this.cluster.config().pingMode === renderedMode);
-		await this.post(channel, event.instance.name, text, card, card || linked ? canDeliver : undefined);
+		await this.post(channel, event.instance.name, text, card, canDeliver);
 	}
 
 	private renderNotice(event: LiveEvent, config: RelayConfig, channel?: ChannelId) {
@@ -460,39 +469,38 @@ export class Relay {
 
 		const instance = event.kind === "HOST" ? undefined : event.instance;
 		const directory = this.directory(config);
-		const route = directory.destination(instance, target === "maintenance");
+		const regular = directory.destination(instance, false);
 		if (event.kind === "CHAT") {
-			if (route) { await this.postChat(event, route.chat, config); }
+			if (regular?.chat) { await this.postChat(event, regular.chat, config); }
 			return;
 		}
 		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
-		// Skip silent status changes before any access check. Defer provider icons until
-		// the final destination is known, including on the first maintenance notice.
-		const rendered = event.kind === "PLUGIN" ? undefined
-			: this.renderNotice(event, config, route?.maintenance ?? route?.chat);
-		if (rendered && !rendered.message) { return; }
-		const send = async (channel: ChannelId) => {
-			const current = event.kind === "PLUGIN" && route
+		const send = async (channel: ChannelId, route: NonNullable<typeof regular>) => {
+			const current = event.kind === "PLUGIN" || target === "both"
 				? () => this.stillRouted(event, target, config, route) : undefined;
 			if (current && !current()) { return; }
-			const {message, card} = rendered ?? this.renderNotice(event, config, channel);
+			const {message, card} = this.renderNotice(event, config, channel);
 			if (message) { await this.post(channel, source, message, card, current); }
 		};
-		if (target === "chat") {
-			if (route) { await send(route.chat); }
-			return;
+		if (target !== "maintenance" && regular?.chat) {
+			await send(regular.chat, regular);
 		}
+		if (target === "chat") { return; }
+		const route = directory.destination(instance, true);
+		// Silent status transitions must not cause Discord lookups.
+		if ((event.kind === "INSTANCE" || event.kind === "HOST")
+			&& !this.renderNotice(event, config).message) { return; }
 		const key = String(instance?.id ?? "host");
 		if (route?.maintenance) {
-			const verified = await this.verifyServers(route.chat, route.maintenance);
+			const verified = await this.verifyServers(route.chat, route.maintenance, config.defaultServer);
 			if (!this.stillRouted(event, target, config, route)) { return; }
 			if (verified) {
 				this.skippedMaintenance.forget(key);
-				await send(route.maintenance);
+				await send(route.maintenance, route);
 				return;
 			}
 		}
-		if (!directory.destination(instance, false)) { return; }
+		if (!regular && !route) { return; }
 		this.skippedMaintenance.once(key, () => this.logger.warn(
 			`[Chat Relay] Skipping maintenance notices for ${source}. Choose another channel on the same server.`,
 		));
@@ -527,12 +535,14 @@ export class Relay {
 	async receive(message: DiscordMessage): Promise<void> {
 		// Stopped instances are left out here, so a busy channel does not turn into one
 		// failed send per message for each of them. A channel no instance uses stops here too.
+		if (this.cluster.config().toGame === false) { return; }
 		const instances = this.directory().listeners(message.channelId);
 		if (instances.length === 0) { return; }
 
 		if (!this.buckets.take(message.channelId)) { return; }
 
 		for (const instance of instances) {
+			if (this.cluster.config().toGame === false) { return; }
 			try {
 				await this.cluster.print(instance.id, message.authorName, message.content);
 			} catch (err) {
@@ -556,7 +566,7 @@ export class Relay {
 	private async syncGateway(): Promise<void> {
 		this.gatewayRetry.cancel();
 
-		if (await this.bot.listen(this.directory().hasInstanceChannel())) {
+		if (await this.bot.listen(this.cluster.config().toGame !== false && this.directory().hasInstanceChannel())) {
 			this.gatewayRetry.reset();
 		} else if (this.bot.status.readsMessages === false || this.shuttingDown) {
 			// Without the Message Content intent Discord refuses every time. The gateway is

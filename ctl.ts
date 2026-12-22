@@ -14,7 +14,7 @@ export const commands = new lib.CommandTree({
 const icons = new lib.CommandTree({name: "icons", description: "Discord application icons"});
 commands.add(icons);
 icons.add(new lib.Command({
-	definition: ["doctor", "Check exported icons, bindings and Discord capacity", y => {
+	definition: ["doctor", "Check catalog icons, bindings and Discord capacity", y => {
 		y.option("instance", {type: "number", demandOption: true, describe: "Instance ID"});
 		y.option("json", {type: "boolean", describe: "Print the full report as JSON"});
 	}],

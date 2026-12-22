@@ -25,7 +25,9 @@ Channels
 | `chat_relay.channel_id` | Instance config | Channel for that instance. `off` relays nothing for it. |
 
 - A value that is not a channel ID relays nothing. The instance does not fall back to the default.
-- A message written in a Discord channel is printed in every running instance that uses that channel.
+- Under **Player chat**, turn on **Game** to send Factorio chat and `/shout` to Discord. Turn on **Discord** to send messages from the regular channel to each running instance using it. Both directions start on. When both are on, select a side to keep only that direction. Select the other side to restore both, or the active side to turn chat off and keep notifications. The center icon turns both on or, if both are already on, turns both off. These settings apply to the whole cluster.
+- Both channel pickers include accessible active threads under their parent channel. The bot needs **Send Messages in Threads**. You can also paste a channel or thread ID.
+- Hover over a picker and use the × inside it, or focus the closed picker and press Delete. Clearing a channel removes only that assignment. Clearing an instance override restores inheritance. The row reset clears the whole row.
 
 Chat lines
 ------------------------
@@ -36,9 +38,10 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
 - Item links in chat and `/shout` use the same base icon for every quality. For example,
   `[item=processing-unit,quality=legendary]` shows the processing unit icon and **Processing unit**.
   If the icon is unverified or the line would exceed Discord’s message limit, the name appears
-  alone. Map previews can accompany item links.
+  alone. Entity, virtual signal and fluid links also use [verified base icons](docs/item-icons.md#chat-links).
+  Map previews can accompany these links.
   Open **Chat Relay → Emojis** or run [icons doctor](docs/cli.md#icons-doctor)
-  to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
+  to check catalog artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
   adds emojis to the Discord app or a selected server. Switching tabs keeps
   the job running. Return to **Emojis** to check progress or stop before the next upload.
   [Clusterio Graphics](docs/item-icons.md#optional-clusterio-graphics) publishes the
@@ -60,6 +63,10 @@ Controller config
 | Field | Default | Meaning |
 |---|---|---|
 | `chat_relay.discord_bot_token` | empty | Bot token. See [Discord bot](docs/discord-bot.md) for creating the bot and what it needs. |
+| `chat_relay.default_server_id` | empty | Discord server ID for routing without a default regular channel. When a regular channel is set, its server applies. |
+| `chat_relay.factorio_to_discord` | `true` | Send player chat and shouts to Discord. |
+| `chat_relay.discord_to_factorio` | `true` | Print incoming Discord chat in running instances. |
+| `chat_relay.both_*` | `false` | Also post to regular when the matching `maintenance_*` flag and separate routing are enabled. |
 | `chat_relay.default_channel_id` | empty | Chat channel for instances without their own. Host notices use the Default row. |
 | `chat_relay.separate_maintenance_channel` | `false` | Allow selected Discord notifications to use a second channel. |
 | `chat_relay.default_maintenance_channel_id` | empty | Default maintenance channel on the same server as chat. |
@@ -83,8 +90,9 @@ Controller config
 
 ### Patched game events
 
-Deaths, achievements, rocket launches and research use regular chat by default. Use **Maintenance Only** to move individual events. Try them in
-**Extended preview** or use **Send test** to post a sample to the saved route.
+Deaths, achievements, rocket launches and research use regular chat by default. With **Separate maintenance channel**
+enabled, choose **Regular**, **Maintenance** or **Both** for each event. Preview events in **Extended preview**
+or use **Send test** to post a sample to the saved route.
 
 Install the plugin on the controller and hosts. These four events require `factorio.enable_save_patching`
 and an instance restart to load the bundled Lua module. Chat, joins, leaves and kicks still work without patching.
@@ -92,15 +100,16 @@ Achievements depend on Factorio raising [on_achievement_gained](https://lua-api.
 Clusterio's `factorio.enable_script_commands` can disable achievements for a save. A test card works
 independently of game eligibility.
 
-**Player joins and leaves** updates both event switches together. Its **Maintenance Only** checkbox
-works the same way for routing. If the individual CLI settings differ, the dashboard preserves those
-values until you change the corresponding control. Join, leave and kick messages show how many
+**Player joins and leaves** shares one set of buttons for both events.
+If the individual CLI settings differ, a dash marks a channel used by just one event.
+The dashboard preserves those values until you change the shared control. Join, leave and kick messages show how many
 players are online on that instance after the event, for example **2 online**.
 
+Chat, routing and notifications work without a catalog or the optional Asset Library.
 The image status beside **Connected** shows whether preview artwork is available. Open the
 [Asset Library guide](docs/item-icons.md#optional-clusterio-graphics) to set up a catalog.
 **Partial image export** means some sample artwork is missing. Live research and
-achievement alerts use the originating instance’s mod pack. **Research Complete**
+achievement alerts show artwork for instances using the controller’s default mod pack. **Research Complete**
 controls whether to announce finished research. Older configurations and imports can
 still contain `show_research_icons` and `show_quality_badges`. The relay ignores both.
 
@@ -121,13 +130,13 @@ Instance config
 Separate maintenance channel
 ------------------------
 
-1. In **Channel routing**, select **Separate maintenance channel**.
-2. Choose a second channel in the **Default** row. Each instance can inherit it or choose another channel on its own chat server. Clear an instance’s maintenance selection to inherit again. If a server change leaves an **Unavailable override**, use **Clear maintenance override** beside that field to keep the chat selection and restore inheritance.
-3. In **Notifications**, turn on the events you want. Select **Maintenance Only** beside any event that should go only to the second channel. Choose **Save changes**.
+1. Choose a Discord server in the **Default** row. You can save just the server. Leave the regular channel empty if you only need maintenance alerts.
+2. Select **Separate maintenance channel** and choose a maintenance channel. Each instance can inherit it or override it on its own Discord server.
+3. In **Notifications**, select the channels for each alert. Select the left button for regular chat and the right for maintenance. With one channel selected, choose the other to add it or the selected channel to turn off the alert. With both selected, choose a channel to keep only that one. The center button toggles both together. Before confirming, check **After saving** for each changed alert. It lists the server and channel for each instance or the default route for host connections. Empty destinations are skipped. If none are set, nothing is sent.
 
-Host connections use the Default row. All other notifications use the instance row. A checked event is skipped if the maintenance destination is missing, matches the regular channel, or cannot be verified on the same server. If a route changes during Discord verification, the relay drops the pending alert. **Off** still silences an instance. Only regular chat assignments relay Discord messages back to the game.
+Host connections use the Default row. Other alerts use the instance row. **Both** sends one copy per distinct, usable destination. A missing regular channel skips the regular copy. Maintenance requires a verified match with the regular channel’s server or, when regular is empty, the saved default server. An invalid regular assignment or **Off** blocks the row. Only regular channels relay incoming player chat.
 
-**Single channel** returns enabled notifications to chat and remembers your maintenance choices. New configurations preselect instance status, host connections, and autosaves for maintenance. Autosave posts still require the Autosaves switch.
+**Single channel** returns enabled notifications to chat and remembers your maintenance choices. New configurations preselect instance status, host connections, and autosaves for maintenance. Autosaves start off. Select a channel to enable them.
 
 Notices
 ------------------------
@@ -165,10 +174,10 @@ The config pages show only `Load Plugin` for the plugin.
 | In-game prefix | **Factorio preview** shows your draft with an iron plate icon when the mod pack includes one. Clear the field for `Ada: hello` or reset it for `[discord] Ada: hello`. A saved prefix longer than 10 characters falls back to `[discord]` until you shorten it. The outbound Discord template is independent. |
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
 | Message template | Include `{content}` and press Enter for a new line. Open **Extended preview** to insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
-| Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Regular chat stays enabled for routed channels. |
+| Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. Changes take effect on save. Player chat has separate controls. |
 | Plugin notifications | Enabled controller plugins can [offer their own events](docs/plugin-notifications.md). They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text under Extended preview and opt in by provider. |
-| Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Choose **Remove** beside a registered app emoji to [free its slot](docs/item-icons.md#remove-an-app-icon). Filter by **Other emojis** to rename or remove eligible external emojis. |
-| Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. The send button names the destination channel. Sending posts one message ending in `-test` using the current template. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
+| Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item, entity, virtual signal, fluid or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Unlinked Discord emojis** to rename or remove eligible emojis outside the registry. |
+| Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 **Save changes** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
 
@@ -188,9 +197,10 @@ Permissions
 | `core.mod_pack.list` | List artwork sources and inspect the bot’s emoji inventory with controller read and channel check access. |
 | `core.mod_pack.subscribe` | Open the selected mod pack from the Emojis tab. |
 | `chat_relay.icons.manage` | Sync emojis with controller write access. |
-| `chat_relay.icons.remove` | Allow icon managers to permanently remove a registered app emoji and its shared bindings. Disabled by default. |
+| `chat_relay.icons.remove` | Allow icon managers to permanently remove registered app emojis and their shared bindings. Disabled by default. |
+| `chat_relay.server_emojis.remove` | Allow server emoji managers to permanently remove registered server emojis and their shared bindings. Disabled by default. |
 | `chat_relay.emojis.rename` | Allow icon managers to rename [other emojis](docs/item-icons.md#rename-other-emojis) on the selected app or server and [migrate legacy app names](docs/item-icons.md#rename-existing-app-icons). Disabled by default. |
-| `chat_relay.emojis.remove` | Also allow permanent [removal](docs/item-icons.md#remove-another-emoji) of individual other emojis. Requires rename access. Disabled by default. |
+| `chat_relay.emojis.remove` | Also allow permanent [removal](docs/item-icons.md#remove-another-emoji) of selected other emojis. Requires rename access. Disabled by default. |
 | `chat_relay.server_emojis.manage` | Also allow icon managers to inspect and add emojis to a Discord server. Disabled by default. |
 | `chat_relay.channel.check` | The bot's status, the dropdowns and the checks. Not granted by default. |
 

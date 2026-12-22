@@ -1,5 +1,6 @@
 import {
-	emojiNameSchema, GRAPHICS_REVISION, IconCategory, IconDoctorRequest, serverIdSchema, type IconTarget,
+	emojiNameSchema, GRAPHICS_REVISION, IconCategory, IconDoctorRequest, SelectableCategory, serverIdSchema,
+	type IconTarget,
 } from "./lib/iconReport.js";
 import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import type * as lib from "@clusterio/lib";
@@ -13,6 +14,7 @@ import {choices, type Choices, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS} from ".
 
 export const CHECK_CHANNEL_PERMISSION = "chat_relay.channel.check";
 export const MANAGE_ICONS_PERMISSION = "chat_relay.icons.manage";
+export const REMOVE_SERVER_ICON_PERMISSION = "chat_relay.server_emojis.remove";
 export const REMOVE_APP_ICON_PERMISSION = "chat_relay.icons.remove";
 export const SERVER_EMOJI_PERMISSION = "chat_relay.server_emojis.manage";
 export const RENAME_EMOJI_PERMISSION = "chat_relay.emojis.rename";
@@ -126,7 +128,7 @@ export const IconRefSchema = Type.Object({
 }, {additionalProperties: false});
 
 const SelectableIcon = Type.Object({
-	category: Type.Union([Type.Literal("item"), Type.Literal("space-location")]),
+	category: SelectableCategory,
 	id: IconRefSchema.properties.id,
 }, {additionalProperties: false});
 
@@ -281,11 +283,13 @@ export function checkEmojiRemove(user: lib.IUser, serverId?: string) {
 const ExternalEmoji = Type.Object({id: serverIdSchema, name: emojiNameSchema}, {additionalProperties: false});
 const ExternalInventory = Type.Object({
 	applicationId: serverIdSchema, ...serverDestination,
-	canRename: Type.Boolean(), emojis: Type.Array(ExternalEmoji),
+	canRename: Type.Boolean(), emojis: Type.Array(Type.Object({
+		...ExternalEmoji.properties, separateQuota: Type.Optional(Type.Boolean()),
+	}, {additionalProperties: false})),
 }, {additionalProperties: false});
 export type ExternalEmojis = Static<typeof ExternalInventory>;
 
-/** Separate from the exported artwork inventory. Return only editable external emoji IDs and names. */
+/** Separate from the exported artwork inventory. Return editable external emojis and their quota type. */
 export class ExternalEmojisRequest {
 	declare ["constructor"]: typeof ExternalEmojisRequest;
 	static type = "request" as const;
@@ -356,6 +360,37 @@ export class RemoveAppIconRequest {
 
 	static fromJSON(json: Static<typeof RemoveAppIconRequest.jsonSchema>) {
 		return new this(json.applicationId, json.id, json.oldName, json.packId, json.ref, json.fingerprint);
+	}
+}
+
+/** The server target is mandatory. This request can never fall back to an app deletion. */
+export class RemoveServerIconRequest {
+	declare ["constructor"]: typeof RemoveServerIconRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser) {
+		checkPackReader(user);
+		checkIconManager(user);
+		user.checkPermission(SERVER_EMOJI_PERMISSION);
+		user.checkPermission(REMOVE_SERVER_ICON_PERMISSION);
+	}
+
+	static jsonSchema = Type.Object({
+		...RemoveAppIconRequest.jsonSchema.properties,
+		serverId: serverIdSchema, serverName: Type.String({minLength: 1}),
+	}, {additionalProperties: false});
+
+	constructor(
+		public applicationId: string, public id: string, public oldName: string,
+		public packId: number, public ref: Static<typeof SelectableIcon>, public fingerprint: string,
+		public serverId: string, public serverName: string,
+	) {}
+
+	static fromJSON(json: Static<typeof RemoveServerIconRequest.jsonSchema>) {
+		return new this(json.applicationId, json.id, json.oldName, json.packId, json.ref, json.fingerprint,
+			json.serverId, json.serverName);
 	}
 }
 
@@ -564,6 +599,7 @@ export class ChatEvent {
 
 const channelKind = Type.Union([
 	Type.Literal("text"), Type.Literal("voice"), Type.Literal("announcement"), Type.Literal("stage"),
+	Type.Literal("thread"),
 ]);
 export type ChannelKind = Static<typeof channelKind>;
 
@@ -972,6 +1008,7 @@ function notice<S extends string>(
 	return {
 		label, description, enabled, maintenance,
 		field: `chat_relay.notify_${suffix}` as const,
+		bothField: `chat_relay.both_${suffix}` as const,
 		maintenanceField: `chat_relay.maintenance_${suffix}` as const,
 		templateField: `chat_relay.template_${suffix}` as const,
 	};
@@ -1005,7 +1042,7 @@ export function mapNotices<T>(select: (notice: Notice) => T): Record<NoticeKind,
 
 export const MAINTENANCE_FIELDS = mapNotices(item => item.maintenanceField);
 
-type NoticeFields = Record<Notice["field" | "maintenanceField"], boolean>
+type NoticeFields = Record<Notice["field" | "maintenanceField" | "bothField"], boolean>
 	& Record<Notice["templateField"], string | null>;
 
 function noticeFields() {
@@ -1020,6 +1057,8 @@ function noticeFields() {
 				description: `Format for ${name}. Include {content} or leave empty to use the shared template.`,
 			}],
 			[item.field, flag(`Notify ${item.label}`, item.description, item.enabled)],
+			[item.bothField, flag(`Both channels for ${name}`,
+				`Also send ${name} to the regular channel when routed to maintenance.`, false)],
 			[item.maintenanceField, flag(`Maintenance channel for ${name}`,
 				`Route ${name} to the maintenance channel when separate routing is enabled.`, item.maintenance)],
 		] as const;
@@ -1041,16 +1080,18 @@ export class TestNotificationRequest {
 	constructor(
 		public kind: TestKind,
 		public instanceId: number | null,
-		public chat: string,
+		public chat: string | null,
 		public maintenance: string | null,
 		public server: string,
 		public template: string,
+		public both?: boolean,
 	) {}
 
 	static jsonSchema = Type.Object({
 		kind: Type.Union(NOTICE_KINDS.map(kind => Type.Literal(kind))),
 		instanceId: Type.Union([Type.Integer(), Type.Null()]),
-		chat: Type.String({maxLength: 19}),
+		chat: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
+		both: Type.Optional(Type.Boolean()),
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
 		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
@@ -1059,7 +1100,7 @@ export class TestNotificationRequest {
 	});
 
 	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {
-		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template);
+		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template, json.both);
 	}
 }
 
@@ -1068,6 +1109,9 @@ declare module "@clusterio/lib" {
 		[PLUGIN_NOTIFICATIONS]: Choices;
 		"chat_relay.discord_bot_token": string | null;
 		"chat_relay.default_channel_id": string | null;
+		"chat_relay.default_server_id": string | null;
+		"chat_relay.factorio_to_discord": boolean;
+		"chat_relay.discord_to_factorio": boolean;
 		"chat_relay.separate_maintenance_channel": boolean;
 		"chat_relay.default_maintenance_channel_id": string | null;
 		"chat_relay.discord_invite": string | null;
@@ -1086,6 +1130,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.channel.check": never;
 		"chat_relay.icons.manage": never;
 		"chat_relay.server_emojis.manage": never;
+		"chat_relay.server_emojis.remove": never;
 		"chat_relay.emojis.rename": never;
 		"chat_relay.emojis.remove": never;
 		"chat_relay.icons.remove": never;
@@ -1134,6 +1179,18 @@ export const plugin: lib.PluginDeclaration = {
 			type: "string",
 			optional: true,
 			hidden: true,
+		},
+		"chat_relay.default_server_id": {
+			title: "Default Discord server", type: "string", optional: true, hidden: true,
+			description: "Server ID for the channel picker and maintenance routing without a regular channel.",
+		},
+		"chat_relay.factorio_to_discord": {
+			title: "Factorio to Discord", type: "boolean", initialValue: true, hidden: true,
+			description: "Relay player chat and shouts to Discord.",
+		},
+		"chat_relay.discord_to_factorio": {
+			title: "Discord to Factorio", type: "boolean", initialValue: true, hidden: true,
+			description: "Relay messages from the regular Discord channel to running games.",
 		},
 		"chat_relay.separate_maintenance_channel": {
 			title: "Separate maintenance channel",
@@ -1223,6 +1280,7 @@ export const plugin: lib.PluginDeclaration = {
 		ExternalEmojisRequest,
 		RenameEmojiRequest,
 		RemoveAppIconRequest,
+		RemoveServerIconRequest,
 		RemoveEmojiRequest,
 		AppEmojiNamesRequest,
 		PackIconDoctorRequest,
@@ -1243,15 +1301,21 @@ export const plugin: lib.PluginDeclaration = {
 	],
 	permissions: [
 		{
+			name: REMOVE_SERVER_ICON_PERMISSION,
+			title: "Remove registered server emojis",
+			description: "Allow server icon managers to permanently delete registered Discord server emojis.",
+			grantByDefault: false,
+		},
+		{
 			name: REMOVE_APP_ICON_PERMISSION,
 			title: "Remove registered app emojis",
-			description: "Allow icon managers to permanently delete one shared Discord app emoji at a time.",
+			description: "Allow icon managers to permanently delete shared Discord app emojis.",
 			grantByDefault: false,
 		},
 		{
 			name: REMOVE_EMOJI_PERMISSION,
 			title: "Remove external Discord emojis",
-			description: "Allow managers with rename access to permanently remove individual external emojis.",
+			description: "Allow managers with rename access to permanently remove external emojis.",
 			grantByDefault: false,
 		},
 		{

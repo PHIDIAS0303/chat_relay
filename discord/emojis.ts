@@ -18,6 +18,8 @@ export interface ApplicationEmoji {
 	usable?: boolean;
 	/** Discord uses the same permissions for renames and removals. Server entries require explicit permission. */
 	canRename?: boolean;
+	/** Animated or subscription-only server emojis do not consume a standard slot. */
+	separateQuota?: boolean;
 }
 
 interface ServerInventory {
@@ -100,13 +102,15 @@ async function serverInventory(rest: RestClient, applicationId: string, id: stri
 		const subscriptions = new Set(guild.roles.filter(r => r.tags?.subscription_listing_id).map(r => r.id));
 		const canCreate = Boolean(permissions & PermissionFlagsBits.CreateGuildExpressions);
 		const canRename = Boolean(permissions & PermissionFlagsBits.ManageGuildExpressions);
+		const standard = (e: APIEmoji) => !e.animated && !e.managed && !e.roles?.some(r => subscriptions.has(r));
 		const emojis = entries.map(raw => {
 			const entry = inventoryEmoji(raw);
 			const own = raw.user?.id === applicationId;
 			entry.canRename = entry.canRename !== false && (canRename || (own && canCreate));
+			if (entry.canRename && !standard(raw)) { entry.separateQuota = true; }
 			return entry;
 		});
-		const used = entries.filter(e => !e.animated && !e.managed && !e.roles?.some(r => subscriptions.has(r))).length;
+		const used = entries.filter(standard).length;
 		return {
 			id, name: guild.name, applicationId, emojis, used, canCreate, canRename,
 			capacity: features.includes("MORE_EMOJI") ? Math.max(200, slots) : slots,

@@ -1,6 +1,6 @@
 import {
 	ApplicationFlags, ChannelType, OverwriteType, PermissionFlagsBits, RESTJSONErrorCodes, Routes, type APIGuild,
-	type APIGuildMember,
+	type APIGuildMember, type APIThreadChannel,
 } from "discord.js";
 import {parseChannelSetting, type ChannelId} from "../lib/channels.js";
 import type {Diagnostic} from "../lib/diagnostics.js";
@@ -214,7 +214,7 @@ export class ChannelInspector {
 		const {guild, member} = await this.guildContext(channel.guild_id);
 		const place: ChannelPlace = {
 			channelName: channel.name ?? channelId,
-			kind: MESSAGE_CHANNELS.get(channel.type),
+			kind: THREADS.has(channel.type) ? "thread" : MESSAGE_CHANNELS.get(channel.type),
 			guildId: guild.id,
 			guildName: guild.name,
 			guildIcon: guild.icon ?? null,
@@ -257,16 +257,32 @@ export class ChannelInspector {
 		};
 	}
 
-	/**
-	 * The channels of a server that the bot can read and send in. The others are left out, so
-	 * the name of a channel the bot cannot see is told to nobody. Threads are not listed by
-	 * Discord: one is entered by its ID.
-	 */
+	/** Active threads have a separate endpoint. A failed lookup must not hide ordinary channels. */
 	async usableChannels(guildId: string): Promise<ChannelEntry[]> {
 		const {guild, member} = await this.guildContext(guildId);
 		const listed = await this.rest.get(Routes.guildChannels(guildId)) as ListedChannel[];
-
-		return usableChannels(listed, guild, member);
+		const channels = usableChannels(listed, guild, member);
+		const active = await this.rest.get(Routes.guildActiveThreads(guildId))
+			.catch(() => null) as {threads: APIThreadChannel[], members?: {id?: string}[]} | null;
+		if (!active?.threads) { return channels; }
+		const parents = new Map(listed.map(channel => [channel.id, channel]));
+		const joined = new Set(active.members?.map(item => item.id));
+		const needed = PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessagesInThreads;
+		for (const thread of active.threads) {
+			if (!THREADS.has(thread.type) || thread.guild_id !== guildId || thread.thread_metadata?.archived) {
+				continue;
+			}
+			if (thread.type === ChannelType.PrivateThread && !thread.member && !joined.has(thread.id)) { continue; }
+			const parent = thread.parent_id && parents.get(thread.parent_id);
+			if (!parent || !has(effectivePermissions(guild, member, parent.permission_overwrites ?? []), needed)) {
+				continue;
+			}
+			channels.push({
+				id: thread.id, name: thread.name ?? thread.id, kind: "thread",
+				category: `Threads in #${parent.name ?? parent.id}`,
+			});
+		}
+		return channels;
 	}
 
 	/** A thread has no overwrites of its own: the ones of its parent channel apply. */

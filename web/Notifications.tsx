@@ -1,0 +1,109 @@
+import {BellOutlined, InfoCircleOutlined} from "@ant-design/icons";
+import {Tooltip, Typography} from "antd";
+import {NOTICES, type PluginNotice} from "../index.js";
+import {choices, disabled, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, type Choices} from "../lib/pluginSettings.js";
+import {DirectionButtons, type Pair} from "./DirectionButtons.js";
+import type {ChannelRow} from "./useChannelRouting.js";
+import type {RelaySettings} from "./useRelaySettings.js";
+import {useNoticeRoutes} from "./useNoticeRoutes.js";
+
+type Choice = Choices[string];
+const builtIns = Object.values(NOTICES).filter(item => item !== NOTICES.LEAVE);
+
+interface Props {
+	settings: RelaySettings;
+	separate: boolean;
+	canWriteController: boolean;
+	events: PluginNotice[];
+	rows: ChannelRow[];
+}
+
+interface Notice {
+	field: string;
+	label: string;
+	description: string;
+}
+
+// An off → on → off round trip must not create a dormant route or take a plugin slot.
+function update(value: Choice, saved: Choice, [regular, maintenance]: Pair, separate: boolean): Choice {
+	if (!regular && !maintenance && !saved.enabled) { return saved; }
+	if (!separate || !(regular || maintenance)) { return {...value, enabled: regular}; }
+	return {enabled: true, maintenance, both: regular && maintenance};
+}
+
+export function Notifications({settings, separate, canWriteController, events, rows}: Props) {
+	const {get, savedOf, setMany} = settings;
+	const preferences = choices(settings.text(null, PLUGIN_NOTIFICATIONS));
+	const original = choices(settings.savedOf(null, PLUGIN_NOTIFICATIONS));
+	const full = Object.keys(preferences).length >= MAX_PLUGIN_NOTICES;
+	const routes = useNoticeRoutes(rows);
+	const empty = routes.instances.map((item, i) => item.empty && routes.host[i].empty);
+	const heading = (i: number) => <span>{routes.instances[i].name}
+		{empty[i] && <small>No channel set</small>}</span>;
+
+	function row({field, label, description}: Notice, values: Choice[], saved: Choice[],
+		save: (next: Choice[]) => void, locked = false) {
+		const targets = field === NOTICES.HOST.field ? routes.host : routes.instances;
+		const pairs: Pair[] = values.map(({enabled, maintenance, both}) => [
+			enabled && (!separate || !maintenance || Boolean(both)), enabled && separate && maintenance,
+		]);
+		const side = (i: number) => ({...targets[i], name: `${label} · ${targets[i].name}`});
+		const issues = targets.flatMap(({problem}, i) => (
+			problem && !empty[i] && pairs.some(pair => pair[i]) ? [problem] : []
+		));
+		return <div key={field} className="cr-notice">
+			<div>
+				<div className="cr-notice-label">{label}
+					<Tooltip title={description} trigger={["hover", "focus", "click"]}>
+						<button type="button" className="cr-info" aria-label={`About ${label}`}>
+							<InfoCircleOutlined />
+						</button>
+					</Tooltip>
+				</div>
+				{issues.length > 0 && <div className="cr-muted">{[...new Set(issues)].join(" · ")}</div>}
+			</div>
+			<DirectionButtons name={label} left={side(0)} right={separate ? side(1) : undefined}
+				values={pairs} disabled={!canWriteController || locked}
+				onChange={pair => save(values.map((value, i) => update(value, saved[i], pair, separate)))} />
+		</div>;
+	}
+
+	function notice(item: typeof builtIns[number]) {
+		const paired = item === NOTICES.JOIN;
+		const fields = paired ? [item, NOTICES.LEAVE] : [item];
+		const read = (getValue: RelaySettings["get"]) => fields.map(f => ({
+			enabled: getValue(null, f.field) === true, maintenance: getValue(null, f.maintenanceField) === true,
+			both: getValue(null, f.bothField) === true,
+		}));
+		const info = paired ? {...item, label: "Player joins and leaves",
+			description: "Post arrivals and departures with the online count. A dash means one uses it."} : item;
+		return row(info, read(get), read(savedOf), next => setMany(null, Object.fromEntries(fields.flatMap((f, i) => [
+			[f.field, next[i].enabled], [f.maintenanceField, next[i].maintenance], [f.bothField, Boolean(next[i].both)],
+		]))));
+	}
+
+	function plugin({key, label, description}: PluginNotice) {
+		return row({field: key, label, description}, [preferences[key] ?? disabled], [original[key] ?? disabled],
+			([next]) => {
+				settings.set(null, PLUGIN_NOTIFICATIONS, JSON.stringify(choices({...preferences, [key]: next})));
+			}, full && !preferences[key]);
+	}
+
+	return <section className="cr-panel cr-notices" data-single={!separate}>
+		<div className="cr-notice-heading">
+			<h3><BellOutlined />Notifications</h3>
+			<div>{heading(0)}{separate && <><span>Both</span>{heading(1)}</>}</div>
+		</div>
+		<div>{builtIns.map(notice)}</div>
+		{full && events.some(({key}) => !preferences[key]) && <Typography.Paragraph type="warning" role="alert">
+			{MAX_PLUGIN_NOTICES} saved plugin notifications. Turn off a regular-only event or remove
+			unused entries with the CLI before adding another.
+		</Typography.Paragraph>}
+		{[...new Set(events.map(event => event.owner))].map(owner => (
+			<div className="cr-provider" key={owner}>
+				<h4>{owner.replaceAll("_", " ")}</h4>
+				{events.filter(event => event.owner === owner).map(plugin)}
+			</div>
+		))}
+	</section>;
+}

@@ -13,7 +13,7 @@ CI checks the payloads and the dashboard with test doubles. Only Discord
 Web shows how the client renders those payloads.
 
 1. Use a test instance routed to the review channel. Verify the destination
-   before sending. Use the same bot, exported pack, settings and test input
+   before sending. Use the same bot, mod pack catalog, settings and test input
    for both builds. For a map comparison, keep the save and coordinates fixed.
 2. Send the same line from the test instance before and after the change.
    Check the two messages in Discord Web at the same zoom, theme and width.

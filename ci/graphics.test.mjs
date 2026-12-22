@@ -62,7 +62,8 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 	const server = new lib.Link(b);
 	control.validateSent = true;
 	server.validateSent = true;
-	const logger = {info() {}, warn: t.diagnostic.bind(t), error: t.diagnostic.bind(t), child() { return this; }};
+	const diagnostic = t.diagnostic.bind(t);
+	const logger = {verbose() {}, info() {}, warn: diagnostic, error: diagnostic, child() { return this; }};
 	const hooks = new ControllerHooks(logger);
 	const instances = new Map([[1, {id: 1, status: "stopped", config: new lib.InstanceConfig("controller")}]]);
 	const modPacks = new Map([[pack.id, pack], [other.id, other]]);
@@ -94,17 +95,20 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 		assert.equal(preview.research, 1);
 		const report = await control.send(new IconDoctorRequest(1));
 		assert.equal(report.applicationId, null);
-		assert.equal(report.usable, 5);
+		assert.equal(report.usable, 8);
 		assert.equal("sheet" in report, false);
 		assert.deepEqual(report.qualities, []);
 		const query = new IconThumbnailsRequest(1, report.revision, [
 			{category: "item", id: "iron-plate"},
 			{category: "space-location", id: "nauvis"},
+			{category: "entity", id: "spidertron"},
+			{category: "virtual-signal", id: "shared"},
+			{category: "fluid", id: "shared"},
 		]);
 		const icons = await control.send(query);
 		const pixels = icons.map(icon => PNG.sync.read(Buffer.from(icon, "base64")));
-		assert.deepEqual(pixels.map(tile => tile.width), [32, 32]);
-		assert.deepEqual(pixels.map(tile => tile.data[31 * 32 * 4]), [40, 120]);
+		assert.deepEqual(pixels.map(tile => tile.width), [32, 32, 32, 32, 32]);
+		assert.deepEqual(pixels.map(tile => tile.data[31 * 32 * 4]), [40, 120, 90, 80, 60]);
 		// A Graphics-only export stays usable even when no instance references it.
 		instances.clear();
 		assert.deepEqual(await control.send(new IconPacksRequest()), [{id: pack.id, name: pack.name}]);

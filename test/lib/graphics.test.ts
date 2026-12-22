@@ -2,10 +2,10 @@ import {mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
+import {AssetLibrary, type AssetSnapshot} from "@solarcloud7/clusterio-asset-library";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
-import type {AssetSnapshot} from "@solarcloud7/clusterio-asset-library";
 import {connectGraphics} from "../../lib/graphics.js";
 import {pixelDigest, readTile, thumbnail, uploadPng} from "../../lib/iconTiles.js";
 import {watchIcons} from "../../lib/iconWatcher.js";
@@ -22,6 +22,26 @@ afterEach(async () => {
 });
 
 describe("optional Graphics controller", () => {
+	it("keeps the controller running without artwork if the connection fails", async () => {
+		const connect = vi.spyOn(AssetLibrary, "connect").mockRejectedValue(new Error("unavailable"));
+		try {
+			const warn = vi.fn();
+			const connection = await connectGraphics({controller: {}, logger: {warn}} as never);
+			expect(connection).toBeNull();
+			expect(connect).toHaveBeenCalledOnce();
+			expect(warn).toHaveBeenCalledOnce();
+			const images = exportedIconLookup(directory, connection);
+			expect(await images.prepare(pack)).toBeUndefined();
+			expect(await images.preview(pack)).toEqual({achievements: 0, research: 0});
+			expect(await images.catalog(pack)).toBeUndefined();
+			// Labels come from the locale file, so chat still names items.
+			expect((await images.itemNames(pack))?.size).toBeGreaterThan(0);
+			await images.close();
+		} finally {
+			connect.mockRestore();
+		}
+	});
+
 	it("tracks artwork for manual reads without scheduling Discord checks when reconciliation is off", async () => {
 		vi.useFakeTimers();
 		const {provider, publish, listeners} = publishing();
@@ -103,9 +123,8 @@ describe("optional Graphics controller", () => {
 		const {provider, open} = publishing();
 		const only = {...pack, exportManifest: undefined};
 		const images = exportedIconLookup(directory, provider);
-		const available = await images.available([only, {...only, id: 43}]);
-		expect(available(only)).toBe(true);
-		expect(available({...only, id: 43})).toBe(false);
+		expect(await images.prepare(only)).toMatch(/^graphics:/);
+		expect(await images.prepare({...only, id: 43})).toBeUndefined();
 		expect(await images.preview(only)).toMatchObject({achievements: 1, research: 1});
 		expect(decode((await images.icon(only, "space-location", "nauvis"))!).width).toBe(128);
 		expect(open).toHaveBeenCalledOnce();

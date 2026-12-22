@@ -1,5 +1,4 @@
 import {useContext, useEffect, useState} from "react";
-import {Tooltip} from "antd";
 import {ArrowUpOutlined} from "@ant-design/icons";
 import {ControlContext, useDefaultModPack, useModPacks} from "@clusterio/web_ui";
 import {ImageExportRequest, type ImageExport} from "../index.js";
@@ -25,7 +24,10 @@ export function useImageExport(enabled: boolean) {
 	return {images: enabled ? images : undefined, refreshImages: () => setRevision(n => n + 1)};
 }
 
+const imageGuide = "https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics";
+
 export function ImageStatus({images}: {images?: ImageExport | null}) {
+	const [open, setOpen] = useState(false);
 	if (images === undefined) { return null; }
 	const complete = images?.research && images.achievements;
 	const partial = images?.research || images?.achievements || images?.ironPlateIcon;
@@ -43,13 +45,24 @@ export function ImageStatus({images}: {images?: ImageExport | null}) {
 		{images.ironPlateIcon && <div>Iron plate preview available</div>}
 		<div>Live alerts show icons for instances using the default mod pack.</div>
 	</>;
-	return <>
-		<Tooltip title={title} trigger={["hover", "focus", "click"]}>
-			<button type="button" className={`cr-connected cr-images ${color}`}><span />{label}</button>
-		</Tooltip>
-		<a className="cr-image-guide" target="_blank" rel="noopener noreferrer"
-			href="https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics">
-			Asset Library guide <ArrowUpOutlined rotate={45} aria-hidden />
-		</a>
-	</>;
+	return <div className="cr-image-status" onMouseEnter={() => setOpen(true)}
+		onMouseLeave={event => { if (!event.currentTarget.contains(document.activeElement)) { setOpen(false); } }}
+		onFocus={() => setOpen(true)}
+		onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); } }}
+		onKeyDown={event => {
+			if (event.key === "Escape") {
+				event.currentTarget.querySelector("button")?.focus();
+				setOpen(false);
+			}
+		}}>
+		<button type="button" className={`cr-connected cr-images ${color}`} aria-expanded={open}
+			onClick={() => setOpen(true)}><span />{label}</button>
+		{open && <div className="cr-image-popup">
+			<div role="tooltip">{title}</div>
+			<a className="cr-image-guide" target="_blank" rel="noopener noreferrer"
+				href={imageGuide}>
+				Asset Library guide <ArrowUpOutlined rotate={45} aria-hidden />
+			</a>
+		</div>}
+	</div>;
 }

@@ -18,7 +18,15 @@
 }
 .change-review-list thead th { position: sticky; top: 0; background: var(--ant-color-bg-elevated, #222); color: #fff; }
 .change-review-list small { display: block; font-weight: 400; opacity: 0.75; }
-.change-review-list tbody td:last-child { color: #69b1ff; }
+.change-review-list tbody td:last-child:not(:only-child) { color: #69b1ff; }
+.change-review-list .change-detail td { background: #8080800c; color: #d5dce5; font-size: 13px; }
+.cr-delivery { display: grid; grid-template-columns: 32% 1fr; gap: 8px; }
+.cr-delivery strong { font-weight: 500; color: #adbacc; }
+.cr-delivery-line strong { color: #f0f0f0; }
+.cr-delivery-line + .cr-delivery-line { margin-top: 8px; }
+.cr-delivery-route { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.cr-delivery-route span { color: #88c2ff; }
 @media (max-width: 480px) {
+	.cr-delivery { grid-template-columns: 1fr; gap: 2px; }
 	.change-review-list th, .change-review-list td { padding: 8px 4px; font-size: 13px; }
 }

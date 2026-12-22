@@ -31,13 +31,25 @@ pnpm test --coverage
 The consumer pins Clusterio to the development versions and resolves the plugin's production dependencies
 as a new installation would. BuildKit caches the pnpm store on the same builder. The loader runs offline
 as an unprivileged user with a read-only filesystem. It checks the plugin declaration, controller, instance,
-CLI, save module, dashboard route and manifest bundle. Two more containers share a temporary
+CLI, save module, dashboard route and manifest bundle. The startup tests use the normal
+install and a second install with `--no-optional`. They exercise the controller, dashboard
+requests, player chat and research notifications without exported images. Two more containers share a temporary
 database volume. A synthetic Asset Library catalog and fake emoji API exercise approval, a rate limit, an
 interrupted upload, recovery after replacement, bot isolation and a second sync with zero uploads.
 The test removes its own Compose project and volume. It does not start games or connect to Discord.
 
 Unit coverage covers the root TypeScript files, `lib/` and `discord/`. Download the `unit-coverage`
 artifact and open `index.html` for details. The dashboard has [separate browser tests](../README.md#dashboard-regression-tests).
+
+### Dependency updates
+
+[Dependabot](../.github/dependabot.yml) checks pnpm dependencies and GitHub Actions on Mondays.
+It groups minor and patch updates to development dependencies. Review major upgrades,
+runtime dependencies and workflow actions individually.
+
+On the first update PR, check that the workspace build, unit tests and Windows browser tests run.
+For pnpm updates, review the lockfile diff and confirm the package job passes its frozen install.
+If a grouped update fails, use the failing check to isolate the incompatible package before merging.
 
 ### Asset Library contract
 
@@ -73,9 +85,8 @@ Runtime code uses the package root. The controller connects once and follows
 each requested pack. Chat Relay checks the snapshot after reading pixels and
 discards stale previews and upload plans. Without a publication, messages keep their text and sync has no artwork.
 
-After Graphics publishes a reviewed version, remove the local override in
-`pnpm-workspace.yaml` and use
-`pnpm add --save-exact @solarcloud7/clusterio-asset-library@<version>`. Review the
+After Graphics publishes a reviewed version, use
+`pnpm add --save-optional --save-exact @solarcloud7/clusterio-asset-library@<version>`. Review the
 lockfile integrity and any version-specific release-age exception. Run
 `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run test:package` and the
 two-plugin check above.

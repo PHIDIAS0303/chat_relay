@@ -9,6 +9,8 @@ const labels = [
 ];
 const previewCount = labels.length + 1; // Chat also has a preview.
 
+const routingTable = page => page.getByRole("table", {name: "Channel routing"});
+
 async function openDashboard(page, outage = "") {
 	page.on("pageerror", error => { throw error; });
 	// Serve only the built fixture in memory. No controller, Discord or external requests.
@@ -26,33 +28,508 @@ async function openDashboard(page, outage = "") {
 		await expect(page.getByRole("row", {name: /Default/}).getByText("#chat", {exact: true})).toBeVisible();
 		return;
 	}
-	await expect(page.getByText("#outpost", {exact: true})).toBeVisible();
-	await expect(page.getByText("#operations", {exact: true})).toHaveCount(3);
+	await expect(routingTable(page).getByText("#outpost", {exact: true})).toBeVisible();
+	if (!["missing-regular", "missing-both"].includes(outage)) {
+		await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(3);
+	}
 }
+
+async function clearPicker(page, name) {
+	const picker = page.locator(".ant-select").filter({has: page.getByRole("combobox", {name, exact: true})});
+	await picker.hover();
+	await picker.locator(".ant-select-clear").click();
+}
+
+test("clearing a focused channel with Delete does not interrupt a search", async ({page}) => {
+	await openDashboard(page);
+	const picker = page.getByRole("combobox", {name: "Discord channel for Default"});
+	await picker.fill("chat");
+	await picker.press("Delete");
+	await expect(page.getByText("All changes saved")).toBeVisible();
+	await picker.press("Escape");
+	await picker.press("Delete");
+	await expect(page.getByRole("row", {name: /Default Clear/})).not.toContainText("#chat");
+	await expect(page.getByRole("row", {name: /Default Clear/})).toContainText("#operations");
+});
+
+test("all routing fields use the server picker’s inline clear affordance only on their own values", async ({page}) => {
+	await openDashboard(page);
+	const row = page.getByRole("row", {name: /Default Clear/});
+	await expect(row.locator(".ant-select .ant-select-clear")).toHaveCount(3);
+	await expect(page.getByRole("row", {name: /Dev One/}).locator(".ant-select-clear")).toHaveCount(0);
+	await expect(row.locator(".cr-channel-control > button")).toHaveCount(0);
+});
+
+for (const label of ["Research Complete", "Surface export finished"]) {
+	test(`concurrent switch to single channel prevents a stale ${label} save`, async ({page}) => {
+		await openDashboard(page, "provider-mode-conflict");
+		await routeButton(page, label, "Maintenance").click();
+		await page.getByRole("button", {name: "Save changes"}).click();
+		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+		await page.getByText("Confirm save").click();
+		await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	});
+}
+
+test("clearing an inaccessible regular channel keeps the verified maintenance server", async ({page}) => {
+	await openDashboard(page, "missing-regular");
+	await clearPicker(page, "Discord channel for Default");
+	await expect(page.getByRole("row", {name: /Default Clear/})).toContainText("#operations");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Solar");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+	});
+});
+
+test("choosing a recovery server preserves maintenance when both channel lookups fail", async ({page}) => {
+	await openDashboard(page, "missing-both");
+	await clearPicker(page, "Discord channel for Default");
+	await expect(page.getByRole("button", {name: "Save changes"})).toBeDisabled();
+	await expect(page.getByText(/Select a default server to keep maintenance/)).toBeVisible();
+	await page.getByRole("combobox", {name: "Discord server for Default"}).press("ArrowDown");
+	await page.locator(".ant-select-dropdown").getByText("Solar", {exact: true}).click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Solar");
+	await expect(page.getByRole("dialog")).not.toContainText("Maintenance channel");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+	});
+});
+
+const routeButton = (page, label, side) => page.getByRole("button", {name: `${label} · ${side}`, exact: true});
+const bothButton = (page, name) => page.getByRole("group", {name, exact: true})
+	.getByRole("button", {name: "Toggle both", exact: true});
+
+for (const [outage, label, side] of [
+	["chat-conflict", "Player chat direction", "Game"],
+	["autosave-conflict", "Autosaves", "Maintenance"],
+	["join-conflict", "Player joins and leaves", "Regular"],
+]) {
+	test(`a concurrent edit to the selected ${label} blocks the entire save`, async ({page}) => {
+		await openDashboard(page, outage);
+		const button = side === "Game"
+			? page.getByRole("button", {name: side, exact: true}) : routeButton(page, label, side);
+		await button.click();
+		await page.getByRole("button", {name: "Save changes"}).click();
+		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+		await page.getByText("Confirm save").click();
+		await expect.poll(() => page.evaluate(() => window.saveError ?? (window.controllerWrites ? "wrote" : "")))
+			.toMatch(/Reload|wrote/);
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+		expect(await page.evaluate(() => window.saveError)).toContain("Reload");
+	});
+}
+
+for (const [route, label, side, blocked] of [
+	["default", "Autosaves", "Maintenance", true],
+	["spaces-default", "Autosaves", "Maintenance", true],
+	["instance", "Autosaves", "Regular", true],
+	["aux", "Surface export finished", "Maintenance", true],
+	["default", "Host connections", "Regular", true], // Adds Regular to Maintenance.
+	["aux", "Autosaves", "Regular", false],
+	["instance", "Host connections", "Regular", false],
+]) {
+	test(`confirm ${label} ${side} after ${route} route changes`, async ({page}) => {
+		await openDashboard(page, `provider-route-${route}`);
+		await routeButton(page, label, side).click();
+		await page.getByRole("button", {name: "Save changes"}).click();
+		await expect(page.getByRole("dialog")).toContainText("After saving");
+		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+		await page.getByText("Confirm save").click();
+		await expect.poll(() => page.evaluate(() => window.saveError ?? (window.controllerWrites ? "wrote" : "")))
+			.toMatch(blocked ? /Reload|wrote/ : /^wrote$/);
+		if (blocked) {
+			expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+			expect(await page.evaluate(() => window.saveError)).toContain("Reload");
+		}
+	});
+}
+
+test("turning originally disabled alerts on and off clears any transient destination", async ({page}) => {
+	await openDashboard(page, "provider");
+	for (const label of ["Autosaves", "Surface export finished"]) {
+		const center = bothButton(page, label);
+		await center.click();
+		await center.click();
+		await expect(page.getByRole("button", {name: "Save changes"})).toBeDisabled();
+		const regular = routeButton(page, label, "Regular");
+		await regular.click();
+		await regular.click();
+		await expect(page.getByText("All changes saved")).toBeVisible();
+	}
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("adding the opposite side selects Both and choosing from Both saves only that side", async ({page}) => {
+	await openDashboard(page, "provider");
+	const chat = "Player chat direction";
+	const game = page.getByRole("button", {name: "Game", exact: true});
+	const discord = page.getByRole("button", {name: "Discord", exact: true});
+	const research = "Research Complete";
+	const plugin = "Surface export finished";
+	for (const [label, left, right] of [
+		[chat, game, discord],
+		[research, routeButton(page, research, "Regular"), routeButton(page, research, "Maintenance")],
+		[plugin, routeButton(page, plugin, "Regular"), routeButton(page, plugin, "Maintenance")],
+	]) {
+		const group = page.getByRole("group", {name: label, exact: true});
+		const center = bothButton(page, label);
+		const select = async (button, expected) => {
+			await button.click();
+			await expect(group).toHaveAttribute("data-selected", expected);
+			await expect(left).toHaveAttribute("aria-pressed", String(["both", "left"].includes(expected)));
+			await expect(right).toHaveAttribute("aria-pressed", String(["both", "right"].includes(expected)));
+		};
+		if (label !== chat) { await select(center, "both"); }
+		await select(right, "right");
+		await select(left, "both");
+		await select(left, "left");
+		await select(right, "both");
+		await select(left, "left");
+		await select(left, "off");
+		await select(right, "right");
+		await select(right, "off");
+		await select(center, "both");
+		await select(right, "right");
+		await expect(group).toHaveAttribute("data-flow", label === chat ? "left" : "right");
+	}
+	await page.getByRole("button", {name: "Save changes"}).click();
+	const review = page.getByRole("dialog");
+	await expect(review).toContainText("Factorio to Discord");
+	await expect(review.getByRole("row", {name: /^Controller Research Complete/})).toContainText("Maintenance");
+	await expect(review.getByRole("row", {name: /^Plugin notifications surface_export/})).toContainText("Maintenance");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.factorio_to_discord": "false",
+		"chat_relay.maintenance_research_finished": "true", "chat_relay.both_research_finished": "false",
+		"chat_relay.plugin_notifications": {"surface_export.export_finished": {enabled: true, maintenance: true}},
+	});
+});
+
+test("center button toggles both sides together, including from partial, without writing", async ({page}) => {
+	await openDashboard(page, "provider");
+	for (const name of ["Player chat direction", "Instance status", "Research Complete", "Surface export finished"]) {
+		const center = bothButton(page, name);
+		const group = page.getByRole("group", {name, exact: true});
+		if (name === "Player chat direction") { await group.getByText("Game").click(); }
+		await center.press("Enter");
+		await expect(group).toHaveAttribute("data-flow", "both");
+		await expect(center).toHaveAttribute("aria-pressed", "true");
+		await expect(center).toHaveCSS("border-left-color", "rgb(88, 214, 154)");
+		await expect(center).toHaveCSS("border-right-color", "rgb(88, 214, 154)");
+		await center.press("Space");
+		await expect(group).toHaveAttribute("data-flow", "off");
+		await center.click();
+		await expect(group).toHaveAttribute("data-flow", "both");
+	}
+	await page.getByText("Discard changes").click();
+	await expect(page.getByText("All changes saved")).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("Both heading and chat controls align with notification buttons across widths", async ({page}) => {
+	await openDashboard(page);
+	const heading = page.locator(".cr-notice-heading").getByText("Both", {exact: true});
+	await expect(heading).toBeVisible();
+	for (const width of [1040, 670, 550, 390]) {
+		await page.setViewportSize({width, height: 960});
+		const notice = await bothButton(page, "Instance status").boundingBox();
+		const title = await heading.boundingBox();
+		expect(title.x + title.width / 2).toBeCloseTo(notice.x + notice.width / 2, 0);
+		const chat = await bothButton(page, "Player chat direction").boundingBox();
+		expect(chat.x).toBeCloseTo(notice.x, 0);
+		const dimensions = async name => {
+			const box = await page.getByRole("group", {name, exact: true}).boundingBox();
+			return [box.x, box.width, box.height];
+		};
+		expect(await dimensions("Player chat direction")).toEqual(await dimensions("Instance status"));
+	}
+});
+
+for (const width of [1040, 390]) {
+	test(`review shows actual destinations for Both and skips empty channels at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 960});
+		await openDashboard(page);
+		await page.getByRole("button", {name: "Reset Dev Two to default"}).click();
+		await clearPicker(page, "Discord channel for Default");
+		await routeButton(page, "Instance status", "Regular").click();
+		const save = page.getByRole("button", {name: "Save changes"});
+		await save.click();
+		const review = page.getByRole("dialog");
+		const delivery = review.getByRole("group", {name: "Instance status after saving"});
+		await expect(review.getByRole("row", {name: /Destination Maintenance Both/})).toBeVisible();
+		await expect(delivery).toContainText("Dev One, Dev Two");
+		await expect(delivery).toContainText("No regular channel set");
+		await expect(delivery.getByText("Solar / #operations")).toHaveCount(1);
+		await expect(delivery).not.toContainText("#chat");
+		await expect(delivery).not.toContainText("Nothing will be sent");
+		expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+		await review.getByText("Back to editing").click();
+		await clearPicker(page, "Maintenance channel for Default");
+		await save.click();
+		await expect(delivery).toContainText("Nothing will be sent");
+		await expect(delivery).not.toContainText("#operations");
+		await review.getByText("Back to editing").click();
+		await page.getByText("Discard changes").click();
+		await expect(page.getByText("All changes saved")).toBeVisible();
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	});
+}
+
+test("review distinguishes per-instance plugin routes, default host routes and disabled alerts", async ({page}) => {
+	await openDashboard(page, "provider");
+	await bothButton(page, "Surface export finished").click();
+	await bothButton(page, "Host connections").click();
+	await routeButton(page, "Research Complete", "Regular").click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	const group = name => page.getByRole("dialog").getByRole("group", {name: `${name} after saving`});
+	const plugin = group("surface_export.export_finished");
+	await expect(plugin).toContainText(/Dev One.*#chat.*#operations.*Dev Two.*#outpost.*#operations/s);
+	const host = group("Host connections");
+	await expect(host).toContainText(/Default.*#chat.*#operations/s);
+	await expect(host).not.toContainText("#outpost");
+	await expect(group("Research Complete")).toContainText("Nothing will be sent");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("review shows a stale override as skipped when the default server changes", async ({page}) => {
+	await openDashboard(page, "move");
+	const server = page.getByRole("combobox", {name: "Discord server for Default"});
+	await server.press("ArrowDown");
+	await server.fill("200000000000000002");
+	await page.getByText("#lunar-chat", {exact: true}).click();
+	await expect(page.getByRole("row", {name: /Dev One/})).toContainText("#lunar-chat");
+	await bothButton(page, "Instance status").click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	const delivery = page.getByRole("dialog").getByRole("group", {name: "Instance status after saving"});
+	await expect(delivery).toContainText(/Dev One.*#lunar-chat.*Maintenance channel skipped/s);
+	await expect(delivery).not.toContainText("#operations");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("review distinguishes unverified channels from empty routes", async ({page}) => {
+	await openDashboard(page, "missing-both");
+	await bothButton(page, "Instance status").click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	const delivery = page.getByRole("dialog").getByRole("group", {name: "Instance status after saving"});
+	await expect(delivery).toContainText("Could not verify");
+	await expect(delivery).toContainText("#outpost");
+	await expect(delivery).not.toContainText("Nothing will be sent");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("notification labels follow draft channels and optional blanks stay neutral", async ({page}) => {
+	await openDashboard(page);
+	const status = "Instance status";
+	await expect(routeButton(page, status, "Regular")).toHaveText("Multiple channels");
+	await expect(routeButton(page, "Host connections", "Regular")).toHaveText("#chat");
+	await expect(routeButton(page, status, "Maintenance")).toHaveText("#operations");
+	await clearPicker(page, "Maintenance channel for Default");
+	await expect(routingTable(page).locator(".ant-select-status-warning")).toHaveCount(0);
+	await expect(routeButton(page, status, "Maintenance")).toHaveText("Maintenance");
+	await expect(page.getByText("No channel set", {exact: true})).toBeVisible();
+	await page.getByText("Discard changes").click();
+	await expect(routeButton(page, status, "Maintenance")).toHaveText("#operations");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("the center action saves both directions off and preserves single-channel routing choices", async ({page}) => {
+	await openDashboard(page);
+	await bothButton(page, "Player chat direction").click();
+	await page.getByText("Single channel", {exact: true}).click();
+	await expect(bothButton(page, "Instance status")).toHaveCount(0);
+	await expect(page.locator(".cr-notice-heading").getByText("Both")).toHaveCount(0);
+	await routeButton(page, "Instance status", "Regular").click();
+	await page.getByText("Separate maintenance channel", {exact: true}).click();
+	await expect(routeButton(page, "Instance status", "Maintenance")).toHaveAttribute("aria-pressed", "false");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.factorio_to_discord": "false", "chat_relay.discord_to_factorio": "false",
+		"chat_relay.notify_instance_status": "false",
+	});
+});
+
+test("direction buttons restore saved settings on discard and expose all four states", async ({page}) => {
+	await openDashboard(page, "game-only");
+	const group = page.getByRole("group", {name: "Player chat direction"});
+	const game = page.getByRole("button", {name: "Game", exact: true});
+	const discord = page.getByRole("button", {name: "Discord", exact: true});
+	const check = async (flow, fromGame, fromDiscord) => {
+		await expect(group).toHaveAttribute("data-flow", flow);
+		await expect(game).toHaveAttribute("aria-pressed", String(fromGame));
+		await expect(discord).toHaveAttribute("aria-pressed", String(fromDiscord));
+	};
+	await check("right", true, false);
+	await bothButton(page, "Player chat direction").press("Enter");
+	await check("both", true, true);
+	await discord.click();
+	await check("left", false, true);
+	await discord.click();
+	await check("off", false, false);
+	await expect(page.getByRole("status").filter({hasText: "Enabled notifications"})).toBeVisible();
+	await page.getByRole("button", {name: "Discard changes"}).click();
+	await check("right", true, false);
+	await expect(page.getByText("All changes saved")).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("direction buttons stay disabled without controller write access", async ({page}) => {
+	await openDashboard(page, "controller-reader");
+	await expect(bothButton(page, "Player chat direction")).toBeDisabled();
+	await expect(bothButton(page, "Research Complete")).toBeDisabled();
+	await expect(page.getByRole("button", {name: "Game", exact: true})).toBeDisabled();
+	await expect(page.getByRole("button", {name: "Discord", exact: true})).toBeDisabled();
+});
+
+test("player chat can be turned off without changing any notifications", async ({page}) => {
+	await openDashboard(page);
+	const game = page.getByRole("button", {name: "Game", exact: true});
+	const discord = page.getByRole("button", {name: "Discord", exact: true});
+	await expect(game).toHaveAttribute("aria-pressed", "true");
+	await expect(discord).toHaveAttribute("aria-pressed", "true");
+	await discord.press("Space");
+	await discord.press("Space");
+	await expect(routeButton(page, "Research Complete", "Regular")).toHaveAttribute("aria-pressed", "true");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Factorio to Discord");
+	await expect(page.getByRole("dialog")).toContainText("Discord to Factorio");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.factorio_to_discord": "false", "chat_relay.discord_to_factorio": "false",
+	});
+});
+
+test("clear only regular, keep server and maintenance, then save directions independently", async ({page}) => {
+	await openDashboard(page);
+	const row = page.getByRole("row", {name: /Default Clear/});
+	await clearPicker(page, "Discord channel for Default");
+	await expect(row).toContainText("Solar");
+	await expect(row).toContainText("#operations");
+	await page.getByRole("button", {name: "Discord", exact: true}).click();
+	await expect(page.getByRole("button", {name: "Discord", exact: true})).toHaveAttribute("aria-pressed", "true");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Default Discord server");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+		"chat_relay.factorio_to_discord": "false",
+	});
+	await expect(row).toContainText("#operations");
+});
+
+test("choose a Discord thread and route both kinds of notification to both destinations", async ({page}) => {
+	await openDashboard(page, "provider");
+	await page.getByRole("combobox", {name: "Discord channel for Default"}).press("ArrowDown");
+	await page.getByText("Build notes", {exact: true}).click();
+	await bothButton(page, "Research Complete").click();
+	await bothButton(page, "Surface export finished").click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Both");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toMatchObject({
+		"chat_relay.default_channel_id": "100000000000000009",
+		"chat_relay.maintenance_research_finished": "true", "chat_relay.both_research_finished": "true",
+		"chat_relay.plugin_notifications": {"surface_export.export_finished": {
+			enabled: true, maintenance: true, both: true,
+		}},
+	});
+});
+
+test("maintenance-only routing rechecks permissions without a regular channel", async ({page}) => {
+	await openDashboard(page, "operations");
+	await clearPicker(page, "Discord channel for Default");
+	await clearPicker(page, "Discord channel for Dev Two");
+	const warnings = page.getByRole("button", {name: /Missing View Channel/});
+	await page.clock.fastForward(61_000);
+	await expect(warnings).toHaveCount(3);
+	await page.clock.fastForward(61_000);
+	await expect(warnings).toHaveCount(0);
+});
+
+test("default server can be saved on its own and cancel does not write", async ({page}) => {
+	await openDashboard(page);
+	await clearPicker(page, "Discord channel for Default");
+	await clearPicker(page, "Maintenance channel for Default");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await expect(page.getByRole("dialog")).toContainText("Solar");
+	await page.getByText("Back to editing").click();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+		"chat_relay.default_maintenance_channel_id": "",
+	});
+});
+
+test("choose a new default server and maintenance thread with no regular channel", async ({page}) => {
+	await openDashboard(page);
+	await page.getByRole("button", {name: "Clear default channel"}).click();
+	const server = page.getByRole("combobox", {name: "Discord server for Default"});
+	await server.press("ArrowDown");
+	await page.locator(".ant-select-dropdown").getByText("Solar", {exact: true}).click();
+	await page.getByRole("combobox", {name: "Maintenance channel for Default"}).press("ArrowDown");
+	await page.getByText("Build notes", {exact: true}).click();
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.default_channel_id": "", "chat_relay.default_server_id": "100000000000000001",
+		"chat_relay.default_maintenance_channel_id": "100000000000000009",
+	});
+});
+
+test("a stale destination cannot turn a maintenance-only alert into Both", async ({page}) => {
+	await openDashboard(page, "destination-conflict");
+	const maintenance = routeButton(page, "Research Complete", "Maintenance");
+	await maintenance.click();
+	await maintenance.click();
+	await expect(routeButton(page, "Research Complete", "Regular")).toHaveAttribute("aria-pressed", "false");
+	await page.getByRole("button", {name: "Save changes"}).click();
+	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+	await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(4);
+	await expect(page.getByRole("dialog")).toContainText("Maintenance");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
 
 test("plugin notices limit preserves dormant settings and explains recovery", async ({page}) => {
 	await openDashboard(page, "provider-full");
-	await expect(page.getByRole("switch", {name: "Surface export finished"})).toBeDisabled();
-	await expect(page.getByRole("checkbox", {name: "Maintenance Only for Surface export finished"})).toBeDisabled();
+	await expect(routeButton(page, "Surface export finished", "Regular")).toBeDisabled();
+	await expect(bothButton(page, "Surface export finished")).toBeDisabled();
 	await expect(page.getByText(/256 saved/)).toBeVisible();
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
 test("plugin notices review distinguishes a remembered route from single-channel delivery", async ({page}) => {
 	await openDashboard(page, "provider");
-	await page.getByRole("checkbox", {name: "Maintenance Only for Surface export finished"}).click();
+	await routeButton(page, "Surface export finished", "Maintenance").click();
 	await page.getByText("Single channel", {exact: true}).click();
-	await page.getByRole("switch", {name: "Surface export finished"}).click();
+	await expect(bothButton(page, "Surface export finished")).toHaveCount(0);
 	await page.getByRole("button", {name: "Save changes"}).click();
-	await expect(page.getByRole("dialog")).toContainText("Chat (Maintenance Only saved)");
+	const review = page.getByRole("dialog");
+	await expect(review).toContainText("Chat (Maintenance Only saved)");
+	const delivery = review.getByRole("group", {name: "surface_export.export_finished after saving"});
+	await expect(delivery).toContainText("#chat");
+	await expect(delivery).toContainText("#outpost");
+	await expect(delivery).not.toContainText("#operations");
 });
 
 test("plugin notices save patches only reviewed events, preserving another admin’s opt-out", async ({page}) => {
 	await openDashboard(page, "provider-stale");
-	await page.getByRole("switch", {name: "Surface export finished"}).click();
+	await routeButton(page, "Surface export finished", "Regular").click();
 	await page.getByRole("button", {name: "Save changes"}).click();
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
-	await expect(page.getByText("#operations", {exact: true})).toHaveCount(4);
+	await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(4);
 	await expect(page.getByRole("dialog")).not.toContainText("former.done");
 	await page.getByText("Confirm save").click();
 	await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.plugin_notifications"]))
@@ -61,16 +538,16 @@ test("plugin notices save patches only reviewed events, preserving another admin
 
 test("plugin notices reject stale edits to the same event before any writes", async ({page}) => {
 	await openDashboard(page, "provider-conflict");
-	await page.getByRole("checkbox", {name: "Maintenance Only for Surface export finished"}).click();
-	await page.getByRole("switch", {name: "Autosaves"}).click();
+	await routeButton(page, "Surface export finished", "Maintenance").click();
+	await routeButton(page, "Autosaves", "Maintenance").click();
 	await page.getByRole("button", {name: "Save changes"}).click();
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
-	await expect(page.getByText("#operations", {exact: true})).toHaveCount(4);
+	await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(4);
 	await page.getByText("Confirm save").click();
 	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	await page.getByRole("button", {name: "Discard changes"}).click();
-	await expect(page.getByRole("switch", {name: "Surface export finished"})).not.toBeChecked();
+	await expect(routeButton(page, "Surface export finished", "Regular")).toHaveAttribute("aria-pressed", "false");
 });
 
 test("emoji management works without an instance and keeps settings drafts", async ({page}) => {
@@ -81,6 +558,7 @@ test("emoji management works without an instance and keeps settings drafts", asy
 	await expect(emojis).toBeVisible();
 	await emojis.click();
 	const tab = page.getByRole("tabpanel", {name: "Emojis"});
+	await tab.getByRole("button", {name: "Available to add"}).click();
 	await expect(tab.getByRole("searchbox")).toBeVisible();
 	await expect(tab.getByRole("combobox", {name: /Instance|Artwork source/})).toHaveCount(0);
 	await expect(tab).toContainText("Pack 7");
@@ -96,8 +574,8 @@ test("emoji management works without an instance and keeps settings drafts", asy
 
 test("Research Complete controls the announcement while artwork follows availability", async ({page}) => {
 	await openDashboard(page, "partial");
-	const toggle = page.getByRole("switch", {name: "Research Complete", exact: true});
-	await expect(toggle).toBeChecked();
+	const toggle = routeButton(page, "Research Complete", "Regular");
+	await expect(toggle).toHaveAttribute("aria-pressed", "true");
 	await expect(page.getByRole("switch", {name: /Show research icons|Research finished|Show quality badges/}))
 		.toHaveCount(0);
 	await toggle.click();
@@ -119,18 +597,16 @@ for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 960});
 		await openDashboard(page, "provider");
 		const label = "Surface export finished";
-		const toggle = page.getByRole("switch", {name: label, exact: true});
-		await expect(toggle).not.toBeChecked();
+		const toggle = routeButton(page, label, "Maintenance");
+		await expect(toggle).toHaveAttribute("aria-pressed", "false");
 		await page.getByText("Extended preview").click();
 		const preview = page.getByRole("table", {name: "Discord preview"});
 		await expect(preview.getByRole("row", {name: /Surface export finished/}))
 			.toContainText("[Nauvis Hub] Surface export finished for Nauvis_7 *ok*");
 		await toggle.click();
-		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`}).click();
 		await page.getByRole("button", {name: "Discard changes"}).click();
-		await expect(toggle).not.toBeChecked();
+		await expect(toggle).toHaveAttribute("aria-pressed", "false");
 		await toggle.click();
-		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`}).click();
 		await page.getByRole("button", {name: "Save changes"}).click();
 		await expect(page.getByRole("dialog")).toContainText("surface_export.export_finished");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
@@ -141,12 +617,50 @@ for (const width of [1040, 390]) {
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 	});
 
+	test(`settings actions stay below the Clusterio bar while scrolling at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 720});
+		await openDashboard(page);
+		// The standalone fixture normally omits Clusterio's sticky navigation bar.
+		await page.getByRole("main").evaluate(main => {
+			main.classList.add("site-layout-content");
+			const bar = document.createElement("div");
+			bar.style.cssText = "position:sticky;top:0;height:64px;z-index:100;background:#001529";
+			main.before(bar);
+		});
+		const prefix = page.getByLabel("In-game prefix", {exact: true});
+		await prefix.fill("[test]");
+		if (width === 390) { await page.setViewportSize({width, height: 320}); }
+		// Put the previous control under the pinned actions, then tab back to it.
+		const help = page.getByRole("button", {name: "About the in-game prefix"});
+		await help.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 80));
+		await page.keyboard.press("Shift+Tab");
+		await expect(help).toBeFocused();
+		const header = page.locator("header");
+		const box = await header.boundingBox();
+		expect((await help.boundingBox()).y).toBeGreaterThanOrEqual(box.y + box.height);
+		await page.setViewportSize({width, height: 720});
+		await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+		await expect(header).toBeInViewport({ratio: 1});
+		expect((await header.boundingBox()).y).toBeGreaterThanOrEqual(64);
+		await header.getByText("Manage bot").click();
+		await expect(page.getByRole("menuitem", {name: "Refresh"})).toBeVisible();
+		await page.keyboard.press("Escape");
+		await header.getByText("Save changes").click();
+		await page.getByRole("button", {name: "Back to editing"}).click();
+		await expect(prefix).toHaveValue("[test]");
+		await header.getByText("Discard changes").click();
+		await expect(header).toContainText("All changes saved");
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+		await page.getByRole("tab", {name: "Emojis"}).click();
+		await expect(header.getByRole("button")).toHaveCount(0);
+	});
+
 	test(`dashboard at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 960});
 		await openDashboard(page);
 		await page.getByText("Extended preview").click();
-		await expect(page.getByText("Both", {exact: true})).toHaveCount(0);
-		await page.getByText("Discord", {exact: true}).click();
+		await expect(page.locator(".cr-extended").getByText("Both", {exact: true})).toHaveCount(0);
+		await page.getByLabel("Timestamp format", {exact: true}).getByText("Discord", {exact: true}).click();
 		const preview = page.getByRole("table", {name: "Discord preview"});
 		await expect(preview.getByRole("row")).toHaveCount(previewCount + 1);
 		await expect(preview.getByRole("row", {name: /Rocket launched/})).toContainText("100 rockets launched");
@@ -162,6 +676,8 @@ for (const width of [1040, 390]) {
 		await page.mouse.move(0, 0);
 		const header = page.locator("header");
 		await expect(header.getByRole("button")).toHaveText(["Manage bot", "Discard changes", "Save changes"]);
+		// Capture the full page from the top, regardless of which preview control scrolled into view.
+		await page.evaluate(() => window.scrollTo(0, 0));
 		await expect(page.getByRole("main")).toHaveScreenshot(`dashboard-${width}.png`);
 	});
 }
@@ -248,13 +764,20 @@ test("image status links to the Asset Library guide without changing settings", 
 		const line = page.locator(".cr-status");
 		await expect(line).toContainText(status);
 		const guide = line.getByRole("link", {name: "Asset Library guide"});
+		await expect(guide).toBeHidden();
+		const trigger = line.getByRole("button", {name: status});
+		await trigger.hover();
+		await guide.hover();
 		await expect(guide).toBeVisible();
 		await expect(guide).toHaveAttribute("href",
 			"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics");
 		await expect(guide).toHaveAttribute("target", "_blank");
 		await expect(guide).toHaveAttribute("rel", /noreferrer/);
-		await guide.focus();
+		await trigger.focus();
+		await page.keyboard.press("Tab");
 		await expect(guide).toBeFocused();
+		await page.keyboard.press("Escape");
+		await expect(guide).toBeHidden();
 		expect(await page.evaluate(() => window.controllerWrites ?? window.applied)).toBeUndefined();
 	}
 });
@@ -275,19 +798,17 @@ test("reports partial exports and ignores the retired research artwork preferenc
 test("keeps mixed join and leave settings until each shared control is changed", async ({page}) => {
 	await openDashboard(page, "mixed");
 	const label = "Player joins and leaves";
-	const both = page.getByRole("checkbox", {name: label, exact: true});
-	const route = page.getByRole("checkbox", {name: `Maintenance Only for ${label}`});
-	await expect(both).toHaveJSProperty("indeterminate", true);
-	await expect(route).toHaveJSProperty("indeterminate", true);
+	const maintenance = routeButton(page, label, "Maintenance");
+	await expect(maintenance).toHaveAttribute("aria-pressed", "mixed");
+	await expect(routeButton(page, label, "Regular")).toHaveAttribute("aria-pressed", "false");
 	await expect(page.getByText("All changes saved")).toBeVisible();
-	await both.click();
-	await expect(page.getByRole("switch", {name: label})).toBeChecked();
-	await expect(route).toHaveJSProperty("indeterminate", true);
-	await route.click();
+	await maintenance.click();
+	await expect(maintenance).toHaveAttribute("aria-pressed", "true");
 	await page.getByRole("button", {name: "Save changes"}).click();
 	await page.getByText("Confirm save").click();
 	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
 		"chat_relay.notify_player_leaves": "true", "chat_relay.maintenance_player_leaves": "true",
+		"chat_relay.both_player_leaves": "false",
 	});
 });
 
@@ -501,9 +1022,10 @@ test("bot actions and notification guidance are available on demand", async ({pa
 	await expect(page.getByRole("tooltip")).toContainText("filename");
 });
 
-const allMatches = tab => tab.getByRole("checkbox", {name: /Select all matching|Deselect all matching/});
+const allMatches = tab => tab.getByRole("checkbox", {name: /Select all matching|Deselect all matching/}).first();
 
 async function selectItems(tab) {
+	await tab.getByRole("button", {name: "All", exact: true}).click();
 	await tab.getByLabel("Filter icons").selectOption("item");
 	await allMatches(tab).check();
 }
@@ -514,6 +1036,7 @@ async function openIcons(page, outage) {
 	await page.getByRole("tab", {name: "Emojis"}).click();
 	const dialog = page.getByRole("tabpanel", {name: "Emojis"});
 	await expect(dialog.locator(".ir-pack")).toBeVisible();
+	await dialog.getByRole("button", {name: "All", exact: true}).click();
 	return dialog;
 }
 
@@ -525,6 +1048,20 @@ async function chooseDestination(page, name) {
 	await expect(option.locator(".ant-avatar")).toBeVisible();
 	await option.click();
 }
+
+test("bulk emoji labels count additions for the selected app or server", async ({page}) => {
+	const tab = await openIcons(page);
+	for (const type of ["app", "server"]) {
+		if (type === "server") { await chooseDestination(page, "Solar"); }
+		await expect(syncAction(tab)).toHaveCount(0);
+		await tab.getByLabel("Iron plate", {exact: true}).check();
+		await expect(syncAction(tab)).toHaveAccessibleName(`Add 1 ${type} emoji`);
+		await tab.getByLabel("Processing unit", {exact: true}).check();
+		await tab.getByLabel("Nauvis", {exact: true}).check();
+		await expect(syncAction(tab)).toHaveAccessibleName(`Add 3 ${type} emojis`);
+	}
+	expect(await page.evaluate(() => window.applied)).toBeUndefined();
+});
 
 test("destination changes keep searches and filters but clear selections and stale actions", async ({page}) => {
 	const tab = await openIcons(page, "graphics");
@@ -538,8 +1075,8 @@ test("destination changes keep searches and filters but clear selections and sta
 	await page.waitForFunction(() => Boolean(window.releaseInventory));
 	await expect(filter).toHaveValue("item", {timeout: 1000});
 	await expect(query).toHaveValue("iron");
-	await expect(tab.getByText("Free app emoji slots")).toHaveCount(0);
-	await expect(tab.getByRole("button", {name: /Add 1 to/})).toHaveCount(0);
+	await expect(tab.getByText("app emoji slots in use")).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Add 1 (app|server) emoji/})).toHaveCount(0);
 	await page.evaluate(() => { window.holdInventory = false; window.releaseInventory(); });
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
 	await expect(filter).toHaveValue("item");
@@ -557,7 +1094,7 @@ test("destination changes keep searches and filters but clear selections and sta
 	await expect(filter).toHaveValue("other");
 	await expect(query).toHaveValue("wav");
 	await filter.selectOption("item");
-	await expect(query).toHaveValue("iron");
+	await expect(query).toHaveValue("wav");
 	expect(await page.evaluate(() => window.applied ?? window.removed)).toBeUndefined();
 });
 
@@ -573,19 +1110,160 @@ test("the Emojis header leaves settings actions and drafts on Settings", async (
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
+test("search for an unlinked emoji respects the selected type's localized name", async ({page}) => {
+	const tab = await openIcons(page, "cross-category");
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	await tab.getByRole("searchbox").fill("placed");
+	const rename = tab.getByRole("button", {name: "Rename steel_chest"});
+	await tab.getByLabel("Filter icons").selectOption("entity");
+	await expect(rename).toBeVisible();
+	await tab.getByLabel("Filter icons").selectOption("item");
+	await expect(rename).toHaveCount(0, {timeout: 1200});
+});
+
+test("a shared row identifies the matching category and keeps one selection", async ({page}) => {
+	const tab = await openIcons(page, "cross-category");
+	await tab.getByRole("button", {name: "Available to add"}).click();
+	await tab.getByRole("button", {name: "Shared", exact: true}).click();
+	const filter = tab.getByLabel("Filter icons");
+	await filter.selectOption("entity");
+	await expect(tab.locator(".ir-list label")).toContainText("Entity", {timeout: 1500});
+	await tab.getByRole("checkbox", {name: "Steel chest"}).check();
+	await filter.selectOption("item");
+	await expect(tab.getByRole("checkbox", {name: "Steel chest"})).toBeChecked();
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
+	await tab.getByRole("button", {name: "Shared image for Steel chest"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Item · steel-chest");
+	await expect(dialog).toContainText("Entity · steel-chest");
+	await dialog.getByRole("button", {name: "Close"}).click();
+	await syncAction(tab).click();
+	await expect.poll(() => page.evaluate(() => window.review)).toEqual([
+		{category: "item", id: "steel-chest"}, {category: "entity", id: "steel-chest"},
+	]);
+});
+
+test("each catalog type submits a distinct reference", async ({page}) => {
+	const tab = await openIcons(page, "categories");
+	await tab.getByRole("button", {name: "Available to add"}).click();
+	const types = [["Entities", "Small biter"], ["Virtual signals", "Signal A"], ["Fluids", "Crude oil"]];
+	for (const [label, name] of types) {
+		await tab.getByLabel("Filter icons").selectOption({label}, {timeout: 2000});
+		await expect(tab.locator(".ir-list label")).toHaveCount(1);
+		await tab.getByRole("checkbox", {name, exact: true}).check();
+	}
+	await expect(syncAction(tab)).toHaveText("Add 3 app emojis");
+	await syncAction(tab).click();
+	await expect.poll(() => page.evaluate(() => window.review)).toEqual([
+		{category: "fluid", id: "crude-oil"}, {category: "virtual-signal", id: "signal-A"},
+		{category: "entity", id: "small-biter"},
+	]);
+});
+
+test("empty categories do not imply that Discord has no editable emojis", async ({page}) => {
+	const tab = await openIcons(page, "categories");
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	await tab.getByLabel("Filter icons").selectOption("entity");
+	await expect(tab.getByText("No matching emojis.")).toBeVisible({timeout: 1500});
+	await expect(allMatches(tab)).toHaveCount(0);
+	await tab.getByLabel("Filter icons").selectOption("other");
+	await expect(tab.getByRole("button", {name: "Rename wink"})).toBeVisible();
+});
+
+test("an unlinked planet stays distinct from the pack entry and unrelated emojis", async ({page}) => {
+	const tab = await openIcons(page, "categories");
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	await expect(tab).not.toContainText("Non-Factorio emoji", {timeout: 1200});
+	await tab.getByLabel("Filter icons").selectOption("space-location");
+	await expect(tab.getByRole("button", {name: "Rename nauvis"})).toBeVisible();
+	await expect(tab.getByRole("button", {name: "Remove wink"})).toHaveCount(0);
+	await expect(tab).toContainText("Unlinked");
+	await expect(tab.getByRole("button", {name: "Remove emoji for Nauvis"})).toHaveCount(0);
+	await tab.getByRole("button", {name: "Available to add"}).click();
+	await expect(tab.getByRole("button", {name: "Add emoji for Nauvis"})).toBeVisible();
+	expect(await page.evaluate(() => window.applied ?? window.renamed ?? window.removed)).toBeUndefined();
+});
+
+test("grouped images keep their aliases and filters across destinations", async ({page}) => {
+	const tab = await openIcons(page, "shared-art");
+	await tab.getByRole("button", {name: "Available to add"}).click();
+	await tab.getByLabel("Filter icons").selectOption("item");
+	const shared = tab.getByRole("button", {name: "Shared", exact: true});
+	await shared.click();
+	await tab.getByRole("searchbox").fill(":steam_engine:");
+	await expect(tab.locator(".ir-list label")).toHaveCount(1);
+	await expect(tab.locator(".ir-list")).toContainText("Changed");
+	await tab.getByRole("button", {name: /Shared image for/}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Steam engine");
+	await expect(dialog).toContainText("Burner generator");
+	await dialog.getByRole("button", {name: "Close"}).press("Escape");
+	await expect(dialog).toBeHidden();
+	await allMatches(tab).check();
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
+	await chooseDestination(page, "Solar");
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await expect(tab.getByRole("searchbox")).toHaveValue(":steam_engine:");
+	await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
+	await expect(shared).toHaveAttribute("aria-pressed", "true");
+	await expect(tab.getByRole("button", {name: "Available to add"})).toHaveAttribute("aria-pressed", "true");
+	await expect(allMatches(tab)).not.toBeChecked();
+	await allMatches(tab).check();
+	await expect(tab).toContainText("31 slots free after adding");
+	await syncAction(tab).click();
+	await expect.poll(() => page.evaluate(() => window.review?.map(row => row.id)))
+		.toEqual(["steam-engine", "burner-generator"]);
+});
+
+test("capacity guidance follows the selected images and clears at the limit", async ({page}) => {
+	const tab = await openIcons(page, "graphics");
+	await chooseDestination(page, "Solar");
+	await tab.getByRole("button", {name: "Available to add"}).click();
+	await tab.getByLabel("Iron plate", {exact: true}).check();
+	await expect(tab.getByRole("alert")).toHaveCount(0);
+	await allMatches(tab).check();
+	await expect(tab.getByRole("alert")).toContainText("Selection needs 123 slots. 32 available.");
+	await expect(syncAction(tab)).toBeDisabled();
+	await tab.getByRole("button", {name: "Clear selection"}).click();
+	await expect(tab.getByRole("alert")).toHaveCount(0);
+	expect(await page.evaluate(() => window.applied)).toBeUndefined();
+});
+
+test("search stays narrow across types and hidden unlinked selections can be inspected", async ({page}) => {
+	const tab = await openIcons(page, "synced");
+	const query = tab.getByRole("searchbox");
+	const filter = tab.getByLabel("Filter icons");
+	await query.fill(":wink:");
+	await filter.selectOption("other");
+	await expect(query).toHaveValue(":wink:");
+	await allMatches(tab).check();
+	await expect(tab.getByRole("button", {name: "Remove 1 app emoji"})).toBeEnabled();
+	await filter.selectOption("item");
+	await filter.selectOption("other");
+	await query.fill("wav");
+	await tab.getByRole("button", {name: /1 selected.*1 hidden/}).click();
+	await expect(tab.getByRole("checkbox", {name: "wink"})).toBeChecked();
+	await expect(tab.getByRole("checkbox", {name: "waving"})).toHaveCount(0);
+	await tab.getByRole("button", {name: "Back to list"}).click();
+	await expect(query).toHaveValue("wav");
+	expect(await page.evaluate(() => window.removed)).toBeUndefined();
+});
+
 test("other emojis share the filter and keep the catalog selection separate", async ({page}) => {
 	const tab = await openIcons(page, "graphics");
 	await tab.getByLabel("Iron plate", {exact: true}).check();
 	const filter = tab.getByLabel("Filter icons");
-	await expect(filter.locator("option")).toContainText([/Other emojis/]);
+	await expect(filter.locator("option")).toContainText([/Unlinked Discord emojis/]);
 	await filter.selectOption("other");
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeVisible();
 	await tab.getByRole("searchbox").fill("wink");
 	await expect(tab.getByRole("button", {name: "Rename waving"})).toHaveCount(0);
 	await expect(tab.getByRole("button", {name: "Rename wink"})).toBeVisible();
-	await expect(allMatches(tab)).toHaveCount(0);
+	await allMatches(tab).check();
+	await expect(tab.getByRole("button", {name: "Remove 1 app emoji"})).toBeEnabled();
 	await filter.selectOption("all");
+	await tab.getByRole("searchbox").clear();
 	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeChecked();
 	expect(await page.evaluate(() => window.applied ?? window.renamed)).toBeUndefined();
 });
@@ -593,7 +1271,7 @@ test("other emojis share the filter and keep the catalog selection separate", as
 test("server messages use the destination name and rows show Discord shortcodes", async ({page}) => {
 	const tab = await openIcons(page);
 	await chooseDestination(page, "Solar");
-	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
+	await expect(tab.getByText("server emoji slots in use")).toBeVisible();
 	await tab.getByLabel("Iron plate", {exact: true}).check();
 	await syncAction(tab).click();
 	await expect(tab.getByRole("status")).toContainText("Solar");
@@ -606,7 +1284,8 @@ test("Add emoji applies only that row and existing shortcodes can be checked and
 	const tab = await openIcons(page, "badged");
 	const existing = tab.getByLabel("Iron plate", {exact: true});
 	await existing.check();
-	await expect(syncAction(tab)).toBeDisabled();
+	await expect(syncAction(tab)).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Remove 1 app emoji"})).toBeVisible();
 	await existing.uncheck();
 	expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
 	await existing.check();
@@ -629,7 +1308,7 @@ test("a single add leaves unrelated selections intact until a manual refresh", a
 	await expect(tab.getByText(":iron_plate:")).toBeVisible();
 	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeChecked();
 	await expect(tab.getByLabel("Iron plate", {exact: true})).not.toBeChecked();
-	await expect(syncAction(tab)).toHaveText("Add 1 to FactoBot");
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
 	await tab.getByRole("button", {name: "Refresh"}).click();
 	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).not.toBeChecked();
 	expect(await page.evaluate(() => window.review)).toEqual([{category: "item", id: "iron-plate"}]);
@@ -641,7 +1320,7 @@ test("a lost add reply preserves unrelated selections after verification without
 	await tab.getByRole("button", {name: "Add emoji for Iron plate"}).click();
 	await expect(tab.getByText(":iron_plate:")).toBeVisible();
 	await expect(tab.getByRole("checkbox", {name: "Nauvis"})).toBeChecked();
-	await expect(syncAction(tab)).toHaveText("Add 1 to FactoBot");
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
 	expect(await page.evaluate(() => window.addAttempts)).toBe(1);
 });
 
@@ -677,9 +1356,9 @@ test("destination heading and breadcrumbs navigate without discarding a draft", 
 	await page.goBack();
 	await expect(nav).toHaveText(/Chat Relay.*Emojis.*FactoBot/);
 	await page.goForward();
-	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
+	await expect(tab.getByText("server emoji slots in use")).toBeVisible();
 	await nav.getByRole("link", {name: "Emojis"}).click();
-	await expect(tab.getByText("Free app emoji slots")).toBeVisible();
+	await expect(tab.getByText("app emoji slots in use")).toBeVisible();
 	await nav.getByRole("link", {name: "Chat Relay"}).click();
 	await expect(prefix).toHaveValue("[Team]");
 	expect(await page.evaluate(() => window.controllerWrites ?? window.applied)).toBeUndefined();
@@ -711,9 +1390,11 @@ for (const outage of ["changed-bot", "missing-status", "changed-server"]) {
 			await expect(tab.getByRole("alert")).toContainText("verify the destination");
 			return;
 		}
+		await tab.getByRole("button", {name: "All", exact: true}).click();
 		await tab.getByRole("checkbox", {name: "Nauvis", exact: true}).check();
 		const name = outage === "changed-bot" ? "ReplacementBot" : "Solar Two";
-		await expect(syncAction(tab)).toHaveText(`Add 1 to ${name}`);
+		await expect(syncAction(tab)).toHaveAttribute("title", `Add to ${name}`);
+		await expect(syncAction(tab)).toHaveText(outage === "changed-bot" ? "Add 1 app emoji" : "Add 1 server emoji");
 		await syncAction(tab).click();
 		await expect(tab.getByText(/Created 1 emoji/)).toBeVisible();
 	});
@@ -743,14 +1424,14 @@ test("bot and server artwork appears in the heading and menu when Discord suppli
 	await expect(page.getByRole("navigation")).toContainText("Lunar");
 	await page.reload();
 	await expect(page.getByRole("navigation")).toContainText("Lunar");
-	await expect(page.getByText("Free server emoji slots")).toBeVisible();
+	await expect(page.getByText("server emoji slots in use")).toBeVisible();
 });
 
 test("one click sync checks the current pack and destination first", async ({page}) => {
 	const tab = await openIcons(page, "multiple-packs");
 	await tab.getByLabel("Artwork source").selectOption("12");
 	await selectItems(tab);
-	await expect(syncAction(tab)).toHaveText(/Add 2 to FactoBot/);
+	await expect(syncAction(tab)).toHaveText("Add 2 app emojis");
 	await syncAction(tab).click();
 	await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
 	expect(await page.evaluate(() => [window.applied, window.iconPack, window.review])).toEqual([
@@ -784,7 +1465,134 @@ test("remove one app emoji only after confirmation and refresh the remaining slo
 	]);
 	await chooseDestination(page, "Solar");
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
-	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(2);
+});
+
+for (const type of ["app", "server"]) {
+	test(`bulk removal confirms only selected ${type} slots and keeps additions`, async ({page}) => {
+		await page.setViewportSize({width: type === "app" ? 1040 : 390, height: 850});
+		const tab = await openIcons(page, "synced");
+		if (type === "server") {
+			await chooseDestination(page, "Solar");
+			await expect(tab.locator(".ir-footer")).toContainText("Solar");
+		}
+		await tab.getByRole("button", {name: "On Discord"}).click();
+		await allMatches(tab).check();
+		await tab.getByRole("button", {name: "All", exact: true}).click();
+		await tab.getByLabel("Nauvis", {exact: true}).check();
+		await expect(syncAction(tab)).toHaveText(`Add 1 ${type} emoji`);
+		const action = tab.getByRole("button", {name: `Remove 2 ${type} emojis`});
+		await expect(action).toBeVisible({timeout: 1500});
+		await action.click();
+		const dialog = page.getByRole("dialog");
+		await expect(dialog).toContainText(type === "server" ? "Solar" : "FactoBot");
+		await expect(dialog).toContainText(`2 ${type} emoji slots`);
+		await expect(dialog).toContainText(":iron_plate:");
+		await expect(dialog).toContainText(":processing_unit:");
+		await expect(dialog.getByRole("button", {name: "Cancel"})).toBeFocused();
+		await page.keyboard.press("Escape");
+		await expect(dialog).toHaveCount(0);
+		expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+		await action.click();
+		await dialog.getByRole("button", {name: "Remove 2 emojis"}).click();
+		await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
+		await expect(tab.getByLabel("Nauvis", {exact: true})).toBeChecked();
+		expect(await page.evaluate(() => window.removedIcons.map(r => r.serverId ?? "app")))
+			.toEqual(Array(2).fill(type === "server" ? "100000000000000001" : "app"));
+		expect(await page.evaluate(() => window.applied)).toBeUndefined();
+		expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+	});
+}
+
+test("bulk add keeps existing emojis selected without deleting them", async ({page}) => {
+	const tab = await openIcons(page, "synced");
+	await allMatches(tab).check();
+	await tab.getByRole("button", {name: "Add 1 app emoji"}).click();
+	await expect(tab.getByText(":nauvis:")).toBeVisible();
+	await expect(tab.getByRole("button", {name: "Remove 2 app emojis"})).toBeVisible({timeout: 1500});
+	await expect(tab.getByLabel("Nauvis", {exact: true})).not.toBeChecked();
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
+test("two aliases share one row and remove one slot and keep other icons", async ({page}) => {
+	const tab = await openIcons(page, "aliases");
+	await tab.getByRole("searchbox").fill("plate");
+	await allMatches(tab).check();
+	await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
+	await tab.getByRole("button", {name: "Remove 1 app emoji"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.locator("li")).toHaveCount(1);
+	await expect(dialog).toContainText("3 entries across 2 mod packs");
+	await dialog.getByRole("button", {name: "Remove emoji"}).click();
+	await expect(tab.getByRole("button", {name: "Clear selection"})).toHaveCount(0);
+	expect(await page.evaluate(() => window.removedIcons)).toHaveLength(1);
+});
+
+for (const mode of ["lost-app-remove", "slow-app-remove"]) {
+	test(`bulk removal stops after the first request on ${mode}`, async ({page}) => {
+		const tab = await openIcons(page, mode);
+		await tab.getByRole("button", {name: "On Discord"}).click();
+		await allMatches(tab).check();
+		await tab.getByRole("button", {name: "Remove 2 app emojis"}).click();
+		const dialog = page.getByRole("dialog");
+		await dialog.getByRole("button", {name: "Remove 2 emojis"}).click();
+		if (mode === "slow-app-remove") {
+			await dialog.getByRole("button", {name: "Stop after current emoji"}).click();
+			await page.evaluate(() => window.finishAppRemove());
+			await expect(tab).toContainText("Stopped. Removed 1 of 2");
+		} else {
+			await expect(tab).toContainText("Couldn’t confirm removal");
+		}
+		await expect(tab.getByText(":processing_unit:")).toBeVisible();
+		expect(await page.evaluate(() => window.removedIcons)).toHaveLength(1);
+	});
+}
+
+test("server removal requires separate permission even for app managers", async ({page}) => {
+	const tab = await openIcons(page, "no-server-remove");
+	await expect(tab.getByRole("button", {name: "Remove emoji for Iron plate"})).toBeVisible();
+	await chooseDestination(page, "Solar");
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await allMatches(tab).check();
+	await expect(tab.getByRole("button", {name: /Remove emoji for|Remove \d+ server/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Remove wink"})).toBeVisible();
+	await expect(syncAction(tab)).toHaveText("Add 1 server emoji");
+});
+
+test("other server emojis have separate filtered selections and count only standard slots", async ({page}) => {
+	const tab = await openIcons(page, "synced");
+	await chooseDestination(page, "Solar");
+	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await tab.getByLabel("Iron plate", {exact: true}).check();
+	await tab.getByLabel("Filter icons").selectOption("other");
+	await tab.getByRole("searchbox").fill("wink");
+	await allMatches(tab).check();
+	await tab.getByRole("searchbox").clear();
+	await tab.getByRole("checkbox", {name: "waving"}).check();
+	await tab.getByRole("button", {name: "Remove 2 server emojis"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("1 server emoji slot");
+	await expect(dialog).not.toContainText(":iron_plate:");
+	expect(await page.evaluate(() => window.removed)).toBeUndefined();
+	await dialog.getByRole("button", {name: "Remove 2 emojis"}).click();
+	await expect(tab.getByText("No editable emojis outside Chat Relay.")).toBeVisible();
+	expect(await page.evaluate(() => window.removed.map(r => r.oldName))).toEqual(["waving", "wink"]);
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
+test("leaving a bulk external removal stops the batch and refreshes the original slot count", async ({page}) => {
+	const tab = await openIcons(page, "slow-other-remove");
+	await tab.getByLabel("Filter icons").selectOption("other");
+	await allMatches(tab).check();
+	await tab.getByRole("button", {name: "Remove 2 app emojis"}).click();
+	await page.getByRole("dialog").getByRole("button", {name: "Remove 2 emojis"}).click();
+	await page.waitForFunction(() => Boolean(window.finishOtherRemove));
+	await page.goBack();
+	await expect(page.getByRole("tab", {name: "Settings"})).toHaveAttribute("aria-selected", "true");
+	await page.evaluate(() => window.finishOtherRemove());
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	await expect(tab.locator(".ir-stats")).toContainText("1,999", {timeout: 1500});
+	expect(await page.evaluate(() => window.removed)).toHaveLength(1);
 });
 
 test("a lost app removal reply refreshes the inventory without repeating the delete", async ({page}) => {
@@ -852,7 +1660,8 @@ test("other emojis are editable without an export and a rename requires an expli
 	expect(await page.evaluate(() => window.renamed)).toBeUndefined();
 	await save.click();
 	await expect(tab.getByRole("button", {name: "Rename wave_back"})).toBeVisible();
-	await expect(tab.getByRole("region", {name: "Other emojis"})).toContainText("Renamed :waving: to :wave_back:");
+	await expect(tab.getByRole("region", {name: "Unlinked Discord emojis"}))
+		.toContainText("Renamed :waving: to :wave_back:");
 	expect(await page.evaluate(() => window.renamed)).toEqual([{oldName: "waving", name: "wave_back"}]);
 	expect(await page.evaluate(() => window.applied ?? window.controllerWrites)).toBeUndefined();
 });
@@ -934,7 +1743,7 @@ test("removing an app emoji requires explicit confirmation and rereads the curre
 	await filter.selectOption("other");
 	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeVisible();
 	await expect(tab.getByRole("button", {name: /^Remove /})).toHaveCount(2);
-	await expect(tab.getByRole("checkbox")).toHaveCount(0);
+	await expect(tab.getByRole("checkbox")).toHaveCount(3);
 	await expect(tab.locator(".ir-stats")).toContainText("1,998");
 	const remove = tab.getByRole("button", {name: "Remove waving"});
 	const dialog = page.getByRole("dialog");
@@ -1014,7 +1823,7 @@ test("removing an emoji is abandoned on Back and a token draft prevents reopenin
 test("renaming requires a separate permission and never offers bulk deletion", async ({page}) => {
 	const tab = await openIcons(page, "no-rename");
 	await expect(tab.locator('option[value="other"]')).toHaveCount(0);
-	await expect(tab.getByRole("button", {name: /Other emojis|Desync|Delete/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Unlinked Discord emojis|Desync|Delete/})).toHaveCount(0);
 	await expect(tab.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeEnabled();
 	expect(await page.evaluate(() => window.externalReads)).toBeUndefined();
 });
@@ -1120,7 +1929,7 @@ test("catalog previews never fetch the Clusterio spritesheet", async ({page}) =>
 
 test("stale Graphics thumbnails offer a refresh without submitting an upload", async ({page}) => {
 	const dialog = await openIcons(page, "expired-graphics");
-	await expect(dialog.getByRole("alert")).toContainText("Refresh to check the latest export");
+	await expect(dialog.getByRole("alert")).toContainText("Refresh to check the latest catalog");
 	await dialog.getByRole("button", {name: "Refresh"}).click();
 	await expect(dialog.getByRole("alert")).toHaveCount(0);
 	await expect(dialog.locator(".ir-sprite img").first()).toBeVisible();
@@ -1135,8 +1944,8 @@ for (const width of [1040, 390]) {
 		await tab.getByRole("checkbox", {name: "Iron plate"}).check();
 		await expect(tab.locator(".ir-sprite img").first()).toBeVisible();
 		await expect(tab.getByText("Chat preview")).toHaveCount(0);
-		await expect(tab.getByText("Free app emoji slots")).toBeVisible();
-		await expect(tab.locator(".ir-stats")).toContainText("1,998 / 2,000");
+		await expect(tab.getByText("app emoji slots in use")).toBeVisible();
+		await expect(tab.locator(".ir-stats")).toContainText("1,998 of 2,000");
 		await tab.getByRole("searchbox").blur();
 		await expect(tab.getByRole("combobox", {name: "Instance"})).toHaveCount(0);
 		await page.mouse.move(0, 0);
@@ -1146,7 +1955,7 @@ for (const width of [1040, 390]) {
 	test(`Graphics thumbnails request only visible base icons at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 850});
 		const dialog = await openIcons(page, "graphics");
-		await expect(dialog.getByText("Graphics", {exact: true})).toBeVisible();
+		await expect(dialog.locator(".ir-footer")).toContainText("Graphics");
 		const item = dialog.getByRole("checkbox", {name: "Iron plate"});
 		const icon = dialog.locator("label").filter({hasText: "Iron plate"}).locator(".ir-sprite img");
 		await expect(icon).toHaveAttribute("src", /^data:image\/png;base64,/);
@@ -1175,7 +1984,7 @@ for (const width of [1040, 390]) {
 		await dialog.getByRole("searchbox").clear();
 		await selectItems(dialog);
 		await expect(dialog.getByText("2 selected")).toBeVisible();
-		await expect(syncAction(dialog)).toHaveText("Add 2 to FactoBot");
+		await expect(syncAction(dialog)).toHaveText("Add 2 app emojis");
 		expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
 		expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 		await syncAction(dialog).click();
@@ -1211,12 +2020,13 @@ for (const width of [1040, 390]) {
 		await expect(tab.getByText("6 selected", {exact: true})).toBeVisible();
 		await box.uncheck();
 		await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
-		await tab.getByLabel("Filter icons").selectOption("selected");
+		await tab.getByRole("button", {name: /1 selected/}).click();
 		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(1);
 		await expect(list).toContainText("Nauvis");
 		await tab.getByRole("button", {name: "Clear selection"}).click();
-		await expect(syncAction(tab)).toBeDisabled();
-		await expect(tab.getByLabel("Filter icons")).toHaveValue("all");
+		await expect(syncAction(tab)).toHaveCount(0);
+		await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
+		await tab.getByLabel("Filter icons").selectOption("all");
 		await expect(list.getByRole("checkbox", {name: "Nauvis", exact: true})).toBeVisible();
 		await selectItems(tab);
 		await syncAction(tab).click();
@@ -1230,20 +2040,20 @@ for (const width of [1040, 390]) {
 		const tab = await openIcons(page);
 		await selectItems(tab);
 		await chooseDestination(page, "Solar");
-		await expect(tab.getByText("Free server emoji slots")).toBeVisible();
-		await expect(tab.locator(".ir-stats")).toContainText("32 / 50");
-		await expect(tab.getByText("0 selected")).toBeVisible();
+		await expect(tab.getByText("server emoji slots in use")).toBeVisible();
+		await expect(tab.locator(".ir-stats")).toContainText("32 of 50");
+		await expect(tab.getByRole("button", {name: "Clear selection"})).toHaveCount(0);
 		await expect(tab.getByLabel("Item quality")).toHaveCount(0);
 		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
-		await expect(syncAction(tab)).toHaveText("Add 1 to Solar");
+		await expect(syncAction(tab)).toHaveText("Add 1 server emoji");
 		await chooseDestination(page, "FactoBot");
-		await expect(tab.getByText("Free app emoji slots")).toBeVisible();
+		await expect(tab.getByText("app emoji slots in use")).toBeVisible();
 		expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
 		await chooseDestination(page, "Lunar");
 		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
 		await syncAction(tab).click();
 		await expect(tab.getByText(/Created 1 emoji/)).toBeVisible();
-		await expect(tab.locator(".ir-stats")).toContainText("31 / 50");
+		await expect(tab.locator(".ir-stats")).toContainText("31 of 50");
 		await expect(tab.locator(".ir-list")).toContainText(":iron_plate:");
 		expect(await page.evaluate(() => window.job.serverId)).toBe("200000000000000001");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
@@ -1254,7 +2064,7 @@ for (const width of [1040, 390]) {
 test("the app remains available when server management is not granted", async ({page}) => {
 	const tab = await openIcons(page, "app-only");
 	await expect(tab.getByRole("combobox", {name: "Destination"})).toHaveCount(0);
-	await expect(tab.getByText("Free app emoji slots")).toBeVisible();
+	await expect(tab.getByText("app emoji slots in use")).toBeVisible();
 	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeEnabled();
 });
 
@@ -1277,7 +2087,7 @@ test("unavailable servers and missing permissions never substitute app slots", a
 			await syncAction(tab).click();
 		}
 		await expect(tab.getByRole("alert")).toContainText(/Create Expressions|server emojis|Refresh and try/);
-		await expect(tab.getByText(/Free app emoji slots/)).toHaveCount(0);
+		await expect(tab.getByText(/app emoji slots in use/)).toHaveCount(0);
 		await expect(tab.getByRole("button", {name: /Add to Solar|Confirm sync/})).toHaveCount(0);
 		expect(await page.evaluate(() => window.applied)).toBeUndefined();
 	}
@@ -1348,9 +2158,9 @@ test("a recovered server job keeps the correct destination and artwork source af
 	await expect(tab.getByText(/Stopped after 1/)).toBeVisible();
 	await expect(tab.locator(".ir-title")).toContainText("Lunar");
 	await expect(tab.getByLabel("Artwork source")).toHaveValue("12");
-	await expect(tab.getByText("Free server emoji slots")).toBeVisible();
+	await expect(tab.getByText("server emoji slots in use")).toBeVisible();
 	await selectItems(tab);
-	await expect(syncAction(tab)).toHaveText("Add 2 to Lunar");
+	await expect(syncAction(tab)).toHaveText("Add 2 server emojis");
 	expect(await page.evaluate(() => window.applied)).toBeUndefined();
 });
 
@@ -1385,12 +2195,17 @@ for (const reason of ["stale", "mismatch", "blocked", "expired"]) {
 	});
 }
 
-test("every switch and maintenance checkbox has its own reviewed change", async ({page}) => {
+test("every event and destination has its own reviewed change", async ({page}) => {
 	await openDashboard(page);
 	const combined = labels.filter(label => !["Player joins", "Player leaves"].includes(label));
 	for (const label of [...combined, "Player joins and leaves"]) {
-		await page.getByRole("switch", {name: label, exact: true}).click();
-		await page.getByRole("checkbox", {name: `Maintenance Only for ${label}`, exact: true}).click();
+		const maintenance = ["Instance status", "Host connections", "Autosaves"].includes(label);
+		const next = routeButton(page, label, maintenance ? "Regular" : "Maintenance");
+		await next.click();
+		if (label !== "Autosaves") {
+			await next.click(); // Both → the new destination only
+			await next.click(); // Turn off while remembering the new destination.
+		}
 	}
 	await page.getByRole("button", {name: "Save changes"}).click();
 	const review = page.getByRole("dialog", {name: `Review ${labels.length * 2} changes`});
@@ -1398,10 +2213,11 @@ test("every switch and maintenance checkbox has its own reviewed change", async 
 	for (const label of labels) {
 		await expect(review.getByRole("rowheader").filter({hasText: label})).toHaveCount(2);
 		const enabled = label === "Autosaves" ? "Off On" : "On Off";
-		const routed = ["Instance status", "Host connections", "Autosaves"].includes(label) ? "On Off" : "Off On";
+		const routed = ["Instance status", "Host connections", "Autosaves"].includes(label)
+			? "Maintenance Regular" : "Regular Maintenance";
 		await expect(review.getByRole("row", {name: `Controller ${label} ${enabled}`, exact: true})).toBeVisible();
 		await expect(review.getByRole("row", {
-			name: `Controller ${label} · Maintenance Only ${routed}`, exact: true,
+			name: `Controller ${label} · Destination ${routed}`, exact: true,
 		})).toBeVisible();
 	}
 	await review.getByText("Back to editing").click();
@@ -1411,7 +2227,7 @@ test("every switch and maintenance checkbox has its own reviewed change", async 
 
 test("manual refresh rechecks channels without losing edits", async ({page}) => {
 	await openDashboard(page, "outpost");
-	await page.getByRole("switch", {name: "Autosaves"}).click();
+	await routeButton(page, "Autosaves", "Maintenance").click();
 	const refresh = async () => {
 		await page.getByText("Manage bot").click();
 		await page.getByRole("menuitem", {name: "Refresh"}).click();
@@ -1420,7 +2236,7 @@ test("manual refresh rechecks channels without losing edits", async ({page}) => 
 	await refresh();
 	await expect(warning).toHaveCount(1);
 	await refresh();
-	await expect(page.getByText("#outpost", {exact: true})).toBeVisible();
+	await expect(routingTable(page).getByText("#outpost", {exact: true})).toBeVisible();
 	await expect(warning).toHaveCount(0);
 	await expect(page.getByText("1 change")).toBeVisible();
 });
@@ -1500,7 +2316,7 @@ test("pasting another server’s channel exposes stale overrides and allows inde
 	await expect(page.getByText("2 changes")).toBeVisible();
 	await page.getByRole("combobox", {name: "Maintenance channel for Default"}).press("ArrowDown");
 	await page.getByText("#lunar-ops", {exact: true}).click();
-	await row.getByRole("button", {name: "Clear maintenance override for Dev One"}).click();
+	await clearPicker(page, "Maintenance channel for Dev One");
 	await expect(row).toContainText("#lunar-ops");
 	await expect(row).toContainText("#lunar-chat");
 	await expect(row.getByRole("button", {name: /override/})).toHaveCount(0);
@@ -1714,7 +2530,7 @@ test("the preview is mounted only while expanded and bold content renders once f
 	await expect(lines).toHaveCount(previewCount);
 	await expect(lines.locator(":scope > strong")).toHaveCount(previewCount);
 	await expect(page.getByRole("table", {name: "Discord preview"})).not.toContainText("**");
-	await expect(lines.filter({hasText: ":floppy_disk:"}).locator("strong code")).toHaveText("_autosave2.zip");
+	await expect(lines.filter({hasText: "💾"}).locator("strong code")).toHaveText("_autosave2.zip");
 	await toggle.click();
 	await expect(lines).toHaveCount(0);
 });

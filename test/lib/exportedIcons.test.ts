@@ -7,7 +7,7 @@ it("uses catalog revisions even when the standard manifest changes or advertises
 	const {provider, publish, open} = publishing();
 	const images = exportedIconLookup("static", provider);
 	const first = await images.catalog(pack);
-	expect(first?.entries).toHaveLength(6);
+	expect(first?.entries).toHaveLength(9);
 	const advertised = {...pack, exportManifest: {assets: {
 		metadata: `metadata.${"a".repeat(40)}.json`, spritesheet: `spritesheet.${"b".repeat(40)}.png`,
 	}}};
@@ -16,7 +16,7 @@ it("uses catalog revisions even when the standard manifest changes or advertises
 	expect(decode((await images.icon(advertised, "space-location", "nauvis"))!).width).toBe(128);
 	publish();
 	expect(images.revision(advertised)).toBeUndefined();
-	expect((await images.available([advertised]))(advertised)).toBe(false);
+	expect(await images.prepare(advertised)).toBeUndefined();
 	expect(await images.catalog(advertised)).toBeUndefined();
 	expect(await images.preview(advertised)).toEqual({achievements: 0, research: 0});
 	publish(replay());
@@ -31,7 +31,7 @@ it("does not read standard manifest fields when a provider is absent", async () 
 	const controller = {modPacks: new Map([[pack.id, current]]), instances: new Map(), config: new Map()};
 	const connection = await AssetLibrary.connect({controller});
 	const images = exportedIconLookup("static", connection);
-	expect((await images.available([current]))(current)).toBe(false);
+	expect(await images.prepare(current)).toBeUndefined();
 	expect(await images.icon(current, "item", "iron-plate")).toBeUndefined();
 	expect(read).not.toHaveBeenCalled();
 	await images.close();

@@ -49,7 +49,7 @@ export function Channels({rows, onRetry, separate, onSeparate}: ChannelsProps) {
 					const route = selection.assignment;
 					const caption = shared && route === "channel" ? "Shared" : captions[route];
 					const canReset = !props.disabled && (selection.setting.kind !== "unset"
-						|| selection.picked !== null
+						|| selection.picked !== null || Boolean(shared && props.defaultServer)
 						|| Boolean(props.maintenance && props.maintenance.selection.setting.kind !== "unset"));
 					return <tr key={row.key} className={shared ? "cr-default" : undefined}>
 						<th scope="row">

@@ -1,19 +1,20 @@
-import {useContext, useEffect, useState} from "react";
+import {type ReactElement, useContext, useEffect, useRef, useState} from "react";
 import {useSearchParams} from "react-router-dom";
-import {BellOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined} from "@ant-design/icons";
-import {Button, Checkbox, Space, Spin, Switch, Tabs, Tooltip, Typography} from "antd";
+import {LinkOutlined, MessageOutlined} from "@ant-design/icons";
+import {Button, Space, Spin, Tabs, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
 	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, mapNotices, NOTICES, PluginNoticesRequest,
 	SERVER_EMOJI_PERMISSION, type PluginNotice,
 } from "../index.js";
-import {choices, disabled, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
+import {DirectionButtons} from "./DirectionButtons.js";
+import {Notifications} from "./Notifications.js";
 import {EmojiTab} from "./EmojiTab.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	GAME_PREFIX, INVITE, PING_COORDINATES, PLAYER_CHAT, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, PING_COORDINATES, PLAYER_CHAT, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {isDiscordId} from "../lib/channels.js";
 import {useLookup} from "./SelectById.js";
@@ -29,9 +30,25 @@ import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 
 const {Paragraph} = Typography;
 
-const notifications = Object.values(NOTICES).filter(item => item !== NOTICES.LEAVE);
-
 const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
+
+function SettingsHeader({actions}: {actions: ReactElement}) {
+	const ref = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const header = ref.current!;
+		const page = header.parentElement!;
+		// Buttons and validation messages can wrap. Keep keyboard focus below both bars.
+		const observer = new ResizeObserver(() => {
+			page.style.setProperty("--cr-settings-height", `${header.offsetHeight}px`);
+		});
+		observer.observe(header);
+		return () => {
+			observer.disconnect();
+			page.style.removeProperty("--cr-settings-height");
+		};
+	}, []);
+	return <div className="cr-settings-header" ref={ref}><PageHeader title="Chat Relay" extra={actions} /></div>;
+}
 
 function usePluginNotices(read: boolean) {
 	const control = useContext(ControlContext);
@@ -126,7 +143,6 @@ export default function RelayPage() {
 	const settings = useRelaySettings(relaying.map(instance => instance.id), canReadController);
 	const {text, set} = settings;
 	const events = usePluginNotices(canReadController);
-	const preferences = choices(text(null, PLUGIN_NOTIFICATIONS));
 
 	const instanceRows: Row[] = relaying.map(instance => ({
 		key: String(instance.id), owner: instance.id, name: instance.name, unread: settings.unread.has(instance.id),
@@ -135,7 +151,6 @@ export default function RelayPage() {
 
 	const {channelRows, separate, resetPicks} = useChannelRouting(settings, rows, {
 		canReadController, canWriteController, canWriteInstances,
-		pluginMaintenance: events.some(({key}) => preferences[key]?.enabled && preferences[key].maintenance),
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
 	const {tab, setTab, nav, destination} = useEmojiNavigation(lookups,
@@ -207,6 +222,7 @@ export default function RelayPage() {
 
 				{canReadController && <>
 					<section className="cr-panel">
+						<ChatDirection settings={settings} disabled={!canWriteController} />
 						<GamePrefixField
 							ironPlateIcon={images?.ironPlateIcon}
 							value={text(null, GAME_PREFIX) ?? ""}
@@ -226,7 +242,7 @@ export default function RelayPage() {
 						/>
 					</section>
 					<Notifications settings={settings} separate={separate} canWriteController={canWriteController}
-						events={events} preferences={preferences} />
+						events={events} rows={channelRows} />
 				</>}
 			</div>
 		</LookupContext.Provider>
@@ -235,7 +251,9 @@ export default function RelayPage() {
 		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
 	</LookupContext.Provider>;
 	return <PageLayout nav={nav}>
-		<PageHeader title="Chat Relay" extra={shown && tab === "settings" ? actions : undefined} />
+		{shown && tab === "settings"
+			? <SettingsHeader actions={actions} />
+			: <PageHeader title="Chat Relay" />}
 		{!settings.loaded && <Spin />}
 		{settings.loaded && controllerUnread && <Paragraph type="danger">
 			Couldn’t read controller settings.{" "}
@@ -248,96 +266,24 @@ export default function RelayPage() {
 	</PageLayout>;
 }
 
-interface Choice {
-	checked: boolean;
-	mixed?: boolean;
-	update: (value: boolean) => void;
-}
-
-function Notifications({settings, separate, canWriteController, events, preferences}: {
-	settings: RelaySettings, separate: boolean, canWriteController: boolean,
-	events: PluginNotice[], preferences: ReturnType<typeof choices>,
-}) {
-	const {get, setMany} = settings;
-	const notice = (item: typeof notifications[number]) => {
-		const paired = item === NOTICES.JOIN;
-		const label = paired ? "Player joins and leaves" : item.label;
-		const description = paired ? "Post arrivals and departures with the online count. Mixed settings stay " +
-			"unchanged until you select a shared value." : item.description;
-		const choice = (key: "field" | "maintenanceField") => {
-			const fields = paired ? [item[key], NOTICES.LEAVE[key]] : [item[key]];
-			const checked = get(null, fields[0]) === true;
-			const mixed = fields.some(field => (get(null, field) === true) !== checked);
-			return {
-				checked: !mixed && checked, mixed,
-				update: (value: boolean) => setMany(null, Object.fromEntries(fields.map(field => [field, value]))),
-			};
-		};
-		return row({...item, label, description}, choice("field"), choice("maintenanceField"));
-	};
-	const full = Object.keys(preferences).length >= MAX_PLUGIN_NOTICES;
-	const pluginNotice = ({key, label, description}: PluginNotice) => {
-		const value = preferences[key] ?? disabled;
-		const choice = (option: keyof typeof value) => ({
-			checked: value[option],
-			update: (checked: boolean) => {
-				const next = choices({...preferences, [key]: {...value, [option]: checked}});
-				settings.set(null, PLUGIN_NOTIFICATIONS, JSON.stringify(next));
-			},
-		});
-		return row({field: key, label, description}, choice("enabled"), choice("maintenance"),
-			full && !preferences[key]);
-	};
-	function row(item: {field: string; label: string; description: string}, enabled: Choice, route: Choice,
-		atLimit = false) {
-		const {label, description} = item;
-		return <div className="cr-notice" key={item.field}>
-			<div className="cr-notice-label">
-				<label htmlFor={item.field}>{label}</label>
-				<Tooltip title={description} trigger={["hover", "focus", "click"]}>
-					<button type="button" className="cr-info" aria-label={`About ${label}`}>
-						<InfoCircleOutlined />
-					</button>
-				</Tooltip>
-			</div>
-			{separate && <Checkbox
-				aria-label={`Maintenance Only for ${label}`}
-				checked={route.checked}
-				indeterminate={route.mixed}
-				disabled={!canWriteController || atLimit}
-				onChange={event => route.update(event.target.checked)}
-			>Maintenance Only</Checkbox>}
-			{enabled.mixed ? <Checkbox id={item.field} aria-label={label} indeterminate
-				disabled={!canWriteController} onChange={event => enabled.update(event.target.checked)}>
-				Mixed
-			</Checkbox> : <Switch
-				id={item.field}
-				aria-label={label}
-				checked={enabled.checked}
-				disabled={!canWriteController || atLimit}
-				onChange={enabled.update}
-			/>}
-		</div>;
+function ChatDirection({settings, disabled}: {settings: RelaySettings, disabled: boolean}) {
+	const game = settings.get(null, TO_DISCORD) !== false;
+	const discord = settings.get(null, TO_GAME) !== false;
+	function status() {
+		if (game && discord) { return "Player chat goes both ways."; }
+		if (game) { return "Only game chat and /shout go to Discord."; }
+		if (discord) { return "Only Discord messages go to the game."; }
+		return "Player chat is off. Enabled notifications still go to Discord.";
 	}
 
-	return <section className="cr-panel">
-		<h3><BellOutlined />Notifications</h3>
-		{separate && <p className="cr-muted">
-			Select Maintenance Only to send alerts exclusively to the maintenance channel.
-			{" "}If it’s unavailable, the relay skips the alert.
-		</p>}
-		<div className="cr-notices">
-			{notifications.map(notice)}
-		</div>
-		{full && events.some(({key}) => !preferences[key]) && <Paragraph type="warning" role="alert">
-			{MAX_PLUGIN_NOTICES} saved plugin notifications. Clear both switches on an existing event or remove
-			unused entries with the CLI before adding another.
-		</Paragraph>}
-		{[...new Set(events.map(event => event.owner))].map(owner => (
-			<div className="cr-provider" key={owner}>
-				<h4>{owner}</h4>
-				<div className="cr-notices">{events.filter(event => event.owner === owner).map(pluginNotice)}</div>
-			</div>
-		))}
-	</section>;
+	return <div className="cr-chat-direction">
+		<h3><MessageOutlined />Player chat</h3>
+		<DirectionButtons name="Player chat direction" sources disabled={disabled} values={[[game, discord]]}
+			left={{label: "Game", id: TO_DISCORD, hint: "Send game chat and /shout to Discord"}}
+			right={{label: "Discord", id: TO_GAME, hint: "Send Discord messages to the game"}}
+			onChange={([fromGame, fromDiscord]) => settings.setMany(null, {
+				[TO_DISCORD]: fromGame, [TO_GAME]: fromDiscord,
+			})} />
+		<span role="status" className={game || discord ? "cr-chat-sr" : "cr-muted"}>{status()}</span>
+	</div>;
 }

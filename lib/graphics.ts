@@ -1,10 +1,21 @@
 import type {ControllerPluginContext} from "@clusterio/controller";
-import {AssetLibrary, type AssetSnapshot, type InventoryIcon} from "@solarcloud7/clusterio-asset-library";
+import type {AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
+import {assetLibrary, loadFailed} from "./assetLibrary.js";
 import {pixelDigest} from "./iconTiles.js";
 
-export function connectGraphics({controller, plugins, logger}: ControllerPluginContext) {
-	return AssetLibrary.connect({controller, plugins, logger});
+/** Artwork is optional. Without a connection the relay keeps sending text. */
+export async function connectGraphics({controller, plugins, logger}: ControllerPluginContext) {
+	if (!assetLibrary) {
+		if (loadFailed) { logger.warn("[Chat Relay] Asset Library failed to load. Icons are disabled."); }
+		return null;
+	}
+	try {
+		return await assetLibrary.AssetLibrary.connect({controller, plugins, logger});
+	} catch {
+		logger.warn("[Chat Relay] Asset Library connection failed. Icons are disabled.");
+		return null;
+	}
 }
 
 /** Read only selected pixels. A bad tile cannot substitute different artwork under an approved digest. */

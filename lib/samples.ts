@@ -3,7 +3,7 @@ import {SAMPLE_TECHNOLOGY_ID} from "./iconPack.js";
 import {ChannelDirectory, type InstanceView} from "./channels.js";
 import {DEFAULT_PING_MODE, discordContent, type PingMode} from "./pings.js";
 import type {MessageTemplate} from "./messages.js";
-import {DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
+import {DEFAULT_SERVER, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
 import {achievementLine, actionLine, autosaveLine, deathLine, researchLine, rocketLine} from "./outbound.js";
 
 type ExampleKind = TestKind | "CHAT";
@@ -72,8 +72,8 @@ export function exampleMessage(
 	return result.trim();
 }
 
-type RouteReader = (field: typeof DEFAULT_CHANNEL | typeof DEFAULT_MAINTENANCE
-	| typeof SEPARATE_MAINTENANCE | typeof NOTICES[TestKind]["maintenanceField"]) => unknown;
+type RouteReader = (field: typeof DEFAULT_SERVER | typeof DEFAULT_CHANNEL | typeof DEFAULT_MAINTENANCE
+	| typeof SEPARATE_MAINTENANCE | typeof NOTICES[TestKind]["maintenanceField" | "bothField"]) => unknown;
 
 export function usesMaintenance(kind: TestKind, get: RouteReader) {
 	return Boolean(get(SEPARATE_MAINTENANCE) && get(NOTICES[kind].maintenanceField));
@@ -85,8 +85,13 @@ export function sampleRoute(
 	get: RouteReader,
 	instance?: InstanceView,
 ) {
+	const server = get(DEFAULT_SERVER);
 	const directory = new ChannelDirectory(
-		get(DEFAULT_CHANNEL), [], get(DEFAULT_MAINTENANCE),
+		get(DEFAULT_CHANNEL), [], get(DEFAULT_MAINTENANCE), typeof server === "string" ? server : null,
 	);
-	return directory.destination(instance, usesMaintenance(kind, get));
+	const separate = usesMaintenance(kind, get);
+	const route = directory.destination(instance, separate);
+	if (!route) { return null; }
+	const both = separate && get(NOTICES[kind].bothField) === true;
+	return {...route, ...both && {both}, ...!route.chat && {server}};
 }

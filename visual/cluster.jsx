@@ -2,7 +2,8 @@ import {Link as RouterLink} from "react-router-dom";
 import {createContext, useEffect, useState} from "react";
 import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
 import {
-	ExternalEmojisRequest, RenameEmojiRequest, RemoveAppIconRequest, RemoveEmojiRequest, PlanIconSyncRequest,
+	ExternalEmojisRequest, RenameEmojiRequest, RemoveAppIconRequest, RemoveEmojiRequest,
+	RemoveServerIconRequest, PlanIconSyncRequest,
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
 	PluginNoticesRequest, TestNotificationRequest,
@@ -18,6 +19,7 @@ const maintenance = {id: "100000000000000003", name: "operations", category: nul
 const second = {id: "100000000000000004", name: "outpost", category: null};
 const channels = [
 	chat, maintenance, second,
+	{id: "100000000000000009", name: "Build notes", category: "Threads in #chat", kind: "thread"},
 	{id: "100000000000000006", name: "lounge", category: null, kind: "voice"},
 	{id: "100000000000000007", name: "news", category: null, kind: "announcement"},
 	{id: "100000000000000008", name: "events", category: null, kind: "stage"},
@@ -26,6 +28,7 @@ const remote = {id: "200000000000000001", name: "Lunar", icon: null};
 const lunarChat = {id: "200000000000000002", name: "lunar-chat", category: null};
 const lunarOps = {id: "200000000000000003", name: "lunar-ops", category: null};
 const remoteChannels = [lunarChat, lunarOps];
+const instanceOverrides = new Map([[2, {[fields.INSTANCE_CHANNEL]: second.id}]]);
 const instances = new Map([[1, {id: 1, name: "Dev One"}], [2, {id: 2, name: "Dev Two"}]]);
 const config = {
 	[fields.DEFAULT_CHANNEL]: chat.id,
@@ -39,6 +42,11 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "provider-route-spaces-default") {
+	for (const id of instances.keys()) {
+		instanceOverrides.set(id, {...instanceOverrides.get(id), [fields.INSTANCE_MAINTENANCE]: "   "});
+	}
+}
 if (outage === "provider-full") {
 	config["chat_relay.plugin_notifications"] = Object.fromEntries(Array.from({length: 256},
 		(_, i) => [`former.event_${i}`, {enabled: true, maintenance: false}]));
@@ -53,6 +61,7 @@ if (outage === "same-name") { remote.name = server.name; }
 if (outage === "no-instances") { instances.clear(); }
 if (outage === "partial") { config["chat_relay.show_research_icons"] = false; }
 if (outage === "badged") { config["chat_relay.show_quality_badges"] = false; }
+if (outage === "game-only") { config[fields.TO_GAME] = false; }
 if (outage === "legacy-prefix") { config[fields.GAME_PREFIX] = "[Our Discord]"; }
 if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
@@ -82,7 +91,8 @@ function channelCheck(id) {
 	const channel = [...channels, ...remoteChannels].find(item => item.id === id);
 	const count = (checks.get(id) ?? 0) + 1;
 	checks.set(id, count);
-	if (outage === channel.name && count === 2) {
+	const missing = outage === "missing-both" && (channel === chat || channel === maintenance);
+	if (missing || (outage === "missing-regular" && channel === chat) || (outage === channel.name && count === 2)) {
 		return new ChannelCheckResult("refused", "no access", null, ["Missing View Channel"], null);
 	}
 	return new ChannelCheckResult("ok", null, null, [], {
@@ -136,7 +146,16 @@ function iconReport(request) {
 		["iron-plate", "Iron plate"], ["processing-unit", "Processing unit"],
 		["nauvis", "Nauvis"],
 	];
-	const category = id => ({nauvis: "space-location"}[id] ?? "item");
+	const category = id => ({
+		nauvis: "space-location", "small-biter": "entity", "signal-A": "virtual-signal", "crude-oil": "fluid",
+	}[id] ?? "item");
+	if (outage === "cross-category") {
+		rows.push(["steel-chest", "Steel chest"],
+			["steel-chest", "Steel chest (placed)", "new", false, undefined, "entity"]);
+	}
+	if (outage === "categories") {
+		rows.push(["small-biter", "Small biter"], ["signal-A", "Signal A"], ["crude-oil", "Crude oil"]);
+	}
 	if (outage === "mixed-icons") {
 		rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
 			["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
@@ -145,7 +164,8 @@ function iconReport(request) {
 	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
 	const scope = key(request);
 	if (!synced.has(scope)) {
-		const populated = ["synced", "badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
+		const populated = ["synced", "aliases", "no-server-remove",
+			"badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
 		const initial = populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
 		synced.set(scope, new Set(initial));
 		saved.set(scope, new Set(initial));
@@ -154,17 +174,27 @@ function iconReport(request) {
 		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
 	}
 	for (const row of rows) { if (synced.get(scope).has(row[0])) { row[2] = "unchanged"; } }
+	if (outage === "aliases" && synced.get(scope).has("iron-plate")) {
+		rows.push(["plate-copy", "Plate copy", "unchanged"]);
+	}
+	if (outage === "shared-art") {
+		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
+	}
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
 		qualities: [{id: "legendary", label: "Legendary"}],
 		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
+		used: (guild?.capacity ?? 2000) - freeSlots(request),
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
-		rows: rows.map(([id, label, state = "new", conflict = false, quality]) => ({
-			id, label, category: category(id), state, conflict, quality,
-			emojiId: state === "unchanged" ? `40000000000000000${rows.findIndex(row => row[0] === id)}` : undefined,
-			removal: state === "unchanged" && !guild ? {entries: 3, packs: 2, fingerprint: "a".repeat(64)} : undefined,
-			emojiName: state === "unchanged" ? id.replaceAll("-", "_") : undefined,
+		rows: rows.map(([id, label, state = "new", conflict = false, quality, kind]) => ({
+			id, label, category: kind ?? category(id), state, conflict, quality,
+			imageGroup: ["steam-engine", "burner-generator", "steel-chest"].includes(id) ? 12 : undefined,
+			emojiId: state === "unchanged"
+				? `40000000000000000${id === "plate-copy" ? 0 : rows.findIndex(row => row[0] === id)}` : undefined,
+			removal: state === "unchanged" ? {entries: 3, packs: 2, fingerprint: "a".repeat(64)} : undefined,
+			emojiName: state === "unchanged"
+				? (id === "plate-copy" ? "iron-plate" : id).replaceAll("-", "_") : undefined,
 		})),
 	};
 }
@@ -197,13 +227,17 @@ function otherResponse(request) {
 		window.externalReads = (window.externalReads ?? 0) + 1;
 		const scope = request.serverId ?? "app";
 		if (!otherEmojis.has(scope)) {
+			const name = ({"cross-category": "steel_chest", categories: "nauvis"})[outage] ?? "waving";
 			otherEmojis.set(scope, [
-				{id: "300000000000000001", name: "waving"}, {id: "300000000000000002", name: "wink"},
+				{id: "300000000000000001", name},
+				{id: "300000000000000002", name: "wink"},
 			]);
 		}
 		return {applicationId: server.id, serverId: request.serverId, canRename: outage !== "cannot-rename",
 			serverName: serverName([server, remote].find(s => s.id === request.serverId)),
-			emojis: otherEmojis.get(scope).map(emoji => ({...emoji}))};
+			emojis: otherEmojis.get(scope).map(emoji => ({
+				...emoji, separateQuota: Boolean(request.serverId && emoji.name === "wink"),
+			}))};
 	}
 	if (request instanceof RenameEmojiRequest) {
 		const {serverId, id, name, oldName} = request;
@@ -216,10 +250,11 @@ function otherResponse(request) {
 		}
 		return {...found};
 	}
-	if (request instanceof RemoveAppIconRequest) {
+	if (request instanceof RemoveAppIconRequest || request instanceof RemoveServerIconRequest) {
 		(window.removedIcons ??= []).push({...request});
-		saved.get(key(request)).delete(request.ref.id);
-		synced.get(key(request)).delete(request.ref.id);
+		const id = request.ref.id === "plate-copy" ? "iron-plate" : request.ref.id;
+		saved.get(key(request)).delete(id);
+		synced.get(key(request)).delete(id);
 		if (outage === "lost-app-remove") { throw new Error("Reply lost"); }
 		if (outage === "slow-app-remove") {
 			return new Promise(resolve => { window.finishAppRemove = resolve; });
@@ -233,6 +268,9 @@ function otherResponse(request) {
 		if (index < 0) { throw new Error("Emoji changed"); }
 		entries.splice(index, 1);
 		if (outage === "lost-remove-reply") { throw new Error("Connection closed after removal"); }
+		if (outage === "slow-other-remove") {
+			return new Promise(resolve => { window.finishOtherRemove = resolve; });
+		}
 		return Promise.resolve();
 	}
 }
@@ -317,7 +355,7 @@ export const ControlContext = createContext({
 		if (request instanceof ControllerConfigGetRequest) { return config; }
 		if (request instanceof InstanceConfigGetRequest) {
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
-			return request.id === 2 ? {[fields.INSTANCE_CHANNEL]: second.id} : {};
+			return instanceOverrides.get(request.id) ?? {};
 		}
 		if (request instanceof BotStatusRequest) { return readStatus(); }
 		if (request instanceof ControllerConfigSetRequest && outage === "rotation" && pendingStatus) {
@@ -371,7 +409,9 @@ export function useAccount() {
 			&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
 			&& (canRemove || permission !== "chat_relay.emojis.remove")
 			&& ((canRemove && outage !== "no-app-remove") || permission !== "chat_relay.icons.remove")
+			&& ((canRemove && outage !== "no-server-remove") || permission !== "chat_relay.server_emojis.remove")
 			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
+			&& !(outage === "controller-reader" && permission === "core.controller.update_config")
 			&& !(outage === "no-instances" && permission === "core.instance.get_config")
 			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
 			&& !(outage === "no-access" && permission === "core.mod_pack.list"),
@@ -380,8 +420,32 @@ export function useAccount() {
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {
-		if (outage === "provider-stale" || outage === "provider-conflict") {
+		if (outage?.startsWith("provider-route-")) {
+			const reroute = () => {
+				if (outage.endsWith("-default")) { config[fields.DEFAULT_MAINTENANCE] = second.id; }
+				if (outage.endsWith("-instance")) { instanceOverrides.set(1, {[fields.INSTANCE_CHANNEL]: second.id}); }
+				if (outage.endsWith("-aux")) { instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: second.id}); }
+			};
+			window.addEventListener("other-admin", reroute);
+			return () => window.removeEventListener("other-admin", reroute);
+		}
+		const conflict = {
+			"provider-mode-conflict": fields.SEPARATE_MAINTENANCE,
+			"chat-conflict": fields.TO_DISCORD,
+			"autosave-conflict": NOTICES.AUTOSAVE.maintenanceField,
+			"join-conflict": NOTICES.LEAVE.field,
+		}[outage];
+		if (conflict) {
+			const changeMode = () => { config[conflict] = false; };
+			window.addEventListener("other-admin", changeMode);
+			return () => window.removeEventListener("other-admin", changeMode);
+		}
+		if (["provider-stale", "provider-conflict", "destination-conflict"].includes(outage)) {
 			const optOut = () => {
+				if (outage === "destination-conflict") {
+					config[NOTICES.RESEARCH.maintenanceField] = true;
+					config[NOTICES.RESEARCH.bothField] = true;
+				}
 				config["chat_relay.plugin_notifications"] = {};
 				setCurrent(new Map(instances).set(3, {id: 3, name: "Dev Three"}));
 			};
@@ -396,7 +460,10 @@ export function useInstances() {
 	return [current];
 }
 export const notifyErrorHandler = () => error => {
-	if (outage === "provider-conflict") { window.saveError = error.message; return; }
+	if (outage.endsWith("-conflict") || outage.startsWith("provider-route-")) {
+		window.saveError = error.message;
+		return;
+	}
 	throw error;
 };
 export const PageLayout = ({children, nav}) => <main>

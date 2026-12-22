@@ -20,6 +20,7 @@ import {Address, CommandTree, Command, MessageRequest, type IUser} from "@cluste
 import {
 	AppEmojiNamesRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
 	PlanIconSyncRequest, plugin, RemoveAppIconRequest, RemoveEmojiRequest, REMOVE_APP_ICON_PERMISSION,
+	RemoveServerIconRequest, REMOVE_SERVER_ICON_PERMISSION,
 } from "../../index.js";
 import register, {commands as relayCommands} from "../../ctl.js";
 
@@ -202,6 +203,62 @@ describe("Removing an individual app icon", () => {
 });
 
 describe("Application emoji registry and synchronization", () => {
+	it("plans a single slot for aliases and reuses the installed image for another reference", async () => {
+		const {engine} = setup();
+		const target = {packId: 77};
+		const aliases = [plate, {...plate, id: "copy"}];
+		const plan = await engine.plan(admin, target, aliases);
+		expect(plan.creates).toBe(1);
+		await engine.apply(admin, plan.id);
+		const report = await engine.doctor(target);
+		expect(report.rows.find(row => row.category === "space-location" && row.id === "copy")?.reusable).toBe(true);
+		expect((await engine.plan(admin, target, [{...planet, id: "copy"}])).creates).toBe(0);
+	});
+
+	it("keeps legacy hidden bindings usable only while the artwork still matches", async () => {
+		const hidden = {...plate, id: "simple-entity-with-force"};
+		catalog.publish(replay([...catalogIcons, tile("item", hidden.id, "iron-plate")]));
+		const {engine, registry, inventory, restart} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
+		const data = await registry.read();
+		data.bindings.push({...data.bindings[0], ...hidden});
+		await registry.write(data);
+		const next = restart();
+		const report = await next.doctor({packId: 77});
+		expect(report.rows.some(row => row.id === hidden.id)).toBe(false);
+		expect(report.rows.find(row => row.id === plate.id)?.removal?.entries).toBe(2);
+		expect(next.lookup(1, hidden)).toEqual(inventory[0]);
+		catalog.publish(replay([...catalogIcons, tile("item", hidden.id, "shared")]));
+		const changed = restart();
+		await changed.doctor({packId: 77});
+		expect(changed.lookup(1, hidden)).toBeUndefined();
+		expect(await registry.read()).toEqual(data);
+	});
+
+	it("excludes only placeholder items before grouping useful aliases and planning uploads", async () => {
+		const excluded = ["simple-entity-with-force", "simple-entity-with-owner"];
+		const extra = [...excluded, "steel-chest", "steam-engine", "burner-generator"].map(name => (
+			tile("item", name, name === "steel-chest" || excluded.includes(name) ? "nauvis" : "iron-plate")
+		));
+		catalog.publish(replay([...catalogIcons, ...extra]));
+		const {engine, create} = setup();
+		const target = {packId: 77};
+		const report = await engine.doctor(target);
+		const ids = report.rows.map(row => row.id);
+		expect(ids).toContain("steel-chest");
+		for (const id of excluded) {
+			expect(ids).not.toContain(id);
+			for (const category of ["item", "space-location", "entity", "fluid", "virtual-signal"] as const) {
+				expect(() => engine.plan(admin, target, [{category, id}])).toThrow("Invalid icon reference");
+			}
+		}
+		const shared = report.rows.filter(row => ["steam-engine", "burner-generator"].includes(row.id));
+		expect(shared).toHaveLength(2);
+		expect(shared[0].imageGroup).toBeDefined();
+		expect(shared[1].imageGroup).toBe(shared[0].imageGroup);
+		expect(create).not.toHaveBeenCalled();
+	});
+
 	it("looks up only the current pack and bot without any Discord requests or registry writes", async () => {
 		const {engine, state, create, list, registry} = setup();
 		const plan = await engine.plan(admin, 1, [plate]);
@@ -1012,6 +1069,64 @@ function withServer() {
 }
 
 describe("Server emoji synchronization", () => {
+	it("requires dedicated server removal access and an explicit server target", async () => {
+		const {request} = await removalSetup();
+		const checkPermission = vi.fn();
+		RemoveServerIconRequest.permission({checkPermission} as unknown as IUser);
+		expect(checkPermission.mock.calls.flat()).toEqual([
+			"core.controller.get_config", "core.mod_pack.list", "chat_relay.channel.check",
+			"core.controller.update_config", "chat_relay.icons.manage", "chat_relay.server_emojis.manage",
+			REMOVE_SERVER_ICON_PERMISSION,
+		]);
+		expect(plugin.permissions).toContainEqual(expect.objectContaining({
+			name: REMOVE_SERVER_ICON_PERMISSION, grantByDefault: false,
+		}));
+		expect(plugin.messages).toContain(RemoveServerIconRequest);
+		const json = {...request, serverId, serverName: "Factory"};
+		expect(matches(RemoveServerIconRequest.jsonSchema, json)).toBe(true);
+		expect(RemoveServerIconRequest.fromJSON(json)).toEqual(json);
+		expect(matches(RemoveServerIconRequest.jsonSchema, request)).toBe(false);
+		expect(matches(RemoveAppIconRequest.jsonSchema, json)).toBe(false);
+	});
+
+	it("rechecks each server slot, its aliases and permissions without touching the app", async () => {
+		const {engine, state, server, registry} = withServer();
+		const remove = vi.fn(async (_guild: string, id: string) => {
+			server.emojis = server.emojis.filter(e => e.id !== id);
+		});
+		state.session.server!.remove = remove;
+		state.session.remove = vi.fn();
+		const source = {packId: 77};
+		await engine.apply(admin, (await engine.plan(admin, source, [plate])).id);
+		const refs = [plate, {...plate, id: "copy"}, unit];
+		await engine.apply(admin, (await engine.plan(admin, source, refs, serverId)).id);
+		const appData = await registry.read();
+		const read = async () => (await engine.doctor(source, serverId)).rows.find(row => row.id === plate.id)!;
+		expect((await read()).removal).toBeUndefined();
+		const first = server.emojis[0];
+		first.canRename = true;
+		const row = await read();
+		expect(row.removal).toMatchObject({entries: 2, packs: 1});
+		const request = new RemoveServerIconRequest(app, first.id, first.name, 77,
+			{category: "item", id: plate.id}, row.removal!.fingerprint, serverId, server.name);
+		const check = vi.fn();
+		first.canRename = false;
+		await expect(engine.removeServerIcon(check, request)).rejects.toThrow();
+		first.canRename = true;
+		server.name = "Changed";
+		await expect(engine.removeServerIcon(check, request)).rejects.toThrow();
+		server.name = request.serverName;
+		await expect(engine.removeServerIcon(() => { throw new Error("Revoked"); }, request)).rejects.toThrow();
+		expect(remove).not.toHaveBeenCalled();
+		await engine.removeServerIcon(check, request);
+		await expect(engine.removeServerIcon(check, request)).rejects.toThrow();
+		expect(remove).toHaveBeenCalledExactlyOnceWith(serverId, first.id);
+		expect(state.session.remove).not.toHaveBeenCalled();
+		expect(await registry.read()).toEqual(appData);
+		expect(engine.lookup(1, plate, serverId)).toEqual(engine.lookup(1, plate));
+		expect((await new IconRegistry(directory, app, serverId).read()).bindings).toMatchObject([{id: unit.id}]);
+	});
+
 	it.each([undefined, serverId])("creates readable names, preserving IDs and avoiding collisions on %s", async id => {
 		const {engine, restart, inventory, server} = withServer();
 		const remote = id ? server.emojis : inventory;

@@ -1,5 +1,5 @@
 import {PNG} from "pngjs";
-import {pixelDigestV1 as pixelDigest} from "@solarcloud7/clusterio-asset-library";
+import {assetLibrary} from "./assetLibrary.js";
 import type {IconRef} from "./iconRegistry.js";
 
 export function emojiName(digest: string) {
@@ -17,7 +17,10 @@ export function decodeTile(bytes: Buffer) {
 	return PNG.sync.read(bytes);
 }
 
-export {pixelDigest};
+export function pixelDigest(image: PNG) {
+	if (!assetLibrary) { throw new Error("Icon validation requires the Asset Library"); }
+	return assetLibrary.pixelDigestV1(image);
+}
 
 // Weight overlapping pixels by coverage and alpha. Integer units of 1/size of a source pixel
 // keep boundaries exact even for a 56px item or a badge with a different resolution.

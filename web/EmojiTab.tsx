@@ -5,15 +5,16 @@ import {Avatar, Button, Select, Spin} from "antd";
 import {
 	ApplyIconSyncRequest, botAvatarUrl, IconJobRequest, IconPacksRequest, MANAGE_ICONS_PERMISSION,
 	PackIconDoctorRequest, PlanIconSyncRequest, REMOVE_APP_ICON_PERMISSION, RemoveAppIconRequest,
-	RENAME_EMOJI_PERMISSION,
+	RENAME_EMOJI_PERMISSION, REMOVE_SERVER_ICON_PERMISSION, RemoveServerIconRequest,
 	type BotStatus, type IconJob, type ServerEntry,
 } from "../index.js";
-import type {IconReport, ReportRow} from "../lib/iconReport.js";
+import type {View} from "./emojiCatalog.js";
+import {ICON_CAPACITY, type IconReport, type ReportRow} from "../lib/iconReport.js";
 import {ServerLabel} from "./ServerSelect.js";
+import {useRemovalQueue} from "./EmojiRemoval.js";
 import type {OtherEmojiProps} from "./OtherEmojis.js";
 import {IconRegistry, SwitchingInventory} from "./IconRegistry.js";
 import type {BotRowProps} from "./Bot.js";
-
 
 function jobName(job: IconJob, destination: Destination) {
 	if (!job.serverId) { return destination.serverId ? "Discord app" : destination.name; }
@@ -146,29 +147,42 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	]);
 	const packId = report?.packId;
 	const canUpload = verified && mayManage && report?.counts && (!report.server || report.server.canCreate);
-	const removeAccess = useAccount().hasPermission(REMOVE_APP_ICON_PERMISSION);
-	const canRemove = canUpload && removeAccess && visible && !serverId && !tokenDraft;
+	const permission = serverId ? REMOVE_SERVER_ICON_PERMISSION : REMOVE_APP_ICON_PERMISSION;
+	const removeAccess = useAccount().hasPermission(permission);
+	const canRemove = Boolean(verified && mayManage && report?.counts && removeAccess && visible && !tokenDraft);
+	const {run, progress} = useRemovalQueue(canRemove, report);
 	// Once confirmed, a removal still needs to refresh its own report while the tab is hidden.
 	const deleting = useRef<IconReport | null>(null);
 	useLayoutEffect(() => () => { deleting.current = null; }, [report]);
-	async function remove(row: ReportRow, keep: Set<string>) {
-		if (!canRemove || !report?.applicationId || !report.rows.includes(row) || typeof packId !== "number"
-			|| !row.emojiName || !row.emojiId || !row.removal || row.category === "quality"
-			|| starting || deleting.current) { return; }
+	async function remove(rows: ReportRow[], keep: Set<string>) {
+		const app = report?.applicationId;
+		if (!canRemove || !report || !app || typeof packId !== "number" || starting || deleting.current
+			|| !rows.length || rows.some(row => !report.rows.includes(row))) { return; }
 		deleting.current = report;
 		setStarting(true);
-		let status = `Removed :${row.emojiName}: from ${destination.name}.`;
-		try {
-			await control.send(new RemoveAppIconRequest(report.applicationId, row.emojiId, row.emojiName,
-				packId, {category: row.category, id: row.id}, row.removal.fingerprint));
-		} catch {
-			status = "Couldn’t confirm removal. Check the refreshed list before trying again.";
-		} finally {
-			setStarting(false);
-			if (deleting.current === report) {
-				deleting.current = null;
-				reload(packId, {revision: report.revision, keys: keep});
-				setResult(status);
+		setResult("");
+		const outcome = await run(rows, async row => {
+			if (!row.emojiName || !row.emojiId || !row.removal || row.category === "quality" || row.conflict
+				|| row.state !== "unchanged") { throw new Error("Invalid removal target"); }
+			const args = [app, row.emojiId, row.emojiName, packId,
+				{category: row.category, id: row.id}, row.removal.fingerprint] as const;
+			if (report.server) {
+				await control.send(new RemoveServerIconRequest(...args, report.server.id, report.server.name));
+			} else {
+				await control.send(new RemoveAppIconRequest(...args));
+			}
+		});
+		setStarting(false);
+		if (deleting.current === report && outcome) {
+			deleting.current = null;
+			reload(packId, {revision: report.revision, keys: keep});
+			const {count, failed} = outcome;
+			const status = rows.length === 1 ? `Removed :${rows[0].emojiName}: from ${destination.name}.`
+				: `Removed ${count} of ${rows.length} emojis from ${destination.name}.`;
+			if (failed) {
+				setResult(`Couldn’t confirm removal. ${count} confirmed. Check the refreshed list.`);
+			} else {
+				setResult(count === rows.length ? status : `Stopped. ${status}`);
 			}
 		}
 	}
@@ -212,7 +226,7 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 
 	return {
 		packs, source, report, job, result, verified, sync: canUpload ? sync : undefined,
-		remove: canRemove ? remove : undefined, cancel, reload, starting,
+		remove: canRemove ? remove : undefined, progress, cancel, reload, starting, setResult,
 	};
 }
 
@@ -261,6 +275,17 @@ function jobResult(result: string | IconJob, destination: Destination) {
 	return <p role="status">{typeof result === "string" ? result : summary(result, destination)}</p>;
 }
 
+function Capacity({report}: {report: IconReport}) {
+	const limit = report.server?.capacity ?? ICON_CAPACITY;
+	const free = report.remaining;
+	const used = report.used ?? (free === null ? null : limit - free);
+	return <div className="ir-stats">
+		<div><strong>{free?.toLocaleString() ?? "Unknown"}</strong> of {limit.toLocaleString()} slots free</div>
+		<progress max={Math.max(1, limit)} value={used ?? undefined} aria-label="Emoji slots in use" />
+		<small>{used?.toLocaleString() ?? "Unknown"} {report.server ? "server" : "app"} emoji slots in use</small>
+	</div>;
+}
+
 function Inventory({mayManage, destination, botProps}: {
 	mayManage: boolean; destination: Destination; botProps: BotRowProps;
 }) {
@@ -269,17 +294,29 @@ function Inventory({mayManage, destination, botProps}: {
 	const inventory = useInventory(mayManage, destination, botProps);
 	const {packs, source, report, job, result, reload, starting, verified} = inventory;
 	const [renaming, setRenaming] = useState(false);
+	// A tab change can unmount the external list before Discord replies. Only refresh its original inventory.
+	const activeSource = useRef(source);
+	useLayoutEffect(() => { activeSource.current = source; }, [source]);
 	const applying = starting || Boolean(job) || renaming;
 	const account = useAccount();
 	const rename = mayManage && account.hasPermission(RENAME_EMOJI_PERMISSION);
 	const other = rename && bot?.userId ? {
 		applicationId: bot.userId, serverId: destination.serverId, destination: destination.name,
 		disabled: starting || tokenDraft || !verified || !destination.active, onBusy: setRenaming,
-		onRemoved: () => reload(),
+		onRemoved: (notice: string) => {
+			if (activeSource.current !== source) { return; }
+			reload();
+			inventory.setResult(notice);
+		},
 	} : undefined;
 	return <section className="cr-panel">
 		<div className="cr-between">
-			<DestinationHeading bot={bot} destination={destination} applying={applying} />
+			<div className="ir-heading">
+				<DestinationHeading bot={bot} destination={destination} applying={applying} />
+				<span className="cr-muted">{destination.serverId ? "Shared with everyone in this Discord server."
+					: "Available to this bot across Discord servers."}</span>
+			</div>
+			{report && <Capacity report={report} />}
 			<div className="ir-line ir-controls">
 				<Button disabled={applying || report === undefined} icon={<ReloadOutlined />} onClick={() => {
 					onRecheck();
@@ -294,15 +331,24 @@ function Inventory({mayManage, destination, botProps}: {
 					{packs.map(pack => <option key={pack.id} value={pack.id}>{pack.name} (#{pack.id})</option>)}
 				</select>
 			</label>}
-			{report?.server && <span className="cr-muted">Everyone on {report.server.name} can use these emojis.</span>}
 		</div>
 		{mayManage && answered && !verified && report && <p role="alert">
 			Couldn’t verify the destination. Refresh to check the connected bot and server.
 		</p>}
 		{jobResult(result, destination)}
-		<InventoryContent key={report?.packId ?? source.id}
+		<InventoryContent
 			inventory={inventory} tokenDraft={tokenDraft} destination={destination} other={other} renaming={renaming} />
 	</section>;
+}
+
+function useEmojiView(report: IconReport | null | undefined, other?: OtherEmojiProps) {
+	const [view, setView] = useState<View>();
+	if (report && !view) {
+		const installed = report.counts?.unchanged || (other && report.used);
+		const initial = report.counts ? "available" : "all";
+		setView(installed ? "installed" : initial);
+	}
+	return [view ?? "all", setView] as const;
 }
 
 function InventoryContent({inventory, tokenDraft, destination, other, renaming}: {
@@ -312,7 +358,8 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 	const {packs, source, report, job, sync, starting, cancel} = inventory;
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
-	const [otherQuery, setOtherQuery] = useState("");
+	const [shared, setShared] = useState(false);
+	const [view, setView] = useEmojiView(report, other);
 	const progress = useRef<HTMLSpanElement>(null);
 	useEffect(() => { progress.current?.focus(); }, [job?.id]);
 	return <>
@@ -326,11 +373,13 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 			</button>
 		</div>}
 		{!job && report === undefined && (source.switching
-			? <SwitchingInventory pack={source.switching} name={destination.name} server={Boolean(source.serverId)}
-				filter={filter} query={query} otherQuery={otherQuery} other={other} />
+			? <SwitchingInventory pack={source.switching} name={destination.name}
+				filter={filter} query={query} other={other} />
 			: <Spin />)}
 		{report === null && (packs?.length === 0
-			? <p role="status">No artwork available. Export a mod pack with item or location icons, then refresh.</p>
+			? <p role="status">
+				No artwork available. Publish a Graphics catalog for the default mod pack, then refresh.
+			</p>
 			: <p role="alert">{source.serverId ? "Couldn’t read server emojis. Check access and refresh."
 				: "Couldn’t read the registry. Check permissions and refresh."}</p>)}
 		{report?.server && !report.server.canCreate
@@ -339,10 +388,10 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
 		{report !== undefined && !job && <IconRegistry report={report}
-			sync={sync} remove={inventory.remove}
+			sync={sync} remove={inventory.remove} progress={inventory.progress}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}
-			otherQuery={otherQuery} setOtherQuery={setOtherQuery}
+			shared={shared} setShared={setShared} view={view} setView={setView}
 			query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
 	</>;
 }

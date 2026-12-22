@@ -52,6 +52,8 @@ a report is available. See [item icons](item-icons.md) for sync and recovery ins
 
 **Export** writes a new file or prints JSON to stdout if the file is omitted. Keep it private because it can include an invite. The bot token is excluded. To rotate it, use `clusterioctl chat-relay token --file /run/secrets/discord_token` or pass `--file -` to read stdin. Use `clusterioctl chat-relay token --clear` to disconnect.
 
+For notifications alone, set `factorio_to_discord` and `discord_to_factorio` to false. For maintenance without a regular channel, set `default_server_id` and `default_maintenance_channel_id` to quoted Discord IDs, clear `default_channel_id` and enable separate maintenance. Set `maintenance_*` to true for each maintenance event. Set its matching `both_*` flag to true to also post to regular when available.
+
 For each built-in notification, replace the `notify_` prefix with `template_` to set its message format. For example, `template_player_joins` and `template_player_leaves` are independent. Use `clear` in the CLI or `null` in a seed to restore the shared template. These fields leave the enable and maintenance switches untouched.
 
 **Import** accepts a full export or a partial version 1 document. Omitted settings are unchanged. Use JSON booleans, quoted IDs and `null` to clear optional text fields. Use `\n` inside a JSON message template for a line break. Resolve an instance by name or ID. When both are present, a unique name allows the ID to change across deployments. Unknown and ambiguous names fail validation. Instance templates are excluded.

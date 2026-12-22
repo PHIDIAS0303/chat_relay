@@ -81,7 +81,7 @@ describe("maintenanceRow", () => {
 		expect(maintenanceRow(chat, selected(null, B), answered(place("g2"))))
 			.toMatchObject({server: "g1", channel: null});
 		expect(maintenanceRow(chat, selected(A, B), answered(place("g1"))).channel).toBeNull();
-		expect(maintenanceRow({...chat, channel: null}, selected(B), answered(place("g1"))).channel).toBeNull();
+		expect(maintenanceRow({...chat, channel: null}, selected(B), answered(place("g1"))).channel).toBe(B);
 	});
 });
 

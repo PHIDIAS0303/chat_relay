@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import {realpath} from "node:fs/promises";
+import {createRequire} from "node:module";
+import {join} from "node:path";
+import {test} from "node:test";
+import {pathToFileURL} from "node:url";
+import {ControllerHooks} from "@clusterio/controller";
+import * as lib from "@clusterio/lib";
+
+const library = "@solarcloud7/clusterio-asset-library";
+const mode = process.argv[2];
+const channel = "111111111111111111";
+const guild = "222222222222222222";
+
+function setupController(t, infos, relay) {
+	lib.addPluginConfigFields(infos);
+	lib.registerPluginMessages(infos);
+	lib.registerPluginPermissions(infos);
+	const config = new lib.ControllerConfig("controller");
+	config.set("controller.database_directory", "database");
+	config.set("controller.default_mod_pack_id", 42);
+	config.set("chat_relay.default_channel_id", channel);
+	const pack = {id: 42, name: "Synthetic", updatedAtMs: 1, isDeleted: false};
+	const [a, b] = lib.VirtualConnector.makePair(new lib.Address(lib.Address.control, 1),
+		new lib.Address(lib.Address.controller, 0));
+	const control = new lib.Link(a);
+	const server = new lib.Link(b);
+	control.validateSent = true;
+	server.validateSent = true;
+	const problems = [];
+	const record = message => problems.push(message);
+	const logger = {verbose() {}, info() {}, warn: record, error: record, child() { return this; }};
+	const hooks = new ControllerHooks(logger);
+	t.after(() => hooks.shutdown.invoke());
+	const instance = {id: 1, status: "running", config: new lib.InstanceConfig("controller")};
+	instance.config.set("instance.name", "Synthetic");
+	const [game, inbound] = lib.VirtualConnector.makePair(new lib.Address(lib.Address.instance, instance.id),
+		new lib.Address(lib.Address.controller, 0));
+	const player = new lib.Link(game);
+	player.validateSent = true;
+	const events = new lib.Link(inbound);
+	const controller = {
+		config, hooks, instances: new Map([[instance.id, instance]]), modPacks: new Map([[pack.id, pack]]),
+		wsServer: {hostConnections: new Map()},
+		handle: (type, handler) => (type === relay.ChatEvent ? events : server).handle(type, handler),
+	};
+	return {controller, logger, control, player, problems};
+}
+
+test(`packed Chat Relay starts and sends text without exports (Asset Library ${mode})`, async t => {
+	const name = "@phidias0303/chat_relay";
+	const root = await realpath(join(import.meta.dirname, "node_modules", name));
+	const entry = import.meta.resolve(name);
+	const consumer = createRequire(entry);
+	if (mode === "absent") {
+		assert.throws(() => consumer.resolve(library), {code: "MODULE_NOT_FOUND"});
+	} else {
+		assert.equal(mode, "installed");
+		assert.doesNotThrow(() => consumer.resolve(library));
+	}
+	const infos = await lib.loadPluginInfos(new Map([["chat_relay", root]]));
+	assert.equal(infos.length, 1);
+	const relay = await import(entry);
+	for (const key of ["instanceEntrypoint", "ctlEntrypoint"]) {
+		const plugin = await import(pathToFileURL(join(root, infos[0][key])));
+		assert.equal(typeof plugin.default, "function", key);
+	}
+	const {controller, logger, control, player, problems} = setupController(t, infos, relay);
+	const {loaded} = await lib.PluginLoader.load({
+		type: "controller", installed: infos, load: infos, logger, context: {controller},
+	});
+	assert.ok(loaded.has(infos[0]));
+
+	// Open the dashboard twice to cover both first load and subsequent requests.
+	for (let i = 0; i < 2; i++) {
+		assert.deepEqual(await control.send(new relay.IconPacksRequest()), []);
+		const preview = await control.send(new relay.ImageExportRequest());
+		assert.equal(preview.research, 0);
+		assert.equal(preview.achievements, 0);
+		assert.equal(preview.ironPlateIcon, undefined);
+	}
+	if (mode === "absent") {
+		// An existing manifest cannot make a pack readable when the reader is missing.
+		controller.modPacks.get(42).exportManifest = {assets: {
+			metadata: `metadata.${"a".repeat(40)}.json`, spritesheet: `spritesheet.${"b".repeat(40)}.png`,
+		}};
+		assert.deepEqual(await control.send(new relay.IconPacksRequest()), []);
+		assert.equal((await control.send(new relay.ImageExportRequest())).research, 0);
+	}
+	const {DiscordBot} = await import(new URL("./discord/bot.js", entry));
+	t.mock.method(DiscordBot.prototype, "checkChannel", async () => ({verdict: "ok", place: {guildId: guild}}));
+	const send = t.mock.method(DiscordBot.prototype, "send", async () => ({sent: 1}));
+	await control.send(new relay.TestNotificationRequest("RESEARCH", null, channel, null, guild, "{content}"));
+	assert.deepEqual(send.mock.calls.map(call => call.arguments), [
+		[channel, "Mining productivity at level 6 has been researched -test"],
+	]);
+	player.send(new relay.ChatEvent("Synthetic", new Date().toISOString(), "Ada: \\[item=iron-plate\\]", "CHAT"));
+	await t.waitFor(() => assert.equal(send.mock.callCount(), 2));
+	const [destination, line, card] = send.mock.calls[1].arguments;
+	assert.equal(destination, channel);
+	assert.equal(line, "[Synthetic] Ada: Iron plate");
+	assert.equal(card, undefined);
+	assert.deepEqual(problems, ["[Chat Relay] Discord bot token not configured."]);
+});

@@ -149,6 +149,15 @@ for (const [route, label, side, blocked] of [
 	});
 }
 
+test("rocket info explains the per-force launch milestones and save requirement", async ({page}) => {
+	await openDashboard(page);
+	await page.getByRole("button", {name: "About Rocket launched"}).focus();
+	const tip = page.getByRole("tooltip");
+	await expect(tip).toContainText("1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000");
+	await expect(tip).toContainText("per force");
+	await expect(tip).toContainText("Requires save patching.");
+});
+
 test("turning originally disabled alerts on and off clears any transient destination", async ({page}) => {
 	await openDashboard(page, "provider");
 	for (const label of ["Autosaves", "Surface export finished"]) {

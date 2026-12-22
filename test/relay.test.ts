@@ -311,6 +311,23 @@ describe("Provider notifications", () => {
 });
 
 describe("Relay: game to Discord", () => {
+	it("uses the same instance details across shared, player and event templates", async () => {
+		const game = {...instance(1, "One"), details: {
+			version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus",
+		}};
+		const {relay, bot} = setup([game], {
+			template: "{instance_modpack} {content}", playerChat: "{user}@{instance_port} {content}",
+			noticeTemplates: {INSTANCE: "{instance_version} {instance_whitelist} {content}"},
+		});
+		await relay.chat(game, 100, "1 rocket launched", "ROCKET");
+		await relay.chat(game, 100, "**`Ada`**: hello");
+		relay.instanceStatusChanged(game, "starting", "running");
+		await vi.waitFor(() => expect(bot.sent).toHaveLength(3));
+		expect(bot.sent.map(row => row.message)).toEqual([
+			"Vanilla Plus 1 rocket launched", "Ada@34200 hello", "2.0.77 Whitelist Only **INSTANCE One STARTED**",
+		]);
+	});
+
 	it.each(["CHAT", "SHOUT"])("keeps the sender and body together for existing %s templates", async action => {
 		const {bot, relay, world} = setup(undefined, {template: "**{content}** at {instance_name}"});
 		const line = actionLine(action, "Ada: a: b {content} [item=iron-plate]", new Set())!;

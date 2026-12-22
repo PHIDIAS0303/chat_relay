@@ -6,6 +6,25 @@ import {exampleMessage, testEvents} from "../../lib/samples.js";
 import {analyzeTemplate, insertPlaceholder, styleContent, templateClocks} from "../../lib/templateEditor.js";
 
 describe("Notification formatting", () => {
+	const details = "{instance_version} {instance_port} {instance_whitelist} {instance_modpack}";
+	it("recognizes instance fields and expands metadata only once", () => {
+		const text = `${details} {content}`;
+		expect(analyzeTemplate(text).unknown).toEqual([]);
+		const format = MessageTemplate.parse(text, {
+			instance: {version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla *Plus* {content}"},
+		});
+		expect(format.render("One", "{instance_port}", 0))
+			.toBe("2.0.77 34200 Whitelist Only Vanilla \\*Plus\\* {content} {instance_port}");
+		expect(format.hostNotice("East", "connect", 0)).toBe("Unknown Unknown Unknown Unknown **HOST East CONNECTED**");
+	});
+
+	it("distinguishes a disabled whitelist from missing details and leaves custom fields alone", () => {
+		const text = `${details} {instance_custom} {content}`;
+		expect(analyzeTemplate(text).unknown).toEqual(["{instance_custom}"]);
+		const format = MessageTemplate.parse(text, {instance: {whitelist: false}});
+		expect(format.render("One", "hello", 0)).toBe("Unknown Unknown Open Unknown {instance_custom} hello");
+	});
+
 	it.each(testEvents)("previews italic content for $value without exposing markup", ({value}) => {
 		const template = MessageTemplate.parse(styleContent("{content}", "_"));
 		const text = exampleMessage(value, undefined, template, 0);

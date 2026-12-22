@@ -1,9 +1,9 @@
 import {DEFAULT_TEMPLATE} from "../index.js";
 import {
-	BOTH_PREFIX, CLOCK_PREFIX, isPlaceholder, PLACEHOLDER, validateTemplate, WHOLE_PLACEHOLDER,
+	BOTH_PREFIX, CLOCK_PREFIX, INSTANCE_FIELDS, isPlaceholder, PLACEHOLDER, validateTemplate, WHOLE_PLACEHOLDER,
 } from "./messages.js";
 
-export const FIELDS = ["{content}", "{instance_name}", "{host_name}"];
+export const FIELDS = ["{content}", "{instance_name}", "{host_name}", ...INSTANCE_FIELDS.map(name => `{${name}}`)];
 export const CHAT_FIELDS = ["{user}", ...FIELDS];
 
 export type ClockMode = "off" | "datetime" | "utctime";

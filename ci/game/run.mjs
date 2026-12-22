@@ -147,9 +147,14 @@ async function run() {
 	assert.equal(JSON.parse(await ctl("chat-relay", "export")).controller.ping_coordinates, "as-typed");
 	await ctl("controller", "config", "set", "chat_relay.ping_coordinates", "coordinates");
 	await ctl("controller", "config", "set", "chat_relay.notify_autosaves", "true");
+	await ctl("controller", "config", "set", "chat_relay.template_instance_status",
+		"{instance_version} {instance_port} {instance_whitelist} {instance_modpack} {content}");
 	await Promise.all(games.map(game => startGame(game, control)));
 	await until("gateway", () => events.some(event => event.listening));
 	for (const game of games) {
+		const started = events.find(e => e.channelId === game.channel && e.content?.includes("STARTED"));
+		assert.ok(started?.content.startsWith(`${version} ${34190 + game.id} Open Base Game `),
+			`Missing startup details for ${game.name}: ${started?.content}`);
 		controller.send({channelId: game.channel, authorName: "Ada", content: `route-${game.name}`});
 		await until(`route to ${game.name}`, async () => (await log(game)).includes(`Ada: route-${game.name}`), 20);
 	}
@@ -170,6 +175,18 @@ async function run() {
 	assert.doesNotMatch(await log(games[0]), /Ada: (route-Bravo|reconnected)/);
 	assert.doesNotMatch(await log(games[1]), /Ada: route-Alpha/);
 	process.stdout.write("Verified two-host routing, gateway recovery and autosave filename\n");
+
+	// Change only this disposable game's next-start configuration. The running pack must still win.
+	const packs = JSON.parse(await ctl("mod-pack", "list", "--output", "json"));
+	const next = packs.find(pack => pack.name === "Space Age 2.1");
+	assert.ok(next);
+	await instance("config", "set", "1", "factorio.mod_pack_id", String(next.id));
+	await ctl("controller", "config", "set", "chat_relay.message_template", "{instance_modpack} {content}");
+	await instance("send-rcon", "1", "pack-test");
+	const post = () => events.find(e => e.channelId === games[0].channel && e.content?.includes("pack-test"));
+	await until("running pack after a config change", post, 10);
+	assert.match(post().content, /^Base Game 2\.1 /);
+	process.stdout.write("Verified running pack after changing the configured pack\n");
 }
 
 try {

@@ -385,6 +385,7 @@ export class Relay {
 		const source = event.kind === "CHAT" || event.kind === "PLUGIN"
 			? template : noticeTemplate(template, config.noticeTemplates?.[event.kind]);
 		const format = MessageTemplate.parse(source, {
+			instance: event.kind === "HOST" ? undefined : event.instance.details,
 			hostName: event.kind === "HOST" ? event.hostName : event.instance.hostName,
 			playerChat: event.kind === "CHAT" ? config.playerChat : undefined,
 		});

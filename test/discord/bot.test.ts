@@ -164,7 +164,7 @@ describe("DiscordBot.connect", () => {
 		await bot.connect("secret-token");
 		await bot.listen(true);
 
-		const lines = [logger.info, logger.warn, logger.error].flatMap(log => log.mock.calls.flat());
+		const lines = [logger.verbose, logger.info, logger.warn, logger.error].flatMap(log => log.mock.calls.flat());
 		expect(lines.join("\n")).not.toContain("secret-token");
 	});
 });

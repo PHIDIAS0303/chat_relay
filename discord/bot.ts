@@ -111,6 +111,7 @@ export function splitMessage(text: string, limit: number): string[] {
 
 /** Where the bot writes its log lines. The controller's logger fits. */
 export interface BotLogger {
+	verbose(message: string): unknown;
 	info(message: string): unknown;
 	warn(message: string): unknown;
 	error(message: string): unknown;

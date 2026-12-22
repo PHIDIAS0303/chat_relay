@@ -6,7 +6,8 @@ import {
 	NOTICE_FIELDS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
 
-/* What a save of the Chat Relay page checks before it writes, so it never overwrites another admin's change. */
+// What a save of the Chat Relay page checks before it writes: that the routing choices it changes, and the
+// channels their alerts use, are still what was reviewed. Other settings are stored without a check.
 
 // A button selects a complete state even when only one underlying setting changes.
 const routingFields = [SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS];

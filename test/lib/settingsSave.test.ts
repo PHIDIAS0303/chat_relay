@@ -309,6 +309,14 @@ describe("verifyInstanceChannels", () => {
 		expect(verify({}, {changes: {[DEFAULT_MAINTENANCE]: OTHER}, maintenance: false})).not.toThrow();
 	});
 
+	it("checks the saved server when maintenance inherits an empty default channel", () => {
+		const empty = {[DEFAULT_CHANNEL]: null};
+		const reviewed = review({}, {config: empty, instances: {4: {}}});
+		const now = latest({...empty, [DEFAULT_SERVER]: OTHER});
+		expect(() => verifyInstanceChannels(reviewed, now, true, 4, {})).toThrow(CHANNELS_CHANGED);
+		expect(() => verifyInstanceChannels(reviewed, now, false, 4, {})).not.toThrow();
+	});
+
 	it("needs no default for an instance with its own channels", () => {
 		const regular = {[INSTANCE_CHANNEL]: REGULAR};
 		expect(verify({...regular, [INSTANCE_MAINTENANCE]: OPERATIONS}, {changes: moved})).not.toThrow();
@@ -327,6 +335,8 @@ describe("verifyInstanceChannels", () => {
 		expect(verify(own, {edits: {[INSTANCE_CHANNEL]: null}, changes: {[DEFAULT_CHANNEL]: OTHER}}))
 			.toThrow(CHANNELS_CHANGED);
 		expect(verify(own, {edits: {[INSTANCE_CHANNEL]: "off"}, changes: moved})).not.toThrow();
+		expect(verify(own, {edits: {[INSTANCE_MAINTENANCE]: null}, changes: {[DEFAULT_MAINTENANCE]: OTHER}}))
+			.toThrow(CHANNELS_CHANGED);
 		expect(verify(own, {edits: {[INSTANCE_CHANNEL]: OTHER}, now: {...own, [INSTANCE_CHANNEL]: OTHER}}))
 			.toThrow(CHANNELS_CHANGED);
 	});

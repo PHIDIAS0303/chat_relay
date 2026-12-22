@@ -452,10 +452,6 @@ export function useInstances() {
 			window.addEventListener("other-admin", optOut);
 			return () => window.removeEventListener("other-admin", optOut);
 		}
-		if (outage !== "startup") { return; }
-		const started = () => setCurrent(new Map(instances).set(1, {...instances.get(1), status: "running"}));
-		window.addEventListener("game-started", started);
-		return () => window.removeEventListener("game-started", started);
 	}, []);
 	return [current];
 }

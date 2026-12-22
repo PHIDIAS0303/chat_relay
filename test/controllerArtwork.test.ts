@@ -121,21 +121,26 @@ const scenarios = [
 	{name: "no catalog is published yet", plugins: enabled(async () => provider), warnings: []},
 ];
 
+/** A registry filled from ordinary Clusterio exports by 2.2, for both packs. */
+async function writeRegistry() {
+	const digest = "a".repeat(64);
+	const file = join(directory, `chat-relay-icons-${APP}.json`);
+	const saved = JSON.stringify({
+		version: 1, applicationId: APP, icons: [{digest, emojiId: "900000000000000001", name: "iron_plate"}],
+		bindings: [pack.id, other.id].map(packId => ({
+			packId, category: "item", id: "iron-plate", digest,
+			revision: JSON.stringify([packId, "metadata", "sheet"]),
+		})),
+	});
+	await writeFile(file, saved);
+	return {file, saved};
+}
+
 describe.each(scenarios)("when $name", ({library: state, connect, plugins, warnings}) => {
 	it("delivers every message as text, keeps approved emojis and stays quiet", async () => {
 		if (state) { library.state = state; }
 		if (connect) { vi.spyOn(AssetLibrary, "connect").mockRejectedValue(new Error("private")); }
-		// This registry was filled from an ordinary Clusterio export by 2.2, for both packs.
-		const digest = "a".repeat(64);
-		const file = join(directory, `chat-relay-icons-${APP}.json`);
-		const saved = JSON.stringify({
-			version: 1, applicationId: APP, icons: [{digest, emojiId: "900000000000000001", name: "iron_plate"}],
-			bindings: [pack.id, other.id].map(packId => ({
-				packId, category: "item", id: "iron-plate", digest,
-				revision: JSON.stringify([packId, "metadata", "sheet"]),
-			})),
-		});
-		await writeFile(file, saved);
+		const {file, saved} = await writeRegistry();
 		const world = await start(plugins);
 		const {send, request, say} = world;
 
@@ -199,6 +204,25 @@ describe.each(scenarios)("when $name", ({library: state, connect, plugins, warni
 		expect(world.problems()).toEqual(warnings.map(text => expect.stringMatching(text)));
 		await world.stop();
 	});
+});
+
+it("keeps a game on another mod pack working while the default pack has a catalog", async () => {
+	vi.spyOn(AssetLibrary, "connect").mockResolvedValue(publishing().provider);
+	const {file, saved} = await writeRegistry();
+	const {say, request, stop} = await start();
+	const report = await request(PackIconDoctorRequest, {packId: pack.id}) as {counts: object};
+	expect(report.counts).toMatchObject({changed: 1});
+	await request(IconDoctorRequest, {instanceId: 2});
+	const item = "Ada: \\[item=iron-plate\\]";
+	// Game 1's export image differs from the catalog. Game 2 has no catalog to compare with.
+	expect((await say(item, "CHAT", {}, 1))[1]).toBe("[Game 1] Ada: Iron plate");
+	expect((await say(item, "CHAT", {}, 2))[1]).toBe("[Game 2] Ada: <:iron_plate:900000000000000001> Iron plate");
+	expect(await say("Research done", "RESEARCH", {technology: "mining-productivity"}, 2)).toEqual(
+		[CHANNEL, "[Game 2] Research done", undefined, undefined]);
+	expect((await say("Research done", "RESEARCH", {technology: "mining-productivity"}, 1))[2])
+		.toHaveProperty("researchIcon");
+	expect(await readFile(file, "utf8")).toBe(saved);
+	await stop();
 });
 
 it("announces an achievement from a 2.2 host using only the default catalog’s artwork", async () => {

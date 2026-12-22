@@ -360,7 +360,7 @@ describe("Graphics inventory and operator approval", () => {
 		expect(engine.lookup(1, planet)).toBeUndefined();
 	});
 
-	it("revalidates identical pixels after a repack and never silently rebinds changed pixels", async () => {
+	it("revalidates identical pixels after a repack and withholds changed pixels under a catalog", async () => {
 		const {engine, publish, create} = harness();
 		await engine.apply("operator", (await engine.plan("operator", 1, [plate])).id);
 		const original = engine.lookup(1, plate);

@@ -184,7 +184,7 @@ export class IconSync {
 		for (const binding of data?.bindings ?? []) {
 			if (binding.packId !== pack.id) { continue; }
 			const key = bindingKey(pack.id, binding);
-			if (!current || current.get(key) === binding.digest) { revisions.set(key, revision); }
+			if (revision === undefined || current?.get(key) === binding.digest) { revisions.set(key, revision); }
 		}
 	}
 

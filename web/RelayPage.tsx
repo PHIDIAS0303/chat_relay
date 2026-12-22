@@ -1,4 +1,4 @@
-import {useContext, useEffect, useState} from "react";
+import {type ReactElement, useContext, useEffect, useRef, useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import {LinkOutlined, MessageOutlined} from "@ant-design/icons";
 import {Button, Space, Spin, Tabs, Typography} from "antd";
@@ -31,6 +31,24 @@ import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 const {Paragraph} = Typography;
 
 const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
+
+function SettingsHeader({actions}: {actions: ReactElement}) {
+	const ref = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const header = ref.current!;
+		const page = header.parentElement!;
+		// Buttons and validation messages can wrap. Keep keyboard focus below both bars.
+		const observer = new ResizeObserver(() => {
+			page.style.setProperty("--cr-settings-height", `${header.offsetHeight}px`);
+		});
+		observer.observe(header);
+		return () => {
+			observer.disconnect();
+			page.style.removeProperty("--cr-settings-height");
+		};
+	}, []);
+	return <div className="cr-settings-header" ref={ref}><PageHeader title="Chat Relay" extra={actions} /></div>;
+}
 
 function usePluginNotices(read: boolean) {
 	const control = useContext(ControlContext);
@@ -233,7 +251,9 @@ export default function RelayPage() {
 		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
 	</LookupContext.Provider>;
 	return <PageLayout nav={nav}>
-		<PageHeader title="Chat Relay" extra={shown && tab === "settings" ? actions : undefined} />
+		{shown && tab === "settings"
+			? <SettingsHeader actions={actions} />
+			: <PageHeader title="Chat Relay" />}
 		{!settings.loaded && <Spin />}
 		{settings.loaded && controllerUnread && <Paragraph type="danger">
 			Couldn’t read controller settings.{" "}

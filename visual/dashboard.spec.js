@@ -617,6 +617,44 @@ for (const width of [1040, 390]) {
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 	});
 
+	test(`settings actions stay below the Clusterio bar while scrolling at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 720});
+		await openDashboard(page);
+		// The standalone fixture normally omits Clusterio's sticky navigation bar.
+		await page.getByRole("main").evaluate(main => {
+			main.classList.add("site-layout-content");
+			const bar = document.createElement("div");
+			bar.style.cssText = "position:sticky;top:0;height:64px;z-index:100;background:#001529";
+			main.before(bar);
+		});
+		const prefix = page.getByLabel("In-game prefix", {exact: true});
+		await prefix.fill("[test]");
+		if (width === 390) { await page.setViewportSize({width, height: 320}); }
+		// Put the previous control under the pinned actions, then tab back to it.
+		const help = page.getByRole("button", {name: "About the in-game prefix"});
+		await help.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 80));
+		await page.keyboard.press("Shift+Tab");
+		await expect(help).toBeFocused();
+		const header = page.locator("header");
+		const box = await header.boundingBox();
+		expect((await help.boundingBox()).y).toBeGreaterThanOrEqual(box.y + box.height);
+		await page.setViewportSize({width, height: 720});
+		await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+		await expect(header).toBeInViewport({ratio: 1});
+		expect((await header.boundingBox()).y).toBeGreaterThanOrEqual(64);
+		await header.getByText("Manage bot").click();
+		await expect(page.getByRole("menuitem", {name: "Refresh"})).toBeVisible();
+		await page.keyboard.press("Escape");
+		await header.getByText("Save changes").click();
+		await page.getByRole("button", {name: "Back to editing"}).click();
+		await expect(prefix).toHaveValue("[test]");
+		await header.getByText("Discard changes").click();
+		await expect(header).toContainText("All changes saved");
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+		await page.getByRole("tab", {name: "Emojis"}).click();
+		await expect(header.getByRole("button")).toHaveCount(0);
+	});
+
 	test(`dashboard at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 960});
 		await openDashboard(page);
@@ -638,6 +676,8 @@ for (const width of [1040, 390]) {
 		await page.mouse.move(0, 0);
 		const header = page.locator("header");
 		await expect(header.getByRole("button")).toHaveText(["Manage bot", "Discard changes", "Save changes"]);
+		// Capture the full page from the top, regardless of which preview control scrolled into view.
+		await page.evaluate(() => window.scrollTo(0, 0));
 		await expect(page.getByRole("main")).toHaveScreenshot(`dashboard-${width}.png`);
 	});
 }

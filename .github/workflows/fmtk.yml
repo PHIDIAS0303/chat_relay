@@ -2,8 +2,6 @@ name: Lua Lint
 
 on:
   workflow_call:
-  push:
-    branches-ignore: [main]
 
 permissions:
   contents: read

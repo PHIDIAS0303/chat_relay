@@ -584,3 +584,14 @@ test("with every place taken, a default can still be turned off and back on", as
 	await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.plugin_notifications"]))
 		.toEqual({"guard.griefing": {enabled: false, maintenance: false}});
 });
+
+test("a single channel turns a default for both places back on when every place is taken", async ({page}) => {
+	await openDashboard(page, "provider-defaults-full-single");
+	const button = page.locator(".cr-panel").getByRole("button", {name: /^Griefing found/});
+	await expect(button).toHaveAttribute("aria-pressed", "true");
+	await button.click();
+	await expect(button).toHaveAttribute("aria-pressed", "false");
+	await button.click();
+	await expect(button).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+});

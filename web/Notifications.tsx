@@ -121,7 +121,8 @@ export function Notifications({settings, separate, canWriteController, events, r
 		return row({field: key, label, event: key, note}, [current[key] ?? disabled], [before], ([next]) => {
 			// Going back to what applied before is no change. An Off is, when the default would turn the event on.
 			const same = sameChoice(next, before) && (next.enabled || !initial?.enabled || original[key]);
-			if (same) { return save(original[key]); }
+			// A single channel hides the route, so On can only mean the default when there is no place to save another.
+			if (same || (noPlace && !separate && next.enabled && before.enabled)) { return save(original[key]); }
 			if (!noPlace) { return save(next); }
 			// Without a place, a default can only be turned off, and its route is not remembered.
 			if (!next.enabled) { save(disabled); }

@@ -49,8 +49,8 @@ if (outage === "provider-route-spaces-default") {
 		instanceOverrides.set(id, {...instanceOverrides.get(id), [fields.INSTANCE_MAINTENANCE]: "   "});
 	}
 }
-if (outage === "provider-defaults-single") { config[fields.SEPARATE_MAINTENANCE] = false; }
-if (outage === "provider-full" || outage === "provider-defaults-full") {
+if (/^provider-defaults.*-single$/.test(outage)) { config[fields.SEPARATE_MAINTENANCE] = false; }
+if (outage === "provider-full" || outage?.startsWith("provider-defaults-full")) {
 	config["chat_relay.plugin_notifications"] = Object.fromEntries(Array.from({length: 256},
 		(_, i) => [`former.event_${i}`, {enabled: true, maintenance: false}]));
 }
@@ -120,7 +120,7 @@ const guardEvents = [
 	["griefing", "Griefing found", true], ["joined", "Joined", false],
 ].map(([name, label, separate]) => ({
 	key: `guard.${name}`, owner: "guard", label, description: "", fields: {}, sample: label,
-	initial: {enabled: true, maintenance: separate},
+	initial: {enabled: true, maintenance: separate, ...outage === "provider-defaults-full-single" && {both: true}},
 }));
 function previewResponse(request) {
 	if (request instanceof AtlasShareRequest) { return outage !== "no-atlas"; }

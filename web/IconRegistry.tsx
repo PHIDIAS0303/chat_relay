@@ -3,7 +3,7 @@ import {RemovalDialog, removalLabel, SelectionBar, type Progress} from "./EmojiR
 import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
 import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
 import {Link, useAccount} from "@clusterio/web_ui";
-import {Modal} from "antd";
+import {Modal, Tooltip} from "antd";
 import {
 	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
 	type Group, type View,
@@ -55,19 +55,57 @@ function rowStatus(row: ReportRow) {
 	return states[row.state];
 }
 
+function SharedDetails({group: {aliases, row}}: {group: Group}) {
+	// Current artwork can match even when the entries still point to different older emojis.
+	const links = new Map(aliases.filter(item => item.emojiId && item.emojiName && !item.conflict
+		&& (item.state === "unchanged" || item.removal)).map(item => [item.emojiId, item]));
+	const single = links.size === 1 ? [...links.values()][0] : undefined;
+	const status = {...states, unchanged: "Linked", new: "Unlinked"};
+	const slots = links.size ? `${links.size} Discord emoji slot${links.size === 1 ? "" : "s"} in use`
+		: "1 Discord emoji slot needed";
+	return <div className="ir-shared">
+		<div className="ir-shared-heading">
+			<Sprite row={row} />
+			<div>
+				{single && <code>:{single.emojiName}:</code>}
+				<div>{aliases.length} objects share this image · {slots}</div>
+			</div>
+		</div>
+		<div className="ir-shared-scroll">
+			<table aria-label="Objects sharing this image">
+				<thead><tr><th>Factorio object</th><th>Type</th><th>Status</th></tr></thead>
+				<tbody>{aliases.map(item => <tr key={keyOf(item)}>
+					<td><Tooltip title={item.id} trigger={["hover", "focus", "click"]}>
+						<button type="button">{item.label}</button>
+					</Tooltip></td>
+					<td>{categoryNames[item.category]}</td>
+					<td>
+						<span className={item.conflict ? "ir-conflict" : `ir-${item.state}`}>
+							{item.conflict ? "Conflict" : status[item.state]}
+						</span>
+						{item.emojiName && (!single || single.emojiId !== item.emojiId)
+							&& <code>:{item.emojiName}:</code>}
+					</td>
+				</tr>)}</tbody>
+			</table>
+		</div>
+		{[...links.values()].map(({emojiName, emojiId, removal}) => removal
+			&& <div key={emojiId} className="ir-shared-impact">
+				Removing <code>:{emojiName}:</code> affects {removal.entries}{" "}
+				{removal.entries === 1 ? "entry" : "entries"}
+				{removal.packs > 1 && ` across ${removal.packs} mod packs`}.
+			</div>)}
+	</div>;
+}
+
 function Shared({group, label}: {group: Group; label: string}) {
 	const [open, setOpen] = useState(false);
 	return <>
 		<button className="ir-link" aria-label={`Shared image for ${label}`} onClick={() => setOpen(true)}>
 			Shared <InfoCircleOutlined aria-hidden />
 		</button>
-		<Modal open={open} title="Shared image" footer={null} onCancel={() => setOpen(false)}>
-			<p>These entries have the same image and need one Discord emoji slot.
-				{" "}Removing an emoji affects every entry that uses it.</p>
-			<ul className="ir-removal-list">{group.aliases.map(item => <li key={keyOf(item)}>
-				{item.label} · {categoryNames[item.category]} · {item.id} · {states[item.state]}
-				{" "}{item.emojiName && <code>:{item.emojiName}:</code>}
-			</li>)}</ul>
+		<Modal open={open} width={580} title={label} footer={null} onCancel={() => setOpen(false)}>
+			{open && <SharedDetails group={group} />}
 		</Modal>
 	</>;
 }

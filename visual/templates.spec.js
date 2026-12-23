@@ -4,6 +4,8 @@ import {previewCount, openDashboard} from "./helpers.js";
 async function editEvent(page, label) {
 	await page.getByRole("combobox", {name: "Event template", exact: true}).press("Enter");
 	await page.locator(".ant-select-dropdown:visible .ant-select-item-option-content").filter({hasText: label}).click();
+	// Flush rc-select's deferred focus return, or it can take focus back while the test types.
+	await page.clock.runFor(1);
 	return page.getByLabel(`${label} template`, {exact: true});
 }
 

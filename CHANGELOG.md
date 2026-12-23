@@ -13,6 +13,7 @@
 
 ### Fixes
 
+- An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
 
 ### Meta

@@ -9,6 +9,24 @@ async function editEvent(page, label) {
 	return page.getByLabel(`${label} template`, {exact: true});
 }
 
+test("only Player chat offers the sender and substitutes it in the Chat row", async ({page}) => {
+	await openDashboard(page);
+	await page.getByText("Extended preview", {exact: true}).click();
+	const chat = await editEvent(page, "Player chat");
+	await chat.fill("{user} > {content}");
+	const preview = page.getByRole("table", {name: "Discord preview"});
+	await expect(preview.getByRole("row", {name: /^Chat /})).toContainText("Ada > Copper");
+	const join = await editEvent(page, "Player joins");
+	await expect(page.getByRole("button", {name: /Insert \{user\}/})).toHaveCount(0);
+	await join.fill("{user} > {content}");
+	await expect(page.getByText("Unknown placeholders appear as typed: {user}")).toBeVisible();
+	await expect(preview.getByRole("row", {name: /Player joins/})).toContainText("{user} > Ada joined");
+	await editEvent(page, "Player chat");
+	await expect(page.getByText(/Unknown placeholders appear/)).toHaveCount(0);
+	await expect(page.getByRole("button", {name: "Insert {user} in player chat"})).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
 test("instance fields preview in shared, player and status templates without saving", async ({page}) => {
 	await openDashboard(page);
 	await page.getByText("Extended preview", {exact: true}).click();

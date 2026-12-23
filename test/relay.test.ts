@@ -1346,6 +1346,19 @@ describe("Relay: what is wrong with the settings", () => {
 		expect(warnings.filter(text => text.includes("chat_relay.discord_invite"))).toHaveLength(1);
 	});
 
+	it("reports invalid overrides in player chat then notice order without exposing the drafts", async () => {
+		const {relay, logged} = setup(undefined, {
+			playerChat: "invalid", noticeTemplates: {HOST: "invalid", JOIN: "invalid"},
+		});
+		await relay.start();
+		relay.settingsChanged();
+		expect(logged("warn").filter(text => text.includes("template"))).toEqual([
+			"[Chat Relay] Invalid chat_relay.player_chat_template. Using the message template.",
+			"[Chat Relay] Invalid chat_relay.template_player_joins. Using the message template.",
+			"[Chat Relay] Invalid chat_relay.template_host_connections. Using the message template.",
+		]);
+	});
+
 	it("identifies an invalid notification template once without logging its contents", async () => {
 		const {relay, logged} = setup(undefined, {noticeTemplates: {JOIN: "private draft", HOST: null}});
 		await relay.start();

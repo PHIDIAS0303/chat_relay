@@ -1,48 +1,145 @@
-# Plugin notifications
+# Connect a plugin to Chat Relay
 
-A controller plugin can offer outbound text events through its existing Clusterio
-entrypoint. Both plugins can run independently. No extra bot, token, package
-dependency or instance network message is needed.
+Your plugin says what happened. Chat Relay decides whether it reaches Discord, where it goes and how it looks.
+Neither plugin needs the other. Without Chat Relay your plugin works the same and the announcement goes nowhere.
+Without your plugin Chat Relay has one event fewer.
 
-## Surface Export example
+## Rules
 
-The [Surface Export provider](https://github.com/solarcloud7/clusterio-surface-export/pull/507)
-announces a stored platform export with the fixed text `Surface export finished`.
-It keeps platform names and export data private. This simplified example uses
-the same event key and a plain text message.
+1. **Keep it optional.** Leave Chat Relay out of `package.json`. Never import it or `require` its Lua module.
+2. **Announce facts.** Send a named event with a few plain values. Leave channels, wording, mentions and emojis to
+   Chat Relay and the admin.
+3. **Give the link one owner.** One small object knows about Chat Relay. The rest of your plugin calls that object.
+4. **Keep your own data.** Your plugin stores it, calculates it and defines what it means. Chat Relay never reads
+   another plugin's Lua modules, storage or database.
+5. **Publish from the controller.** Game data reaches your controller plugin through your own instance plugin.
+6. **Never wait on an announcement.** Delivery is best effort. A failure must not stop or undo your plugin's work.
+
+| Your plugin owns | Chat Relay owns |
+| --- | --- |
+| When the event happens | Whether the event is on. New events start off. |
+| The event name, its fields and a sample | The channel: regular, maintenance or both |
+| Checking the values and who may cause the event | The admin's template and the preview |
+| Which values are safe to show | Escaping, mentions, rate limits and the bot |
+
+## Example
+
+A statistics plugin announces what a player built during a session. This class is the only code that knows an
+announcement can be delivered.
 
 ```js
-// In the provider's controller entrypoint
-let publish;
-const chatRelayV1 = {
-    events: [{
-        name: "export_finished",
-        label: "Surface export finished",
-        description: "Announce completed exports.",
-        message: "Surface export finished",
-        sample: {},
-    }],
+// announcer.js
+export class Announcer {
+    #emit;
+    #logger;
+
+    events = [{
+        name: "session_ended",
+        label: "Player session summary",
+        description: "Builds and removals when a player leaves.",
+        message: "{player} built {built} and removed {removed}",
+        sample: {player: "Ada", built: 30, removed: 5},
+    }];
+
+    constructor(logger) {
+        this.#logger = logger;
+    }
+
+    // Chat Relay calls this if it is installed. Return a function that undoes it.
     subscribe(emit) {
-        publish = emit;
-        return () => { if (publish === emit) publish = undefined; };
-    },
-};
+        this.#emit = emit;
+        return () => { if (this.#emit === emit) { this.#emit = undefined; } };
+    }
 
-// After successful storage, use the verified source and keep delivery best effort.
-function announceExport(instance) {
-    void publish?.(instance, "export_finished", {}).catch(() => logger.warn("Announcement unavailable"));
+    // Safe to call at any time. Without Chat Relay it does nothing.
+    async announce(instance, name, fields, icons) {
+        try {
+            await this.#emit?.(instance, name, fields, icons);
+        } catch {
+            this.#logger.warn("Announcement unavailable");
+        }
+    }
 }
-
-return {chatRelayV1};
 ```
 
-Pass the current instance record from the controller's instance manager after
-checking the export's originating connection and assignment. Never forward
-an arbitrary instance ID, download URL, file path, player data or credential.
-The dashboard uses the provider's declared examples. It never receives a live payload to preview. A saved override remains available when its provider returns. Changing field names or types restores the provider's original message until an admin reviews the new fields. The provider API remains `chatRelayV1`.
+Return the object from your controller entrypoint as `chatRelayV1`. Chat Relay looks for that name on each loaded
+controller plugin. You register nothing and wait for nothing.
 
-With the default template the example reads
-`[Dev One] Surface export finished`.
+```js
+// controller.js
+import {Announcer} from "./announcer.js";
+
+export default async function({controller, logger}) {
+    const announcer = new Announcer(logger);
+
+    controller.handle(SessionEnded, async ({player, built, removed}, src) => {
+        await saveSession(player, built, removed); // Your plugin's own work comes first.
+        const instance = controller.instances.get(src.id);
+        if (instance) { void announcer.announce(instance, "session_ended", {player, built, removed}); }
+    });
+
+    return {chatRelayV1: announcer};
+}
+```
+
+With the default template Discord shows `[Dev One] Ada built 30 and removed 5`. `SessionEnded` and `saveSession`
+stand for your plugin's own message and storage.
+
+Take the instance from the connection that sent the data, as above. Never forward an instance ID, URL, file path or
+credential from the payload. An admin can route any event to a public channel, so send only what everyone there may read.
+
+For a production example see the
+[Surface Export provider](https://github.com/solarcloud7/clusterio-surface-export/pull/507). It announces a finished
+export with fixed text and keeps platform names private.
+
+## Data from the game
+
+```text
+Your Lua module → your instance plugin → your controller plugin → Announcer ⇢ Chat Relay (if installed)
+```
+
+Send game data over your own channel with Clusterio's `api.send_json`. Do not `require` another optional plugin's
+module at the top of yours. When that plugin is missing, `require` itself raises an error, so checking its result
+with `if` comes too late and **the save does not load**.
+
+If your module keeps state in `storage`:
+
+- Create it inside an event handler. Factorio replaces `storage` with the saved copy after the module has loaded, so
+  tables created at the top of the file are lost
+  ([Factorio: Storage](https://lua-api.factorio.com/latest/auxiliary/storage.html)).
+- Use `player.index` as the key, not the player object. Asking Factorio for the same object again can return a
+  different Lua value, and then the lookup finds nothing.
+
+## When Chat Relay uses another service
+
+The same rules apply in the other direction. Artwork and maps are optional, so each has one adapter that returns
+nothing when its service is missing: [`lib/graphics.ts`](../lib/graphics.ts) for the Asset Library and
+[`lib/atlas.ts`](../lib/atlas.ts) for Atlas. The relay then sends text.
+
+To add another service, write an adapter in the same shape. Load a package only through `optionalDependencies` and a
+guarded import. Keep features that belong to another plugin in that plugin and use `chatRelayV1`.
+
+## Check both cases
+
+Before you release, confirm that:
+
+- without Chat Relay installed, your plugin loads and its own work succeeds
+- with Chat Relay installed and the event off, nothing is sent
+- with the event on, the message arrives once in the chosen channel
+- when `emit` fails, your plugin's own work still succeeds
+
+## Where this design comes from
+
+| Precedent | What we take from it |
+| --- | --- |
+| [OSGi whiteboard pattern](https://docs.osgi.org/whitepaper/whiteboard-pattern/) | Participants make themselves available in a shared registry, which handles their coming and going. Here that registry is Clusterio's list of loaded plugins. |
+| [PlaceholderAPI for Minecraft](https://wiki.placeholderapi.com/developers/creating-a-placeholderexpansion/) | Each plugin supplies its own named values. The core only fills them into text. |
+| [Paper `softdepend`](https://docs.papermc.io/paper/dev/plugin-yml) | An optional plugin adds functionality. Only a hard dependency can stop yours from loading. |
+| [Jenkins optional dependencies](https://www.jenkins.io/doc/developer/plugin-development/optional-dependencies/) | Touch another plugin's code only after checking that it is installed, and keep that code apart. |
+| [Factorio `remote.interfaces`](https://wiki.factorio.com/Tutorial:Script_interfaces) | Between Factorio mods, check that an interface exists before calling it. |
+
+In object-oriented terms, your plugin depends on a small interface that it implements itself, never on Chat Relay.
+That is dependency inversion. An `Announcer` that nobody has subscribed to acts as a null object.
 
 ## Optional prototype icons
 
@@ -56,7 +153,7 @@ a public item summary. This example uses fixed demonstration values and
 leaves the existing completion announcement unchanged.
 
 ```js
-// Add this declaration to chatRelayV1.events.
+// Add this declaration to the Announcer's events.
 const cargoEvent = {
     name: "cargo_summary",
     label: "Export cargo summary",
@@ -66,7 +163,7 @@ const cargoEvent = {
 };
 
 // Use only a verified instance and fields approved for public display.
-await publish?.(instance, cargoEvent.name, cargoEvent.sample, {
+await announcer.announce(instance, cargoEvent.name, cargoEvent.sample, {
     item: {category: "item", id: "iron-plate"},
     tier: {category: "quality", id: "rare"},
 });
@@ -127,6 +224,9 @@ to preserve other providers. Omitting the field leaves it unchanged.
   }
 }
 ```
+
+A saved template stays available when its provider returns. Changing field names or types restores the provider's
+original message until an admin reviews the new fields.
 
 ## Version 1 contract
 

@@ -1,9 +1,13 @@
 import {readFile} from "node:fs/promises";
 import type {ControllerPluginContext} from "@clusterio/controller";
 import {describe, expect, it, vi} from "vitest";
-import {analyzeTemplate} from "../../lib/templateEditor.js";
+import {Check as matches} from "@sinclair/typebox/value";
+import {analyzeTemplate, insertPlaceholder} from "../../lib/templateEditor.js";
+import {BASE_VARIABLES} from "../../lib/baseVariables.js";
+import {MessageTemplate} from "../../lib/messages.js";
 import type {Send} from "../../lib/pluginDefinition.js";
 import {discoverNotices} from "../../lib/pluginEvents.js";
+import {PluginNoticesRequest, PluginTemplatesRequest} from "../../lib/notices.js";
 import {pluginSchema, validatePluginTemplate, type PluginTemplates} from "../../lib/pluginTemplates.js";
 import {encodeOverride} from "../../lib/templateMode.js";
 import {Relay, type Cluster, type RelayBot} from "../../relay.js";
@@ -26,6 +30,7 @@ function ended(send: {current?: Send}) {
 
 async function load(
 	api: (send: {current?: Send}) => unknown, overrides: PluginTemplates = {}, instances?: Map<number, unknown>,
+	isOn?: (key: string) => boolean,
 ) {
 	const sent: string[] = [];
 	const ref: {current?: Send} = {};
@@ -54,8 +59,11 @@ async function load(
 	} as unknown as ControllerPluginContext;
 	const list = discoverNotices(context, (_source, key, message, active) => (
 		relay.pluginNotice(instance, key, message, active)
-	), stop.signal, () => overrides);
+	), stop.signal, () => overrides, isOn);
 	const rows = await list.templates();
+	// Clusterio refuses the whole list when one row is over a limit.
+	expect(matches(PluginTemplatesRequest.Response.jsonSchema, rows)).toBe(true);
+	expect(matches(PluginNoticesRequest.Response.jsonSchema, await list())).toBe(true);
 	const send = async (data?: unknown) => {
 		expect(ref.current?.(source, data)).toBeUndefined();
 		await new Promise(resolve => setImmediate(resolve));
@@ -81,6 +89,17 @@ describe("The chatRelay definition", () => {
 		await send(session);
 		expect(sent).toEqual(["[Nauvis] Ada built 1,250 (score 1,200) on Nauvis"]);
 		expect(warnings()).toEqual([]);
+	});
+
+	it("needs only a trigger and a template when the variables are fields of the data", async () => {
+		const run = await load(ref => ({chatRelay: {events: {session_ended: {
+			trigger: (send: Send) => { ref.current = send; }, template: "{player} built {built} of {total}",
+		}}}}));
+		expect(run.rows[0].fields).toEqual({player: "player", built: "built", total: "total"});
+		await run.send({...session, secret: "hidden"});
+		await run.send({...session, total: null});
+		expect(run.sent).toEqual(["[Nauvis] Ada built 1,250 of ", "[Nauvis] Ada built 1,250 of "]);
+		expect(run.warnings()).toEqual([expect.stringContaining("session_ended has no usable value for {total}")]);
 	});
 
 	it("shows the author's example in the dashboard", async () => {
@@ -113,7 +132,7 @@ describe("The chatRelay definition", () => {
 
 	it("sends the message with a blank when a variable fails, and says so once without private text", async () => {
 		const {send, sent, warnings} = await load(event({template: "{player} built {built}"}));
-		for (const player of [undefined, {}, "https://private.example", "C:\\private"]) {
+		for (const player of [{}, "https://private.example", "C:\\private", "/srv/private"]) {
 			await send({...session, player});
 		}
 		await send(null);
@@ -126,6 +145,81 @@ describe("The chatRelay definition", () => {
 		const {send, sent} = await load(event({template: "{player}"}));
 		await send({...session, player: `a\nb ${"x".repeat(200)}`});
 		expect(sent[0]).toBe(`[Nauvis] a b ${"x".repeat(95)}…`);
+	});
+
+	it("contains an async variable that fails, when it is loaded and when it is sent", async () => {
+		const unhandled = vi.fn();
+		process.on("unhandledRejection", unhandled);
+		const variables = {player: async () => { throw new Error("private"); }};
+		const sending = await load(event({template: "{player} left", variables}));
+		await sending.send(session);
+		const loading = await load(event({template: "{player} left", variables, example: session}));
+		await new Promise(resolve => setImmediate(resolve));
+		process.off("unhandledRejection", unhandled);
+		expect(unhandled).not.toHaveBeenCalled();
+		expect(sending.sent).toEqual(["[Nauvis]  left"]);
+		expect(loading.rows).toEqual([]);
+		expect([...sending.warnings(), ...loading.warnings()].join()).not.toContain("private");
+	});
+
+	it("refuses only the event whose example is too long for the dashboard", async () => {
+		const long = Object.fromEntries("abcdef".split("").map(name => [name, () => "x".repeat(95)]));
+		const {rows, warnings} = await load(ref => ({chatRelay: {events: {
+			session_ended: {...ended(ref), template: "{a} {b} {c} {d} {e} {f}", variables: long, example: {}},
+			other: {trigger: () => {}, template: "{big}", variables: {big: () => 1e200}, example: {}},
+		}}}));
+		expect(rows.map(row => row.key)).toEqual(["demo.other"]);
+		expect(warnings()).toEqual([expect.stringContaining("session_ended has an example that is too long")]);
+	});
+
+	it("limits how often a template repeats variables, so one event cannot fill a channel", async () => {
+		const {rows, warnings} = await load(event({template: "{player}".repeat(9)}));
+		expect(rows).toEqual([]);
+		expect(warnings()[0]).toContain("more than 8 variables");
+	});
+
+	it("keeps harmless slashes and joined emojis, and never splits an emoji", async () => {
+		const {send, sent} = await load(event({template: "{player}"}));
+		const kept = ["5/10", "AC/DC", "12/23/2026", "👨‍👩‍👧"];
+		for (const player of [...kept, `${"x".repeat(98)}😀😀`]) { await send({...session, player}); }
+		expect(sent).toEqual([...kept, `${"x".repeat(98)}…`].map(text => `[Nauvis] ${text}`));
+	});
+
+	it("keeps an admin's wording when a plugin moves its number fields from the first form", async () => {
+		const saved = {"demo.session_ended": {
+			schema: pluginSchema({player: "Ada", built: 30, score: 5}), override: "{plugin.player}: {plugin.built}",
+		}};
+		const {send, sent} = await load(event(), saved);
+		await send(session);
+		expect(sent).toEqual(["Ada: 1,250"]);
+	});
+
+	it("falls back to the first form when the definition has no usable event", async () => {
+		const old = {name: "session_ended", label: "Old", description: "Old", message: "Old", sample: {}};
+		for (const chatRelay of [{}, null, {events: {session_ended: {}}}]) {
+			const {rows} = await load(() => ({chatRelay, chatRelayV1: {events: [old], subscribe: () => () => {}}}));
+			expect(rows).toMatchObject([{label: "Old"}]);
+		}
+	});
+
+	it("does no work for an event that is off, and keeps the allowance for the others", async () => {
+		const read = vi.fn(() => { throw new Error("private"); });
+		let on = false;
+		const run = await load(event({template: "{player}", variables: {player: read}}), {}, undefined, () => on);
+		for (let i = 0; i < 10; i++) { await run.send(session); }
+		expect(read).not.toHaveBeenCalled();
+		expect(run.warnings()).toEqual([]);
+		on = true;
+		await run.send(session);
+		expect(read).toHaveBeenCalledOnce();
+	});
+
+	it("explains a reserved name and accepts an empty description", async () => {
+		const {rows, warnings} = await load(ref => ({chatRelay: {events: {
+			session_ended: {...ended(ref), description: ""}, core: {trigger: () => {}, template: "Hi"},
+		}}}));
+		expect(rows).toHaveLength(1);
+		expect(warnings()[0]).toContain("reserved");
 	});
 
 	it("needs no cleanup from the author, and calls one that is returned", async () => {
@@ -148,7 +242,8 @@ describe("The chatRelay definition", () => {
 		for (const [bad, problem] of [
 			[{trigger: undefined}, "needs a trigger function"],
 			[{template: ""}, "needs a template"],
-			[{template: "{plyer} left"}, "uses {plyer} in its template"],
+			[{template: "{Player} left"}, "uses {Player} in its template"],
+			[{template: "{plyer} left", example: session}, "cannot work out {plyer} from its example"],
 			[{template: "{content}"}, "uses {content} in its template"],
 			[{template: "x".repeat(201)}, "over 200 characters"],
 			[{template: "Hi", variables: {instance_name: () => "x"}}, "cannot reuse {instance_name}"],
@@ -207,6 +302,19 @@ describe("The chatRelay definition", () => {
 	});
 });
 
+describe("Base variables", () => {
+	it("are filled in, known to the editor and named in the guide, all from one list", async () => {
+		const guide = await readFile(new URL("../../docs/plugin-notifications.md", import.meta.url), "utf8");
+		for (const [name, {example}] of BASE_VARIABLES) {
+			const word = `{${name}}`;
+			expect(example).toBeTruthy();
+			expect(MessageTemplate.parse(`{content} ${word}`).render("Nauvis", "hi", 0)).not.toContain(word);
+			expect(analyzeTemplate(`{content} ${word}`).unknown).toEqual([]);
+			expect(guide).toContain(`\`${word}\``);
+		}
+	});
+});
+
 describe("Variable names in the editor", () => {
 	it("accepts the short name, and keeps a base variable's meaning", () => {
 		expect(validatePluginTemplate("{player} left", {player: ""})).toBeUndefined();
@@ -214,14 +322,20 @@ describe("Variable names in the editor", () => {
 		expect(validatePluginTemplate("{plugin.instance_name}", {instance_name: ""})).toBeUndefined();
 		expect(analyzeTemplate("{instance_name} {content}").unknown).toEqual([]);
 	});
+
+	it("goes to a variable that is already there in either spelling", () => {
+		for (const text of ["Got {plugin.item}", "Got {item}"]) {
+			expect(insertPlaceholder(text, "{item}", 0, 0)).toEqual({next: text, caret: text.length});
+		}
+	});
 });
 
 describe("The example in the guide", () => {
 	it("saves first, works without Chat Relay and is delivered with it", async () => {
 		const guide = await readFile(new URL("../../docs/plugin-notifications.md", import.meta.url), "utf8");
 		const code = /```js\r?\n(\/\/ controller\.js[\s\S]*?)```/.exec(guide)![1];
-		const stand = "const SessionEnded = {}; export const work = [];"
-			+ "const saveSession = async () => { work.push(1); };";
+		const stand = "const SessionEnded = {}; export const work = [];" +
+			"const saveSession = async () => { work.push(1); };";
 		const {work, default: start} = await import(
 			/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(stand + code)}`
 		);

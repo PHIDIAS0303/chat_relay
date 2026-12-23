@@ -4,10 +4,13 @@ Your plugin says what happened. Chat Relay decides whether it reaches Discord, w
 Neither plugin needs the other. Without Chat Relay your plugin works the same and nobody hears the announcement.
 Without your plugin Chat Relay has one event fewer.
 
+> **Version:** Chat Relay 2.2.x and older ignore `chatRelay` and log nothing about it. While your users may still run
+> one of them, [offer both forms](#support-older-versions).
+
 ## Example
 
 A statistics plugin announces what a player built during a session. Return one `chatRelay` object from your
-controller plugin:
+controller plugin, beside anything else it returns:
 
 ```js
 // controller.js
@@ -26,12 +29,7 @@ export default async function({controller}) {
                 session_ended: {
                     trigger: send => { announce = send; },
                     template: "{player} built {built} and removed {removed} (score {score})",
-                    variables: {
-                        player: session => session.player,
-                        built: session => session.built,
-                        removed: session => session.removed,
-                        score: session => session.built - session.removed,
-                    },
+                    variables: {score: session => session.built - session.removed},
                 },
             },
         },
@@ -42,10 +40,20 @@ export default async function({controller}) {
 Discord shows `[Dev One] Ada built 1,250 and removed 50 (score 1,200)`. `SessionEnded` and `saveSession` stand for
 your plugin's own message and storage. A plugin written as a class sets `chatRelay` as a property.
 
+`{player}`, `{built}` and `{removed}` are fields of `session`, so they need nothing more. Only `{score}` is calculated.
+If every variable is a field, an event is two lines:
+
+```js
+session_ended: {
+    trigger: send => { announce = send; },
+    template: "{player} built {built} and removed {removed}",
+},
+```
+
 | You write | Chat Relay does the rest |
 | --- | --- |
-| **`trigger`**: keep `send`, and call `send(instance, data)` when it happens | Finds your plugin, starts and stops listening, and drops events of a server that is stopped, a template or has your plugin turned off |
-| **`variables`**: a name and a function that reads your data | Escapes, shortens and formats the values, and leaves a blank if a function fails |
+| **`trigger`**: setup that runs once, when Chat Relay finds your plugin. Keep the `send` it gives you, and call `send(instance, data)` each time the event happens | Finds your plugin, starts and stops listening, and drops events of a server that is stopped, a template or has your plugin turned off |
+| **`variables`**, only for calculated values: a name and a function that gets your `data` | Escapes, shortens and formats the values, and leaves a blank if a function fails. Only variables in your template or in `variables` can be shown. The rest of `data` is ignored |
 | **`template`**: the default wording | The dashboard's editor and preview, and the admin's own wording |
 | | The switch, the channels, permissions and rate limits |
 
@@ -58,7 +66,7 @@ error handling, no cleanup and no check for whether Chat Relay is installed.
 | --- | --- |
 | `label` | The event name: `session_ended` becomes "Session ended" |
 | `description` | No text above the preview |
-| `example`: sample data for your functions | The preview shows each variable's name |
+| `example`: one object like the `data` you send, such as `{player: "Ada", built: 1250, removed: 50}` | The preview shows each variable's name |
 
 ### Variables
 
@@ -66,25 +74,41 @@ Every template can use the base variables: `{instance_name}`, `{host_name}`, `{i
 `{instance_whitelist}`, `{instance_modpack}`, `{datetime}` and `{utctime}`. Do not declare these yourself. An admin
 can also use `{content}`, which stands for your default wording.
 
-- An event can have up to eight variables, and a plugin up to 32 events. Names are `lower_snake_case`.
-- A function returns text or a number. Text over 100 characters is shortened.
-- Links, file paths and other kinds of values become a blank.
+- A function returns text or a number right away. An `async` function gives a blank.
+- Numbers get separators and up to three decimals: `1250` becomes `1,250`. Round them yourself if you want fewer.
+  `NaN` and `Infinity`, for example after dividing by zero, become a blank.
+- Text over 100 characters is shortened. Links and file paths become a blank. `5/10` and `AC/DC` are fine.
+- Chat Relay shows your text as it is. Send a readable name such as "Iron plate" rather than `iron-plate`.
+
+### Limits
+
+| What | Limit |
+| --- | --- |
+| Events of one plugin | 32 |
+| Variables of one event, and places a template uses one | 8 |
+| Template | 200 characters |
+| Names | `lower_snake_case`, up to 64 characters. `core`, `chat_relay`, `constructor` and `prototype` are reserved |
+| Messages | Five at once, then one per second, for all enabled events of your plugin together. The rest are dropped |
+
+If your event can repeat quickly, combine or skip repeats in your plugin.
 
 If something is wrong, Chat Relay's log on the controller says what:
-`[Chat Relay] statistics: session_ended uses {plyer} in its template, which is not one of its variables.`
+`[Chat Relay] statistics: session_ended has no usable value for {plyer}, so it was left blank.`
+With an `example`, a misspelled variable is reported as soon as your plugin loads.
 
 ## Rules
 
 1. **Keep it optional.** Leave Chat Relay out of `package.json`. Never import it or `require` its Lua module.
 2. **Do your own work first.** Save your data, then announce it. If you must note something before saving, such as
-   where the data came from, skip that when nobody is listening. A failed lookup for an announcement must not stop the
+   where the data came from, skip that when `announce` is not set. A failed lookup for an announcement must not stop the
    save.
 3. **Give the link one owner.** If the plugin is large, put `chatRelay` and `announce` in one small class.
 4. **Keep your own data and meaning.** Chat Relay never reads another plugin's Lua modules, storage or database. A
    feature such as grief detection belongs in its own plugin, which then announces what it found.
 5. **Take the instance from the connection that sent the data**, as in the example. Never trust an instance ID in the
    data.
-6. **Send only what everyone may read.** An admin can route any event to a public channel. Never include credentials.
+6. **Send only what everyone may read.** An admin can route any event to a public channel. Never include credentials,
+   and think before you include a player's name.
 
 ## Data from the game
 
@@ -121,7 +145,8 @@ Before you release, confirm that:
 - with Chat Relay installed and the event off, nothing is sent
 - with the event on, the message arrives once in the chosen channel
 
-In your own tests, call `chatRelay.events.session_ended.trigger(send)` with a function that records its calls.
+In your own tests, call `chatRelay.events.session_ended.trigger(send)` with a function that records its calls, and call
+your variable functions directly. The dashboard's preview shows the finished text without sending anything.
 
 ## Where this design comes from
 
@@ -138,15 +163,14 @@ inversion. Your plugin offers the object, and Chat Relay reads it if it is there
 
 ## Admin controls
 
-1. Load both controller plugins and open **Chat Relay → Settings → Notifications**.
-   Find **Surface export finished** under **surface_export**. New events start off.
+1. Load both controller plugins and open **Chat Relay → Settings → Notifications**. Each plugin has its own group.
+   The example above is **Session ended** under **statistics**. New events start off.
 2. Open **Templates** and select the plugin event to edit and preview its message. Use `{content}` for the original text or insert one of the event's variables. Events without variables can use fixed wording. The shared layout switch works like it does for built-in notifications. There is no live test button for plugin events.
    Viewing the sample does not contact Discord or emit an event.
 3. Return to **Settings** and enable the event. With separate routing, choose **Regular**, **Maintenance**
    or **Both**. Review and save. Off and invalid assignments suppress delivery.
    Maintenance must be distinct and verified on the same server as the
    instance’s regular channel or, if empty, the saved default server.
-   For both destinations, set `maintenance` and `both` to true in the event entry.
 
 The existing controller config read and update permissions apply. Disabled
 or removed providers disappear on reload. Their saved settings remain
@@ -173,16 +197,20 @@ to preserve other providers. Omitting the field leaves it unchanged.
 }
 ```
 
+To send an event to both channels in this file, set `maintenance` and `both` to true.
+
 A saved template stays available when its provider returns. Changing the variable names restores the provider's
 default message until an admin reviews it.
 
-## The first form, `chatRelayV1`
+## Support older versions
 
-Chat Relay 2.2.x reads only this form. Later versions read both and prefer `chatRelay`, so a plugin can offer both
-while its users update. Use it on its own only for icons, which `chatRelay` does not have yet.
+Chat Relay 2.2.x reads only the first form, `chatRelayV1`. Later versions prefer `chatRelay` and use the first form
+when it is missing or has no usable event. To support both, return both. They can share `announce`, and an admin's
+saved wording survives the change when the variables keep their names. The first form is also the only one with icons.
 
 ```js
 return {
+    chatRelay: {/* as in the example */},
     chatRelayV1: {
         events: [{
             name: "session_ended", label: "Session ended", description: "Builds when a player leaves.",

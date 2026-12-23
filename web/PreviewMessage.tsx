@@ -1,5 +1,5 @@
 import {MessageTemplate} from "../lib/messages.js";
-import {fieldKey, pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
+import {fieldKey, fitsSchema, pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
 import {exampleMessage, sampleInstance, sampleValues} from "../lib/samples.js";
 import {decodeOverride} from "../lib/templateMode.js";
 import {eventVariables, type TemplateKind} from "../lib/templates.js";
@@ -22,7 +22,7 @@ function sampleFormat(event: SampleEvent, props: Samples, shared: boolean) {
 		});
 	}
 	const override = pluginOverrides?.[event.key];
-	const valid = override?.schema === pluginSchema(event.fields)
+	const valid = override && fitsSchema(override.schema, pluginSchema(event.fields))
 		&& !validatePluginTemplate(decodeOverride(override.override).text, event.fields);
 	return MessageTemplate.forPlugin(template, valid ? override.override : null, {
 		...options, values: pluginValues(event.fields),

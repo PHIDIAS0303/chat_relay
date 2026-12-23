@@ -11,6 +11,7 @@ import {validName} from "./pluginSettings.js";
 const MAX_EVENTS = 32;
 const MAX_VARIABLES = 8;
 const MAX_VALUE = 100;
+const MAX_EXAMPLE = 512;
 
 /** A plugin calls this when its event happens. It never throws, and does nothing when Chat Relay is not listening. */
 export type Send = (instance: Readonly<InstanceRecord>, data?: unknown) => void;
@@ -38,14 +39,27 @@ export function plain(value: string) {
 		&& !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\\/]|\w+:\/|www\.|discord\.gg/iu.test(value);
 }
 
+/** Unlike `plain`, this allows a slash between words, as in `5/10`. */
+const LINK_OR_PATH = /\w+:\/\/|www\.|discord\.gg|\\|(?:^|\s)[.~]*\/\S/i;
+
 /** A value as people read it. Null when it cannot be shown. */
 function display(value: unknown): string | null {
-	if (value === undefined || value === null || value === "") { return ""; }
-	if (typeof value === "number") { return Number.isFinite(value) ? formatCount.format(value) : null; }
-	if (typeof value !== "string") { return null; }
-	const text = value.replace(/\s+/g, " ").trim();
-	const short = text.length > MAX_VALUE ? `${text.slice(0, MAX_VALUE - 1)}…` : text;
-	return !short || plain(short) ? short : null;
+	if (value === undefined || value === null) { return ""; }
+	if (typeof value === "number" && !Number.isFinite(value)) { return null; }
+	if (typeof value !== "number" && typeof value !== "string") { return null; }
+	const raw = typeof value === "number" ? formatCount.format(value) : value;
+	// Drop invisible characters, except the one that joins emojis.
+	const text = raw.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "").trim();
+	if (LINK_OR_PATH.test(text)) { return null; }
+	if (text.length <= MAX_VALUE) { return text; }
+	// Do not leave half of an emoji before the ellipsis.
+	return `${text.slice(0, MAX_VALUE - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+}
+
+/** An async function returns too late to be used. Without this, its failure would stop the controller. */
+function settled(value: unknown) {
+	if (value instanceof Promise) { value.catch(() => {}); }
+	return value;
 }
 
 /** Every variable of an event. A function that fails leaves a blank, and the message is still sent. */
@@ -54,43 +68,60 @@ export function readVariables(
 ) {
 	return Object.fromEntries(Object.entries(variables).map(([name, read]) => {
 		let text: string | null = null;
-		try { text = display(read(data)); } catch { /* Reported below, without the other plugin's text. */ }
+		try { text = display(settled(read(data))); } catch { /* Reported below, without the other plugin's text. */ }
 		if (text === null) { failed(name); }
 		return [name, text ?? ""];
 	}));
 }
 
-function checkTemplate(template: unknown, variables: PluginEvent["variables"]): string {
+/** The names a template uses beside the base variables. */
+function templateNames(template: unknown) {
 	if (typeof template !== "string" || !template.trim()) { throw new DefinitionError("needs a template"); }
 	if (template.length > MAX_TEMPLATE_LENGTH) {
 		throw new DefinitionError(`has a template over ${MAX_TEMPLATE_LENGTH} characters`);
 	}
-	for (const [word, name] of template.matchAll(/\{([^{}]*)\}/g)) {
-		const match = WHOLE_PLACEHOLDER.exec(word);
-		const base = Boolean(match?.[2]) || (name !== "content" && BASE_VARIABLES.has(name));
-		if (!base && !Object.hasOwn(variables, name)) {
-			throw new DefinitionError(`uses ${word} in its template, which is not one of its variables`);
-		}
+	const words = [...template.matchAll(/\{([^{}]*)\}/g)];
+	if (words.length > MAX_VARIABLES) {
+		throw new DefinitionError(`uses more than ${MAX_VARIABLES} variables in its template`);
 	}
-	return template;
+	return words.flatMap(([word, name]) => {
+		if (WHOLE_PLACEHOLDER.exec(word)?.[2] || (name !== "content" && BASE_VARIABLES.has(name))) { return []; }
+		if (name === "content" || !validName(name)) {
+			throw new DefinitionError(`uses ${word} in its template, which cannot be a variable`);
+		}
+		return [name];
+	});
 }
 
-function checkVariables(raw: unknown = {}): PluginEvent["variables"] {
+/** A name that the template uses without a function is a field of the data. */
+function field(name: string) {
+	return (data: unknown) => {
+		if (!isRecord(data) || !(name in data)) { throw new Error("Missing field"); }
+		return data[name];
+	};
+}
+
+function readers(raw: unknown = {}, names: string[]): PluginEvent["variables"] {
 	if (!isRecord(raw)) { throw new DefinitionError("needs an object of variables"); }
-	const names = Object.keys(raw);
-	if (names.length > MAX_VARIABLES) { throw new DefinitionError(`has more than ${MAX_VARIABLES} variables`); }
-	for (const name of names) {
-		if (!validName(name)) { throw new DefinitionError("has a variable name that is not lower_snake_case"); }
+	const own = Object.keys(raw);
+	for (const name of own) {
+		if (!validName(name)) {
+			throw new DefinitionError("has a variable name that is reserved or not lower_snake_case");
+		}
 		if (isBaseVariable(name)) {
 			throw new DefinitionError(`cannot reuse {${name}}, which every template already has`);
 		}
 		if (typeof raw[name] !== "function") { throw new DefinitionError(`needs a function for {${name}}`); }
 	}
-	return {...raw} as PluginEvent["variables"];
+	const variables = {...Object.fromEntries(names.map(name => [name, field(name)])), ...raw};
+	if (Object.keys(variables).length > MAX_VARIABLES) {
+		throw new DefinitionError(`has more than ${MAX_VARIABLES} variables`);
+	}
+	return variables as PluginEvent["variables"];
 }
 
 function wording(raw: unknown, fallback: string, option: string, limit: number) {
-	if (raw === undefined) { return fallback; }
+	if (raw === undefined || raw === "") { return fallback; }
 	if (typeof raw !== "string" || raw.length > limit || !plain(raw)) {
 		throw new DefinitionError(`needs a ${option} of plain text, up to ${limit} characters`);
 	}
@@ -100,23 +131,23 @@ function wording(raw: unknown, fallback: string, option: string, limit: number) 
 function define(name: string, raw: unknown): PluginEvent {
 	if (!isRecord(raw)) { throw new DefinitionError("must be an object"); }
 	if (typeof raw.trigger !== "function") { throw new DefinitionError("needs a trigger function"); }
-	const variables = checkVariables(raw.variables);
+	const variables = readers(raw.variables, templateNames(raw.template));
 	const words = name.replaceAll("_", " ");
 	const event = {
 		// Keep `this` for a definition that is an object with methods.
 		trigger: (send: Send) => (raw as {trigger: PluginEvent["trigger"]}).trigger(send),
-		template: checkTemplate(raw.template, variables), variables,
+		template: raw.template as string, variables,
 		label: wording(raw.label, words[0].toUpperCase() + words.slice(1), "label", 64),
 		description: wording(raw.description, "", "description", 200),
 	};
-	if (raw.example === undefined) {
-		return {...event, examples: Object.fromEntries(Object.keys(variables).map(key => (
-			[key, key.replaceAll("_", " ")]
-		)))};
+	const examples = raw.example === undefined
+		? Object.fromEntries(Object.keys(variables).map(key => [key, key.replaceAll("_", " ")]))
+		: readVariables(event, raw.example, key => {
+			throw new DefinitionError(`cannot work out {${key}} from its example`);
+		});
+	if (exampleText({...event, examples}).length > MAX_EXAMPLE) {
+		throw new DefinitionError("has an example that is too long for the dashboard");
 	}
-	const examples = readVariables(event, raw.example, key => {
-		throw new DefinitionError(`cannot work out {${key}} from its example`);
-	});
 	return {...event, examples};
 }
 
@@ -134,7 +165,7 @@ export function pluginEvents(raw: unknown, invalid: (problem: string) => void): 
 	}
 	for (const [name, event] of entries) {
 		if (!validName(name)) {
-			invalid("an event name is not lower_snake_case");
+			invalid("an event name is reserved or not lower_snake_case");
 			continue;
 		}
 		try { events.set(name, define(name, event)); } catch (err) {
@@ -151,7 +182,8 @@ export function eventMessage(event: PluginEvent, values: Record<string, string>,
 /** The default sentence with the examples, for the dashboard. */
 export function exampleText(event: PluginEvent) {
 	return MessageTemplate.renderEvent("{content}", eventMessage(event, event.examples), {
-		instanceName: BASE_VARIABLES.get("instance_name")!.example, hostName: BASE_VARIABLES.get("host_name")!.example,
+		instanceName: BASE_VARIABLES.get("instance_name")!.example,
+		hostName: BASE_VARIABLES.get("host_name")!.example,
 		instance: {version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus"},
 		seconds: Math.floor(Date.now() / 1000),
 	});

@@ -5,7 +5,9 @@ import {decodeOverride} from "./templateMode.js";
 import type {PluginNotice, PluginTemplateNotice} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
 import {emojiText, type EmojiLookup} from "./items.js";
-import {pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue} from "./pluginTemplates.js";
+import {
+	fitsSchema, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
+} from "./pluginTemplates.js";
 import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
 import {eventMessage, exampleText, plain, pluginEvents, readVariables, type PluginEvent} from "./pluginDefinition.js";
 import type {EventMessage} from "./messages.js";
@@ -196,7 +198,7 @@ function definitions(owner: string, raw: unknown) {
 /** Controller-local API only. The loader identifies the provider, and the datastore identifies the source. */
 export function discoverNotices(
 	context: ControllerPluginContext, deliver: Deliver, signal: AbortSignal,
-	getTemplates: () => PluginTemplates = () => ({}),
+	getTemplates: () => PluginTemplates = () => ({}), isOn: (key: string) => boolean = () => true,
 ) {
 	const {controller, plugins, logger} = context;
 	const groups = new Map<string, {active: () => boolean; events: Offer[]}>();
@@ -220,11 +222,11 @@ export function discoverNotices(
 			if (signal.aborted) { return; }
 			// A plugin can offer both, so that an older Chat Relay still finds the first form.
 			const offered = api?.chatRelay;
-			const provider = offered === undefined ? api?.chatRelayV1 : undefined;
-			if (offered === undefined && !provider) { return; }
-			const {events, start} = provider ? firstForm(owner, provider)
+			let offers = offered === undefined ? undefined
 				: currentForm(owner, offered, problem => report(owner, problem));
-			if (!events.size) { return; }
+			if (!offers?.events.size && api?.chatRelayV1) { offers = firstForm(owner, api.chatRelayV1); }
+			if (!offers?.events.size) { return; }
+			const {events, start} = offers;
 			if (groups.has(owner) || events.size + total > MAX_PLUGIN_NOTICES) {
 				throw new Error("Invalid provider or capacity");
 			}
@@ -237,11 +239,11 @@ export function discoverNotices(
 					const current = () => active() && controller.instances.get(instance.id) === instance
 						&& instance.status === "running" && !instance.config.get("instance.is_template")
 						&& (!info.instanceEntrypoint || instance.config.get(field) === true);
-					if (!event || !instance || !current() || !limit.take(owner)) { return; }
 					const key = `${owner}.${name}`;
+					if (!event || !instance || !current() || !isOn(key) || !limit.take(owner)) { return; }
 					const saved = getTemplates()[key];
 					const message = event.message(
-						payload, saved?.schema === event.schema ? saved.override : undefined, icons,
+						payload, saved && fitsSchema(saved.schema, event.schema) ? saved.override : undefined, icons,
 					);
 					if (message) { await deliver(instance, key, message, current); }
 				} catch { warn(owner); }

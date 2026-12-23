@@ -74,8 +74,10 @@ export function insertPlaceholder(text: string, word: string, start: number, end
 	if (clock) { return templateClocks(text).insert(word, clock); }
 
 	// A repeated click goes to the existing field without overwriting any formatting around it.
-	const existing = text.indexOf(word);
-	if (existing >= 0) { return {next: text, caret: existing + word.length}; }
+	for (const spelling of [word, word.replace("{", "{plugin.")]) {
+		const existing = text.indexOf(spelling);
+		if (existing >= 0) { return {next: text, caret: existing + spelling.length}; }
+	}
 
 	// Don't split a token if the caret happens to be inside its braces.
 	const token = [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].find(m => m.index < start && start < m.index + m[0].length);

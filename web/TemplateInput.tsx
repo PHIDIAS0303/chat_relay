@@ -5,7 +5,9 @@ import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, type BotStatus} from "../index.js
 import {PING_LABELS, PING_MODES, type PingMode} from "../lib/pings.js";
 import {BASE_VARIABLES} from "../lib/baseVariables.js";
 import {validateTemplate} from "../lib/messages.js";
-import {PLUGIN_TEMPLATES, pluginSchema, validatePluginTemplate} from "../lib/pluginTemplates.js";
+import {
+	fitsSchema, ownVariables, PLUGIN_TEMPLATES, pluginSchema, pluginValues, validatePluginTemplate, variableName,
+} from "../lib/pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {DiscordLine} from "./DiscordLine.js";
@@ -142,8 +144,9 @@ function EditorWarnings({editor, current, problem}: {editor: Editor, current: Ed
 	// A saved template can still name a plugin's variable in full.
 	const known = plugin ? current.fields.flatMap(name => [name, `plugin.${name}`]) : current.fields;
 	const missing = unknown.filter(word => !known.includes(word.slice(1, -1)));
-	const duplicates = plugin ? current.fields.map(name => `{${name}}`)
-		.filter(word => text.indexOf(word) !== text.lastIndexOf(word)) : [];
+	const own = plugin ? ownVariables(text, pluginValues(plugin.fields)) : text;
+	const duplicates = plugin ? Object.keys(plugin.fields).filter(name => own.split(`{plugin.${name}}`).length > 2)
+		.map(name => `{${variableName(name)}}`) : [];
 	const repeatedFields = [...repeated, ...duplicates];
 	return <>
 		{problem && <Text role="alert" type="danger">{label} template is invalid. {problem}</Text>}
@@ -173,7 +176,7 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 	const {id, label, plugin} = current;
 	const disabled = props.disabled || Boolean(plugin && props.state !== "ready");
 	const saved = props.preview.pluginOverrides?.[id];
-	const changed = plugin && saved && saved.schema !== pluginSchema(plugin.fields);
+	const changed = plugin && saved && !fitsSchema(saved.schema, pluginSchema(plugin.fields));
 	const update = (value: string, wrap = wrapped) => {
 		if (disabled) { return; }
 		keepChoice(value, wrap);

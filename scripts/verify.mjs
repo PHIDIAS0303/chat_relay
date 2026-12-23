@@ -1,17 +1,16 @@
-// The full local check. Build once, then run every check of that build at the same time.
+// The full local check. Build first, then run every check of that build at the same time.
 import {spawn} from "node:child_process";
 import {createWriteStream} from "node:fs";
-import {mkdir, readFile} from "node:fs/promises";
+import {mkdir, readFile, rm} from "node:fs/promises";
 import {availableParallelism} from "node:os";
 import {join} from "node:path";
 import {finished} from "node:stream/promises";
-import {pathToFileURL} from "node:url";
 
 // Browsers and Docker run beside each other, so leave most of the processor to the rest.
 const workers = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 4)));
 
 // The first stage is the only one that writes what the others read.
-const stages = [
+export const stages = [
 	{
 		// Packing builds the plugin and its page. The package test installs this file.
 		build: "pnpm pack --out dist/chat_relay.tgz",
@@ -52,6 +51,8 @@ async function runJob(name, command, {directory, print}) {
 
 /** Each stage is a set of named commands. The next one starts only when all of them passed. */
 export async function runStages(list, options) {
+	// An old log would look like the result of this run.
+	await rm(options.directory, {recursive: true, force: true});
 	await mkdir(options.directory, {recursive: true});
 	for (const stage of list) {
 		const jobs = Object.entries(stage).map(([name, command]) => runJob(name, command, options));
@@ -61,7 +62,7 @@ export async function runStages(list, options) {
 	return true;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
 	const print = line => process.stdout.write(`${line}\n`);
 	const passed = await runStages(stages, {directory: "dist/verify", print});
 	print(passed ? "All checks passed." : "Some checks failed.");

@@ -240,7 +240,7 @@ Run `pnpm run test:package` with Docker Compose to check the tarball in a clean 
 This requires neither Factorio nor Discord credentials. See [testing and releases](docs/testing-and-releases.md)
 for release rehearsal and publishing setup.
 
-Run `pnpm run verify` for the full local Windows check, including the browser suite. It builds once, runs
+Run `pnpm run verify` for the full local Windows check, including the browser suite. It builds first, runs
 the checks at the same time and saves the output of each in `dist/verify/`.
 The optional [two-host test](docs/testing-and-releases.md#full-game-tests) runs two real games with a mock Discord
 connection and a reusable headless installation. See [local operations](docs/local.md) for

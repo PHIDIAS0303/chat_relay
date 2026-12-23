@@ -221,6 +221,17 @@ describe("Lines from an instance", () => {
 		expect(bot.send.mock.calls[0].slice(0, 2)).toEqual([CHAT, "[Instance 1] Ada: hello"]);
 	});
 
+	it("fill a join template, and fall back to the shared one for a host that reports no values", async () => {
+		const {call, bot} = await setup({
+			"chat_relay.message_template": "[{instance_name}] {content}",
+			"chat_relay.template_player_joins": "Welcome {user} ({online})",
+		});
+		const said = "**`Ada`** joined the game · 2 online";
+		await call(line(said, {kind: "JOIN", values: {player: "Ada", online: 2}}), fromInstance(1));
+		await call(line(said, {kind: "JOIN"}), fromInstance(1));
+		expect(bot.send.mock.calls.map(([, text]) => text)).toEqual(["Welcome Ada (2)", `[Instance 1] ${said}`]);
+	});
+
 	it.each([
 		["2026-01-02T03:04:05.000Z", "03:04:05"],
 		["2026-01-02T03:04:05+02:00", "01:04:05"],

@@ -12,12 +12,13 @@ Message template
 | `{instance_whitelist}` | `Whitelist Only` when the whitelist is enabled or `Open` when disabled. Other access restrictions such as passwords still apply. |
 | `{instance_modpack}` | Name of the mod pack loaded at startup. Until the instance reports it, Chat Relay uses the configured pack or the controller default when the instance inherits it. |
 | `{host_name}` | Assigned host name, or `Unassigned` when unavailable. Host connection alerts use the host that connected or disconnected. |
-| `{user}` | Sender in **Player chat template** only. In the shared template this stays literal. |
+| `{user}` | The player, in the templates for player chat, joins, leaves and kicks. |
+| `{online}` | Players online after the event, in the templates for joins, leaves and kicks. |
 | `{datetime}` | When the line was said, as a Discord timestamp. Same as `{datetime:t}`. |
 | `{datetime:<style>}` | The same, in one of Discord's styles. |
 | `{utctime:T}` | UTC clock, including seconds. `{utc:T}` also works. |
 
-Include `{content}` before saving or sending a test. Clearing the field restores the default on save. If an older configuration contains a template without `{content}` or longer than 200 characters, the relay and CLI export use the default. Unknown placeholders appear as typed.
+Include `{content}` before saving or sending a test. Clearing the field restores the default on save. If an older configuration contains a template without `{content}` or longer than 200 characters, the relay and CLI export use the default. Unknown placeholders appear as typed, including `{user}` and `{online}` in the shared template or for an event that does not offer them.
 
 Use `**[{instance_name}]** {content}` to bold the instance name. Use `**{content}**` to bold the whole message.
 
@@ -51,7 +52,9 @@ Under **Extended preview**, open **Event template** and choose a built-in event.
 
 For example, set **Research Complete** to `[{instance_name}] **{content}**` to emphasize the announcement. The bold and italic buttons style `{content}`. Starting with an empty field copies the current shared template before applying the style. To include a time, type a timestamp placeholder in the event template.
 
-Each override requires `{content}` and accepts up to 200 characters. Clearing it with **Use message template** restores inheritance. Review and save to apply your edits. Changing the format leaves the notification switch, artwork and channel routing alone. **Send test** uses the chosen event's draft format and its saved route, even if the notification is disabled.
+**Player joins**, **Player leaves** and **Player kicks** also offer `{user}` and `{online}`. These templates may leave out `{content}` when they use at least one of the two. For example, `Welcome **{user}**! {online} online` posts `Welcome Ada! 5 online` with the name in bold. A leave or kick reason is part of `{content}`. If a host runs an older version of Chat Relay that does not report these values, a template that uses them gives way to the shared template for that event. Update the controller and hosts together.
+
+Every other override requires `{content}`. Each accepts up to 200 characters. Clearing it with **Use message template** restores inheritance. Review and save to apply your edits. Changing the format leaves the notification switch, artwork and channel routing alone. **Send test** uses the chosen event's draft format and its saved route, even if the notification is disabled.
 
 Plugin notifications such as Surface Export still use the shared template.
 

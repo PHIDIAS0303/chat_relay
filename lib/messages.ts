@@ -1,12 +1,11 @@
 import type * as lib from "@clusterio/lib";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
-import {EVENT_PLACEHOLDERS, type TemplateKind} from "./templates.js";
+import type {EventValues} from "./chatMessages.js";
+import {EVENT_PLACEHOLDERS, eventVariables, requiredFields, TEMPLATES, type TemplateKind} from "./templates.js";
 import {CHAT_PREFIX} from "./outbound.js";
 import {TIMESTAMP_STYLES, discordTimestamp, escapeMarkup, type TimestampStyle} from "./markup.js";
 
 /* The text of what is sent to Discord: chat lines through the template, and notices. */
-
-const CONTENT = "{content}";
 
 export interface InstanceDetails {
 	version?: string;
@@ -81,28 +80,30 @@ export function isPlaceholder(word: string): boolean {
 	return WHOLE_PLACEHOLDER.test(word);
 }
 
-/** Empty drafts reset to the default. Invalid stored values still have a safe rendering. */
-export function validateTemplate(raw: unknown) {
+/**
+ * Empty drafts reset to the default. Invalid stored values still have a safe rendering.
+ * `kind` is for an event's own template. The shared template always needs `{content}`.
+ */
+export function validateTemplate(raw: unknown, kind?: TemplateKind) {
+	const required = requiredFields(kind);
 	const text = typeof raw === "string" ? normalizeTemplate(raw) : "";
 	let problem: string | undefined;
 	if (raw !== null && raw !== undefined && typeof raw !== "string") {
 		problem = "The message template must be text.";
 	} else if (text.length > MAX_TEMPLATE_LENGTH) {
 		problem = `Templates are limited to ${MAX_TEMPLATE_LENGTH} characters.`;
-	} else if (text && !text.includes(CONTENT)) {
-		problem = "Include {content} in the message template.";
+	} else if (text && !required.some(field => text.includes(field))) {
+		problem = required.length > 1
+			? `Include ${required.slice(0, -1).join(", ")} or ${required.at(-1)}.`
+			: "Include {content} in the message template.";
 	}
 	return {text, problem, effective: problem || !text ? DEFAULT_TEMPLATE : text};
 }
 
 /** An empty or invalid override inherits the shared template, including custom formatting. */
-export function validateTemplateOverride(raw: unknown) {
-	const {text, problem} = validateTemplate(raw);
+export function validateTemplateOverride(raw: unknown, kind?: TemplateKind) {
+	const {text, problem} = validateTemplate(raw, kind);
 	return {text, problem, effective: problem ? "" : text};
-}
-
-export function noticeTemplate(shared: unknown, override: unknown) {
-	return validateTemplateOverride(override).effective || validateTemplate(shared).effective;
 }
 
 // Action lines already start with a bold player, status or autosave label.
@@ -128,7 +129,7 @@ export function secondsOf(stamp: unknown): number | null {
 	return Number.isFinite(milliseconds) ? Math.floor(milliseconds / 1000) : null;
 }
 
-/** The template for chat lines. Always has `{content}` in it. */
+/** The template for one line. Has `{content}` in it, or a variable of its event. */
 export class MessageTemplate {
 	private constructor(
 		private readonly text: string,
@@ -138,6 +139,7 @@ export class MessageTemplate {
 		private readonly playerChat: string,
 		private readonly instance?: InstanceDetails,
 		readonly problem?: string,
+		private readonly variables?: Readonly<Record<string, string>>,
 	) {}
 
 	static parse(raw: unknown, options: {hostName?: string, playerChat?: unknown, instance?: InstanceDetails} = {}) {
@@ -146,14 +148,24 @@ export class MessageTemplate {
 			validateTemplateOverride(options.playerChat).effective, options.instance, problem);
 	}
 
-	/** Only player chat needs to retain the shared format when the sender is missing. */
+	/**
+	 * An event's own template, or the shared one. An older host does not report every value. A
+	 * template that needs a missing one gives way to the shared template, which has the sentence.
+	 */
 	static forEvent(
 		kind: TemplateKind, shared: unknown, override: unknown,
-		options: {hostName?: string, instance?: InstanceDetails},
+		options: {hostName?: string, instance?: InstanceDetails, values?: EventValues},
 	) {
-		return kind === "CHAT"
-			? MessageTemplate.parse(shared, {...options, playerChat: override})
-			: MessageTemplate.parse(noticeTemplate(shared, override), options);
+		// Only player chat needs to retain the shared format when the sender is missing.
+		if (kind === "CHAT") { return MessageTemplate.parse(shared, {...options, playerChat: override}); }
+
+		const {effective} = validateTemplateOverride(override, kind);
+		const variables = eventVariables(kind, options.values);
+		const missing = TEMPLATES[kind].placeholders.some(name => (
+			effective.includes(`{${name}}`) && !Object.hasOwn(variables, name)
+		));
+		if (!effective || missing) { return MessageTemplate.parse(shared, options); }
+		return new MessageTemplate(effective, false, options.hostName, "", options.instance, undefined, variables);
 	}
 
 	/** The instance already escaped the body. Split only after item and GPS processing. */
@@ -174,7 +186,7 @@ export class MessageTemplate {
 
 	private interpolate(
 		template: string, instanceName: string, content: string, seconds: number,
-		values?: Readonly<Record<string, string>>, host = this.hostName,
+		values = this.variables, host = this.hostName,
 		instance: InstanceDetails | null | undefined = this.instance,
 	) {
 		// One pass with a replacer function: a `$&` typed by a player is not a pattern, and a

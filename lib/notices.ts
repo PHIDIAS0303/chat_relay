@@ -66,8 +66,11 @@ export const NOTICES = {
 type Notice = typeof NOTICES[NoticeKind];
 export const NOTICE_KINDS = Object.keys(NOTICES) as readonly NoticeKind[];
 
-export function mapNotices<T>(select: (notice: Notice) => T): Record<NoticeKind, T> {
-	return Object.fromEntries(NOTICE_KINDS.map(kind => [kind, select(NOTICES[kind])])) as Record<NoticeKind, T>;
+/** Events about a player who comes or goes. Their hosts report the player and the online count. */
+export const PRESENCE: ReadonlySet<NoticeKind> = new Set(["JOIN", "LEAVE", "KICK"] as const);
+
+export function mapNotices<T>(select: (notice: Notice, kind: NoticeKind) => T): Record<NoticeKind, T> {
+	return Object.fromEntries(NOTICE_KINDS.map(kind => [kind, select(NOTICES[kind], kind)])) as Record<NoticeKind, T>;
 }
 
 export const MAINTENANCE_FIELDS = mapNotices(item => item.maintenanceField);
@@ -79,12 +82,14 @@ export function noticeFields() {
 	const flag = (title: string, description: string, initialValue: boolean) => ({
 		title, description, type: "boolean" as const, initialValue, hidden: true,
 	});
-	return Object.fromEntries(Object.values(NOTICES).flatMap(item => {
+	return Object.fromEntries(NOTICE_KINDS.flatMap(kind => {
+		const item = NOTICES[kind];
 		const name = item.label.toLowerCase();
+		const fields = PRESENCE.has(kind) ? "{content}, {user} or {online}" : "{content}";
 		return [
 			[item.templateField, {
 				title: `Template for ${name}`, type: "string", optional: true, hidden: true,
-				description: `Format for ${name}. Include {content} or leave empty to use the shared template.`,
+				description: `Format for ${name}. Include ${fields} or leave empty to use the shared template.`,
 			}],
 			[item.field, flag(`Notify ${item.label}`, item.description, item.enabled)],
 			[item.bothField, flag(`Both channels for ${name}`,
@@ -115,6 +120,8 @@ export class TestNotificationRequest {
 		public server: string,
 		public template: string,
 		public both?: boolean,
+		/** `template` is the event's own. It may use the variables of the event. */
+		public custom?: boolean,
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -122,6 +129,7 @@ export class TestNotificationRequest {
 		instanceId: Type.Union([Type.Integer(), Type.Null()]),
 		chat: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		both: Type.Optional(Type.Boolean()),
+		custom: Type.Optional(Type.Boolean()),
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
 		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
@@ -130,6 +138,8 @@ export class TestNotificationRequest {
 	});
 
 	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {
-		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template, json.both);
+		return new this(
+			json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template, json.both, json.custom,
+		);
 	}
 }

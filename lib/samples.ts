@@ -76,6 +76,12 @@ export function exampleMessage(
 	return result.trim();
 }
 
+/** What the sample of an event reports beside its sentence. */
+export function sampleValues(kind: TemplateKind) {
+	const sample = examples[kind];
+	return "message" in sample ? actionLine(kind, sample.message, samplePlayers)?.values : undefined;
+}
+
 type RouteReader = (field: typeof DEFAULT_SERVER | typeof DEFAULT_CHANNEL | typeof DEFAULT_MAINTENANCE
 	| typeof SEPARATE_MAINTENANCE | typeof NOTICES[TestKind]["maintenanceField" | "bothField"]) => unknown;
 

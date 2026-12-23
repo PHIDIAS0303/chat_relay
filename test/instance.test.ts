@@ -144,6 +144,9 @@ describe("patched player events", () => {
 			["LEAVE", "**`Ada`** was afk · 0 online"],
 			["KICK", "**`Ada`** was kicked. Reason: spam · 0 online"],
 		]);
+		expect(sendTo.mock.calls.map(([, e]) => e.values)).toEqual([
+			{player: "Ada", online: 1}, {player: "Ada", online: 0}, {player: "Ada", online: 0},
+		]);
 	});
 
 	it("keeps the kind and message together for rocket and research events", async () => {

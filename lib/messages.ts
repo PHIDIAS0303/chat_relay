@@ -114,7 +114,8 @@ export function validateTemplateOverride(raw: unknown, kind?: TemplateKind) {
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
 /** Discord shows a backslash inside a code span, so nothing is escaped there. A backtick would end it. */
 function inCode(template: string, at: number) {
-	return template.slice(0, at).split("`").length % 2 === 0 && template.includes("`", at);
+	const unescaped = (text: string) => text.replace(/\\[^]/g, "");
+	return unescaped(template.slice(0, at)).split("`").length % 2 === 0 && unescaped(template.slice(at)).includes("`");
 }
 type Variables = Readonly<Record<string, string | PluginValue>>;
 

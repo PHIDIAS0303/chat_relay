@@ -109,6 +109,7 @@ describe("Plugin templates", () => {
 		expect(render("`{plugin.item}` {plugin.item}", "iron_plate [v2]", "<:ore:2>"))
 			.toBe("`iron_plate [v2]` <:ore:2> iron\\_plate \\[v2\\]");
 		expect(render("`{plugin.item}`", "a`b *c*")).toBe("`ab *c*`");
+		expect(render("\\`{plugin.item} `x`", "*b*")).toBe("\\`\\*b\\* `x`");
 	});
 
 	it("keeps verified artwork inside wrapped original content", async () => {

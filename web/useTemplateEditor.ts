@@ -59,11 +59,12 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 			return;
 		}
 		// With only event variables, style the whole message unless the admin chose a range.
-		const from = start === end ? 0 : start;
-		const to = start === end ? text.length : end;
-		const joined = /\w/.test(text[from - 1] ?? "") || /\w/.test(text[to] ?? "");
-		const styled = styleText(text.slice(from, to), mark, joined);
-		apply(text.slice(0, from) + styled + text.slice(to), from + styled.length);
+		const styled = start === end ? styleText(text, mark) : styleText(text, mark, start, end);
+		if (styled) {
+			apply(styled.text, styled.caret);
+		} else {
+			setHint("A * or _ in this text would end the style early. Remove it or add \\ before it.");
+		}
 	}
 
 	return {

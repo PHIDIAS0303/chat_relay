@@ -34,6 +34,12 @@ export async function openDashboard(page, outage = "") {
 	}
 }
 
+/** Open the tab with the message template editor and preview. */
+export async function openTemplates(page) {
+	await page.getByRole("tab", {name: "Templates"}).click();
+	await expect(page.getByRole("tabpanel", {name: "Templates"})).toBeVisible();
+}
+
 export async function clearPicker(page, name) {
 	const picker = page.locator(".ant-select").filter({has: page.getByRole("combobox", {name, exact: true})});
 	await picker.hover();

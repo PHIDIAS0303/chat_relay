@@ -62,7 +62,7 @@ export function TemplateField({
 			</Text>}
 		</Flex>
 		{invalid && <Text type="danger" role="alert">
-			{labelOf(invalid.value)} template in Extended preview is invalid.{" "}
+			{labelOf(invalid.value)} template is invalid.{" "}
 			{validateTemplateOverride(templates[invalid.value], invalid.value).problem}
 		</Text>}
 		<ExtendedPreview {...preview} template={editor.effective} event={event} invalid={Boolean(problem || invalid)}>

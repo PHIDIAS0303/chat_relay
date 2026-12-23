@@ -1,5 +1,5 @@
 import {test, expect} from "@playwright/test";
-import {previewCount, openDashboard, routeButton} from "./helpers.js";
+import {previewCount, openDashboard, openTemplates, routeButton} from "./helpers.js";
 
 test("Research Complete controls the announcement while artwork follows availability", async ({page}) => {
 	await openDashboard(page, "partial");
@@ -8,7 +8,7 @@ test("Research Complete controls the announcement while artwork follows availabi
 	await expect(page.getByRole("switch", {name: /Show research icons|Research finished|Show quality badges/}))
 		.toHaveCount(0);
 	await toggle.click();
-	await page.getByText("Extended preview").click();
+	await openTemplates(page);
 	const row = page.getByRole("row", {name: /Research Complete/});
 	await expect(row.locator("img")).toHaveJSProperty("naturalWidth", 1);
 	await expect(row).toContainText("Mining productivity at level 6");
@@ -23,7 +23,7 @@ test("Research Complete controls the announcement while artwork follows availabi
 
 test("ping display updates the Chat preview and saves only after review", async ({page}) => {
 	await openDashboard(page);
-	await page.getByText("Extended preview").click();
+	await openTemplates(page);
 	const preview = page.getByRole("table", {name: "Discord preview"});
 	const chat = preview.getByRole("row", {name: /^Chat /});
 	const raw = page.getByRole("radio", {name: "As typed"});
@@ -48,7 +48,7 @@ test("ping display updates the Chat preview and saves only after review", async 
 
 test("Map preview keeps the coordinates visible without fetching a map while editing", async ({page}) => {
 	await openDashboard(page);
-	await page.getByText("Extended preview").click();
+	await openTemplates(page);
 	await page.getByLabel("Ping coordinates", {exact: true}).getByText("Map preview", {exact: true}).click();
 	await expect(page.getByText(/Atlas adds a 64/)).toBeVisible();
 	await expect(page.getByRole("row", {name: /^Chat /})).toContainText("Nauvis (-23.5, 18)");
@@ -61,7 +61,7 @@ test("Map preview keeps the coordinates visible without fetching a map while edi
 
 test("Pings Off keeps the chat text and leaves the timestamp choice alone", async ({page}) => {
 	await openDashboard(page);
-	await page.getByText("Extended preview").click();
+	await openTemplates(page);
 	await page.getByText("UTC", {exact: true}).click();
 	const pings = page.getByLabel("Ping coordinates", {exact: true});
 	await pings.getByText("Off", {exact: true}).click();
@@ -109,7 +109,7 @@ test("reports partial exports and ignores the retired research artwork preferenc
 	const tip = page.getByRole("tooltip");
 	await expect(tip).toContainText("Space");
 	await expect(tip).not.toContainText(/Research icons|Achievement icons|303/);
-	await page.getByText("Extended preview").click();
+	await openTemplates(page);
 	const row = page.getByRole("row", {name: /Research Complete/});
 	await expect(row.locator("img")).toHaveJSProperty("naturalWidth", 1);
 	await expect(row).toContainText("Mining productivity at level 6");
@@ -118,15 +118,15 @@ test("reports partial exports and ignores the retired research artwork preferenc
 
 test("uses an exported achievement directly without requesting the host thumbnail", async ({page}) => {
 	await openDashboard(page, "exported");
-	await page.getByText("Extended preview").click();
 	await expect(page.getByText("Images available")).toBeVisible();
+	await openTemplates(page);
 	await expect(page.locator(".cr-achievement img")).toHaveJSProperty("naturalWidth", 1);
 	expect(await page.evaluate(() => window.previewRequests ?? 0)).toBe(0);
 });
 
 test("a missing catalog leaves a text-only achievement without a host request", async ({page}) => {
 	await openDashboard(page, "artwork");
-	await page.getByText("Extended preview").click();
+	await openTemplates(page);
 	const card = page.locator(".cr-achievement");
 	await expect(card).toContainText("Getting on track");
 	await expect(card.locator("img")).toHaveCount(0);
@@ -141,7 +141,7 @@ test("an item-only export shows a partial status alongside the iron plate", asyn
 
 test("clock selection updates every row and only edits the draft", async ({page}) => {
 	await openDashboard(page);
-	await page.getByText("Extended preview").click();
+	await openTemplates(page);
 	const messages = page.locator(".cr-message");
 	for (const [mode, prefix] of [["Discord", "3:05 AM - "], ["UTC", "08:05 - "], ["Off", "["]]) {
 		await page.getByLabel("Timestamp format", {exact: true}).getByText(mode, {exact: true}).click();

@@ -91,11 +91,11 @@ current base-icon policy. No quality artwork is provisioned.
 
 ## Admin controls
 
-1. Load both controller plugins and open **Chat Relay → Notifications**.
+1. Load both controller plugins and open **Chat Relay → Settings → Notifications**.
    Find **Surface export finished** under **surface_export**. New events start off.
-2. Open **Extended preview** to see the sample with the draft message template.
+2. Open the **Templates** tab to see the sample with the draft message template.
    Viewing the sample does not contact Discord or emit an event.
-3. Enable the event. With separate routing, choose **Regular**, **Maintenance**
+3. Return to **Settings** and enable the event. With separate routing, choose **Regular**, **Maintenance**
    or **Both**. Review and save. Off and invalid assignments suppress delivery.
    Maintenance must be distinct and verified on the same server as the
    instance’s regular channel or, if empty, the saved default server.

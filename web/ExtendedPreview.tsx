@@ -1,5 +1,4 @@
-import {useState, type PropsWithChildren} from "react";
-import {ClockCircleOutlined} from "@ant-design/icons";
+import type {PropsWithChildren} from "react";
 import {MessageTemplate} from "../lib/messages.js";
 import {exampleMessage, previewEvents, sampleAchievement, sampleInstance, sampleValues} from "../lib/samples.js";
 import {DiscordLine} from "./DiscordLine.js";
@@ -49,14 +48,14 @@ function PreviewTable({template, templates, pingMode, images, events, event: cur
 	</div>;
 }
 
+/** The editing tools, then every event as the draft would post it. */
 export function ExtendedPreview({children, ...props}: PropsWithChildren<TestProps>) {
-	const [open, setOpen] = useState(false);
-	return <details className="cr-extended" onToggle={event => setOpen(event.currentTarget.open)}>
-		<summary><ClockCircleOutlined /> Extended preview</summary>
-		{open && <>
+	return <div className="cr-extended">
+		{children}
+		<div className="cr-between cr-preview-heading">
+			<h4>Preview</h4>
 			<TestDialog {...props} />
-			{children}
-			<PreviewTable {...props} />
-		</>}
-	</details>;
+		</div>
+		<PreviewTable {...props} />
+	</div>;
 }

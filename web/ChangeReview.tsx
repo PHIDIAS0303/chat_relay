@@ -16,16 +16,21 @@ interface ChangeReviewProps {
 	changes: readonly Change[];
 	saving: boolean;
 	problem?: string;
+	/** Leads to the problem when its field is out of view. */
+	problemLink?: ReactNode;
+	/** Names the places with edits when some are out of view. Revert drops those too. */
+	where?: string;
 	onDiscard: () => void;
 	onSave: () => Promise<void>;
 }
 
-export function ChangeReview({changes, saving, problem, onDiscard, onSave}: ChangeReviewProps) {
+export function ChangeReview({changes, saving, problem, problemLink, where, onDiscard, onSave}: ChangeReviewProps) {
 	const [open, setOpen] = useState(false);
 	const count = changes.length;
 	const blocked = !count || Boolean(problem);
 	const summary = `${count} ${count === 1 ? "change" : "changes"}`;
 	const visible = Boolean(count || problem);
+	const pending = where ? `Unsaved changes in ${where}` : "You have unsaved changes";
 	const bar = useRef<HTMLElement>(null);
 	useLayoutEffect(() => {
 		const element = bar.current;
@@ -58,8 +63,9 @@ export function ChangeReview({changes, saving, problem, onDiscard, onSave}: Chan
 	return <>
 		<section className="change-review" aria-label="Unsaved changes" ref={bar}>
 			<span role="status" title={summary}>
-				{problem ? <Typography.Text type="warning">{problem}</Typography.Text> : "You have unsaved changes"}
+				{problem ? <Typography.Text type="warning">{problem}</Typography.Text> : pending}
 			</span>
+			{problem && problemLink}
 			<Space>
 				<Button disabled={saving} onClick={onDiscard}>Revert</Button>
 				<Button type="primary" disabled={blocked || saving} onClick={() => setOpen(true)}>Apply</Button>

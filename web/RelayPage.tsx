@@ -14,7 +14,8 @@ import {EmojiTab} from "./EmojiTab.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, PING_COORDINATES, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, SEPARATE_MAINTENANCE,
+	TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {mapTemplates, TEMPLATES} from "../lib/templates.js";
 import {isDiscordId} from "../lib/channels.js";
@@ -22,18 +23,24 @@ import {useLookup} from "./SelectById.js";
 import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
-import {SettingsReview} from "./SettingsReview.js";
+import {reviewLabel, SettingsReview} from "./SettingsReview.js";
 import {useDiscord} from "./useDiscord.js";
 import {InviteField} from "./InviteInput.js";
 import {GamePrefixField} from "./GamePrefixField.js";
 import {TemplateField} from "./TemplateInput.js";
+import type {PreviewProps} from "./TestDialog.js";
 import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 
 const {Paragraph} = Typography;
 
 const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
 
-function SettingsHeader({bot, showBot, mayWrite}: {bot: BotRowProps, showBot: boolean, mayWrite: boolean}) {
+export type Tab = "settings" | "templates" | "emojis";
+
+function SettingsHeader({tab, bot, showBot, mayWrite}: {
+	tab: Tab, bot: BotRowProps, showBot: boolean, mayWrite: boolean,
+}) {
+	const onSettings = tab === "settings";
 	const ref = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const header = ref.current!;
@@ -50,8 +57,9 @@ function SettingsHeader({bot, showBot, mayWrite}: {bot: BotRowProps, showBot: bo
 	}, []);
 	return <div className="cr-settings-header" ref={ref}>
 		<PageHeader title="Chat Relay" extra={<Space wrap>
-			{!mayWrite && <span className="cr-muted">Read only</span>}
-			{showBot && <BotActions {...bot} />}
+			{/* Templates belong to the controller. Settings also has instance channels. */}
+			{!(onSettings ? mayWrite : bot.mayWrite) && <span className="cr-muted">Read only</span>}
+			{onSettings && showBot && <BotActions {...bot} />}
 		</Space>} />
 	</div>;
 }
@@ -95,10 +103,11 @@ function useRelayPermissions() {
 }
 
 /** Keep one Clusterio page mounted so navigation and Back preserve drafts. */
-function useEmojiNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, botName?: string | null) {
+function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, botName?: string | null) {
 	const [params, navigate] = useSearchParams();
 	const account = useAccount();
-	const tab = canRead && params.get("tab") === "emojis" ? "emojis" : "settings";
+	const active = params.get("tab");
+	const tab: Tab = canRead && (active === "templates" || active === "emojis") ? active : "settings";
 	const servers = Boolean(canEdit && account.hasPermission(MANAGE_ICONS_PERMISSION)
 		&& account.hasPermission(SERVER_EMOJI_PERMISSION) && account.hasPermission("core.mod_pack.list"));
 	const requested = params.get("server");
@@ -106,18 +115,27 @@ function useEmojiNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean
 	const list = useLookup(lookups.servers, servers && tab === "emojis" ? ALL_SERVERS : null);
 	const guilds = list?.state === "answered" && list.result.listed ? list.result.servers : [];
 	const name = serverId ? guilds.find(s => s.id === serverId)?.name ?? "Discord server" : botName || "Discord app";
-	function location(active: string, server?: string) {
+	function location(to: string, server?: string) {
 		const next = new URLSearchParams(params);
-		if (active === "emojis") { next.set("tab", active); } else { next.delete("tab"); }
+		if (to === "settings") { next.delete("tab"); } else { next.set("tab", to); }
 		if (server) { next.set("server", server); } else { next.delete("server"); }
 		return next;
 	}
-	const path = (active: string) => `?${location(active)}`;
-	const nav = tab === "settings" ? [{name: "Chat Relay"}] : [
-		{name: "Chat Relay", path: path("settings")}, {name: "Emojis", path: path("emojis")}, {name},
-	];
+	const path = (to: Tab) => `?${location(to)}`;
+	const home = {name: "Chat Relay", path: path("settings")};
+	const nav = {
+		settings: [{name: "Chat Relay"}],
+		templates: [home, {name: "Templates"}],
+		emojis: [home, {name: "Emojis", path: path("emojis")}, {name}],
+	}[tab];
+	const setTab = (to: string) => navigate(location(to, serverId));
 	return {
-		tab, nav, setTab: (active: string) => navigate(location(active, serverId)),
+		tab, nav, setTab,
+		// A link hides the panel it was in. Continue at the top of the other one.
+		openTab: (to: Tab) => {
+			setTab(to);
+			document.getElementById(`cr-tab-${to}`)?.focus();
+		},
 		destination: {
 			name, serverId, guilds, servers, active: tab === "emojis",
 			choose: (id?: string, replace = false) => navigate(location(tab, id), {replace}),
@@ -159,7 +177,7 @@ export default function RelayPage() {
 		canReadController, canWriteController, canWriteInstances,
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
-	const {tab, setTab, nav, destination} = useEmojiNavigation(lookups,
+	const {tab, setTab, openTab, nav, destination} = useTabNavigation(lookups,
 		canChooseServer, canReadController, bot?.name);
 	const {images, refreshImages} = useImageExport(canReadController);
 	const typedToken = text(null, TOKEN);
@@ -189,12 +207,15 @@ export default function RelayPage() {
 		mayWrite: canWriteController, onToken: token => set(null, TOKEN, token),
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
-	const onSettings = shown && tab === "settings";
+	// Settings and Templates share one draft, so they share the bar that saves it.
+	const editing = shown && tab !== "emojis";
 	const review = mayWrite && <SettingsReview
 		settings={settings}
 		rows={channelRows}
 		lookups={lookups}
 		bot={bot}
+		tab={tab}
+		openTab={openTab}
 		onDiscard={discard}
 		onTokenStored={() => {
 			tokenStored();
@@ -206,6 +227,7 @@ export default function RelayPage() {
 	const dashboard = (
 		<LookupContext.Provider value={lookups}>
 			<div className="cr-dashboard">
+				<SavedTemplateWarning settings={settings} open={() => openTab("templates")} />
 				{showBot && <div className="cr-connections">
 					<BotRow {...botProps} />
 					{canReadController && <section className="cr-panel">
@@ -234,41 +256,67 @@ export default function RelayPage() {
 							onChange={value => set(null, GAME_PREFIX, value || null)}
 							disabled={!canWriteController}
 						/>
-						<h3><MessageOutlined /><label htmlFor="cr-template">Message template</label></h3>
-						<TemplateField
-							id="cr-template"
-							value={text(null, TEMPLATE) ?? ""}
-							onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}
-							onChange={value => set(null, TEMPLATE, value === "" ? null : value)}
-							disabled={!canWriteController}
-							onPingChange={value => set(null, PING_COORDINATES, value)}
-							preview={preview}
-						/>
 					</section>
 					<Notifications settings={settings} separate={separate} canWriteController={canWriteController}
-						events={events} rows={channelRows} />
+						events={events} rows={channelRows} openTemplates={() => openTab("templates")} />
 				</>}
 			</div>
 		</LookupContext.Provider>
 	);
+	const editor = <LookupContext.Provider value={lookups}>
+		<Templates settings={settings} disabled={!canWriteController} preview={preview} />
+	</LookupContext.Provider>;
 	const emojis = <LookupContext.Provider value={lookups}>
 		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
 	</LookupContext.Provider>;
 	return <PageLayout nav={nav}>
-		{onSettings
-			? <SettingsHeader mayWrite={mayWrite} showBot={showBot} bot={botProps} />
+		{editing
+			? <SettingsHeader tab={tab} mayWrite={mayWrite} showBot={showBot} bot={botProps} />
 			: <PageHeader title="Chat Relay" />}
 		{!settings.loaded && <Spin />}
 		{settings.loaded && controllerUnread && <Paragraph type="danger">
 			Couldn’t read controller settings.{" "}
 			<Button type="link" size="small" className="cr-inline-link" onClick={settings.reload}>Try again</Button>
 		</Paragraph>}
-		{shown && (canReadController ? <Tabs activeKey={tab} onChange={setTab} items={[
+		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={setTab} items={[
 			{key: "settings", label: "Settings", children: dashboard},
+			{key: "templates", label: "Templates", children: editor},
 			{key: "emojis", label: "Emojis", children: emojis},
 		]} /> : dashboard)}
-		{onSettings && review}
+		{editing && review}
 	</PageLayout>;
+}
+
+/** The bar covers an edit. A template that was saved like this would otherwise only show on its own tab. */
+function SavedTemplateWarning({settings, open}: {settings: RelaySettings, open: () => void}) {
+	const field = [TEMPLATE, ...Object.values(TEMPLATES).map(item => item.field)].find(name => (
+		!settings.edits.has(keyOf(null, name)) && messageSetting(name, settings.text(null, name))?.problem
+	));
+	if (!field) { return null; }
+	return <Typography.Text type="warning" role="alert">
+		The saved {reviewLabel(field).toLowerCase()} is invalid. Messages use
+		the {field === TEMPLATE ? "default" : "shared"} template.{" "}
+		<Button type="link" size="small" className="cr-inline-link" onClick={open}>Open Templates</Button>
+	</Typography.Text>;
+}
+
+function Templates({settings: {text, set}, disabled, preview}: {
+	settings: RelaySettings, disabled: boolean, preview: PreviewProps,
+}) {
+	return <div className="cr-dashboard">
+		<section className="cr-panel">
+			<h3><MessageOutlined /><label htmlFor="cr-template">Message template</label></h3>
+			<TemplateField
+				id="cr-template"
+				value={text(null, TEMPLATE) ?? ""}
+				onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}
+				onChange={value => set(null, TEMPLATE, value === "" ? null : value)}
+				disabled={disabled}
+				onPingChange={value => set(null, PING_COORDINATES, value)}
+				preview={preview}
+			/>
+		</section>
+	</div>;
 }
 
 function ChatDirection({settings, disabled}: {settings: RelaySettings, disabled: boolean}) {

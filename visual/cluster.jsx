@@ -61,6 +61,7 @@ if (outage === "same-name") { remote.name = server.name; }
 if (outage === "no-instances") { instances.clear(); }
 if (outage === "partial") { config["chat_relay.show_research_icons"] = false; }
 if (outage === "badged") { config["chat_relay.show_quality_badges"] = false; }
+if (outage === "invalid-template") { config["chat_relay.player_chat_template"] = "{user}"; }
 if (outage === "game-only") { config[fields.TO_GAME] = false; }
 if (outage === "legacy-prefix") { config[fields.GAME_PREFIX] = "[Our Discord]"; }
 if (outage === "mixed") {
@@ -450,6 +451,7 @@ export function useAccount() {
 			&& ((canRemove && outage !== "no-server-remove") || permission !== "chat_relay.server_emojis.remove")
 			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
 			&& !(outage === "controller-reader" && permission === "core.controller.update_config")
+			&& !(outage === "no-controller" && permission === "core.controller.get_config")
 			&& !(outage === "no-instances" && permission === "core.instance.get_config")
 			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
 			&& !(outage === "no-access" && permission === "core.mod_pack.list"),

@@ -13,7 +13,7 @@ Overview
 ------------------------
 
 <p align="center">
-  <img src="./docs/images/web-dashboard.png" alt="Chat Relay dashboard showing Discord channel routing, message templates and notification settings">
+  <img src="./docs/images/web-dashboard.png" alt="Chat Relay dashboard showing the bot, Discord channel routing, player chat and notification settings">
 </p>
 
 Channels
@@ -49,7 +49,7 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
 - In **Emojis**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
   appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
   Unknown surfaces keep the pin. The relay never infers a planet from the instance name.
-- **Message template → Extended preview → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
+- **Templates → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
   - **Off** removes valid pings and sends the rest of the message. A line containing only pings sends nothing. Malformed tags and literal text stay visible.
   - **As typed** keeps the original GPS tags.
   - **Coordinates** (default) displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18). A tag without a surface shows only the coordinates.
@@ -76,7 +76,7 @@ Controller config
 | `chat_relay.ping_coordinates` | `coordinates` | Choose `off`, `as-typed`, `coordinates` or `map-preview` for outgoing map pings. |
 | `chat_relay.message_template` | `[{instance_name}] {content}` | Shared template for chat and notifications. See [Message template](docs/message-template.md). |
 | `chat_relay.template_<event>` | Empty | Optional format for the matching built-in notification, such as `template_research_finished`. See [event templates](docs/message-template.md#individual-notifications). |
-| `chat_relay.player_chat_template` | Empty | Override chat and `/shout` under **Extended preview → Event template → Player chat**. Use `{user}` for the sender and `{content}` for the message. |
+| `chat_relay.player_chat_template` | Empty | Override chat and `/shout` under **Templates → Event template → Player chat**. Use `{user}` for the sender and `{content}` for the message. |
 | `chat_relay.notify_instance_status` | `true` | Post a line when an instance starts, stops or fails to start. |
 | `chat_relay.notify_host_connections` | `true` | Post a line when a host connects or disconnects. |
 | `chat_relay.notify_autosaves` | `false` | Post the filename when an autosave finishes. Game saves continue either way. |
@@ -91,7 +91,7 @@ Controller config
 ### Patched game events
 
 Deaths, achievements, rocket launches and research use regular chat by default. With **Separate maintenance channel**
-enabled, choose **Regular**, **Maintenance** or **Both** for each event. Preview events in **Extended preview**
+enabled, choose **Regular**, **Maintenance** or **Both** for each event. Preview events in **Templates**
 or use **Send test** to post a sample to the saved route.
 
 Install the plugin on the controller and hosts. These four events require `factorio.enable_save_patching`
@@ -115,7 +115,7 @@ still contain `show_research_icons` and `show_quality_badges`. The relay ignores
 
 The host reads installed English achievement names and descriptions and uses a readable
 prototype name for missing or modded entries. The controller gets every Factorio image
-from the Asset Library. **Extended preview** and **Send test** use only the controller’s
+from the Asset Library. The **Templates** preview and **Send test** use only the controller’s
 default pack. Without the matching image, alerts and previews
 keep their text. See [Discord permissions](docs/discord-bot.md) for thumbnail and embed permissions.
 
@@ -163,7 +163,8 @@ Invite link
 Dashboard
 ------------------------
 
-Open **Chat Relay** in the Clusterio sidebar. Use **Settings** for routing, messages and notifications.
+Open **Chat Relay** in the Clusterio sidebar. Use **Settings** for routing, player chat and notifications.
+Use **Templates** to edit message wording and see every event.
 Use **Emojis** for app and server emojis. Switching tabs keeps your drafts.
 The config pages show only `Load Plugin` for the plugin.
 
@@ -173,13 +174,13 @@ The config pages show only `Load Plugin` for the plugin.
 | Player invite | Shows where the Discord link for joining players leads and when it expires. |
 | In-game prefix | **Factorio preview** shows your draft with an iron plate icon when the mod pack includes one. Clear the field for `Ada: hello` or reset it for `[discord] Ada: hello`. A saved prefix longer than 10 characters falls back to `[discord]` until you shorten it. The outbound Discord template is independent. |
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
-| Message template | Include `{content}` and press Enter for a new line. Open **Extended preview** to insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
+| Message template | Include `{content}` and press Enter for a new line. In **Templates**, insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
 | Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. A dot on **No Channel Selected** means the alert is selected in advance. That destination receives nothing until you assign a channel. Changes take effect on save. Player chat has separate controls. |
-| Plugin notifications | Enabled controller plugins can [offer their own events](docs/plugin-notifications.md). They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text under Extended preview and opt in by provider. |
+| Plugin notifications | Enabled controller plugins can [offer their own events](docs/plugin-notifications.md). They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text in **Templates** and opt in by provider under **Notifications**. |
 | Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item, entity, virtual signal, fluid or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Unlinked Discord emojis** to rename or remove eligible emojis outside the registry. |
-| Send test | In **Extended preview**, open **Send test** and choose an event and a saved route. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
+| Send test | In **Templates**, open **Send test** and choose an event and a saved route. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
-When you edit a setting, a bar appears at the bottom of the screen. **Revert** discards all pending edits. **Apply** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
+When you edit a setting, a bar appears at the bottom of the screen. Settings and Templates share it. **Revert** discards all pending edits on both tabs. If a problem on the other tab blocks **Apply**, the bar links to it. **Apply** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
 
 See the [CLI reference](docs/cli.md) and [Docker seeding examples](docs/seeding.md) to configure, export and import the same settings from the command line.
 

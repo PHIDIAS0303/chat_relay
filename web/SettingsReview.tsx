@@ -1,4 +1,5 @@
 import {useSyncExternalStore} from "react";
+import {Button} from "antd";
 import {templateForField} from "../lib/templates.js";
 import {validateTemplate} from "../lib/messages.js";
 import {changedChoices, choices, describeChoice, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
@@ -18,6 +19,7 @@ import {ChangeReview, type Change} from "./ChangeReview.js";
 import {ALL_SERVERS, type Lookups} from "./DiscordLookupContext.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import type {RelaySettings, SaveOptions} from "./useRelaySettings.js";
+import type {Tab} from "./RelayPage.js";
 
 /** The channel or invite an edit holds, with the cache that knows about it. */
 function lookupOf({field, value}: Edit, lookups: Lookups) {
@@ -40,7 +42,14 @@ function isRefused(lookup: ReturnType<typeof lookupOf>): boolean {
 	return lookup.invalid || (lookup.key !== null && saveable(lookup.cache.get(lookup.key)) === "no");
 }
 
-function reviewLabel(field: string) {
+/** The tab that a controller or instance setting is edited on. */
+function tabOf(field: string): Tab {
+	return field === TEMPLATE || field === PING_COORDINATES || templateForField(field) ? "templates" : "settings";
+}
+
+const TAB_NAMES: Record<Tab, string> = {settings: "Settings", templates: "Templates", emojis: "Emojis"};
+
+export function reviewLabel(field: string) {
 	if (field === TOKEN) { return "Bot token"; }
 	if (field === INVITE) { return "Player invite"; }
 	if (field === GAME_PREFIX) { return "In-game prefix"; }
@@ -81,6 +90,8 @@ interface SettingsReviewProps extends Pick<SaveOptions, "onTokenStored" | "onAll
 	rows: readonly ChannelRow[];
 	lookups: Lookups;
 	bot: BotStatus | null;
+	tab: Tab;
+	openTab: (tab: Tab) => void;
 	onDiscard: () => void;
 }
 
@@ -106,21 +117,31 @@ function reviewChange({owner, field, value}: Edit, {settings, rows, lookups, bot
 
 /** Recheck pending Discord answers on confirmation before writing any settings. */
 export function SettingsReview(props: SettingsReviewProps) {
-	const {settings, rows, lookups, onTokenStored, onAllStored, onDiscard} = props;
+	const {settings, rows, lookups, tab, openTab, onTokenStored, onAllStored, onDiscard} = props;
 	useSyncExternalStore(lookups.channels.subscribe, lookups.channels.getVersion);
 	useSyncExternalStore(lookups.invites.subscribe, lookups.invites.getVersion);
 
 	const edits = [...settings.edits.values()];
 	const incomplete = rows.filter(row => row.cells.selection.assignment === "incomplete");
 	const refused = edits.filter(edit => isRefused(lookupOf(edit, lookups)));
-	const invalid = edits.find(edit => messageSetting(edit.field, edit.value)?.problem);
-	let problem = invalid ? `Invalid ${reviewLabel(invalid.field).toLowerCase()}` : undefined;
-	if (refused.length) { problem = `Invalid settings (${refused.length})`; }
+	const problems: {tab: Tab, text: string}[] = [];
+	if (incomplete.length) { problems.push({tab: "settings", text: `Choose a channel (${incomplete.length})`}); }
 	if (settings.edits.has(keyOf(null, DEFAULT_CHANNEL)) && !settings.get(null, DEFAULT_CHANNEL)
 		&& settings.get(null, DEFAULT_MAINTENANCE) && !settings.get(null, DEFAULT_SERVER)) {
-		problem = "Select a default server to keep maintenance routing, or clear the row.";
+		problems.push({
+			tab: "settings", text: "Select a default server to keep maintenance routing, or clear the row.",
+		});
 	}
-	if (incomplete.length) { problem = `Choose a channel (${incomplete.length})`; }
+	if (refused.length) { problems.push({tab: "settings", text: `Invalid settings (${refused.length})`}); }
+	for (const {field, value} of edits) {
+		if (messageSetting(field, value)?.problem) {
+			problems.push({tab: tabOf(field), text: `Invalid ${reviewLabel(field).toLowerCase()}`});
+		}
+	}
+	// Start with what can be corrected here. The link is for when only the other tab has a problem.
+	const problem = problems.find(item => item.tab === tab) ?? problems[0];
+	const edited = (["settings", "templates"] as const).filter(item => edits.some(edit => tabOf(edit.field) === item));
+	const elsewhere = edited.some(item => item !== tab);
 
 	const save = async () => {
 		if (problem) { return; }
@@ -176,7 +197,10 @@ export function SettingsReview(props: SettingsReviewProps) {
 					targets={targets} choice={value} />,
 			}));
 		})}
-		problem={problem}
+		problem={problem?.text}
+		problemLink={problem && problem.tab !== tab && <Button type="link" size="small" className="cr-inline-link"
+			onClick={() => openTab(problem.tab)}>Open {TAB_NAMES[problem.tab]}</Button>}
+		where={elsewhere ? edited.map(item => TAB_NAMES[item]).join(" and ") : undefined}
 		saving={settings.saving}
 		onDiscard={onDiscard}
 		onSave={save}

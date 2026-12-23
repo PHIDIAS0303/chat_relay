@@ -234,7 +234,7 @@ export interface DiscordConnections {
 }
 
 /** How long the page's checks share what they read about a server. */
-const PAGE_LOOKUP_MS = 5_000;
+const PAGE_LOOKUP_MS = 1_000;
 
 const DISCORD_JS: DiscordConnections = {
 	rest: token => new REST({version: "10"}).setToken(token),
@@ -446,7 +446,8 @@ export class DiscordBot {
 
 	/**
 	 * The page checks every channel at once, and most are on the same server. Its checks share what
-	 * they read about a server for a moment, so a permission changed in Discord still shows up quickly.
+	 * they read about a server. Only for as long as a page takes to load: whoever fixes a role in Discord
+	 * and refreshes must not get the old answer.
 	 */
 	private pageInspector(): ChannelInspector | null {
 		const discord = this.rest;

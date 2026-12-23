@@ -299,8 +299,6 @@ export class ChannelInspector {
 		if (!context) {
 			context = this.readGuild(guildId);
 			this.guilds.set(guildId, context);
-			// Only an answer is worth sharing.
-			context.catch(() => this.guilds.delete(guildId));
 		}
 
 		return context;

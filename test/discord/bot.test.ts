@@ -331,13 +331,13 @@ describe("DiscordBot dashboard lookups", () => {
 		expect(asked.filter(route => route.startsWith("/channels/"))).toHaveLength(3);
 	});
 
-	it("notices a new role a few seconds later, and always asks about the channel itself", async () => {
+	it("notices a new role when the page is refreshed, and always asks about the channel itself", async () => {
 		vi.useFakeTimers();
 		try {
 			const {bot, asked, answers} = await connected();
 			expect((await bot.checkChannel(ids[0])).verdict).toBe("refused");
 			answers.roles = ["77"];
-			vi.advanceTimersByTime(5_001);
+			vi.advanceTimersByTime(1_000);
 			expect((await bot.checkChannel(ids[0])).verdict).toBe("ok");
 			await bot.checkChannel(ids[0]);
 			expect(asked.filter(route => route.startsWith("/channels/"))).toHaveLength(3);
@@ -347,16 +347,22 @@ describe("DiscordBot dashboard lookups", () => {
 	});
 
 	it("asks again after a failed server lookup or a new token", async () => {
-		const {bot, answers, server} = await connected();
-		answers.roles = ["77"];
-		answers.failGuild = true;
-		expect((await bot.checkChannel(ids[0])).verdict).toBe("unchecked");
-		answers.failGuild = false;
-		expect((await bot.checkChannel(ids[0])).verdict).toBe("ok");
-		const before = server().length;
-		await bot.connect("another");
-		expect((await bot.checkChannel(ids[0])).verdict).toBe("ok");
-		expect(server()).toHaveLength(before + 2);
+		vi.useFakeTimers();
+		try {
+			const {bot, answers, server} = await connected();
+			answers.roles = ["77"];
+			answers.failGuild = true;
+			expect((await bot.checkChannel(ids[0])).verdict).toBe("unchecked");
+			answers.failGuild = false;
+			vi.advanceTimersByTime(1_000);
+			expect((await bot.checkChannel(ids[0])).verdict).toBe("ok");
+			const before = server().length;
+			await bot.connect("another");
+			expect((await bot.checkChannel(ids[0])).verdict).toBe("ok");
+			expect(server()).toHaveLength(before + 2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

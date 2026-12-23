@@ -178,3 +178,18 @@ test("Templates is read only without controller write access and absent without 
 	await expect(page.getByRole("tab")).toHaveCount(0);
 	await expect(page.getByLabel("Message template", {exact: true})).toHaveCount(0);
 });
+
+test("Send test says why it is unavailable while the bot token is edited in Settings", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	const send = page.getByRole("button", {name: /Send test/});
+	await expect(send).toBeEnabled();
+	await expect(send).not.toHaveAttribute("title");
+	await page.getByRole("tab", {name: "Settings"}).click();
+	await page.getByRole("button", {name: "Manage bot"}).click();
+	await page.getByText("Rotate token").click();
+	await page.getByLabel(/token/i).last().fill("draft-token");
+	await openTemplates(page);
+	await expect(send).toBeDisabled();
+	await expect(send).toHaveAttribute("title", /Check the bot in Settings/);
+});

@@ -41,7 +41,6 @@ Each heading links to the workflow with its exact conditions and permissions.
 ## [Lua Lint](../.github/workflows/fmtk.yml)
 
 - `workflow_call`
-- `push` · branches-ignore `main`
 
 | Job | Runner or workflow | Needs | Key steps |
 | --- | --- | --- | --- |

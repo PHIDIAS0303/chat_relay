@@ -74,9 +74,10 @@ Remove-Item Env:GRAPHICS_CHECKOUT
 ```
 
 This builds Chat Relay, runs the catalog contract and compares both fixture files
-with a fresh export. Both controller plugins load in Clusterio to check batch
-enumeration, iron plate and Nauvis previews, independence from unrelated export files,
-publication loss and pack removal over a virtual control link.
+with a fresh export. Both controller plugins load in Clusterio and read synthetic art from a
+running asset service, where only the Factorio process is simulated. The test checks batch
+enumeration, iron plate and Nauvis previews, independence from unrelated export files, changed
+settings, a service outage and pack removal over a virtual control link.
 
 Graphics owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
 intentional contract change, regenerate the JSON there, review it and copy the

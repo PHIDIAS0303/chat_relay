@@ -1,4 +1,4 @@
-import {useSyncExternalStore, type ReactNode} from "react";
+import {useSyncExternalStore} from "react";
 import {validateTemplate} from "../lib/messages.js";
 import {changedChoices, choices, describeChoice, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {NOTICES, type BotStatus} from "../index.js";
@@ -81,7 +81,6 @@ interface SettingsReviewProps extends Pick<SaveOptions, "onTokenStored" | "onAll
 	rows: readonly ChannelRow[];
 	lookups: Lookups;
 	bot: BotStatus | null;
-	extra?: ReactNode;
 	onDiscard: () => void;
 }
 
@@ -107,7 +106,7 @@ function reviewChange({owner, field, value}: Edit, {settings, rows, lookups, bot
 
 /** Recheck pending Discord answers on confirmation before writing any settings. */
 export function SettingsReview(props: SettingsReviewProps) {
-	const {settings, rows, lookups, onTokenStored, onAllStored, onDiscard, extra} = props;
+	const {settings, rows, lookups, onTokenStored, onAllStored, onDiscard} = props;
 	useSyncExternalStore(lookups.channels.subscribe, lookups.channels.getVersion);
 	useSyncExternalStore(lookups.invites.subscribe, lookups.invites.getVersion);
 
@@ -139,7 +138,6 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const targets = edits.length ? noticeTargets(rows, lookups.channels) : [];
 	const separate = settings.get(null, SEPARATE_MAINTENANCE) === true;
 	return <ChangeReview
-		extra={extra}
 		changes={edits.flatMap(edit => {
 			const notice = Object.values(NOTICES).find(item => (
 				item.field === edit.field || item.maintenanceField === edit.field || item.bothField === edit.field

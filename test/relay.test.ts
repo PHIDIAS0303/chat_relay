@@ -709,9 +709,29 @@ describe("Relay: maintenance routing", () => {
 		const selected = {...maintenance.selected, [kind]: true};
 		world.config = {...world.config, maintenance: {...maintenance, selected}};
 		await relay.chat(game, 2, "second", kind, card);
-		expect(send).toHaveBeenLastCalledWith(custom, "[Nauvis] second", card, undefined);
+		expect(send).toHaveBeenLastCalledWith(custom, "[Nauvis] second", card, expect.any(Function));
 		await relay.chat({...game, channel: "off"}, 3, "quiet", kind, card);
 		expect(send).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		["moved to another channel", {defaultChannel: OTHER, selected: mapNotices(() => true)}],
+		["turned off", null],
+	])("drops an alert when its maintenance channel is %s while Discord checks permissions", async (_, next) => {
+		const {bot, relay, world} = setup([{...game, maintenance: undefined}], {
+			maintenance: {defaultChannel: custom, selected: mapNotices(() => true)},
+		});
+		bot.servers = new Map([[DEFAULT, "s"], [custom, "s"], [OTHER, "s"]]);
+		const open: (boolean | undefined)[] = [];
+		vi.spyOn(bot, "send").mockImplementation(async (_channel, _message, _card, current) => {
+			open.push(current?.());
+			world.config = {...world.config, maintenance: next};
+			relay.channelsChanged();
+			open.push(current?.());
+			return {sent: 0};
+		});
+		await relay.chat({...game, maintenance: undefined}, 1, "saved", "ROCKET");
+		expect(open).toEqual([true, false]);
 	});
 
 	it("routes selected events exactly once, keeps regular chat and honors the master switches", async () => {

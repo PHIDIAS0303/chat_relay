@@ -275,8 +275,7 @@ export default async function(context: ControllerPluginContext) {
 	}));
 
 	const transfers = new TransferBuffer(
-		event => relay.snapshotPresence(event),
-		(first, second) => relay.deliverPresence(first, second),
+		relay.presence.snapshot, relay.presence.deliver,
 		err => logger.warn(`[Chat Relay] Could not post a join or leave:\n${stackOf(err)}`),
 	);
 	// A connector may replay unacknowledged frames just after a resume, outside the instance queue.

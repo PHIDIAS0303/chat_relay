@@ -177,8 +177,6 @@ export class TestNotificationRequest {
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
 		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
-		// Older dashboards send this preference. Artwork now follows availability. See docs/compatibility.md.
-		researchIcons: Type.Optional(Type.Boolean()),
 	});
 
 	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {

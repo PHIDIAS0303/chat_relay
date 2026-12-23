@@ -78,12 +78,11 @@ describe("Dashboard test notifications", () => {
 		expect(exampleMessage("KICK", undefined, format, 0)).toContain("Reason: Spamming · 2 online");
 	});
 
-	it("ignores the old research icon switch and keeps the same text with or without artwork", async () => {
+	it("keeps the same research text with or without artwork", async () => {
 		const bot = botWith();
 		const test = TestNotificationRequest.fromJSON({
-			...request(null), kind: "RESEARCH", template: "{content}", researchIcons: false,
+			...request(null), kind: "RESEARCH", template: "{content}",
 		});
-		expect(test).not.toHaveProperty("researchIcons");
 		const line = "Mining productivity at level 6 has been researched -test";
 		await sendTestNotification(bot, test, "Dev One", live(false), async () => "tile");
 		await sendTestNotification(bot, test, "Dev One", live(false), async () => undefined);

@@ -560,3 +560,23 @@ test("plugin drafts wait for the controller merge and retain concurrent edits on
 		"another_plugin.ready": {schema: "", override: "Another admin's wording"},
 	});
 });
+
+test("a plugin event uses its own short variable names beside the base variables", async ({page}) => {
+	for (const width of [1040, 390]) {
+		await page.setViewportSize({width, height: 900});
+		await openDashboard(page, "provider-variables");
+		await page.getByRole("button", {name: "Edit Session ended template"}).click();
+		const field = page.getByLabel("Session ended template", {exact: true});
+		const preview = page.locator(".cr-preview-card");
+		await expect(preview).toContainText("[Nauvis Hub] Ada built 1,250 (score 1,200)");
+		await page.getByRole("button", {name: "Insert {player} in session ended"}).click();
+		await expect(field).toHaveValue("{player}");
+		await field.fill("{player} scored {score} on {instance_version}, {plugin.built} built");
+		await expect(preview).toContainText("[Nauvis Hub] Ada scored 1,200 on 2.0.77, 1,250 built");
+		await expect(page.getByText(/Unknown placeholders/)).toHaveCount(0);
+		await page.getByRole("button", {name: "Insert {score} in session ended"}).hover();
+		await expect(preview.locator("mark")).toHaveText("1,200");
+		await field.fill("{player} {plyer}");
+		await expect(page.getByText("Unknown placeholders appear as typed: {plyer}")).toBeVisible();
+	}
+});

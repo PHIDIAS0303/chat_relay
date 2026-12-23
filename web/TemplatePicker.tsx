@@ -7,7 +7,7 @@ import {
 import {Button, Input} from "antd";
 import {TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "../lib/templates.js";
 import {PING_COORDINATES, TEMPLATE, keyOf} from "../lib/settings.js";
-import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
+import {PLUGIN_TEMPLATES, storedTemplates, variableName} from "../lib/pluginTemplates.js";
 import type {RelaySettings} from "./useRelaySettings.js";
 import type {PreviewProps} from "./TestDialog.js";
 
@@ -58,7 +58,7 @@ export function editorItems(settings: RelaySettings, preview: PreviewProps): Edi
 			|| plugins[key]?.schema !== original[key]?.schema;
 		items.push({
 			id: key, plugin, label: plugin?.label ?? key, group: plugin?.owner.replaceAll("_", " ") ?? "Unavailable",
-			custom: Boolean(plugins[key]), fields: Object.keys(plugin?.fields ?? {}).map(name => `plugin.${name}`),
+			custom: Boolean(plugins[key]), fields: Object.keys(plugin?.fields ?? {}).map(variableName),
 			dirty: edited, edited,
 		});
 	}

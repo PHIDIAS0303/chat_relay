@@ -1,5 +1,5 @@
 import {MessageTemplate} from "../lib/messages.js";
-import {pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
+import {fieldKey, pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
 import {exampleMessage, sampleInstance, sampleValues} from "../lib/samples.js";
 import {decodeOverride} from "../lib/templateMode.js";
 import {eventVariables, type TemplateKind} from "../lib/templates.js";
@@ -30,7 +30,10 @@ function sampleFormat(event: SampleEvent, props: Samples, shared: boolean) {
 }
 
 export function sampleValue(event: SampleEvent, key: string) {
-	if (typeof event !== "string") { return key.startsWith("plugin.") ? event.fields[key.slice(7)] : undefined; }
+	if (typeof event !== "string") {
+		const values = pluginValues(event.fields);
+		return values[fieldKey(key, values)]?.label;
+	}
 	if (event === "CHAT" && key === "user") { return "Ada"; }
 	return eventVariables(event, sampleValues(event))[key];
 }
@@ -48,7 +51,8 @@ export function previewLine(event: SampleEvent, props: Samples, shared = false, 
 	// Pick a separator absent from the rendered text, including literals and plugin values.
 	let marker = "\uE000";
 	while (text.includes(marker)) { marker += "\uE001"; }
-	let tagged = render(format.markPreview(key, marker));
+	const field = typeof event === "string" ? key : fieldKey(key, pluginValues(event.fields));
+	let tagged = render(format.markPreview(field, marker));
 	// The default sentence already includes values such as the player and achievement.
 	// Only look inside the generated sentence, never in an admin's literal wording.
 	if (!tagged.includes(marker) && typeof event === "string" && key !== "content") {

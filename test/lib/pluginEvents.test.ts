@@ -1,4 +1,3 @@
-import {readFile} from "node:fs/promises";
 import type {ControllerPluginContext} from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 import migrate from "../../migration.js";
@@ -272,45 +271,5 @@ describe("Controller plugin notifications v1", () => {
 		const options = {[key]: {enabled: true, maintenance: true}};
 		const change = auditChange("Controller", PLUGIN_NOTIFICATIONS, options, {});
 		expect(JSON.parse(change!)).toMatchObject({before: "All off", after: `${key} · On (Maintenance Only saved)`});
-	});
-});
-
-describe("The documented Announcer", () => {
-	async function announcer(warn = vi.fn()) {
-		const guide = await readFile(new URL("../../docs/plugin-notifications.md", import.meta.url), "utf8");
-		const code = /```js\r?\n(\/\/ announcer\.js[\s\S]*?)```/.exec(guide)![1];
-		const {Announcer} = await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`);
-		return {example: new Announcer({warn}), warn};
-	}
-	const fields = {player: "Ada", built: 30, removed: 5};
-
-	it("does nothing without Chat Relay", async () => {
-		const {example, warn} = await announcer();
-		await expect(example.announce({}, "session_ended", fields)).resolves.toBeUndefined();
-		expect(warn).not.toHaveBeenCalled();
-	});
-
-	it("is accepted by Chat Relay, delivers once and stops after cleanup", async () => {
-		const {example} = await announcer();
-		const h = harness();
-		h.waitFor.mockResolvedValue({chatRelayV1: example});
-		expect(await h.discover()()).toMatchObject([
-			{key: `${owner}.session_ended`, sample: "Ada built 30 and removed 5"},
-		]);
-		await example.announce(h.source, "session_ended", fields);
-		expect(h.deliver).toHaveBeenCalledExactlyOnceWith(
-			h.source, `${owner}.session_ended`, "Ada built 30 and removed 5", expect.any(Function),
-		);
-		h.signal.abort();
-		await example.announce(h.source, "session_ended", fields);
-		expect(h.deliver).toHaveBeenCalledOnce();
-		expect(h.warn).not.toHaveBeenCalled();
-	});
-
-	it("keeps the provider working when delivery fails", async () => {
-		const {example, warn} = await announcer();
-		example.subscribe(() => Promise.reject(new Error("offline")));
-		await expect(example.announce({}, "session_ended", fields)).resolves.toBeUndefined();
-		expect(warn).toHaveBeenCalledOnce();
 	});
 });

@@ -119,7 +119,10 @@ function previewResponse(request) {
 			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
 			fields: {}, description: "Announce completed exports.",
 			sample: "Surface export finished for Nauvis\\_7 \\*ok\\*",
-		}] : [];
+		}, ...outage === "provider-variables" ? [{
+			key: "statistics.session_ended", owner: "statistics", label: "Session ended", description: "",
+			fields: {player: "Ada", built: "1,250", score: "1,200"}, sample: "Ada built 1,250 (score 1,200)",
+		}] : []] : [];
 	}
 	if (request instanceof ImageExportRequest) { return imageExport(); }
 	return iconResponse(request);

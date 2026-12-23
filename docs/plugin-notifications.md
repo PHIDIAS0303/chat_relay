@@ -1,101 +1,95 @@
 # Connect a plugin to Chat Relay
 
 Your plugin says what happened. Chat Relay decides whether it reaches Discord, where it goes and how it looks.
-Neither plugin needs the other. Without Chat Relay your plugin works the same and the announcement goes nowhere.
+Neither plugin needs the other. Without Chat Relay your plugin works the same and nobody hears the announcement.
 Without your plugin Chat Relay has one event fewer.
+
+## Example
+
+A statistics plugin announces what a player built during a session. Return one `chatRelay` object from your
+controller plugin:
+
+```js
+// controller.js
+export default async function({controller}) {
+    let announce;
+
+    controller.handle(SessionEnded, async (session, src) => {
+        await saveSession(session); // Your plugin's own work comes first.
+        const instance = controller.instances.get(src.id);
+        if (instance) { announce?.(instance, session); }
+    });
+
+    return {
+        chatRelay: {
+            events: {
+                session_ended: {
+                    trigger: send => { announce = send; },
+                    template: "{player} built {built} and removed {removed} (score {score})",
+                    variables: {
+                        player: session => session.player,
+                        built: session => session.built,
+                        removed: session => session.removed,
+                        score: session => session.built - session.removed,
+                    },
+                },
+            },
+        },
+    };
+}
+```
+
+Discord shows `[Dev One] Ada built 1,250 and removed 50 (score 1,200)`. `SessionEnded` and `saveSession` stand for
+your plugin's own message and storage. A plugin written as a class sets `chatRelay` as a property.
+
+| You write | Chat Relay does the rest |
+| --- | --- |
+| **`trigger`**: keep `send`, and call `send(instance, data)` when it happens | Finds your plugin, starts and stops listening, and drops events of a server that is stopped, a template or has your plugin turned off |
+| **`variables`**: a name and a function that reads your data | Escapes, shortens and formats the values, and leaves a blank if a function fails |
+| **`template`**: the default wording | The dashboard's editor and preview, and the admin's own wording |
+| | The switch, the channels, permissions and rate limits |
+
+`send` returns nothing, never throws and never makes you wait. After Chat Relay stops, it does nothing. You need no
+error handling, no cleanup and no check for whether Chat Relay is installed.
+
+### Optional settings
+
+| Setting | Without it |
+| --- | --- |
+| `label` | The event name: `session_ended` becomes "Session ended" |
+| `description` | No text above the preview |
+| `example`: sample data for your functions | The preview shows each variable's name |
+
+### Variables
+
+Every template can use the base variables: `{instance_name}`, `{host_name}`, `{instance_version}`, `{instance_port}`,
+`{instance_whitelist}`, `{instance_modpack}`, `{datetime}` and `{utctime}`. Do not declare these yourself. An admin
+can also use `{content}`, which stands for your default wording.
+
+- An event can have up to eight variables, and a plugin up to 32 events. Names are `lower_snake_case`.
+- A function returns text or a number. Text over 100 characters is shortened.
+- Links, file paths and other kinds of values become a blank.
+
+If something is wrong, Chat Relay's log on the controller says what:
+`[Chat Relay] statistics: session_ended uses {plyer} in its template, which is not one of its variables.`
 
 ## Rules
 
 1. **Keep it optional.** Leave Chat Relay out of `package.json`. Never import it or `require` its Lua module.
-2. **Announce facts.** Send a named event with a few plain values. Leave channels, wording, mentions and emojis to
-   Chat Relay and the admin.
-3. **Give the link one owner.** One small object knows about Chat Relay. The rest of your plugin calls that object.
-4. **Keep your own data.** Your plugin stores it, calculates it and defines what it means. Chat Relay never reads
-   another plugin's Lua modules, storage or database.
-5. **Publish from the controller.** Game data reaches your controller plugin through your own instance plugin.
-6. **Never wait on an announcement.** Delivery is best effort. A failure must not stop or undo your plugin's work.
-
-| Your plugin owns | Chat Relay owns |
-| --- | --- |
-| When the event happens | Whether the event is on. New events start off. |
-| The event name, its fields and a sample | The channel: regular, maintenance or both |
-| Checking the values and who may cause the event | The admin's template and the preview |
-| Which values are safe to show | Escaping, mentions, rate limits and the bot |
-
-## Example
-
-A statistics plugin announces what a player built during a session. This class is the only code that knows an
-announcement can be delivered.
-
-```js
-// announcer.js
-export class Announcer {
-    #emit;
-    #logger;
-
-    events = [{
-        name: "session_ended",
-        label: "Player session summary",
-        description: "Builds and removals when a player leaves.",
-        message: "{player} built {built} and removed {removed}",
-        sample: {player: "Ada", built: 30, removed: 5},
-    }];
-
-    constructor(logger) {
-        this.#logger = logger;
-    }
-
-    // Chat Relay calls this if it is installed. Return a function that undoes it.
-    subscribe(emit) {
-        this.#emit = emit;
-        return () => { if (this.#emit === emit) { this.#emit = undefined; } };
-    }
-
-    // Safe to call at any time. Without Chat Relay it does nothing.
-    async announce(instance, name, fields, icons) {
-        try {
-            await this.#emit?.(instance, name, fields, icons);
-        } catch {
-            this.#logger.warn("Announcement unavailable");
-        }
-    }
-}
-```
-
-Return the object from your controller entrypoint as `chatRelayV1`. Chat Relay looks for that name on each loaded
-controller plugin. You register nothing and wait for nothing.
-
-```js
-// controller.js
-import {Announcer} from "./announcer.js";
-
-export default async function({controller, logger}) {
-    const announcer = new Announcer(logger);
-
-    controller.handle(SessionEnded, async ({player, built, removed}, src) => {
-        await saveSession(player, built, removed); // Your plugin's own work comes first.
-        const instance = controller.instances.get(src.id);
-        if (instance) { void announcer.announce(instance, "session_ended", {player, built, removed}); }
-    });
-
-    return {chatRelayV1: announcer};
-}
-```
-
-With the default template Discord shows `[Dev One] Ada built 30 and removed 5`. `SessionEnded` and `saveSession`
-stand for your plugin's own message and storage.
-
-Take the instance from the connection that sent the data, as above. Never forward an instance ID, URL, file path or
-credential from the payload. An admin can route any event to a public channel, so send only what everyone there may read.
-
-For a production example see the
-[Surface Export provider](https://github.com/solarcloud7/clusterio-surface-export/pull/507). It announces a finished
-export with fixed text and keeps platform names private.
+2. **Do your own work first.** Save your data, then announce it. If you must note something before saving, such as
+   where the data came from, skip that when nobody is listening. A failed lookup for an announcement must not stop the
+   save.
+3. **Give the link one owner.** If the plugin is large, put `chatRelay` and `announce` in one small class.
+4. **Keep your own data and meaning.** Chat Relay never reads another plugin's Lua modules, storage or database. A
+   feature such as grief detection belongs in its own plugin, which then announces what it found.
+5. **Take the instance from the connection that sent the data**, as in the example. Never trust an instance ID in the
+   data.
+6. **Send only what everyone may read.** An admin can route any event to a public channel. Never include credentials.
 
 ## Data from the game
 
 ```text
-Your Lua module → your instance plugin → your controller plugin → Announcer ⇢ Chat Relay (if installed)
+Your Lua module → your instance plugin → your controller plugin → send ⇢ Chat Relay (if installed)
 ```
 
 Send game data over your own channel with Clusterio's `api.send_json`. Do not `require` another optional plugin's
@@ -117,7 +111,7 @@ nothing when its service is missing: [`lib/graphics.ts`](../lib/graphics.ts) for
 [`lib/atlas.ts`](../lib/atlas.ts) for Atlas. The relay then sends text.
 
 To add another service, write an adapter in the same shape. Load a package only through `optionalDependencies` and a
-guarded import. Keep features that belong to another plugin in that plugin and use `chatRelayV1`.
+guarded import. Keep features that belong to another plugin in that plugin, and let it announce them as above.
 
 ## Check both cases
 
@@ -126,7 +120,8 @@ Before you release, confirm that:
 - without Chat Relay installed, your plugin loads and its own work succeeds
 - with Chat Relay installed and the event off, nothing is sent
 - with the event on, the message arrives once in the chosen channel
-- when `emit` fails, your plugin's own work still succeeds
+
+In your own tests, call `chatRelay.events.session_ended.trigger(send)` with a function that records its calls.
 
 ## Where this design comes from
 
@@ -138,61 +133,14 @@ Before you release, confirm that:
 | [Jenkins optional dependencies](https://www.jenkins.io/doc/developer/plugin-development/optional-dependencies/) | Touch another plugin's code only after checking that it is installed, and keep that code apart. |
 | [Factorio `remote.interfaces`](https://wiki.factorio.com/Tutorial:Script_interfaces) | Between Factorio mods, check that an interface exists before calling it. |
 
-In object-oriented terms, your plugin depends on a small interface that it implements itself, never on Chat Relay.
-That is dependency inversion. An `Announcer` that nobody has subscribed to acts as a null object.
-
-## Optional prototype icons
-
-The fourth argument to the `chatRelayV1` emitter is a read-only map of icon
-references keyed by text field. The first three arguments stay the same.
-An older v1 relay simply uses the text. No extra dependency or separate
-Discord permission is necessary.
-
-For example, a Surface Export integration could offer a separate event for
-a public item summary. This example uses fixed demonstration values and
-leaves the existing completion announcement unchanged.
-
-```js
-// Add this declaration to the Announcer's events.
-const cargoEvent = {
-    name: "cargo_summary",
-    label: "Export cargo summary",
-    description: "Announce a public cargo item after export.",
-    message: "Exported {item} ({tier})",
-    sample: {item: "Iron plate", tier: "Rare"},
-};
-
-// Use only a verified instance and fields approved for public display.
-await announcer.announce(instance, cargoEvent.name, cargoEvent.sample, {
-    item: {category: "item", id: "iron-plate"},
-    tier: {category: "quality", id: "rare"},
-});
-```
-
-With a verified iron plate emoji, Discord shows the icon just before
-**Iron plate**. The plain preview and text fallback read
-`[Dev One] Exported Iron plate (Rare)`. The provider supplies readable labels.
-Chat Relay uses base item icons. Quality references stay text-only under the
-current base-icon policy. No quality artwork is provisioned.
-
-- References contain only `category` (`item` or `quality`) and a prototype
-  `id` of 1–128 ASCII letters, digits, underscores, hyphens or dots. A leading
-  dot or consecutive dots are invalid. Malformed references, extra field
-  names and references on numeric fields are ignored.
-- The relay checks the source and route before consulting its verified
-  cache for the current instance pack and connected bot. It prefers the
-  destination server's emoji, then an application emoji. Missing, expired
-  or stale mappings leave the label intact. If icons would push the content
-  or formatted message over its size limit, the relay uses text.
-- The provider receives no emoji IDs, markup, files or credentials. The
-  lookup never reads a user-supplied URL, uploads images or modifies the registry.
-  Raw Discord markup and Factorio tags in text fields stay literal.
+In object-oriented terms, both sides depend on a small agreed shape and never on each other. That is dependency
+inversion. Your plugin offers the object, and Chat Relay reads it if it is there.
 
 ## Admin controls
 
 1. Load both controller plugins and open **Chat Relay → Settings → Notifications**.
    Find **Surface export finished** under **surface_export**. New events start off.
-2. Open **Templates** and select the plugin event to edit and preview its message. Use `{content}` for the original text or insert one of the declared fields, such as `{plugin.item}`. Events with no fields can use fixed wording. The shared layout switch works like it does for built-in notifications. There is no live test button for plugin events.
+2. Open **Templates** and select the plugin event to edit and preview its message. Use `{content}` for the original text or insert one of the event's variables. Events without variables can use fixed wording. The shared layout switch works like it does for built-in notifications. There is no live test button for plugin events.
    Viewing the sample does not contact Discord or emit an event.
 3. Return to **Settings** and enable the event. With separate routing, choose **Regular**, **Maintenance**
    or **Both**. Review and save. Off and invalid assignments suppress delivery.
@@ -225,10 +173,79 @@ to preserve other providers. Omitting the field leaves it unchanged.
 }
 ```
 
-A saved template stays available when its provider returns. Changing field names or types restores the provider's
-original message until an admin reviews the new fields.
+A saved template stays available when its provider returns. Changing the variable names restores the provider's
+default message until an admin reviews it.
 
-## Version 1 contract
+## The first form, `chatRelayV1`
+
+Chat Relay 2.2.x reads only this form. Later versions read both and prefer `chatRelay`, so a plugin can offer both
+while its users update. Use it on its own only for icons, which `chatRelay` does not have yet.
+
+```js
+return {
+    chatRelayV1: {
+        events: [{
+            name: "session_ended", label: "Session ended", description: "Builds when a player leaves.",
+            message: "{player} built {built}", sample: {player: "Ada", built: 30},
+        }],
+        subscribe(emit) {
+            announce = (instance, {player, built}) => (
+                emit(instance, "session_ended", {player, built}).catch(() => {})
+            );
+            return () => { announce = undefined; };
+        },
+    },
+};
+```
+
+### Optional prototype icons
+
+The fourth argument to the `chatRelayV1` emitter is a read-only map of icon
+references keyed by text field. The first three arguments stay the same.
+An older v1 relay simply uses the text. No extra dependency or separate
+Discord permission is necessary.
+
+For example, a Surface Export integration could offer a separate event for
+a public item summary. This example uses fixed demonstration values and
+leaves the existing completion announcement unchanged.
+
+```js
+// Add this declaration to `events`.
+const cargoEvent = {
+    name: "cargo_summary",
+    label: "Export cargo summary",
+    description: "Announce a public cargo item after export.",
+    message: "Exported {item} ({tier})",
+    sample: {item: "Iron plate", tier: "Rare"},
+};
+
+// Use only a verified instance and fields approved for public display.
+await emit(instance, cargoEvent.name, cargoEvent.sample, {
+    item: {category: "item", id: "iron-plate"},
+    tier: {category: "quality", id: "rare"},
+});
+```
+
+With a verified iron plate emoji, Discord shows the icon just before
+**Iron plate**. The plain preview and text fallback read
+`[Dev One] Exported Iron plate (Rare)`. The provider supplies readable labels.
+Chat Relay uses base item icons. Quality references stay text-only under the
+current base-icon policy. No quality artwork is provisioned.
+
+- References contain only `category` (`item` or `quality`) and a prototype
+  `id` of 1–128 ASCII letters, digits, underscores, hyphens or dots. A leading
+  dot or consecutive dots are invalid. Malformed references, extra field
+  names and references on numeric fields are ignored.
+- The relay checks the source and route before consulting its verified
+  cache for the current instance pack and connected bot. It prefers the
+  destination server's emoji, then an application emoji. Missing, expired
+  or stale mappings leave the label intact. If icons would push the content
+  or formatted message over its size limit, the relay uses text.
+- The provider receives no emoji IDs, markup, files or credentials. The
+  lookup never reads a user-supplied URL, uploads images or modifies the registry.
+  Raw Discord markup and Factorio tags in text fields stay literal.
+
+### Version 1 contract
 
 - Expose `chatRelayV1.events` and synchronous `subscribe(emit)` with a cleanup
   function. Keep subscription and cleanup fast. A missing or rejected provider

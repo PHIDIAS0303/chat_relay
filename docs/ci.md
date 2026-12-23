@@ -22,6 +22,7 @@ Each heading links to the workflow with its exact conditions and permissions.
 | --- | --- | --- | --- |
 | `lua` | `./.github/workflows/fmtk.yml` | — | — |
 | `test` | `ubuntu-latest` | — | Checkout Clusterio<br>Checkout Chat Relay<br>Install workspace dependencies<br>Build<br>Lint<br>Test<br>Verify Clusterio workspace links |
+| `test-clusterio-master` | `ubuntu-latest` | — | Checkout Clusterio<br>Checkout Chat Relay<br>Install workspace dependencies<br>Build<br>Lint<br>Test<br>Verify Clusterio workspace links |
 | `package` | `ubuntu-latest` | — | Require release commits to be on main<br>Install<br>Check CLI and CI documentation<br>Build, pack and load in an isolated Clusterio installation<br>Exercise the packed save module with Lua 5.2<br>Test with coverage<br>Summarize unit coverage<br>Upload `unit-coverage` (7 days)<br>Check identity, version and release notes<br>Upload `release-${{ github.run_attempt }}` (14 days) |
 | `visual` | `windows-2025` | — | `pnpm install --frozen-lockfile`<br>`pnpm exec playwright install chromium --only-shell`<br>`pnpm run test:visual`<br>Upload `dashboard-visual-diffs` (7 days) |
 | `check-publisher` | `ubuntu-latest` | `lua`, `test`, `package`, `visual` | Confirm npm accepts this workflow's identity |

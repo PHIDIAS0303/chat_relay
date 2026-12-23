@@ -121,7 +121,7 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 	};
 	const logger = mockLogger();
 	const relay = new Relay(bot, cluster, logger);
-	const logged = (level: "info" | "warn" | "error") => logger[level].mock.calls.map(([text]) => String(text));
+	const logged = (level: "verbose" | "warn" | "error") => logger[level].mock.calls.map(([text]) => String(text));
 
 	return {bot, world, cluster, relay, logger, logged};
 }
@@ -845,7 +845,7 @@ describe("Relay: maintenance routing", () => {
 		await settle();
 		expect(bot.inspected).toEqual([DEFAULT]);
 		expect(logged("warn")).toEqual([]);
-		expect(logged("info").join(" ")).toContain("host notices");
+		expect(logged("verbose").join(" ")).toContain("host notices");
 	});
 
 	it("inherits the default, then returns to regular chat when separate routing is disabled", async () => {
@@ -1156,7 +1156,7 @@ describe("Relay: the connection", () => {
 
 		expect(bot.calls).toEqual(["connect token-one", "listen true"]);
 		expect(bot.inspected).toEqual([DEFAULT, OTHER]);
-		expect(logged("info").some(text => text.includes("the bot can read and send"))).toBe(true);
+		expect(logged("verbose").some(text => text.includes("the bot can read and send"))).toBe(true);
 	});
 
 	it("holds no gateway open while no instance has a channel", async () => {

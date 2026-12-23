@@ -1,11 +1,12 @@
-import {createContext, useContext, useEffect, useMemo, useState, type CSSProperties} from "react";
+import {useContext, useMemo, useState} from "react";
 import {RemovalDialog, removalLabel, SelectionBar, type Progress} from "./EmojiRemoval.js";
 import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
 import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
 import {Link, useAccount} from "@clusterio/web_ui";
 import {Modal} from "antd";
 import {
-	addable, catalog, categoryNames, keyOf, matchedRow, matches, normalized, type Group, type View,
+	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
+	type Group, type View,
 } from "./emojiCatalog.js";
 import {DeleteOutlined, ExportOutlined, InfoCircleOutlined, PlusOutlined} from "@ant-design/icons";
 import {
@@ -17,7 +18,7 @@ const states: Record<IconState, string> = {
 	new: "Not added", unchanged: "On Discord", changed: "Changed", missing: "Missing",
 	unused: "Unused", unavailable: "No image", unknown: "Unknown",
 };
-const selectable = (row: ReportRow) => addable(row)
+const selectable = (row: ReportRow) => addable(row) || removable(row)
 	|| Boolean(!row.conflict && row.state === "unchanged" && row.emojiName);
 const number = (value?: number | null) => value?.toLocaleString() ?? "Unknown";
 interface Props {
@@ -29,7 +30,6 @@ interface Props {
 	other?: OtherEmojiProps;
 	filter: string;
 	setFilter(value: string): void;
-	sheetUrl?: string;
 	tokenDraft?: boolean;
 	name: string;
 	query: string;
@@ -41,18 +41,12 @@ interface Props {
 	sync?(rows: ReportRow[], keep?: Set<string>): Promise<string | undefined>;
 }
 
-const SheetReady = createContext(false);
-
 function Sprite({row}: {row: ReportRow}) {
 	const observe = useContext(ThumbnailContext);
-	const ready = useContext(SheetReady);
 	if (observe && row.state !== "unused" && row.state !== "unavailable") {
 		return <GraphicsSprite row={row} observe={observe} />;
 	}
-	if (!ready || row.state === "unavailable" || row.x === undefined || row.y === undefined) {
-		return <IconPlaceholder />;
-	}
-	return <span aria-hidden className="ir-sprite" style={{backgroundPosition: `-${row.x}px -${row.y}px`}} />;
+	return <IconPlaceholder />;
 }
 
 function rowStatus(row: ReportRow) {
@@ -68,7 +62,8 @@ function Shared({group, label}: {group: Group; label: string}) {
 			Shared <InfoCircleOutlined aria-hidden />
 		</button>
 		<Modal open={open} title="Shared image" footer={null} onCancel={() => setOpen(false)}>
-			<p>These entries use one Discord emoji slot. Removing the emoji affects every linked entry.</p>
+			<p>These entries have the same image and need one Discord emoji slot.
+				{" "}Removing an emoji affects every entry that uses it.</p>
 			<ul className="ir-removal-list">{group.aliases.map(item => <li key={keyOf(item)}>
 				{item.label} · {categoryNames[item.category]} · {item.id} · {states[item.state]}
 				{" "}{item.emojiName && <code>:{item.emojiName}:</code>}
@@ -97,7 +92,7 @@ function IconRow({group, checked, toggle, busy, remove, add, full, display}: {
 		{(row.conflict || row.state !== "new") && <span className={`ir-state ir-${row.state}`}>
 			{rowStatus(row)}
 		</span>}
-		{remove && row.removal && row.state === "unchanged" && !row.conflict && <button
+		{remove && removable(row) && <button
 			className="ir-remove" disabled={busy} aria-label={`Remove emoji for ${display.label}`}
 			aria-description={kind}
 			onClick={remove}><DeleteOutlined aria-hidden /> Remove</button>}
@@ -171,17 +166,21 @@ function selectionData(props: Props, groups: Group[], selected: Set<string>, edi
 	const eligible = visible
 		.filter(({row}) => (sync ? selectable(row) : Boolean(row.removal))).map(({row}) => keyOf(row));
 	const additions = picked.filter(({row}) => addable(row));
-	const removals = picked.map(group => group.row).filter(row => row.removal && row.emojiId && row.emojiName
-		&& row.state === "unchanged" && !row.conflict);
-	const slots = additions.filter(({row}) => !row.reusable).length;
+	// Entries that shared an old image can now show different artwork. Remove their emoji once.
+	const removals = [...new Map(picked.filter(({row}) => removable(row)).map(({row}) => [row.emojiId, row])).values()];
+	const slots = new Set(additions.filter(({row}) => !row.reusable).map(({row}) => imageOf(row))).size;
 	const free = report?.remaining;
 	const over = typeof free === "number" && slots > free;
-	const tooMany = additions.reduce((sum, group) => sum + group.members.length, 0) > ICON_CAPACITY;
+	const images = new Set(additions.map(({row}) => imageOf(row))).size;
+	const tooMany = additionsOf(additions).length > ICON_CAPACITY;
 	const blocked = Boolean(busy || editing);
 
 	const showCatalog = filter !== "other" && groups.length > 0
 		&& Boolean(visible.length || selected.size || !showExternal(props, only));
-	return {selected, only, showCatalog, visible, eligible, additions, removals, slots, free, over, tooMany, blocked};
+	return {
+		selected, only, showCatalog, visible, eligible, additions, images, removals,
+		slots, free, over, tooMany, blocked,
+	};
 }
 
 function CatalogActions({props, data, choose, review, confirm, submit}: {
@@ -189,11 +188,11 @@ function CatalogActions({props, data, choose, review, confirm, submit}: {
 	review(): void; confirm(rows: ReportRow[]): void; submit(groups: Group[]): void;
 }) {
 	const {remove, sync, report, name, busy, view} = props;
-	const {eligible, selected, only, blocked, removals, additions, tooMany, slots, over, free} = data;
+	const {eligible, selected, only, blocked, removals, additions, images, tooMany, slots, over, free} = data;
 	const server = Boolean(report?.server);
 	const canSelect = Boolean(sync || remove);
 	const kind = server ? "server" : "app";
-	const noun = additions.length === 1 ? "emoji" : "emojis";
+	const noun = images === 1 ? "emoji" : "emojis";
 	return <>
 		{canSelect && <SelectionBar matches={eligible} selected={selected} choose={choose} busy={blocked}
 			scope="Factorio" only={only} review={review}>
@@ -201,7 +200,7 @@ function CatalogActions({props, data, choose, review, confirm, submit}: {
 				onClick={() => confirm(removals)}>{removalLabel(removals.length, server)}</button>}
 			{sync && additions.length > 0 && <button className="ir-primary" title={`Add to ${name}`}
 				disabled={blocked || props.tokenDraft || tooMany || over} onClick={() => submit(additions)}>
-				{busy ? "Checking…" : `Add ${number(additions.length)} ${kind} ${noun}`}</button>}
+				{busy ? "Checking…" : `Add ${number(images)} ${kind} ${noun}`}</button>}
 		</SelectionBar>}
 		{tooMany && <p role="alert">Add up to {number(ICON_CAPACITY)} entries at a time.</p>}
 		{over && typeof free === "number"
@@ -238,7 +237,7 @@ function Selection(props: Props) {
 	const [error, setError] = useState("");
 	const [editing, setEditing] = useState(false);
 	const [otherCount, setOtherCount] = useState(0);
-	const installed = groups.filter(group => group.row.emojiId).length + otherCount;
+	const installed = new Set(groups.flatMap(({row}) => row.emojiId ?? [])).size + otherCount;
 	const [only, setOnly] = useState(false);
 	const [removing, setRemoving] = useState<ReportRow[]>();
 	if (removing && (!remove || removing.some(row => !report?.rows.includes(row)))) { setRemoving(undefined); }
@@ -256,11 +255,11 @@ function Selection(props: Props) {
 		choose(next);
 	}
 	async function submit(targets: Group[]) {
-		const items = targets.flatMap(group => group.members);
+		const items = additionsOf(targets);
 		if (!sync || blocked || props.tokenDraft || !items.length) { return; }
 		if (items.length > ICON_CAPACITY) { setError("Too many entries to add at once."); return; }
 		const remaining = new Set(selected);
-		for (const group of targets) { remaining.delete(keyOf(group.row)); }
+		for (const row of items) { remaining.delete(keyOf(row)); }
 		setError("");
 		const failure = await sync(items, remaining);
 		if (failure) { setError(failure); }
@@ -274,7 +273,7 @@ function Selection(props: Props) {
 			<CatalogActions data={data} props={props} choose={choose} review={() => setOnly(!only)}
 				confirm={setRemoving} submit={items => { void submit(items); }} />
 			{error && <p role="alert">{error}</p>}
-			<div className="ir-list" role="group" aria-label="Exported icons"
+			<div className="ir-list" role="group" aria-label="Factorio icons"
 				key={view + filter + query + shared + only}>
 				{visible.map(group => <IconRow key={keyOf(group.row)} group={group}
 					display={only ? group.row : matchedRow(group, filter, normalized(query)) ?? group.row}
@@ -292,11 +291,14 @@ function Selection(props: Props) {
 			setQuery={props.setQuery} onEditing={setEditing}
 			combined={showCatalog} />}
 		{removing && remove && <RemovalDialog
-			entries={removing.map(row => ({id: row.emojiId!, name: row.emojiName!, removal: row.removal}))}
+			entries={removing.map(row => ({id: row.emojiId!, name: row.emojiName!, removal: row.removal,
+				also: row.state === "unchanged" ? [] : report!.rows
+					.filter(entry => entry.emojiId === row.emojiId && entry !== row).map(entry => entry.label)}))}
 			server={server} destinationId={destinationId} progress={progress} name={name} busy={busy}
 			close={() => setRemoving(undefined)} confirm={() => {
 				const remaining = new Set(selected);
-				for (const row of removing) { remaining.delete(keyOf(row)); }
+				const removed = new Set(removing.map(row => row.emojiId));
+				for (const {row} of groups) { if (removed.has(row.emojiId)) { remaining.delete(keyOf(row)); } }
 				void remove(removing, remaining).finally(() => setRemoving(undefined));
 			}} />}
 	</section>;
@@ -330,25 +332,15 @@ export function SwitchingInventory({pack, name, filter, query, other}:
 }
 
 export function IconRegistry(props: Props) {
-	const {report: r, sheetUrl} = props;
-	const [loaded, setLoaded] = useState<string>();
-	useEffect(() => {
-		if (!sheetUrl) { return; }
-		const sheet = new Image();
-		sheet.onload = () => setLoaded(sheetUrl);
-		sheet.src = sheetUrl;
-		return () => { sheet.onload = null; };
-	}, [sheetUrl]);
+	const {report: r} = props;
 	if (!r) { return props.other ? <div className="ir"><Selection {...props} /></div> : null; }
-	return <div className="ir" style={{"--ir-sheet": sheetUrl ? `url("${sheetUrl}")` : "none"} as CSSProperties}>
+	return <div className="ir">
 		{r.steps.map(step => <p role="alert" key={step}>{step}</p>)}
 		{(r.rows.length > 0 || props.other) && <GraphicsThumbnails report={r}>
-			<SheetReady.Provider value={Boolean(loaded && loaded === sheetUrl)}>
-				<Selection {...props} />
-			</SheetReady.Provider>
+			<Selection {...props} />
 		</GraphicsThumbnails>}
 		<div className="ir-line ir-footer">
-			<small>{props.name} · {iconSource(r, r.exportedAt && new Date(r.exportedAt).toLocaleDateString())}</small>
+			<small>{props.name} · {iconSource(r)}</small>
 			<small>Checked {new Date(r.checkedAt).toLocaleTimeString()}</small>
 		</div>
 	</div>;

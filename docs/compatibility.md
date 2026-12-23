@@ -18,7 +18,7 @@ to find the code.
 | Booleans in `parsePingMode`, `migration.ts` and CLI edits | Configs and seeds from development builds after 2.1.0 | 2.2.0 | The next major version, with a note to start 2.2.0 or later first and export old seeds again |
 | `retiredFields` in `lib/transfer.ts` | Version 1 seeds from development builds before 2.0.0 (debug switches) and 2.2.0 (artwork switches) | 2.0.0 and 2.2.0 | The seed version moves past 1 |
 | Unnamed icons, quality badges and placeholder items in the emoji registry | Registries from development builds after 2.1.0 | 2.2.0 | A registry version 2 converts or drops them, and `icons names --restore` is gone. It writes unnamed records today |
-| `planet` metadata in `lib/exportedIcons.ts` | Mod packs exported before Clusterio 2.0.0-alpha.24 | Clusterio 2.0.0-alpha.24 | The next major version, with a note to export those packs again |
+| The `icon` that `ChatEvent` accepts with an achievement and the controller ignores | Hosts through 2.2, which send their own artwork | The release that drops export artwork (#63) | The next major version. The schema accepts unknown fields, so only the comment and tests refer to it |
 | Event guards in `module/events.lua` | Factorio before 2.0.22. Its API adds `on_cargo_pod_finished_ascending` in 2.0.22. The other guarded names are in every published 2.0 API | Factorio 2.0.22 | Chat Relay states 2.0.22 or later as the oldest supported Factorio |
 
 Upgrade notes already ask for the controller and hosts to be updated together, but Clusterio only warns
@@ -28,8 +28,6 @@ a major version sets a new minimum in its upgrade notes.
 Some code looks similar but still serves current versions. Keep it:
 
 - `kind` is optional in channel lookups because Discord channels that cannot hold messages have none.
-- Extended preview catches every failed achievement request, including one lost with the connection.
-- Installed achievement artwork covers Clusterio 2.1.2, which does not export it, and packs without an export.
 - The prefix editor accepts long labels because the Clusterio CLI can still save them.
 - `storedChoices` drops invalid plugin notifications because Clusterio loads an edited config file without
   validating it.

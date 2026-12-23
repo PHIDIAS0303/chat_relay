@@ -1,12 +1,9 @@
-import {writeFile} from "node:fs/promises";
-import {join} from "node:path";
 import {
 	addPluginConfigFields, Address, ControllerConfig, InstanceConfig, PermissionError,
 	type InstanceStatus, type PluginNodeEnvInfo,
 } from "@clusterio/lib";
 import type {ControllerPluginContext} from "@clusterio/controller";
 import {Check as matches} from "@sinclair/typebox/value";
-import {PNG} from "pngjs";
 import {vi} from "vitest";
 import loadController from "../controller.js";
 import {plugin} from "../index.js";
@@ -99,22 +96,5 @@ export async function startController(
 	return {controller, hooks, logger, call, records};
 }
 
-const TILES = {
-	item: ["iron-plate", "copper-plate"], achievement: ["getting-on-track"], technology: ["mining-productivity-3"],
-};
-
-/** An ordinary Clusterio export in which every prototype has a color of its own. */
-export async function writeExport(directory: string, id = 42): Promise<IconPack> {
-	const assets = {metadata: `metadata.${"a".repeat(40)}.json`, spritesheet: `spritesheet.${"b".repeat(40)}.png`};
-	const sheet = new PNG({width: 128, height: 32, fill: true});
-	let x = 0;
-	const metadata = Object.fromEntries(Object.entries(TILES).map(([category, names]) => [category, names.map(name => {
-		sheet.data.writeUInt32BE(0x112233ff * (x / 32 + 1) >>> 0, x * 4);
-		const tile = {name, icon: {x, y: 0, size: 32}};
-		x += 32;
-		return tile;
-	})]));
-	await writeFile(join(directory, assets.metadata), JSON.stringify(metadata));
-	await writeFile(join(directory, assets.spritesheet), PNG.sync.write(sheet));
-	return {id, name: `Pack ${id}`, isDeleted: false, updatedAtMs: 1, exportManifest: {assets}};
-}
+/** A mod pack as the cluster lists it. Only pack 42 has a catalog, see artwork(). */
+export const modPack = (id = 42): IconPack => ({id, name: `Pack ${id}`, isDeleted: false, updatedAtMs: 1});

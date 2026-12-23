@@ -20,7 +20,7 @@ Discord application icons
 
 `clusterioctl chat-relay icons doctor`
 
-Check exported icons, bindings and Discord capacity
+Check catalog icons, bindings and Discord capacity
 
 - `--instance <number>` — Instance ID
 - `[--json]` — Print the full report as JSON

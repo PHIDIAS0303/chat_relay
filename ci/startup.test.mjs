@@ -100,6 +100,15 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 	assert.equal(destination, channel);
 	assert.equal(line, "[Synthetic] Ada: Iron plate");
 	assert.equal(card, undefined);
+	// A 2.2 host still includes its own artwork. The announcement must survive validation without it.
+	const achievement = {id: "getting-on-track", title: "Getting on track", icon: "iVBORw0KGgo="};
+	const stamp = new Date().toISOString();
+	player.send(new relay.ChatEvent("Synthetic", stamp, "Ada unlocked it", "ACHIEVEMENT", achievement));
+	await t.waitFor(() => assert.equal(send.mock.callCount(), 3));
+	assert.deepEqual(send.mock.calls[2].arguments.slice(0, 2), [channel, "[Synthetic] Ada unlocked it"]);
+	assert.deepEqual(send.mock.calls[2].arguments[2], {
+		id: achievement.id, title: achievement.title, description: undefined,
+	});
 
 	// A different pack selected for the next restart must not replace the running game's name.
 	const instance = controller.instances.get(1);
@@ -117,14 +126,14 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 	controller.config.set("chat_relay.message_template", template);
 	await controller.hooks.instanceStatusChanged.invoke(instance, "unknown");
 	player.send(new relay.ChatEvent("Ignored", new Date().toISOString(), "Ada: hello"));
-	await t.waitFor(() => assert.equal(send.mock.callCount(), 4));
+	await t.waitFor(() => assert.equal(send.mock.callCount(), 5));
 	assert.equal(send.mock.calls.at(-1).arguments[1], "2.0.77 34200 Whitelist Only Loaded pack Ada: hello");
 	await sample();
 	assert.equal(send.mock.calls.at(-1).arguments[1],
 		"2.0.77 34200 Whitelist Only Loaded pack **INSTANCE Synthetic STARTED** -test");
 	instance.status = "stopped";
 	await controller.hooks.instanceStatusChanged.invoke(instance, "stopping");
-	await t.waitFor(() => assert.equal(send.mock.callCount(), 6));
+	await t.waitFor(() => assert.equal(send.mock.callCount(), 7));
 	assert.equal(send.mock.calls.at(-1).arguments[1],
 		"2.0.77 34200 Whitelist Only Loaded pack **INSTANCE Synthetic STOPPED**");
 	// Clusterio can retain the previous session's version and port on an inactive record.

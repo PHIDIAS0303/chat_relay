@@ -22,10 +22,11 @@ export function planProblem(
 	return undefined;
 }
 
-/** What a removal request names: one unchanged emoji whose impact was reviewed. Anything else throws. */
+/** What a removal request names: one registered emoji whose impact was reviewed. Anything else throws. */
 export function removalTarget(applicationId: string, packId: number, row: ReportRow) {
-	if (!row.emojiName || !row.emojiId || !row.removal || row.category === "quality" || row.conflict
-		|| row.state !== "unchanged") { throw new Error("Invalid removal target"); }
+	if (!row.emojiName || !row.emojiId || !row.removal || row.category === "quality" || row.conflict) {
+		throw new Error("Invalid removal target");
+	}
 	return [applicationId, row.emojiId, row.emojiName, packId,
 		{category: row.category, id: row.id}, row.removal.fingerprint] as const;
 }

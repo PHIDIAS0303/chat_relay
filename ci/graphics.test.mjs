@@ -1,8 +1,7 @@
 // Optional local test across both built plugins. CI uses the asset library alone.
 import assert from "node:assert/strict";
-import {hash} from "node:crypto";
-import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
-import {AssetLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
+import {mkdir, mkdtemp, readFile, rm} from "node:fs/promises";
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {test} from "node:test";
@@ -18,7 +17,8 @@ import {IconDoctorRequest} from "../dist/node/lib/iconReport.js";
 const checkout = process.env.GRAPHICS_CHECKOUT && resolve(process.env.GRAPHICS_CHECKOUT);
 assert.ok(checkout, "Set GRAPHICS_CHECKOUT to the Clusterio Graphics checkout");
 const graphicsFile = name => pathToFileURL(resolve(checkout, name)).href;
-const {buildFixture, serializeFixture} = await import(graphicsFile("test/fixtures/open-chat-relay.mjs"));
+const {describePack} = await import(graphicsFile("packages/plugin/pack.js"));
+const {buildTestPublication, serializeFixture} = await import(graphicsFile("test/fixtures/open-chat-relay.mjs"));
 
 test("both plugins use the same synthetic fixture as a fresh Graphics export", async () => {
 	const fixture = "test/fixtures/chat-relay-v1.json";
@@ -46,28 +46,16 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 	config.set("controller.database_directory", directory);
 	config.set("controller.default_mod_pack_id", 42);
 	config.set("graphics.host_id", 7);
-	const pack = {
-		id: 42, name: "Synthetic", mods: new Map(), factorioVersion: "2.0.0",
-		exportManifest: {assets: {
-			defines: `defines.${"a".repeat(40)}.json`, prototypes: `prototypes.${"b".repeat(40)}.json`,
-		}},
-	};
-	const output = join(directory, "graphics", String(pack.id));
+	const pack = new lib.ModPack();
+	Object.assign(pack, {id: 42, name: "Synthetic", factorioVersion: "2.1.25"});
+	pack.mods.set("base", {name: "base", version: pack.factorioVersion, enabled: true});
+	const other = new lib.ModPack();
+	other.id = 43;
+	other.factorioVersion = pack.factorioVersion;
+	other.mods = new Map(pack.mods);
+	const output = join(directory, "graphics", "principal");
 	await mkdir(output, {recursive: true});
-	// The controller reads standard assets relative to its process directory.
 	process.chdir(directory);
-	const fixture = JSON.parse(await readFile(resolve(checkout, "test/fixtures/chat-relay-v1.json")));
-	await mkdir("static");
-	const {metadata, png} = fixture.legacy;
-	metadata.item.push({...metadata.item[0], name: "standard-only"});
-	const standard = {};
-	for (const [name, bytes, ext] of [
-		["metadata", Buffer.from(JSON.stringify(metadata)), "json"],
-		["spritesheet", Buffer.from(png, "base64"), "png"],
-	]) {
-		standard[name] = `${name}.${hash("sha1", bytes)}.${ext}`;
-		await writeFile(join("static", standard[name]), bytes);
-	}
 	const [a, b] = lib.VirtualConnector.makePair(new lib.Address(lib.Address.control, 1),
 		new lib.Address(lib.Address.controller, 0));
 	const control = new lib.Link(a);
@@ -78,7 +66,7 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 	const logger = {verbose() {}, info() {}, warn: diagnostic, error: diagnostic, child() { return this; }};
 	const hooks = new ControllerHooks(logger);
 	const instances = new Map([[1, {id: 1, status: "stopped", config: new lib.InstanceConfig("controller")}]]);
-	const modPacks = new Map([[pack.id, pack]]);
+	const modPacks = new Map([[pack.id, pack], [other.id, other]]);
 	const controller = {
 		hooks, config, instances, modPacks, wsServer: {hostConnections: new Map()},
 		handle: server.handle.bind(server),
@@ -89,13 +77,15 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 	try {
 		const provider = loaded.get(infos.find(info => info.name === "graphics"));
 		await t.waitFor(() => assert.equal(provider.status(pack.id).state, "waiting"));
-		await buildFixture(output, {packId: pack.id, revision: provider.status(pack.id).revision});
+		await buildTestPublication(output, describePack(pack));
 		await hooks.modPacksUpdated.invoke([pack]);
 		await t.waitFor(() => assert.ok(provider.status(pack.id).available));
 		const assets = await AssetLibrary.connect({controller, plugins: {
 			checkEnabled: name => name === "graphics", waitFor: async () => provider,
 		}});
-		const source = assets.forPack(pack.id);
+		const source = assets.principal();
+		assert.equal(provider.catalog(other.id), undefined);
+		assert.deepEqual(await assets.forPack(other.id).getInventory(["item"]), []);
 		const reader = await source.snapshot();
 		const rows = await reader.getInventory(["item"]);
 		assert.equal(rows.length, 3);
@@ -106,7 +96,7 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 		const report = await control.send(new IconDoctorRequest(1));
 		assert.equal(report.applicationId, null);
 		assert.equal(report.usable, 8);
-		assert.equal(report.sheet, null);
+		assert.equal("sheet" in report, false);
 		assert.deepEqual(report.qualities, []);
 		const query = new IconThumbnailsRequest(1, report.revision, [
 			{category: "item", id: "iron-plate"},
@@ -129,38 +119,24 @@ test("both controller plugins exchange a validated catalog and serve a scoped pr
 		assert.equal(direct.usable, report.usable);
 		const byPack = new IconThumbnailsRequest({packId: pack.id}, direct.revision, query.selection);
 		assert.deepEqual(await control.send(byPack), icons);
-		Object.assign(pack.exportManifest.assets, standard);
+		// A broken, unrelated export must neither replace nor invalidate a reviewed catalog.
+		pack.exportManifest = {assets: {
+			metadata: `metadata.${"d".repeat(40)}.json`,
+			spritesheet: `spritesheet.${"e".repeat(40)}.png`,
+		}};
 		await hooks.modPacksUpdated.invoke([pack]);
-		assert.throws(() => reader.assertCurrent(), /Stale/);
-		await assert.rejects(control.send(byPack), /Export changed/);
-		const mixed = await source.snapshot();
-		assert.notEqual(mixed.identity, reader.identity);
-		assert.equal((await mixed.getIcon({category: "item", name: "iron-plate"})).source, "enhanced");
-		assert.equal((await mixed.getIcon({category: "item", name: "standard-only"})).source, "standard");
-		const fallback = await control.send(new PackIconDoctorRequest(pack.id));
-		assert.equal(fallback.usable, 9);
-		const queryMixed = new IconThumbnailsRequest({packId: pack.id}, fallback.revision,
-			[{category: "item", id: "standard-only"}, ...query.selection]);
-		const mixedImages = await control.send(queryMixed);
-		assert.deepEqual(mixedImages.slice(1), icons);
-		const standardImage = await mixed.getIcon({type: "item", name: "standard-only"});
-		// Thumbnail compositing clears invisible RGB under fully transparent pixels.
-		assert.equal(pixelDigestV1(PNG.sync.read(Buffer.from(mixedImages[0], "base64"))),
-			pixelDigestV1({width: 32, height: 32, data: await standardImage.toRGBA()}));
-		// Losing enhanced publication must invalidate the old selection even though
-		// Clusterio's ordinary sheet is unchanged and the pack still exists.
-		delete pack.exportManifest.assets.defines;
+		reader.assertCurrent();
+		assert.equal((await source.snapshot()).identity, reader.identity);
+		assert.equal((await control.send(new PackIconDoctorRequest(pack.id))).revision, report.revision);
+		assert.deepEqual(await control.send(byPack), icons);
+		pack.settings.startup.set("example", {value: true});
 		await hooks.modPacksUpdated.invoke([pack]);
 		assert.equal(provider.status(pack.id).available, false);
-		assert.throws(() => mixed.assertCurrent(), /Stale/);
-		await assert.rejects(control.send(queryMixed), /Export changed/);
-		const plain = await control.send(new PackIconDoctorRequest(pack.id));
-		assert.equal(plain.sheet, standard.spritesheet);
-		assert.equal(plain.usable, 3);
-		assert.notEqual(plain.revision, fallback.revision);
+		assert.throws(() => reader.assertCurrent(), /Stale/);
+		await assert.rejects(control.send(byPack), /Export changed/);
+		assert.deepEqual(await control.send(new IconPacksRequest()), []);
 		const restored = await source.snapshot();
-		assert.equal((await restored.getIcon({category: "item", name: "iron-plate"})).source, "standard");
-		assert.equal(await restored.getIcon({category: "item", name: "plate-alias"}), undefined);
+		assert.equal(await restored.getIcon({category: "item", name: "iron-plate"}), undefined);
 		pack.isDeleted = true;
 		await hooks.modPacksUpdated.invoke([pack]);
 		assert.throws(() => restored.assertCurrent(), /Stale/);

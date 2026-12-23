@@ -8,7 +8,7 @@ import {
 } from "../index.js";
 import {appNamePlan, applyAppNames} from "./appEmojiNames.js";
 import {isDiscordId} from "./channels.js";
-import {exportedIconLookup} from "./exportedIcons.js";
+import type {exportedIconLookup} from "./exportedIcons.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from "./iconRegistry.js";
 import {emojiName, uploadPng} from "./iconTiles.js";
@@ -30,10 +30,14 @@ interface IconContext {
 	mayManage(operator: string, target: IconTarget, serverId?: string): boolean;
 }
 
+type Images = ReturnType<typeof exportedIconLookup>;
+type Catalog = Awaited<ReturnType<Images["catalog"]>>;
+type Revisions = Map<string, string | undefined>;
+
 interface VerifiedIcons {
 	generation: symbol;
 	until: number;
-	entries: Map<string, {emoji: ApplicationEmoji; revision: string; digest: string}>;
+	entries: Map<string, {emoji: ApplicationEmoji; revision?: string; digest: string}>;
 }
 
 interface Review {
@@ -123,14 +127,14 @@ export class IconSync {
 
 	constructor(
 		private readonly context: IconContext,
-		private readonly images = exportedIconLookup(),
+		private readonly images: Images,
 	) {}
 
 	/** Synchronous, fail-closed lookup. No inventory or disk reads in the message path. */
 	lookup(instanceId: number, ref: IconRef, serverId?: string) {
 		const pack = this.context.pack(instanceId);
 		const session = this.context.session();
-		if (!pack || !session) { return undefined; }
+		if (!pack || pack.isDeleted || !session) { return undefined; }
 		const key = bindingKey(pack.id, {category: ref.category, id: ref.id});
 		const find = (id?: string) => {
 			const cache = this.verified.get(id);
@@ -148,8 +152,13 @@ export class IconSync {
 		return session === this.context.session() ? ids : [];
 	}
 
-	private publish(session: EmojiSession, data: Registry, verified: Map<string, ApplicationEmoji>,
-		revisions = new Map<string, string>(), inspected = new Set<number | undefined>()) {
+	private async publish(session: EmojiSession, data: Registry, verified: Map<string, ApplicationEmoji>,
+		revisions: Revisions = new Map(), inspected = new Set<number | undefined>()) {
+		// Read every other pack first. Only a pack that really has no catalog keeps its earlier approval.
+		for (const packId of new Set(data.bindings.map(ref => ref.packId))) {
+			if (!inspected.has(packId)) { await this.images.prepare(this.resolve({packId})); }
+		}
+		if (session !== this.context.session()) { return; }
 		const cache = this.verified.get(data.serverId);
 		const previous = cache?.generation === session.generation ? cache.entries : undefined;
 		const entries: VerifiedIcons["entries"] = new Map();
@@ -160,11 +169,30 @@ export class IconSync {
 			const key = bindingKey(ref.packId, ref);
 			if (inspected.has(ref.packId) && !revisions.has(key)) { continue; }
 			const old = previous?.get(key);
-			const revision = revisions.get(key) ?? (old?.digest === ref.digest ? old.revision : ref.revision);
+			// A pack without a catalog has no current revision. Its journal can still name an old export.
+			const saved = this.images.revision(this.context.packById(ref.packId)) && ref.revision;
+			const known = old?.digest === ref.digest ? old.revision : saved;
+			const revision = revisions.has(key) ? revisions.get(key) : known;
 			entries.set(key, {emoji: {...emoji}, revision, digest: ref.digest});
 		}
 		if (!entries.size) { this.verified.delete(data.serverId); return; }
 		this.verified.set(data.serverId, {generation: session.generation, until: Date.now() + INVENTORY_MS, entries});
+	}
+
+	/**
+	 * With a catalog, a binding is usable only while its pixels still match. Without one there is nothing to
+	 * compare, so keep the emoji the operator approved for this pack. The undefined revision ends that trust
+	 * once a catalog has been read, until its pixels are checked.
+	 */
+	private approve(pack: IconPack | undefined, data: Registry | undefined, catalog: Catalog, revisions: Revisions) {
+		if (!pack || pack.isDeleted) { return; }
+		const revision = this.images.revision(pack);
+		const current = catalog && new Map(catalog.entries.map(row => [bindingKey(pack.id, row.ref), row.digest]));
+		for (const binding of data?.bindings ?? []) {
+			if (binding.packId !== pack.id) { continue; }
+			const key = bindingKey(pack.id, binding);
+			if (revision === undefined || current?.get(key) === binding.digest) { revisions.set(key, revision); }
+		}
 	}
 
 	private resolve(target: IconTarget) {
@@ -186,7 +214,7 @@ export class IconSync {
 			const pack = this.resolve(target);
 			const revision = await this.images.prepare(pack);
 			if (!pack || !revision || !session?.rename || session.applicationId !== applicationId) {
-				throw new ValidationError("Check the connected application and mod pack export.");
+				throw new ValidationError("Check the connected application and default mod pack catalog.");
 			}
 			const check = () => {
 				checkAccess();
@@ -218,7 +246,7 @@ export class IconSync {
 				const {verified} = compare([], data, latest);
 				const results = new Map([...verified.values()].map(e => [e.id, e.name]));
 				if (changes.some(e => results.get(e.id) !== e.name)) { throw new Error("Unverified rename"); }
-				this.publish(session, data, verified);
+				await this.publish(session, data, verified);
 				return changes;
 			} catch {
 				if (changes) { this.verified.delete(undefined); }
@@ -324,23 +352,18 @@ export class IconSync {
 			const check = () => { checkAccess(); this.checkSession(session); };
 			check();
 			validateSelection(ref);
-			const pack = this.resolve(target);
-			if (!pack) { throw new ValidationError("Invalid emoji target"); }
+			if (!this.resolve(target)) { throw new ValidationError("Invalid emoji target"); }
 			const registry = new IconRegistry(this.context.directory, applicationId, serverId);
-			const revision = await this.images.prepare(pack);
-			if (!revision) { throw new ValidationError("Refresh the mod pack export."); }
-			const [data, inventory, [tile]] = await Promise.all([
+			const [data, inventory] = await Promise.all([
 				registry.read(), retryEmojiLimit(() => fetchInventory(session, serverId), check),
-				this.images.selection(pack, [ref], revision),
 			]).catch(() => { throw new ValidationError("Could not verify the emoji. Refresh and try again."); });
 			const {remote} = inventory;
-			const digest = tile?.digest;
-			if (!digest) { throw new ValidationError("Missing artwork"); }
-			const emoji = compare([], data, remote).verified.get(digest);
+			// The journal identifies the slot. The catalog may already show different artwork for this entry.
 			const key = bindingKey(packId, ref);
-			const bound = data.bindings.some(b => b.digest === digest && bindingKey(b.packId, b) === key);
-			if (inventory.server?.name !== server?.name || !bound || emoji?.id !== id || emoji.name !== oldName
-				|| this.images.revision(this.resolve(target)) !== revision
+			const digest = data.bindings.find(b => bindingKey(b.packId, b) === key)?.digest;
+			const emoji = digest && compare([], data, remote).verified.get(digest);
+			if (inventory.server?.name !== server?.name || !emoji || emoji.id !== id || emoji.name !== oldName
+				|| !this.resolve(target)
 				|| removalImpacts(data, remote).get(id)?.fingerprint !== fingerprint) {
 				throw new ValidationError("Emoji or shared entries changed. Refresh before removing it.");
 			}
@@ -406,9 +429,7 @@ export class IconSync {
 			const inventory = await readInventory(this.context.directory, session, serverId, check);
 			const reports = [];
 			const seen = new Set<number | undefined>();
-			const revisions = new Map<string, string>();
-			// The management list omits placeholders. Chat still verifies every existing binding.
-			const bound = new Map(inventory.data?.bindings.map(b => [bindingKey(b.packId, b), b.digest]));
+			const revisions: Revisions = new Map();
 			for (const target of targets) {
 				const pack = this.resolve(target);
 				if (seen.has(pack?.id)) { continue; }
@@ -422,17 +443,13 @@ export class IconSync {
 				const instanceId = typeof target === "number" ? target : undefined;
 				const report = inspectIcons(instanceId, pack, catalog?.entries, inventory, revision);
 				reports.push(report);
-				if (pack && revision && catalog) {
-					for (const {ref, digest} of catalog.entries) {
-						const key = bindingKey(pack.id, ref);
-						if (digest && bound.get(key) === digest) { revisions.set(key, revision); }
-					}
-				}
+				// The management list omits placeholders. Chat still verifies every existing binding.
+				this.approve(pack, inventory.data, catalog, revisions);
 			}
 			check();
 			const {data, remote} = inventory;
 			if (session && data && remote) {
-				this.publish(session, data, compare([], data, remote).verified, revisions, seen);
+				await this.publish(session, data, compare([], data, remote).verified, revisions, seen);
 			} else {
 				this.verified.delete(serverId);
 			}
@@ -464,7 +481,7 @@ export class IconSync {
 		});
 		check();
 		const diff = compare(tiles, data, inventory.remote, inventory.remaining);
-		this.publish(session, data, diff.verified);
+		await this.publish(session, data, diff.verified);
 		if (inventory.server && !inventory.server.canCreate) {
 			throw new Error("Missing Create Expressions permission");
 		}
@@ -578,7 +595,7 @@ export class IconSync {
 				await registry.write(data);
 			}
 			check();
-			this.publish(session, data, snap.verified, revisions);
+			await this.publish(session, data, snap.verified, revisions);
 			return {created: snap.creates.size, rows: snap.rows};
 		});
 	}

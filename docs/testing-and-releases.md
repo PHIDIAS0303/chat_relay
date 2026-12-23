@@ -33,8 +33,8 @@ as a new installation would. BuildKit caches the pnpm store on the same builder.
 as an unprivileged user with a read-only filesystem. It checks the plugin declaration, controller, instance,
 CLI, save module, dashboard route and manifest bundle. The startup tests use the normal
 install and a second install with `--no-optional`. They exercise the controller, dashboard
-requests, player chat and research notifications without exported images. Two more containers share a temporary
-database volume. A synthetic sheet and fake emoji API exercise approval, a rate limit, an
+requests, player chat and research notifications without images. Two more containers share a temporary
+database volume. A synthetic Asset Library catalog and fake emoji API exercise approval, a rate limit, an
 interrupted upload, recovery after replacement, bot isolation and a second sync with zero uploads.
 The test removes its own Compose project and volume. It does not start games or connect to Discord.
 
@@ -55,11 +55,11 @@ On the first update PR, check that the workspace build, unit tests and Windows b
 For pnpm updates, review the lockfile diff and confirm the package job passes its frozen install.
 If a grouped update fails, use the failing check to isolate the incompatible package before merging.
 
-### Optional Graphics contract
+### Asset Library contract
 
 `pnpm test` opens [synthetic icons](../test/fixtures/chat-relay-v1.json) with the
 `@solarcloud7/clusterio-asset-library`. The tests compare generated PNGs,
-inventory digests and standard crops, then exercise selection, previews and uploads.
+inventory digests and catalog pixels, then exercise selection, previews and uploads.
 They also check missing and ambiguous names and stale snapshots. The tests use
 synthetic files and a fake Discord client.
 
@@ -75,7 +75,7 @@ Remove-Item Env:GRAPHICS_CHECKOUT
 
 This builds Chat Relay, runs the catalog contract and compares both fixture files
 with a fresh export. Both controller plugins load in Clusterio to check batch
-enumeration, iron plate and Nauvis previews, same-pack standard fallback,
+enumeration, iron plate and Nauvis previews, independence from unrelated export files,
 publication loss and pack removal over a virtual control link.
 
 Graphics owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
@@ -87,7 +87,7 @@ artwork out of the fixture.
 
 Runtime code uses the package root. The controller connects once and follows
 each requested pack. Chat Relay checks the snapshot after reading pixels and
-discards stale previews and upload plans. Standard exports work without Graphics.
+discards stale previews and upload plans. Without a publication, messages keep their text and sync has no artwork.
 
 After Graphics publishes a reviewed version, use
 `pnpm add --save-optional --save-exact @solarcloud7/clusterio-asset-library@<version>`. Review the

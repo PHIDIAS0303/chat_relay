@@ -62,7 +62,7 @@ export function GraphicsThumbnails({report, children}: {report: IconReport; chil
 		});
 	}, [control, packId, revision]);
 	return <ThumbnailContext.Provider value={observe}>
-		{failed && <p role="alert">Couldn’t load some icons. Refresh to check the latest export.</p>}
+		{failed && <p role="alert">Couldn’t load some icons. Refresh to check the latest catalog.</p>}
 		{children}
 	</ThumbnailContext.Provider>;
 }

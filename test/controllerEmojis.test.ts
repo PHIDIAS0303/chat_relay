@@ -11,12 +11,13 @@ import {
 } from "../index.js";
 import {IconRegistry} from "../lib/iconRegistry.js";
 import {emojiName} from "../lib/iconTiles.js";
-import {fromControl, fromInstance, operator, startController, writeExport} from "./controller.js";
+import {fromControl, fromInstance, modPack, operator, startController} from "./controller.js";
 
 const files = vi.hoisted(() => ({directory: ""}));
 vi.mock("../lib/exportedIcons.js", async original => {
 	const {exportedIconLookup} = await original<typeof import("../lib/exportedIcons.js")>();
-	return {exportedIconLookup: () => exportedIconLookup(files.directory)};
+	const {artwork} = await import("./lib/graphicsFixture.js");
+	return {exportedIconLookup: () => exportedIconLookup(files.directory, artwork())};
 });
 
 const app = "100000000000000001";
@@ -99,7 +100,7 @@ async function setup() {
 	});
 	const cluster = await startController({
 		settings: {"controller.database_directory": files.directory, "controller.default_mod_pack_id": 42},
-		instances: [{id: 1}], packs: [await writeExport(files.directory)],
+		instances: [{id: 1}], packs: [modPack()],
 	});
 	const ada = operator("ada", EVERYTHING);
 	const bob = operator("bob", EVERYTHING);

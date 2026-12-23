@@ -7,7 +7,7 @@ import {
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
 	PluginNoticesRequest, TestNotificationRequest,
-	AchievementPreviewRequest, BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
+	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import * as fields from "../lib/settings";
@@ -67,7 +67,7 @@ if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
 	config[NOTICES.JOIN.maintenanceField] = true;
 }
-const pack = {id: 7, exportManifest: {assets: {metadata: "metadata.json", spritesheet: "spritesheet.png"}}};
+const pack = {id: 7, updatedAtMs: 1};
 export const useDefaultModPack = () => pack;
 export const useModPacks = () => [new Map([[pack.id, pack]])];
 // A single pixel keeps game artwork out of the repository.
@@ -110,7 +110,7 @@ if (outage === "avatars") {
 }
 let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
-const revision = graphics ? `graphics:${fixture.fingerprint}` : "export";
+const revision = `graphics:${fixture.fingerprint}`;
 function previewResponse(request) {
 	if (request instanceof PluginNoticesRequest) {
 		return outage?.startsWith("provider") ? [{
@@ -132,6 +132,43 @@ const key = request => `${request.serverId || "app"}/${request.packId}`;
 function freeSlots(request) {
 	const external = otherEmojis.get(request.serverId ?? "app")?.length ?? 2;
 	return (request.serverId ? 34 : 2000) - external - saved.get(key(request)).size;
+}
+
+const imageGroups = {
+	"steam-engine": 12, "burner-generator": 12, "steel-chest": 12, "copper-plate": 20, lamp: 20, "copper-cable": 22,
+	wire: outage === "old-shared-artwork" ? 20 : 21,
+};
+
+// The two plates shared one emoji before their artwork changed. The third entry left the pack.
+const held = {"copper-plate": "copper_plate", wire: "copper_plate", removed: "removed"};
+function oldArtwork() {
+	const gone = id => window.removedIcons?.some(entry => entry.oldName === held[id]);
+	const rows = [["copper-plate", "Copper plate"], ["wire", "Wire"]]
+		.map(row => [...row, gone(row[0]) ? "new" : "changed"]);
+	return gone("removed") ? rows : [...rows, ["removed", "Removed", "unused"]];
+}
+
+// Three entries show one new image. The cable still matches the image the plate used before.
+const heldShared = {
+	"copper-plate": ["500000000000000000", "copper_plate"], "copper-cable": ["500000000000000000", "copper_plate"],
+	wire: ["500000000000000001", "wire"],
+};
+
+function emojiFor(rows, id, state) {
+	if (outage === "old-shared-artwork" && heldShared[id]) {
+		const [emojiId, emojiName] = heldShared[id];
+		return {emojiId, emojiName, removal: {entries: 2, packs: 1, fingerprint: "c".repeat(64)}};
+	}
+	if (outage === "old-artwork" && ["changed", "unused"].includes(state)) {
+		return {emojiId: `50000000000000000${id === "removed" ? 1 : 0}`, emojiName: held[id],
+			removal: {entries: id === "removed" ? 1 : 2, packs: 1, fingerprint: "b".repeat(64)}};
+	}
+	if (state !== "unchanged") { return {}; }
+	return {
+		emojiId: `40000000000000000${id === "plate-copy" ? 0 : rows.findIndex(row => row[0] === id)}`,
+		removal: {entries: 3, packs: 2, fingerprint: "a".repeat(64)},
+		emojiName: (id === "plate-copy" ? "iron-plate" : id).replaceAll("-", "_"),
+	};
 }
 
 function iconReport(request) {
@@ -180,23 +217,22 @@ function iconReport(request) {
 	if (outage === "shared-art") {
 		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
 	}
-	const coord = graphics ? {} : {x: 0, y: 0};
+	if (outage === "old-artwork") { rows.push(...oldArtwork()); }
+	if (outage === "old-shared-artwork") {
+		rows.push(["copper-plate", "Copper plate", "changed"], ["copper-cable", "Copper cable", "unchanged"],
+			["wire", "Wire", "changed"], ["lamp", "Lamp"]);
+	}
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
-		sheet: outage === "sheet" ? `spritesheet.${"b".repeat(40)}.png` : null,
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
-		qualities: [{id: "legendary", label: "Legendary", ...coord}],
+		qualities: [{id: "legendary", label: "Legendary"}],
 		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
 		used: (guild?.capacity ?? 2000) - freeSlots(request),
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality, kind]) => ({
-			id, label, category: kind ?? category(id), state, conflict, quality, ...coord,
-			imageGroup: ["steam-engine", "burner-generator", "steel-chest"].includes(id) ? 12 : undefined,
-			emojiId: state === "unchanged"
-				? `40000000000000000${id === "plate-copy" ? 0 : rows.findIndex(row => row[0] === id)}` : undefined,
-			removal: state === "unchanged" ? {entries: 3, packs: 2, fingerprint: "a".repeat(64)} : undefined,
-			emojiName: state === "unchanged"
-				? (id === "plate-copy" ? "iron-plate" : id).replaceAll("-", "_") : undefined,
+			id, label, category: kind ?? category(id), state, conflict, quality,
+			imageGroup: imageGroups[id],
+			...emojiFor(rows, id, state),
 		})),
 	};
 }
@@ -308,6 +344,7 @@ function iconResponse(request) {
 		return sources;
 	}
 	if (request instanceof IconThumbnailsRequest) {
+		if (!graphics) { return request.selection.map(() => null); }
 		(window.thumbnails ??= []).push(request);
 		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }
 		return request.selection.map(({id, quality}) => (
@@ -353,11 +390,6 @@ export const ControlContext = createContext({
 	async send(request) {
 		const response = previewResponse(request);
 		if (response) { return response; }
-		if (request instanceof AchievementPreviewRequest) {
-			window.previewRequests = (window.previewRequests ?? 0) + 1;
-			if (outage === "artwork") { throw new Error("Older controller"); }
-			return {icon: window.previewIcon};
-		}
 		if (request instanceof ControllerConfigGetRequest) { return config; }
 		if (request instanceof InstanceConfigGetRequest) {
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
@@ -458,10 +490,6 @@ export function useInstances() {
 			window.addEventListener("other-admin", optOut);
 			return () => window.removeEventListener("other-admin", optOut);
 		}
-		if (outage !== "startup") { return; }
-		const started = () => setCurrent(new Map(instances).set(1, {...instances.get(1), status: "running"}));
-		window.addEventListener("game-started", started);
-		return () => window.removeEventListener("game-started", started);
 	}, []);
 	return [current];
 }

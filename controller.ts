@@ -4,7 +4,7 @@ import {Address, ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
-	AchievementPreviewRequest, ActiveModPackEvent, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
+	ActiveModPackEvent, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
 	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
 	AppEmojiNamesRequest, PlanIconSyncRequest, checkIconPlanner, checkEmojiRemove, checkEmojiRename,
 	ExternalEmojisRequest, RemoveAppIconRequest, RemoveEmojiRequest, RemoveServerIconRequest, RenameEmojiRequest,
@@ -12,14 +12,13 @@ import {
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
 	ListServersRequest, mapNotices, packLabel, ServerListResult, TestNotificationRequest,
 } from "./index.js";
-import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
 import {connectGraphics} from "./lib/graphics.js";
 import {IconJobs} from "./lib/iconJobs.js";
 import {IconSync} from "./lib/iconSync.js";
 import {IconDoctorRequest} from "./lib/iconReport.js";
 import {watchIcons} from "./lib/iconWatcher.js";
-import {availableIconPacks, previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
+import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
 import {formatPings} from "./lib/pings.js";
@@ -155,10 +154,15 @@ export default async function(context: ControllerPluginContext) {
 		},
 	}, images);
 	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
+	// Cluster-wide previews and approvals never enumerate or promote an exceptional pack.
+	const samplePack = async () => {
+		const pack = packById(defaultPackId());
+		if (!pack || !await images.prepare(pack)) { return undefined; }
+		return pack.id === defaultPackId() && !pack.isDeleted ? pack : undefined;
+	};
 	controller.handle(IconPacksRequest, async () => {
-		const available = await images.available(controller.modPacks.values());
-		return availableIconPacks(defaultPackId(), controller.modPacks.values(), available)
-			.map(({id, name}) => ({id, name}));
+		const pack = await samplePack();
+		return pack ? [{id: pack.id, name: pack.name}] : [];
 	});
 	controller.handle(PackIconDoctorRequest, ({packId, serverId}: PackIconDoctorRequest) => (
 		icons.doctor({packId}, serverId)
@@ -276,7 +280,8 @@ export default async function(context: ControllerPluginContext) {
 		const currentPack = () => instancePack(src.id);
 		let card: NotificationCard | undefined;
 		if (request.kind === "ACHIEVEMENT" && request.achievement) {
-			card = request.achievement;
+			const {id, title, description} = request.achievement;
+			card = {id, title, description};
 			const icon = card.id && await images.icon(currentPack, "achievement", card.id);
 			if (icon) { card = {...card, icon}; }
 		} else if (request.kind === "RESEARCH" && request.technology) {
@@ -294,30 +299,10 @@ export default async function(context: ControllerPluginContext) {
 	// The top of the plugin's page: whether the token that is stored works.
 	controller.handle(BotStatusRequest, async () => relay.botStatus());
 
-	const installedIcon = previewIconLookup(() => {
-		// Instances on the same host share one client installation.
-		const hosts = new Map<number, number>();
-		for (const instance of controller.instances.values()) {
-			if (instance.status !== "running") { continue; }
-			const host = instance.config.get("instance.assigned_host");
-			if (host !== null) { hosts.set(host, instance.id); }
-		}
-		return hosts.values();
-	}, async instanceId => (await controller.sendTo({instanceId}, new AchievementPreviewRequest())) ?? {});
-	const samplePack = async () => {
-		const available = await images.available(controller.modPacks.values());
-		return previewPack(packById(defaultPackId()), controller.modPacks.values(), available);
-	};
 	controller.handle(ImageExportRequest, async () => {
 		const pack = await samplePack();
 		return {...await images.preview(pack), pack: pack?.name};
 	});
-	const sampleIcon = async () => {
-		const icon = await images.icon(await samplePack(), "achievement", SAMPLE_ACHIEVEMENT_ID);
-		return icon ?? installedIcon();
-	};
-	controller.handle(AchievementPreviewRequest, async () => ({icon: await sampleIcon()}));
-
 	const tests = new TokenBuckets(4, 0.5, () => {});
 	controller.handle(TestNotificationRequest, async (request: TestNotificationRequest, src: lib.Address) => {
 		if (!tests.take(String(src.id))) { throw new ValidationError("Wait a few seconds before testing again."); }
@@ -332,7 +317,9 @@ export default async function(context: ControllerPluginContext) {
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
 		const selected = instance();
 		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, async () => {
-			if (request.kind === "ACHIEVEMENT") { return sampleIcon(); }
+			if (request.kind === "ACHIEVEMENT") {
+				return images.icon(await samplePack(), "achievement", SAMPLE_ACHIEVEMENT_ID);
+			}
 			return images.icon(await samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
 		}, selected ? selected.hostName : "Example host", selected ? selected.details : sampleInstance);
 		const destinations = request.both

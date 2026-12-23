@@ -41,11 +41,11 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
   alone. Entity, virtual signal and fluid links also use [verified base icons](docs/item-icons.md#chat-links).
   Map previews can accompany these links.
   Open **Chat Relay → Emojis** or run [icons doctor](docs/cli.md#icons-doctor)
-  to check exported artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
+  to check catalog artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
   adds emojis to the Discord app or a selected server. Switching tabs keeps
   the job running. Return to **Emojis** to check progress or stop before the next upload.
-  [Optional Clusterio Graphics](docs/item-icons.md#optional-clusterio-graphics) supplies higher-resolution
-  artwork for icons and notifications when a matching catalog is available.
+  The optional [Clusterio Graphics](docs/item-icons.md#optional-clusterio-graphics) plugin publishes the
+  Asset Library catalog that supplies new icons and notification artwork.
 - In **Emojis**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
   appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
   Unknown surfaces keep the pin. The relay never infers a planet from the instance name.
@@ -105,27 +105,19 @@ If the individual CLI settings differ, a dash marks a channel used by just one e
 The dashboard preserves those values until you change the shared control. Join, leave and kick messages show how many
 players are online on that instance after the event, for example **2 online**.
 
-Chat, routing and notifications work without an image export or the optional Asset Library.
+Chat, routing and notifications work without a catalog or the optional Asset Library.
 The image status beside **Connected** shows whether preview artwork is available. Open the
-[enhanced images guide](docs/item-icons.md#optional-clusterio-graphics) to set up an export
-or add higher resolution artwork. **Partial image export** means some artwork is missing.
-Installed artwork does not count toward exported images. Live research uses the originating
-instance’s mod pack. **Research Complete** controls whether to announce finished research.
-The relay automatically adds the matching technology icon when available. The announcement stays
-readable as plain text without artwork or Discord’s Embed Links and Attach Files permissions.
-Previews and test messages follow the same rule. Older configurations and imports can still
-contain `show_research_icons` and `show_quality_badges`. The relay ignores both preferences.
+[Asset Library guide](docs/item-icons.md#optional-clusterio-graphics) to set up a catalog.
+**Some images missing** means the catalog lacks some sample artwork. Live research and
+achievement alerts show artwork for instances using the controller’s default mod pack. **Research Complete**
+controls whether to announce finished research. Older configurations and imports can
+still contain `show_research_icons` and `show_quality_badges`. The relay ignores both.
 
-The host uses installed English achievement names and descriptions, falling back to a readable prototype
-name for missing or modded entries. When Clusterio exports achievement icons, live alerts use the
-instance's mod pack. **Extended preview** and **Send test** use **Getting on track** from the default
-pack or the most recently updated pack with an icon export. Discord receives only the matching tile.
-
-Clusterio 2.1.2 omits achievements from its sprite sheet. With that version or a missing tile, live
-alerts use the host's installed artwork. The preview and test can also use the controller's local copy
-or a running game host. For headless installations, mount the full client's `data` directory read-only
-at `/opt/factorio-client/data` or set `CHAT_RELAY_FACTORIO_DATA` to its path. Cards still work without
-graphics. See [Discord permissions](docs/discord-bot.md) for thumbnail and embed permissions.
+The host reads installed English achievement names and descriptions and uses a readable
+prototype name for missing or modded entries. The controller gets every Factorio image
+from the Asset Library. **Extended preview** and **Send test** use only the controller’s
+default pack. Without the matching image, alerts and previews
+keep their text. See [Discord permissions](docs/discord-bot.md) for thumbnail and embed permissions.
 
 Instance config
 ------------------------

@@ -10,12 +10,13 @@ import {
 import type {IconPack} from "../lib/iconPack.js";
 import {IconSync} from "../lib/iconSync.js";
 import {Relay} from "../relay.js";
-import {fromControl, fromInstance, startController, writeExport, type InstanceSetup} from "./controller.js";
+import {fromControl, fromInstance, modPack, startController, type InstanceSetup} from "./controller.js";
 
 const files = vi.hoisted(() => ({directory: ""}));
 vi.mock("../lib/exportedIcons.js", async original => {
 	const {exportedIconLookup} = await original<typeof import("../lib/exportedIcons.js")>();
-	return {exportedIconLookup: () => exportedIconLookup(files.directory)};
+	const {artwork} = await import("./lib/graphicsFixture.js");
+	return {exportedIconLookup: () => exportedIconLookup(files.directory, artwork())};
 });
 
 const CHAT = "111111111111111111";
@@ -237,8 +238,8 @@ describe("Lines from an instance", () => {
 	const cards = async (instances: InstanceSetup[], event: ChatEvent) => {
 		const {call, bot} = await setup(
 			{"controller.default_mod_pack_id": 42}, instances,
-			// The second pack exists and was never exported.
-			[await writeExport(files.directory), {id: 43, name: "Modded", isDeleted: false, updatedAtMs: 2}],
+			// The second pack exists and has no catalog.
+			[modPack(), modPack(43)],
 		);
 		bot.send.mockClear();
 		await call(event, fromInstance(1));
@@ -246,14 +247,16 @@ describe("Lines from an instance", () => {
 		return bot.send.mock.calls[0][2];
 	};
 
-	it("show an achievement with the artwork of the instance's own pack, or else what the host sent", async () => {
+	it("show an achievement with artwork from the instance's own pack only, never from the host", async () => {
 		const event = line("unlocked", {kind: "ACHIEVEMENT", achievement});
+		const {icon: _icon, ...text} = achievement;
 		const card = await cards([{id: 1}], event);
-		expect(card).toEqual({...achievement, icon: expect.stringMatching(PNG_BASE64)});
+		expect(card).toEqual({...text, icon: expect.stringMatching(PNG_BASE64)});
 		// Another pack's artwork can show something else under the same name.
-		expect(await cards([{id: 1, settings: {"factorio.mod_pack_id": 43}}], event)).toEqual(achievement);
+		expect(await cards([{id: 1, settings: {"factorio.mod_pack_id": 43}}], event)).toEqual(text);
 		const unknown = {...achievement, id: "unknown"};
-		expect(await cards([{id: 1}], line("unlocked", {kind: "ACHIEVEMENT", achievement: unknown}))).toEqual(unknown);
+		expect(await cards([{id: 1}], line("unlocked", {kind: "ACHIEVEMENT", achievement: unknown})))
+			.toEqual({...text, id: "unknown"});
 	});
 
 	it("show research with its technology, and as text without artwork", async () => {

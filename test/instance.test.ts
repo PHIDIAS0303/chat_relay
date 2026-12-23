@@ -1,4 +1,5 @@
 import {describe, expect, it, vi} from "vitest";
+import {Check as matches} from "@sinclair/typebox/value";
 import type {InstancePluginContext} from "@clusterio/host";
 
 import {ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent} from "../index.js";
@@ -280,6 +281,14 @@ describe("ChatEvent", () => {
 		["**`Ada`**: **AUTO SAVE SLOT 2**", "CHAT"],
 	])("recognizes the legacy format %s", (message, kind) => {
 		expect(ChatEvent.fromJSON({...stamp, message}).kind).toBe(kind);
+	});
+
+	it("accepts an achievement from an older host that still includes its own artwork", () => {
+		const achievement = {id: "getting-on-track", title: "Getting on track"};
+		const event = {...stamp, kind: "ACHIEVEMENT", message: "Unlocked", achievement};
+		expect(matches(ChatEvent.jsonSchema, event)).toBe(true);
+		expect(matches(ChatEvent.jsonSchema, {...event, achievement: {...achievement, icon: "AAAA"}})).toBe(true);
+		expect(matches(ChatEvent.jsonSchema, {...event, achievement: {...achievement, title: ""}})).toBe(false);
 	});
 
 	it("uses the explicit kind even if the text has changed", () => {

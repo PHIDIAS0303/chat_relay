@@ -100,48 +100,5 @@
       "height": 64,
       "png": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAlUlEQVR4AeXBsRVAUADAwMgzgtqoCpvYQW0YtR1obfCL3E37sr6MdDKUxEmc/GzPPREjP/uyvsRInMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJnMRJ3AwXgx0MJHESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3ESJ3EfYI4ISD6Dsb4AAAAASUVORK5CYII="
     }
-  ],
-  "legacy": {
-    "metadata": {
-      "item": [
-        {
-          "type": "item",
-          "name": "iron-plate",
-          "icon": {
-            "size": 32,
-            "x": 0,
-            "y": 0
-          }
-        }
-      ],
-      "quality": [
-        {
-          "type": "quality",
-          "name": "legendary",
-          "icon": {
-            "size": 32,
-            "x": 32,
-            "y": 0
-          }
-        }
-      ],
-      "space-location": [
-        {
-          "type": "planet",
-          "name": "nauvis",
-          "icon": {
-            "size": 32,
-            "x": 64,
-            "y": 0
-          }
-        }
-      ]
-    },
-    "locale": {
-      "item-name.iron-plate": "Sample iron-plate",
-      "quality-name.legendary": "Sample legendary",
-      "space-location-name.nauvis": "Sample nauvis"
-    },
-    "png": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAgCAYAAADtwH1UAAAAjElEQVR4Ae3BoRGDABREwcdNSohGR6cOeqA2ekCnNaLRf4Znbnf5vNeLiZORdWPmZOS7MXMyEkoVShXuFlwLroWHhbsL14Xr4mGhVKFUoVShVKFUoVShVKFUoVShVKFUL/gxdDCzM3MwszNzMBBKFUoVShVKFUoVShVKFUoVShVKFUoVShVKFUoVSvUH5uYK/sbJPz8AAAAASUVORK5CYII="
-  }
+  ]
 }

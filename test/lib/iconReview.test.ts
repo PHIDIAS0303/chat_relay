@@ -83,15 +83,16 @@ describe("removalTarget", () => {
 			.toEqual({...fields, serverId: SERVER.id, serverName: SERVER.name});
 	});
 
+	it.each(["changed", "unused"] as const)("accepts an %s row that still holds its old emoji", state => {
+		expect(removalTarget(APP, 7, {...row, state})).toEqual(removalTarget(APP, 7, row));
+	});
+
 	it.each<[string, Partial<ReportRow>]>([
 		["without an emoji name", {emojiName: undefined}],
 		["without an emoji ID", {emojiId: undefined}],
 		["without a reviewed removal", {removal: undefined}],
 		["for a quality", {category: "quality"}],
 		["with a conflict", {conflict: true}],
-		["that changed", {state: "changed"}],
-		["that is missing", {state: "missing"}],
-		["of unknown state", {state: "unknown"}],
 	])("refuses a row %s", (_name, changes) => {
 		expect(() => removalTarget(APP, 7, {...row, ...changes})).toThrow("Invalid removal target");
 	});

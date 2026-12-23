@@ -1,8 +1,7 @@
 import type {InstancePluginContext} from "@clusterio/host";
 import * as lib from "@clusterio/lib";
 import {
-	AchievementPreviewRequest, ActiveModPackEvent, ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent,
-	packLabel, sanitiseForFactorio,
+	ActiveModPackEvent, ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, packLabel, sanitiseForFactorio,
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {gameChatLine} from "./lib/gameChat.js";
@@ -10,7 +9,7 @@ import {
 	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, presenceLine, researchLine, rocketLine,
 	type OutboundLine,
 } from "./lib/outbound.js";
-import {achievementLookup, previewIcon} from "./lib/achievements.js";
+import {achievementLookup} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";
 import {Check as check} from "@sinclair/typebox/value";
 
@@ -143,7 +142,6 @@ export default async function(context: InstancePluginContext) {
 
 	const dataPath = (...parts: string[]) => instance.server.dataPath(...parts);
 	const lookup = achievementLookup(dataPath);
-	instance.handle(AchievementPreviewRequest, async () => ({icon: await previewIcon(dataPath)}));
 	instance.server.handle<unknown>("chat_relay", async event => {
 		if (!check(playerEvent, event)) { return; }
 		switch (event.kind) {

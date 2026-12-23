@@ -90,7 +90,7 @@
 .ir-state { display: flex; align-items: center; gap: 6px; margin-left: auto; color: #acbfd8; font-size: 12px; }
 .ir-changed, .ir-missing { color: #ffc46a; }
 .ir-unchanged { color: #62dfa7; }
-.ir-sprite { position: relative; display: inline-block; flex: none; width: 32px; height: 32px; background: var(--ir-sheet) no-repeat; }
+.ir-sprite { position: relative; display: inline-block; flex: none; width: 32px; height: 32px; }
 .ir-footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid #373c45; }
 @container (max-width: 720px) {
 	.ir-list { max-height: 50vh; }

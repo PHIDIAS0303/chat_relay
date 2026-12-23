@@ -795,15 +795,15 @@ test("Pings Off keeps the chat text and leaves the timestamp choice alone", asyn
 	await expect(pings.getByRole("radio", {name: "Off"})).toBeChecked();
 });
 
-test("image status links to the enhanced images guide without changing settings", async ({page}) => {
+test("image status links to the Asset Library guide without changing settings", async ({page}) => {
 	for (const [outage, status] of [
-		["", "No exported images"], ["partial", "Partial image export"],
+		["", "No catalog images"], ["partial", "Some images missing"],
 		["exported", "Images available"], ["artwork", "Images unknown"],
 	]) {
 		await openDashboard(page, outage);
 		const line = page.locator(".cr-status");
 		await expect(line).toContainText(status);
-		const guide = line.getByRole("link", {name: "Enhanced images guide"});
+		const guide = line.getByRole("link", {name: "Asset Library guide"});
 		await expect(guide).toBeHidden();
 		const trigger = line.getByRole("button", {name: status});
 		await trigger.hover();
@@ -824,7 +824,7 @@ test("image status links to the enhanced images guide without changing settings"
 
 test("reports partial exports and ignores the retired research artwork preference", async ({page}) => {
 	await openDashboard(page, "partial");
-	await page.getByRole("button", {name: "Partial image export"}).focus();
+	await page.getByRole("button", {name: "Some images missing"}).focus();
 	const tip = page.getByRole("tooltip");
 	await expect(tip).toContainText("Space");
 	await expect(tip).not.toContainText(/Research icons|Achievement icons|303/);
@@ -860,32 +860,12 @@ test("uses an exported achievement directly without requesting the host thumbnai
 	expect(await page.evaluate(() => window.previewRequests ?? 0)).toBe(0);
 });
 
-test("an open preview recovers installed artwork after host startup", async ({page}) => {
-	await openDashboard(page, "startup");
-	await page.getByText("Extended preview").click();
-	await expect.poll(() => page.evaluate(() => window.previewRequests)).toBe(1);
-	const image = page.locator(".cr-achievement img");
-	await expect(image).toHaveCount(0);
-	await page.evaluate(icon => {
-		window.previewIcon = icon;
-		window.dispatchEvent(new Event("game-started"));
-	}, png);
-	await expect(image).toHaveJSProperty("naturalWidth", 1);
-	await expect(page.locator(".change-review")).toHaveCount(0);
-});
-
-test("renders the game thumbnail when available and tolerates an older controller", async ({page}) => {
-	await page.addInitScript(icon => { window.previewIcon = icon; }, png);
-	await openDashboard(page);
+test("a missing catalog leaves a text-only achievement without a host request", async ({page}) => {
+	await openDashboard(page, "artwork");
 	await page.getByText("Extended preview").click();
 	const card = page.locator(".cr-achievement");
-	const image = card.locator("img");
-	await expect(image).toHaveAttribute("src", `data:image/png;base64,${png}`);
-	await expect(image).toHaveJSProperty("naturalWidth", 1);
-	await page.goto("/?outage=artwork");
-	await page.getByText("Extended preview").click();
 	await expect(card).toContainText("Getting on track");
-	await expect(image).toHaveCount(0);
+	await expect(card.locator("img")).toHaveCount(0);
 });
 
 test("the Factorio sample uses an exported iron plate and limits pasted prefixes by character", async ({page}) => {
@@ -903,7 +883,7 @@ test("the Factorio sample uses an exported iron plate and limits pasted prefixes
 test("an item-only export shows a partial status alongside the iron plate", async ({page}) => {
 	await openDashboard(page, "item-only");
 	await expect(page.getByLabel("Factorio preview").locator("img")).toBeVisible();
-	await page.getByRole("button", {name: "Partial image export"}).focus();
+	await page.getByRole("button", {name: "Some images missing"}).focus();
 	await expect(page.getByRole("tooltip")).toContainText("Iron plate preview available");
 });
 
@@ -1549,6 +1529,53 @@ test("remove one app emoji only after confirmation and refresh the remaining slo
 	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(2);
 });
 
+test("changed and unused entries can free the slot of their old emoji", async ({page}) => {
+	const tab = await openIcons(page, "old-artwork");
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(3);
+	await expect(tab.getByRole("button", {name: "Add emoji for Copper plate"})).toBeVisible();
+	await allMatches(tab).check();
+	await tab.getByRole("button", {name: "Remove 2 app emojis"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText(":copper_plate:");
+	await expect(dialog).toContainText(":removed:");
+	await dialog.getByRole("button", {name: "Remove 2 emojis"}).click();
+	await expect(tab).toContainText("Removed 2 of 2 emojis");
+	expect(await page.evaluate(() => window.removedIcons.map(entry => entry.oldName)))
+		.toEqual(["copper_plate", "removed"]);
+	await tab.getByRole("button", {name: "All", exact: true}).click();
+	await expect(tab.getByRole("button", {name: "Add emoji for Wire"})).toBeVisible();
+	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+	await expect(tab.getByRole("checkbox", {checked: true})).toHaveCount(0);
+});
+
+test("removing an old emoji names its own entry and the entries still using it", async ({page}) => {
+	const tab = await openIcons(page, "old-shared-artwork");
+	await tab.getByRole("searchbox").fill("copper plate");
+	await tab.getByRole("button", {name: "Remove emoji for Copper plate"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText(":copper_plate:");
+	await expect(dialog).toContainText("Also used by Copper cable");
+	await dialog.getByRole("button", {name: "Cancel"}).click();
+	// Wire has the same new image but holds a different emoji. Lamp has the image and no emoji.
+	await tab.getByRole("searchbox").fill("wire");
+	await tab.getByRole("button", {name: "Remove emoji for Wire"}).click();
+	await expect(dialog).toContainText(":wire:");
+	await expect(dialog).not.toContainText("Also used by");
+	await dialog.getByRole("button", {name: "Cancel"}).click();
+	await tab.getByRole("searchbox").fill("lamp");
+	await expect(tab.getByRole("button", {name: "Add emoji for Lamp"})).toBeVisible();
+	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+	await tab.getByRole("searchbox").fill("");
+	for (const name of ["Copper plate", "Wire", "Lamp"]) { await tab.getByLabel(name, {exact: true}).check(); }
+	await expect(tab).toContainText("1,997 slots free after adding");
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
+	await tab.getByRole("button", {name: "Clear selection"}).click();
+	await tab.getByRole("button", {name: "Add emoji for Lamp"}).click();
+	await expect.poll(() => page.evaluate(() => window.review?.map(row => row.id).sort()))
+		.toEqual(["copper-plate", "lamp", "wire"]);
+});
+
 for (const type of ["app", "server"]) {
 	test(`bulk removal confirms only selected ${type} slots and keeps additions`, async ({page}) => {
 		await page.setViewportSize({width: type === "app" ? 1040 : 390, height: 850});
@@ -1909,10 +1936,13 @@ test("renaming requires a separate permission and never offers bulk deletion", a
 	expect(await page.evaluate(() => window.externalReads)).toBeUndefined();
 });
 
-test("no export gives a recovery step and refresh picks up new artwork", async ({page}) => {
+test("no catalog calmly gives a setup step and refresh picks up new artwork", async ({page}) => {
 	await openDashboard(page, "no-packs");
 	await page.getByRole("tab", {name: "Emojis"}).click();
-	await expect(page.getByText(/No artwork available/)).toBeVisible();
+	const status = page.getByRole("status").filter({hasText: "No artwork available"});
+	await expect(status).toContainText("Chat, notifications and emojis already added keep working");
+	await expect(status.getByRole("link", {name: "set up a catalog"})).toHaveAttribute("href", /item-icons\.md/);
+	await expect(page.getByRole("tabpanel", {name: "Emojis"}).getByRole("alert")).toHaveCount(0);
 	await page.getByRole("button", {name: "Refresh"}).click();
 	await expect(page.getByText("Pack 7", {exact: true})).toBeVisible();
 	expect(await page.evaluate(() => window.applied)).toBeUndefined();
@@ -1986,36 +2016,31 @@ test("without mod pack access the tab makes no inventory requests", async ({page
 	expect(await page.evaluate(() => window.packReads)).toBeUndefined();
 });
 
-test("missing and failed legacy sheets use a fallback icon before and after sync", async ({page}) => {
-	for (const outage of ["", "sheet"]) {
-		const tab = await openIcons(page, outage);
-		await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
-		await selectItems(tab);
-		await syncAction(tab).click();
-		await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
-		await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
-		await expect(tab.locator(".ir-placeholder")).toHaveCount(2);
-		await tab.getByLabel("Filter icons").selectOption("all");
-		await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
-	}
+test("missing thumbnails use a placeholder before and after sync", async ({page}) => {
+	const tab = await openIcons(page, "");
+	await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
+	await selectItems(tab);
+	await syncAction(tab).click();
+	await expect(tab.getByText(/Created 2 emojis/)).toBeVisible();
+	await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
+	await expect(tab.locator(".ir-placeholder")).toHaveCount(2);
+	await tab.getByLabel("Filter icons").selectOption("all");
+	await expect(tab.locator(".ir-placeholder")).toHaveCount(3);
 });
 
-test("a loaded legacy sheet replaces the fallback icon without a badge", async ({page}) => {
-	await openDashboard(page, "sheet");
-	await page.route("**/static/spritesheet.*.png", route => route.fulfill({
-		body: Buffer.from(png, "base64"), contentType: "image/png",
-	}));
-	await page.getByRole("tab", {name: "Emojis"}).click();
-	const tab = page.getByRole("tabpanel", {name: "Emojis"});
-	await tab.getByRole("button", {name: "Available to add"}).click();
-	await expect(tab.locator(".ir-sprite")).toHaveCount(3);
-	await expect(tab.locator(".ir-badge")).toHaveCount(0);
-	await expect(tab.locator(".ir-placeholder")).toHaveCount(0);
+test("catalog previews never fetch the Clusterio spritesheet", async ({page}) => {
+	const sheets = [];
+	page.on("request", request => {
+		if (request.url().includes("/static/spritesheet.")) { sheets.push(request.url()); }
+	});
+	const tab = await openIcons(page, "graphics");
+	await expect(tab.locator(".ir-sprite img").first()).toBeVisible();
+	expect(sheets).toEqual([]);
 });
 
 test("stale Graphics thumbnails offer a refresh without submitting an upload", async ({page}) => {
 	const dialog = await openIcons(page, "expired-graphics");
-	await expect(dialog.getByRole("alert")).toContainText("Refresh to check the latest export");
+	await expect(dialog.getByRole("alert")).toContainText("Refresh to check the latest catalog");
 	await dialog.getByRole("button", {name: "Refresh"}).click();
 	await expect(dialog.getByRole("alert")).toHaveCount(0);
 	await expect(dialog.locator(".ir-sprite img").first()).toBeVisible();
@@ -2084,7 +2109,7 @@ for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 850});
 		const tab = await openIcons(page, "mixed-icons");
 		const box = allMatches(tab);
-		const list = tab.getByRole("group", {name: "Exported icons"});
+		const list = tab.getByRole("group", {name: "Factorio icons"});
 		await expect(tab.getByText("Select pilot")).toHaveCount(0);
 		await expect(tab.getByText("Chat preview")).toHaveCount(0);
 		await expect(list.getByLabel("Broken", {exact: true}).locator("..").locator(".ir-placeholder")).toBeVisible();
@@ -2225,7 +2250,7 @@ test("read-only operators can inspect icons without a sync action", async ({page
 	await expect(dialog.getByText("Select pilot")).toHaveCount(0);
 	await expect(allMatches(dialog)).toHaveCount(0);
 	await expect(syncAction(dialog)).toHaveCount(0);
-	const list = dialog.getByRole("group", {name: "Exported icons"});
+	const list = dialog.getByRole("group", {name: "Factorio icons"});
 	await expect(list).not.toContainText("Legendary");
 	await expect(list).toContainText("Iron plate");
 });

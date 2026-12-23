@@ -15,9 +15,8 @@ import {ServerLabel} from "./ServerSelect.js";
 import {useRemovalQueue} from "./EmojiRemoval.js";
 import type {OtherEmojiProps} from "./OtherEmojis.js";
 import {IconRegistry, SwitchingInventory} from "./IconRegistry.js";
+import {imageGuide} from "./ImageExport.js";
 import type {BotRowProps} from "./Bot.js";
-
-declare const staticRoot: string;
 
 function jobName(job: IconJob, destination: Destination) {
 	if (!job.serverId) { return destination.serverId ? "Discord app" : destination.name; }
@@ -363,9 +362,6 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 	const [view, setView] = useEmojiView(report, other);
 	const progress = useRef<HTMLSpanElement>(null);
 	useEffect(() => { progress.current?.focus(); }, [job?.id]);
-	const sheet = report?.sheet;
-	const sheetUrl = sheet && /^spritesheet\.[a-f0-9]{40}\.png$/.test(sheet)
-		? `${typeof staticRoot === "string" ? staticRoot : "/static/"}${sheet}` : undefined;
 	return <>
 		{job && <div className="ir-bar">
 			<span role="status" ref={progress} tabIndex={-1}>
@@ -381,7 +377,10 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 				filter={filter} query={query} other={other} />
 			: <Spin />)}
 		{report === null && (packs?.length === 0
-			? <p role="status">No artwork available. Export a mod pack with icons, then refresh.</p>
+			? <p role="status">
+				No artwork available. Chat, notifications and emojis already added keep working.
+				To add icons, <a target="_blank" rel="noopener noreferrer" href={imageGuide}>set up a catalog</a>.
+			</p>
 			: <p role="alert">{source.serverId ? "Couldn’t read server emojis. Check access and refresh."
 				: "Couldn’t read the registry. Check permissions and refresh."}</p>)}
 		{report?.server && !report.server.canCreate
@@ -389,7 +388,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 		{sync && tokenDraft && <p role="status">
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
-		{report !== undefined && !job && <IconRegistry report={report} sheetUrl={sheetUrl}
+		{report !== undefined && !job && <IconRegistry report={report}
 			sync={sync} remove={inventory.remove} progress={inventory.progress}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}

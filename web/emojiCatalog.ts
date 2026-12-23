@@ -22,6 +22,8 @@ export function nameIndex(rows: ReportRow[]) {
 export type View = "installed" | "available" | "all";
 export const keyOf = (row: ReportRow) => `${row.category}:${row.id}`;
 export const addable = (row: ReportRow) => !row.conflict && ["new", "changed", "missing"].includes(row.state);
+// A changed or unused entry can still hold a slot for its old image.
+export const removable = (row: ReportRow) => Boolean(row.removal && row.emojiId && row.emojiName && !row.conflict);
 export function normalized(value: string) {
 	const raw = value.trim().toLowerCase().replace(/^:|:$/g, "");
 	return raw.replace(/[_\s-]+/g, " ").trim() || raw || value.trim();
@@ -34,18 +36,23 @@ export interface Group {
 	aliases: ReportRow[];
 }
 
-// A partially bound image can have two distinct actions. Never include unbound aliases in a deletion.
+/** One slot per distinct image, even when its entries are listed apart. */
+export const imageOf = (row: ReportRow) => (row.imageGroup === undefined ? row.emojiId ?? keyOf(row)
+	: String(row.imageGroup));
+
+// Entries with the same new image can hold different old emojis, or none. List those apart, so a deletion
+// only ever covers entries that use the emoji.
 export function catalog(rows: ReportRow[]) {
 	const images = new Map<string, ReportRow[]>();
 	const groups = new Map<string, Group>();
 	for (const row of rows) {
 		if (row.quality || row.category === "quality") { continue; }
-		const image = row.imageGroup === undefined ? row.emojiId ?? keyOf(row) : String(row.imageGroup);
+		const image = imageOf(row);
 		const aliases = images.get(image) ?? [];
 		aliases.push(row);
 		images.set(image, aliases);
-		const action = addable(row) ? "add" : row.emojiId ?? keyOf(row);
-		const key = JSON.stringify([image, action]);
+		const action = addable(row) ? "add" : "";
+		const key = JSON.stringify([image, action, row.emojiId ?? (action || keyOf(row))]);
 		const group = groups.get(key) ?? {row, members: [], aliases};
 		group.members.push(row);
 		if (row.state === "changed" || (row.state === "missing" && group.row.state !== "changed")
@@ -54,6 +61,9 @@ export function catalog(rows: ReportRow[]) {
 	}
 	return [...groups.values()].sort((a, b) => byName.compare(a.row.label, b.row.label));
 }
+
+/** Adding an image links all its eligible entries, including those listed apart. */
+export const additionsOf = (groups: Group[]) => [...new Set(groups.flatMap(group => group.aliases.filter(addable)))];
 
 export function matchedRow(group: Group, type: string, search: string) {
 	return group.members.find(row => (type === "all" || type === row.category)

@@ -5,27 +5,33 @@ import {useLookups, type Lookups} from "./DiscordLookupContext.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 
 export type Route = (NonNullable<RowChannel["place"]> & {channelId: string}) | "missing" | "checking" | "unavailable";
-type Target = {name: string; regular: Route; maintenance: Route};
+type Target = ReturnType<typeof noticeTargets>[number];
 
 function summarize(targets: Target[], key: "regular" | "maintenance") {
 	const name = key === "regular" ? "Regular" : "Maintenance";
 	const routes = targets.map(target => target[key]);
+	const isSkipped = (target: Target) => key === "maintenance" && target.skipped;
+	const skipped = targets.filter(isSkipped);
+	const warning = skipped.length ? `Maintenance channel skipped for ${skipped.map(t => t.name).join(", ")}` : "";
 	if (routes.length && routes.every(route => route === "missing")) {
-		return {name, label: "No Channel Selected", empty: true, problem: "", hint: undefined};
+		const label = warning ? "Channel skipped" : "No Channel Selected";
+		return {name, label, empty: true, problem: warning, hint: undefined};
 	}
 	const active = routes.filter(route => typeof route !== "string");
 	const first = active[0];
 	const multiple = active.some(place => place.channelId !== first.channelId);
 	const single = first ? channelLabel(first.channelName, first.kind) : name;
 	const label = multiple ? "Multiple channels" : single;
-	const missing = targets.filter(target => target[key] === "missing");
+	const missing = targets.filter(target => target[key] === "missing" && !isSkipped(target));
 	function problem() {
 		if (!targets.length) { return "All instances are off"; }
 		if (routes.includes("checking")) { return "Checking channels…"; }
 		if (routes.includes("unavailable")) { return `Check ${key} channel access`; }
-		return missing.length ? `No ${key} channel for ${missing.map(t => t.name).join(", ")}` : "";
+		const unset = missing.length ? `No ${key} channel for ${missing.map(t => t.name).join(", ")}` : "";
+		return [warning, unset].filter(Boolean).join(" · ");
 	}
 	const hint = <><strong>{name}</strong>{targets.map((target, i) => {
+		if (isSkipped(target)) { return <div key={i}>{target.name} · Channel skipped</div>; }
 		const route = routes[i];
 		const text = typeof route === "string" ? route : channelLabel(route.channelName, route.kind);
 		return <div key={i}>{target.name} · {text === "missing" ? "No channel" : text}</div>;

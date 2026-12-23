@@ -231,6 +231,9 @@ test("review shows a stale override as skipped when the default server changes",
 	await server.fill("200000000000000002");
 	await page.getByText("#lunar-chat", {exact: true}).click();
 	await expect(page.getByRole("row", {name: /Dev One/})).toContainText("#lunar-chat");
+	const status = page.locator(".cr-notice").filter({has: bothButton(page, "Instance status")});
+	await expect(status).toContainText("Maintenance channel skipped for Dev One");
+	await expect(status.getByText("Channel skipped", {exact: true})).toBeVisible();
 	await bothButton(page, "Instance status").click();
 	await page.getByRole("button", {name: "Apply"}).click();
 	const delivery = page.getByRole("dialog").getByRole("group", {name: "Instance status after saving"});

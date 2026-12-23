@@ -1,9 +1,9 @@
 import {DEFAULT_TEMPLATE} from "../index.js";
 import {
-	BOTH_PREFIX, CLOCK_PREFIX, isPlaceholder, PLACEHOLDER, validateTemplate, WHOLE_PLACEHOLDER,
+	BOTH_PREFIX, CLOCK_PREFIX, INSTANCE_FIELDS, isPlaceholder, PLACEHOLDER, validateTemplate, WHOLE_PLACEHOLDER,
 } from "./messages.js";
 
-export const FIELDS = ["{content}", "{instance_name}", "{host_name}"];
+export const FIELDS = ["{content}", "{instance_name}", "{host_name}", ...INSTANCE_FIELDS.map(name => `{${name}}`)];
 export const CHAT_FIELDS = ["{user}", ...FIELDS];
 
 export type ClockMode = "off" | "datetime" | "utctime";
@@ -21,7 +21,7 @@ export function templateClocks(text: string) {
 	const fields = clocks.filter(match => match.index < prefix.length);
 	const body = text.slice(prefix.length);
 	const custom = clocks.length !== fields.length;
-	// A saved two-clock prefix can still be edited or replaced, but has no preset.
+	// A saved two-clock prefix can still be edited or replaced, but has no preset. See docs/compatibility.md.
 	const pair = fields.length === 2;
 	let mode: ClockMode | undefined = "off";
 	if (fields.length) { mode = pair ? undefined : sourceOf(fields[0][2]); }

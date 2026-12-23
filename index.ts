@@ -37,7 +37,7 @@ export class ChatFromDiscordEvent {
 	constructor(
 		public author_name: string,
 		public message: string,
-		// Older controllers omit this field. An explicit empty string hides the label.
+		// Older controllers omit this field (docs/compatibility.md). An explicit empty string hides the label.
 		public prefix = DEFAULT_GAME_PREFIX,
 	) {}
 
@@ -187,7 +187,8 @@ export class PackIconDoctorRequest {
 	}
 }
 
-// Accept the original instance-scoped messages and the dashboard's direct pack selection, never both.
+// Accept the original instance-scoped messages (docs/compatibility.md) and the dashboard's direct
+// pack selection, never both.
 function selectionSchema<T extends TProperties>(fields: T) {
 	return Type.Union([
 		Type.Object({instanceId: Type.Integer(), ...fields}, {additionalProperties: false}),
@@ -554,6 +555,7 @@ export class ImageExportRequest {
 
 // Older hosts send only the formatted line until they restart. Chat always has a colon
 // after the player name, so a player typing a notice cannot match these prefixes.
+// See docs/compatibility.md.
 function legacyChatKind(message: string): ChatKind {
 	if (/^\*\*AUTO SAVE SLOT \d+\*\*$/.test(message)) { return "AUTOSAVE"; }
 	const action = /^\*\*`[^`]*`\*\* (joined the game|left the game|was kicked)\b/.exec(message)?.[1];
@@ -561,6 +563,29 @@ function legacyChatKind(message: string): ChatKind {
 	if (action === "left the game") { return "LEAVE"; }
 	if (action === "was kicked") { return "KICK"; }
 	return "CHAT";
+}
+
+const MAX_PACK_LABEL = 200;
+export function packLabel(name?: string) {
+	const text = name?.trim();
+	if (!text || text.length <= MAX_PACK_LABEL) { return text; }
+	const chars = Array.from(text);
+	return chars.length <= MAX_PACK_LABEL ? text : `${chars.slice(0, MAX_PACK_LABEL - 1).join("")}…`;
+}
+
+/** Report the pack actually loaded by Factorio, which can differ from the next startup's configuration. */
+export class ActiveModPackEvent {
+	declare ["constructor"]: typeof ActiveModPackEvent;
+	static type = "event" as const;
+	static src = "instance" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = null;
+	constructor(public modPack: string) {}
+	static jsonSchema = Type.Object({modPack: Type.String({minLength: 1, maxLength: MAX_PACK_LABEL})});
+	static fromJSON(json: Static<typeof ActiveModPackEvent.jsonSchema>) {
+		return new this(json.modPack);
+	}
 }
 
 export class ChatEvent {
@@ -1030,7 +1055,9 @@ export const NOTICES = {
 	DEATH: notice("player_deaths", "Player deaths", "Show who died and the cause when known. Requires save patching."),
 	ACHIEVEMENT: notice("achievements", "Achievements",
 		"Show achievement unlocks reported by Factorio. Requires save patching and an eligible save."),
-	ROCKET: notice("rocket_launched", "Rocket launched", "Post rocket launch milestones. Requires save patching."),
+	ROCKET: notice("rocket_launched", "Rocket launched",
+		"Announce each milestone once per force at 1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000 launches " +
+		"and so on. The 1, 2, 5 pattern repeats at each power of ten. Requires save patching."),
 	RESEARCH: notice("research_finished", "Research Complete",
 		"Announce completed research with its technology icon when available. Requires save patching."),
 } as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;
@@ -1097,7 +1124,7 @@ export class TestNotificationRequest {
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
 		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
-		// Older dashboards send this preference. Artwork now follows availability.
+		// Older dashboards send this preference. Artwork now follows availability. See docs/compatibility.md.
 		researchIcons: Type.Optional(Type.Boolean()),
 	});
 
@@ -1292,6 +1319,7 @@ export const plugin: lib.PluginDeclaration = {
 		IconJobRequest,
 		ImageExportRequest,
 		BotStatusRequest,
+		ActiveModPackEvent,
 		ChatEvent,
 		ChatFromDiscordEvent,
 		CheckChannelRequest,

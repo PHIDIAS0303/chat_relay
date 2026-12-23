@@ -7,6 +7,10 @@ Message template
 |---|---|
 | `{content}` | The line: a chat message, a player event, an autosave or a host or instance status update. Required. |
 | `{instance_name}` | The instance name, or the host name for host connection alerts. |
+| `{instance_version}` | Factorio version reported by the game, falling back to the configured version or release channel. |
+| `{instance_port}` | The game's UDP port, including a port assigned automatically by the host. Falls back to the configured game port. |
+| `{instance_whitelist}` | `Whitelist Only` when the whitelist is enabled or `Open` when disabled. Other access restrictions such as passwords still apply. |
+| `{instance_modpack}` | Name of the mod pack loaded at startup. Until the instance reports it, Chat Relay uses the configured pack or the controller default when the instance inherits it. |
 | `{host_name}` | Assigned host name, or `Unassigned` when unavailable. Host connection alerts use the host that connected or disconnected. |
 | `{user}` | Sender in **Player chat template** only. In the shared template this stays literal. |
 | `{datetime}` | When the line was said, as a Discord timestamp. Same as `{datetime:t}`. |
@@ -16,6 +20,20 @@ Message template
 Include `{content}` before saving or sending a test. Clearing the field restores the default on save. If an older configuration contains a template without `{content}` or longer than 200 characters, the relay and CLI export use the default. Unknown placeholders appear as typed.
 
 Use `**[{instance_name}]** {content}` to bold the instance name. Use `**{content}**` to bold the whole message.
+
+For example, choose **Extended preview → Event template → Instance status** and enter
+
+```text
+[{instance_name}] {content}
+Factorio {instance_version} · {instance_modpack} · {instance_whitelist}
+Join at example.com:{instance_port}
+```
+
+Replace `example.com` with your public address. Only include a port in channels where you want to share it.
+These four details also work in shared and player chat templates. Missing details and host-only alerts show
+`Unknown`. The preview and Default test use sample values. A test for a specific instance uses its details.
+Update the controller and hosts together to report the running pack. Changing the configured pack while the
+game is running takes effect on the next start.
 
 Player chat and /shout
 ----------------------

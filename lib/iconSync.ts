@@ -457,31 +457,6 @@ export class IconSync {
 		});
 	}
 
-	/** Rebuild the verified cache after a restart. No review, upload or registry mutation. */
-	refresh(serverId?: string) {
-		const session = this.context.session();
-		return this.serial.run(async () => {
-			const check = () => this.checkSession(session);
-			check();
-			this.verified.delete(serverId);
-			if (!session) { return; }
-			const data = await new IconRegistry(this.context.directory, session.applicationId, serverId).read();
-			const {remote} = await retryEmojiLimit(() => fetchInventory(session, serverId), check);
-			const {verified} = compare([], data, remote);
-			// A catalog revision belongs to the current connection, so derive it again for every pack.
-			const inspected = new Set(data.bindings.map(row => row.packId));
-			const revisions: Revisions = new Map();
-			for (const packId of inspected) {
-				const pack = this.resolve({packId});
-				const catalog = await this.images.catalog(pack);
-				check();
-				this.approve(pack, data, catalog, revisions);
-			}
-			check();
-			await this.publish(session, data, verified, revisions, inspected);
-		});
-	}
-
 	private check(operator: string, session: EmojiSession, target: IconTarget, revision: string, serverId?: string) {
 		if (!this.context.mayManage(operator, target, serverId)) { throw new Error("Icon management denied"); }
 		if (this.context.session() !== session || this.images.revision(this.resolve(target)) !== revision) {

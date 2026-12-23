@@ -65,16 +65,26 @@ it with optional dependencies enabled and restart the controller.
 
 ### Publish a catalog
 
+You need one Clusterio host with a full Factorio client that matches the game version.
+A headless server has no artwork. That host runs Factorio offline to build the catalog.
+
 1. **Choose the default pack** in Clusterio’s controller settings. Confirm enabled
    mod versions and startup settings. No instance or Clusterio data export is required.
-2. **Enable Graphics** from release v0.4.0 or newer on the controller and designated build host.
-   Set `graphics.data_directory` on the host to the matching full Factorio client’s
-   `data` directory and provide the matching mods. Set `graphics.host_id` on
-   the controller to the host ID. For a partial release such as 2.1, pin the exact
-   matching `graphics.game_version`. The designated host runs Factorio offline.
-3. **Verify publication.** An operator with `graphics.manage` can run
-   `clusterioctl graphics status <pack-id>`. In **Chat Relay → Emojis**, choose
-   **Refresh** and check the pack and its inventory.
+2. **Install the Graphics plugin**, v0.4.0 or newer, on the controller, the build host and
+   the machine running `clusterioctl`. It is not published on npm. Check out a
+   [release](https://github.com/solarcloud7/clusterio-graphics/releases), build it and
+   add its `packages/plugin` folder to each plugin list as `graphics`. The
+   [Graphics setup guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.4.0/docs/clusterio.md#setup)
+   has the commands. Restart the affected processes.
+3. **Configure the build host.** Set `graphics.data_directory` on the host to the full
+   client’s `data` directory. Keep the client’s executable and `doc-html` folder beside it.
+   The host downloads the pack’s mods through Clusterio.
+4. **Select the host.** Set `graphics.host_id` on the controller to its numeric ID. If the
+   pack has a partial version such as `2.1`, also set `graphics.game_version` to the
+   exact one, for example `2.1.25`.
+5. **Verify publication.** An operator with `graphics.manage` can run
+   `clusterioctl graphics status <pack-id>`. Wait for `ready` with `available: true`. In
+   **Chat Relay → Emojis**, choose **Refresh** and check the pack and its inventory.
 
 Chat Relay asks the Asset Library for item, entity, virtual signal, fluid, location,
 achievement and technology art by name. It uses existing Clusterio locale text for

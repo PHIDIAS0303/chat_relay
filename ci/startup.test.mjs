@@ -42,7 +42,7 @@ function setupController(t, infos, relay) {
 	const controller = {
 		config, hooks, instances: new Map([[instance.id, instance]]), modPacks: new Map([[pack.id, pack]]),
 		wsServer: {hostConnections: new Map()},
-		handle: (type, handler) => (type === relay.ChatEvent ? events : server).handle(type, handler),
+		handle: (type, handler) => (type.src === "instance" ? events : server).handle(type, handler),
 	};
 	return {controller, logger, control, player, problems};
 }
@@ -109,5 +109,36 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 	assert.deepEqual(send.mock.calls[2].arguments[2], {
 		id: achievement.id, title: achievement.title, description: undefined,
 	});
+
+	// A different pack selected for the next restart must not replace the running game's name.
+	const instance = controller.instances.get(1);
+	instance.config.set("factorio.version", "2.0.60");
+	instance.config.set("factorio.game_port", 34197);
+	instance.config.set("factorio.enable_whitelist", true);
+	const template = "{instance_version} {instance_port} {instance_whitelist} {instance_modpack} {content}";
+	const sample = () => control.send(new relay.TestNotificationRequest("INSTANCE", 1, channel, null, guild, template));
+	await sample();
+	assert.equal(send.mock.calls.at(-1).arguments[1],
+		"2.0.60 34197 Whitelist Only Synthetic **INSTANCE Synthetic STARTED** -test");
+	instance.factorioVersion = "2.0.77";
+	instance.gamePort = 34200;
+	player.send(new relay.ActiveModPackEvent("Loaded pack"));
+	controller.config.set("chat_relay.message_template", template);
+	await controller.hooks.instanceStatusChanged.invoke(instance, "unknown");
+	player.send(new relay.ChatEvent("Ignored", new Date().toISOString(), "Ada: hello"));
+	await t.waitFor(() => assert.equal(send.mock.callCount(), 5));
+	assert.equal(send.mock.calls.at(-1).arguments[1], "2.0.77 34200 Whitelist Only Loaded pack Ada: hello");
+	await sample();
+	assert.equal(send.mock.calls.at(-1).arguments[1],
+		"2.0.77 34200 Whitelist Only Loaded pack **INSTANCE Synthetic STARTED** -test");
+	instance.status = "stopped";
+	await controller.hooks.instanceStatusChanged.invoke(instance, "stopping");
+	await t.waitFor(() => assert.equal(send.mock.callCount(), 7));
+	assert.equal(send.mock.calls.at(-1).arguments[1],
+		"2.0.77 34200 Whitelist Only Loaded pack **INSTANCE Synthetic STOPPED**");
+	// Clusterio can retain the previous session's version and port on an inactive record.
+	await sample();
+	assert.equal(send.mock.calls.at(-1).arguments[1],
+		"2.0.60 34197 Whitelist Only Synthetic **INSTANCE Synthetic STARTED** -test");
 	assert.deepEqual(problems, ["[Chat Relay] Discord bot token not configured."]);
 });

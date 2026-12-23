@@ -87,7 +87,7 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 	return null;
 }
 
-/** Older server events supply the basename. The newer instance hook includes .zip. */
+/** Older server events supply the basename. The newer instance hook includes .zip. See docs/compatibility.md. */
 export function autosaveLine(name: string): string {
 	const base = name.split(/[\\/]/).pop()!.replace(/[`\r\n]/g, "").replace(/\.zip$/i, "");
 	return `💾 \`${base}.zip\``;

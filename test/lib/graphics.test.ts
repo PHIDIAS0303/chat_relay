@@ -187,9 +187,9 @@ describe("optional Graphics controller", () => {
 
 describe("Discord tile preparation", () => {
 	it("composes identical quality badges from encoded and decoded catalog tiles", async () => {
-		const assets = await exportedIconLookup(directory, publishing().provider).itemAssets(pack);
-		const base = (await assets.icon("item", plate.id))!;
-		const badge = (await assets.icon("quality", "legendary"))!;
+		const images = exportedIconLookup(directory, publishing().provider);
+		const base = (await images.icon(pack, "item", plate.id))!;
+		const badge = (await images.icon(pack, "quality", "legendary"))!;
 		expect(readTile(plate, base).digest).toBe(pixelDigest(decode(base)));
 		const composite = readTile(variant, base, badge);
 		expect(composite.digest).toBeDefined();

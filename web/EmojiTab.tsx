@@ -10,6 +10,7 @@ import {
 } from "../index.js";
 import type {View} from "./emojiCatalog.js";
 import {ICON_CAPACITY, type IconReport, type ReportRow} from "../lib/iconReport.js";
+import {planProblem, removalTarget, UNVERIFIED_SELECTION} from "../lib/iconReview.js";
 import {ServerLabel} from "./ServerSelect.js";
 import {useRemovalQueue} from "./EmojiRemoval.js";
 import type {OtherEmojiProps} from "./OtherEmojis.js";
@@ -61,8 +62,8 @@ function matchesDestination(bot: BotStatus | null, destination: Destination, rep
 	return Boolean(guild && (!report || (report.server?.id === guild.id && report.server.name === guild.name)));
 }
 
-function useInventory(mayManage: boolean, destination: Destination, botProps: BotRowProps) {
-	const tokenDraft = botProps.token !== null;
+/** The report of the selected artwork source and destination, and the upload that is running. */
+function useIconReport(mayManage: boolean, destination: Destination) {
 	const {serverId, servers: mayUseServers, active: visible, choose} = destination;
 	const control = useContext(ControlContext);
 	const [packs, setPacks] = useState<{id: number; name: string}[]>();
@@ -70,7 +71,6 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	const [report, setReport] = useState<IconReport | null>();
 	const [job, setJob] = useState<IconJob>();
 	const [result, setResult] = useState<string | IconJob>("");
-	const [starting, setStarting] = useState(false);
 	const tracking = useRef<string | undefined>(undefined);
 
 	// Discard a stale selection before the next destination can receive an action.
@@ -133,6 +133,16 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 		}
 	}, [visible, job, serverId, mayUseServers, choose]);
 
+	return {packs, source, report, job, result, setResult, reload, tracking};
+}
+
+function useInventory(mayManage: boolean, destination: Destination, botProps: BotRowProps) {
+	const tokenDraft = botProps.token !== null;
+	const {serverId, active: visible} = destination;
+	const control = useContext(ControlContext);
+	const {packs, source, report, job, result, setResult, reload, tracking} = useIconReport(mayManage, destination);
+	const [starting, setStarting] = useState(false);
+
 	async function cancel() {
 		if (!job) { return; }
 		try { await control.send(new IconJobRequest(job.id)); } catch {
@@ -163,11 +173,7 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 		setStarting(true);
 		setResult("");
 		const outcome = await run(rows, async row => {
-			if (!row.emojiName || !row.emojiId || !row.removal || row.category === "quality" || row.conflict) {
-				throw new Error("Invalid removal target");
-			}
-			const args = [app, row.emojiId, row.emojiName, packId,
-				{category: row.category, id: row.id}, row.removal.fingerprint] as const;
+			const args = removalTarget(app, packId, row);
 			if (report.server) {
 				await control.send(new RemoveServerIconRequest(...args, report.server.id, report.server.name));
 			} else {
@@ -198,16 +204,8 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 			const plan = await control.send(new PlanIconSyncRequest({packId},
 				rows.map(({category, id}) => ({category, id})), serverId));
 			if (!pending.current) { return; }
-			if (serverId !== plan.serverId || report.server?.name !== plan.serverName
-				|| report.revision !== plan.revision || report.applicationId !== plan.applicationId
-				|| packId !== plan.packId || plan.rows.length !== rows.length || plan.expires <= Date.now()
-				|| plan.rows.some((row, i) => row.category !== rows[i].category || row.id !== rows[i].id
-					|| row.quality || row.action === "conflict" || row.action === "unavailable")) {
-				throw new Error("Inventory or selection changed");
-			}
-			if (plan.creates > plan.remaining) {
-				return `Selection needs ${plan.creates} slots. ${plan.remaining} available. Select fewer icons.`;
-			}
+			const problem = planProblem(plan, report, rows, serverId, Date.now());
+			if (problem) { return problem; }
 			tracking.current = plan.id;
 			const retained = keep && {revision: report.revision, keys: keep};
 			try {
@@ -219,7 +217,7 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 				setResult("Couldn’t confirm the upload. Check progress before trying again.");
 			}
 		} catch {
-			return "Couldn’t verify the selection. Refresh and try again.";
+			return UNVERIFIED_SELECTION;
 		} finally {
 			setStarting(false);
 			pending.current = false;

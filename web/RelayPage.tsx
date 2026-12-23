@@ -1,4 +1,4 @@
-import {type ReactElement, useContext, useEffect, useRef, useState} from "react";
+import {useContext, useEffect, useRef, useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import {LinkOutlined, MessageOutlined} from "@ant-design/icons";
 import {Button, Space, Spin, Tabs, Typography} from "antd";
@@ -32,12 +32,12 @@ const {Paragraph} = Typography;
 
 const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
 
-function SettingsHeader({actions}: {actions: ReactElement}) {
+function SettingsHeader({bot, showBot, mayWrite}: {bot: BotRowProps, showBot: boolean, mayWrite: boolean}) {
 	const ref = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const header = ref.current!;
 		const page = header.parentElement!;
-		// Buttons and validation messages can wrap. Keep keyboard focus below both bars.
+		// Keep keyboard focus below the navigation and settings header.
 		const observer = new ResizeObserver(() => {
 			page.style.setProperty("--cr-settings-height", `${header.offsetHeight}px`);
 		});
@@ -47,7 +47,12 @@ function SettingsHeader({actions}: {actions: ReactElement}) {
 			page.style.removeProperty("--cr-settings-height");
 		};
 	}, []);
-	return <div className="cr-settings-header" ref={ref}><PageHeader title="Chat Relay" extra={actions} /></div>;
+	return <div className="cr-settings-header" ref={ref}>
+		<PageHeader title="Chat Relay" extra={<Space wrap>
+			{!mayWrite && <span className="cr-muted">Read only</span>}
+			{showBot && <BotActions {...bot} />}
+		</Space>} />
+	</div>;
 }
 
 function usePluginNotices(read: boolean) {
@@ -183,9 +188,8 @@ export default function RelayPage() {
 		mayWrite: canWriteController, onToken: token => set(null, TOKEN, token),
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
-	const manage = showBot && <BotActions {...botProps} />;
-	const actions = mayWrite ? <SettingsReview
-		extra={manage}
+	const onSettings = shown && tab === "settings";
+	const review = mayWrite && <SettingsReview
 		settings={settings}
 		rows={channelRows}
 		lookups={lookups}
@@ -196,7 +200,7 @@ export default function RelayPage() {
 			setRotating(false);
 		}}
 		onAllStored={resetPicks}
-	/> : <Space wrap><span className="cr-muted">Read only</span>{manage}</Space>;
+	/>;
 
 	const dashboard = (
 		<LookupContext.Provider value={lookups}>
@@ -251,8 +255,8 @@ export default function RelayPage() {
 		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
 	</LookupContext.Provider>;
 	return <PageLayout nav={nav}>
-		{shown && tab === "settings"
-			? <SettingsHeader actions={actions} />
+		{onSettings
+			? <SettingsHeader mayWrite={mayWrite} showBot={showBot} bot={botProps} />
 			: <PageHeader title="Chat Relay" />}
 		{!settings.loaded && <Spin />}
 		{settings.loaded && controllerUnread && <Paragraph type="danger">
@@ -263,6 +267,7 @@ export default function RelayPage() {
 			{key: "settings", label: "Settings", children: dashboard},
 			{key: "emojis", label: "Emojis", children: emojis},
 		]} /> : dashboard)}
+		{onSettings && review}
 	</PageLayout>;
 }
 

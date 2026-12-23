@@ -49,9 +49,9 @@ To preselect a server for a local build, put `VITE_CHAT_RELAY_INVITE_GUILD_ID=<s
 Connect it to the cluster
 ------------------------
 
-1. Web UI → **Chat Relay** → **Bot** row → paste the token → **Save changes**.
+1. Web UI → **Chat Relay** → **Bot** row → paste the token → **Apply** → **Confirm save**.
 2. In **Channel routing**, pick the default server. Select the regular channel, a separate maintenance channel, or both. For a thread, look under **Threads in #parent**. Private threads require the bot to be a member.
-3. For one-way relay or notifications alone, adjust **Player chat**. Review **Notifications** and choose **Save changes**.
+3. For one-way relay or notifications alone, adjust **Player chat**. Review **Notifications** and choose **Apply** → **Confirm save**.
 
 - Without the web UI: `chat_relay.discord_bot_token` and `chat_relay.default_channel_id` in the controller config.
 - The Bot row and the controller log say what is missing: the intent, or a permission in a channel.

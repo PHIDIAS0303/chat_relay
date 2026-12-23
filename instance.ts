@@ -1,7 +1,7 @@
 import type {InstancePluginContext} from "@clusterio/host";
 import * as lib from "@clusterio/lib";
 import {
-	ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio,
+	ActiveModPackEvent, ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, packLabel, sanitiseForFactorio,
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {gameChatLine} from "./lib/gameChat.js";
@@ -38,7 +38,10 @@ interface ChatMessage extends OutboundLine {
 // How many lines wait for a controller that cannot be reached. Past that the oldest is dropped.
 const QUEUE_LIMIT = 200;
 
-/** Keep Clusterio 2.1.2's slot prediction confined to hosts without the completion hook. */
+/**
+ * Keep Clusterio 2.1.2's slot prediction confined to hosts without the completion hook.
+ * See docs/compatibility.md for when it can go.
+ */
 function attachAutosaveFinished(
 	{instance, plugin, logger}: InstancePluginContext, finished: (name: string) => Promise<void>,
 ) {
@@ -105,8 +108,23 @@ export default async function(context: InstancePluginContext) {
 		return queue.flush();
 	};
 
+	// Clusterio invokes start after loading the pack and before announcing the running status.
+	let loadedPack: string | undefined;
+	const reportPack = () => {
+		if (!loadedPack || !host.connector.connected) { return; }
+		try {
+			instance.sendTo("controller", new ActiveModPackEvent(loadedPack));
+		} catch {
+			logger.verbose("[Chat Relay] Active pack unavailable to the controller. Using configured pack.");
+		}
+	};
+	instance.hooks.start.attach(plugin.name, async () => {
+		loadedPack = packLabel(instance.activeModPack?.name);
+		reportPack();
+	});
 	instance.hooks.controllerConnectionEvent.attach(plugin.name, async (event) => {
 		if (event === "connect" || event === "resume") {
+			if (instance.status === "running") { reportPack(); }
 			warnedPrintFail.clear();
 			await queue.flush();
 		}

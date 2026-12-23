@@ -8,7 +8,7 @@ const icons = {
 	stage: {Icon: AudioOutlined, label: "Stage channel"},
 };
 
-/** Older controllers and thread lookups omit the kind. Keep their original text label. */
+/** A channel that cannot hold messages has no kind. Keep its text label. */
 export function channelLabel(name: string, kind?: ChannelKind) {
 	if (!kind || kind === "text") { return `#${name}`; }
 	const {Icon, label} = icons[kind];

@@ -1,8 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
-import type {ControllerPluginContext} from "@clusterio/controller";
 
 import {actionLine} from "../lib/outbound.js";
-import loadController from "../controller.js";
 import {DiscordBot, type ChannelAccess, type SendOutcome} from "../discord/index.js";
 import {BotStatus, mapNotices} from "../index.js";
 import type {ChannelId, InstanceView} from "../lib/channels.js";
@@ -11,6 +9,7 @@ import {watchIcons} from "../lib/iconWatcher.js";
 import {discoverNotices, type Emit, type PluginMessage} from "../lib/pluginEvents.js";
 import {INSTANCE_CHANNEL} from "../lib/settings.js";
 import {Relay, type Cluster, type RelayBot, type RelayConfig} from "../relay.js";
+import {startController} from "./controller.js";
 import {mockLogger} from "./logger.js";
 
 const DEFAULT = "111111111111111111";
@@ -311,6 +310,23 @@ describe("Provider notifications", () => {
 });
 
 describe("Relay: game to Discord", () => {
+	it("uses the same instance details across shared, player and event templates", async () => {
+		const game = {...instance(1, "One"), details: {
+			version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus",
+		}};
+		const {relay, bot} = setup([game], {
+			template: "{instance_modpack} {content}", playerChat: "{user}@{instance_port} {content}",
+			noticeTemplates: {INSTANCE: "{instance_version} {instance_whitelist} {content}"},
+		});
+		await relay.chat(game, 100, "1 rocket launched", "ROCKET");
+		await relay.chat(game, 100, "**`Ada`**: hello");
+		relay.instanceStatusChanged(game, "starting", "running");
+		await vi.waitFor(() => expect(bot.sent).toHaveLength(3));
+		expect(bot.sent.map(row => row.message)).toEqual([
+			"Vanilla Plus 1 rocket launched", "Ada@34200 hello", "2.0.77 Whitelist Only **INSTANCE One STARTED**",
+		]);
+	});
+
 	it.each(["CHAT", "SHOUT"])("keeps the sender and body together for existing %s templates", async action => {
 		const {bot, relay, world} = setup(undefined, {template: "**{content}** at {instance_name}"});
 		const line = actionLine(action, "Ada: a: b {content} [item=iron-plate]", new Set())!;
@@ -1071,26 +1087,16 @@ describe("Relay: the connection", () => {
 			if (serverId === "alpha") { throw new Error("private inventory failure"); }
 			return [];
 		});
-		const instances = channels.map((channel, id) => ({
-			id, status: "running", config: {get: (key: string) => (key === INSTANCE_CHANNEL ? channel : undefined)},
-		}));
-		const hook = {attach: vi.fn(), detach: vi.fn()};
-		const shutdown = {attach: vi.fn(), detach: vi.fn()};
-		const hooks = {
-			modPacksUpdated: hook, playerEvent: hook, instanceConfigFieldChanged: hook, instanceStatusChanged: hook,
-			hostConnectionEvent: hook, shutdown,
-		};
-		const controller = {instances, config: {get: vi.fn(), on: vi.fn()}, hooks, handle: vi.fn()};
-		const logger = mockLogger();
 		try {
-			const context = {controller, plugin: {name: "chat_relay"}, logger};
-			await loadController(context as unknown as ControllerPluginContext);
+			const {hooks, logger} = await startController({
+				instances: channels.map((channel, id) => ({id, settings: {[INSTANCE_CHANNEL]: channel}})),
+			});
 			await vi.advanceTimersByTimeAsync(2001);
 			expect(scan.mock.calls).toEqual([[[0, 1, 2], undefined], [[0], "alpha"], [[1], "beta"]]);
 			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Could not refresh item icons"));
 			expect(logger.warn.mock.calls.flat().join(" ")).not.toContain("private inventory failure");
-			for (const [, close] of shutdown.attach.mock.calls) { await close(); }
-			expect(shutdown.detach).toHaveBeenCalledOnce();
+			await hooks.shutdown.invoke();
+			expect(hooks.shutdown.detach).toHaveBeenCalledOnce();
 			expect(vi.getTimerCount()).toBe(0);
 		} finally {
 			vi.restoreAllMocks();

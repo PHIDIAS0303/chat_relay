@@ -112,3 +112,21 @@ export function publishing(initial: AssetSnapshot = replay(), ids: number[] = [p
 		},
 	};
 }
+
+const TILES = {
+	item: ["iron-plate", "copper-plate"], achievement: ["getting-on-track"], technology: ["mining-productivity-3"],
+};
+
+/** A published catalog for pack 42 in which every prototype has a color of its own. */
+export function artwork() {
+	let color = 0;
+	const icons = Object.entries(TILES).flatMap(([category, names]) => names.map(name => {
+		const image = new PNG({width: 32, height: 32, fill: true});
+		color += 1;
+		image.data.writeUInt32BE(0x112233ff * color >>> 0, 0);
+		return {
+			category, type: category, name, width: 32, height: 32, png: PNG.sync.write(image).toString("base64"),
+		};
+	}));
+	return publishing(replay(icons as typeof fixture.icons)).provider;
+}

@@ -4,7 +4,7 @@ import {join} from "node:path";
 import {PNG} from "pngjs";
 import type {AssetConnection, AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {ValidationError, type ExportLocale} from "@clusterio/lib";
-import {itemLabel, type ItemAssets} from "./items.js";
+import {itemLabel} from "./items.js";
 import {readTile, thumbnail} from "./iconTiles.js";
 import {readImage} from "./graphics.js";
 import {ICON_TYPES} from "./iconReport.js";
@@ -191,10 +191,6 @@ export function exportedIconLookup(directory: string, connection: AssetConnectio
 			if (!pack || expected !== revision(pack)) { throw new ValidationError("Export changed"); }
 			const tiles = await this.selection(pack, refs, expected);
 			return tiles.map(tile => (tile.image ? thumbnail(tile.image) : null));
-		},
-		async itemAssets(pack: IconPack | undefined): Promise<ItemAssets> {
-			const [loaded, names] = await Promise.all([load(pack), itemNames(pack)]);
-			return {names: names ?? new Map(), icon: (category, id) => encoded(loaded, category, id)};
 		},
 		async icon(pack: IconPack | undefined | (() => IconPack | undefined), category: Category, id: string) {
 			const current = () => (typeof pack === "function" ? pack() : pack);

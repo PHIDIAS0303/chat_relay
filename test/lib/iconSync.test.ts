@@ -753,7 +753,7 @@ describe("Application emoji registry and synchronization", () => {
 		expect(JSON.stringify(saved)).not.toMatch(/base64|iVBOR|token|operator/);
 		const next = restart();
 		expect(next.lookup(1, plate)).toBeUndefined();
-		await next.refresh();
+		await next.scan([1]);
 		const reads = list.mock.calls.length;
 		expect(next.lookup(1, plate)?.id).toBe(saved.icons[0].emojiId);
 		expect(next.lookup(1, planet)?.id).toBe(saved.icons[2].emojiId);
@@ -881,12 +881,12 @@ describe("Application emoji registry and synchronization", () => {
 		await engine.apply(admin, (await engine.plan(admin, 1, [plate, unit])).id);
 		const next = restart();
 		catalog.publish(replay([tile("item", plate.id, "shared"), tile("item", unit.id, "shared")]));
-		await next.refresh();
+		await next.scan([1]);
 		expect(next.lookup(1, plate)).toBeUndefined();
 		expect(next.lookup(1, unit)).toBeDefined();
 		catalog.publish();
 		expect(next.lookup(1, unit)).toBeUndefined();
-		await next.refresh();
+		await next.scan([1]);
 		expect(next.lookup(1, plate)).toBeDefined();
 		expect(next.lookup(1, unit)).toBeDefined();
 		expect(create).toHaveBeenCalledTimes(2);
@@ -931,13 +931,13 @@ describe("Application emoji registry and synchronization", () => {
 		const plan = await engine.plan(admin, 1, [plate]);
 		await engine.apply(admin, plan.id);
 		list.mockRejectedValueOnce(new Error("offline"));
-		await expect(engine.refresh()).rejects.toThrow("offline");
+		expect(await engine.scan([1])).toMatchObject([{counts: null, remaining: null, exitCode: 2}]);
 		expect(engine.lookup(1, plate)).toBeUndefined();
-		await engine.refresh();
+		await engine.scan([1]);
 		expect(engine.lookup(1, plate)).toBeDefined();
 		state.session = {...state.session, applicationId: "111111111111111111", generation: Symbol("other app")};
 		expect(engine.lookup(1, plate)).toBeUndefined();
-		await engine.refresh();
+		await engine.scan([1]);
 		expect(engine.lookup(1, plate)).toBeUndefined();
 	});
 
@@ -1094,7 +1094,7 @@ describe("readable application emoji migration", () => {
 		expect(inventory.map(e => e.id)).toEqual(before.map(e => e.id));
 		expect(engine.lookup(1, {...plate, id: "copy"})).toEqual(inventory[0]);
 		const next = restart();
-		await next.refresh();
+		await next.scan([1]);
 		expect(next.lookup(1, plate)?.name).toBe("iron_plate");
 		expect(await next.names(check, preview())).toEqual([]);
 		const undo = await next.names(check, new AppEmojiNamesRequest(app, pack.id, true));
@@ -1128,7 +1128,7 @@ describe("readable application emoji migration", () => {
 		});
 		await expect(engine.names(check, new AppEmojiNamesRequest(app, pack.id, false, [change]))).rejects.toThrow();
 		const next = restart();
-		await next.refresh();
+		await next.scan([1]);
 		expect(next.lookup(1, plate)).toEqual(inventory[0]);
 		const plan = await next.names(check, preview());
 		await next.names(check, new AppEmojiNamesRequest(app, pack.id, false, plan));
@@ -1151,7 +1151,7 @@ describe("readable application emoji migration", () => {
 		await expect(first(restore)).rejects.toThrow("Preview again");
 		await expect(first(!restore)).rejects.toThrow("Preview again");
 		const next = restart();
-		await next.refresh();
+		await next.scan([1]);
 		expect(next.lookup(1, plate)).toEqual(inventory[0]);
 		await first(!restore, next);
 		expect(inventory[0].name === "iron_plate").toBe(restore);
@@ -1248,7 +1248,7 @@ describe("Server emoji synchronization", () => {
 		await engine.apply(admin, plan.id);
 		expect(remote.map(e => e.name)).toEqual(["IRON_PLATE", "iron_plate_2", "processing_unit"]);
 		const next = restart();
-		await next.refresh(id);
+		await next.scan([1], id);
 		expect(next.lookup(1, plate, id)).toEqual(remote[1]);
 		expect(next.lookup(1, unit, id)).toEqual(remote[2]);
 		expect((await next.plan(admin, target, [plate, unit], id)).creates).toBe(0);
@@ -1301,7 +1301,7 @@ describe("Server emoji synchronization", () => {
 		);
 		await registry.write(old);
 		const next = restart();
-		await next.refresh(id);
+		await next.scan([1], id);
 		expect(next.lookup(1, variant, id)).toBeUndefined();
 		expect(next.lookup(1, {category: "quality", id: "legendary"}, id)).toBeUndefined();
 		const before = await next.doctor(target, id);
@@ -1312,6 +1312,9 @@ describe("Server emoji synchronization", () => {
 
 		const review = await next.plan(admin, target, [unit], id);
 		expect(review.creates).toBe(1);
+		// Planning also renews the cache, without comparing each binding to the export.
+		expect(next.lookup(1, variant, id)).toBeUndefined();
+		expect(next.lookup(1, {category: "quality", id: "legendary"}, id)).toBeUndefined();
 		await next.apply(admin, review.id);
 		expect((await next.doctor(target, id)).counts).toMatchObject({unchanged: 1, unused: 0});
 		const base = next.lookup(1, unit, id);
@@ -1370,7 +1373,7 @@ describe("Server emoji synchronization", () => {
 		await engine.apply(admin, (await engine.plan(admin, target, [plate], serverId)).id);
 		expect(engine.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
 		expect(engine.lookup(1, plate, elsewhere)).toEqual(inventory[0]);
-		await engine.refresh();
+		await engine.scan([1]);
 		expect(engine.lookup(1, plate, serverId)).toEqual(server.emojis[0]);
 		server.emojis[0].usable = false;
 		const report = await engine.doctor(target, serverId);

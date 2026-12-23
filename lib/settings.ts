@@ -25,11 +25,6 @@ export const PING_COORDINATES = "chat_relay.ping_coordinates";
 export const PLAYER_CHAT = "chat_relay.player_chat_template";
 export const TEMPLATE = "chat_relay.message_template";
 export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;
-export const HOST_NOTICES = NOTICES.HOST.field;
-export const AUTOSAVE_NOTICES = NOTICES.AUTOSAVE.field;
-export const JOIN_NOTICES = NOTICES.JOIN.field;
-export const LEAVE_NOTICES = NOTICES.LEAVE.field;
-export const KICK_NOTICES = NOTICES.KICK.field;
 
 export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(item => [
 	item.field, item.maintenanceField, item.bothField,
@@ -117,13 +112,14 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 		if (field === PING_COORDINATES) {
 			return [keyOf(owner, field), parsePingMode(fields[field]) ?? DEFAULT_PING_MODE];
 		}
+		// Controllers through 2.1.0 lack these fields. See docs/compatibility.md.
 		if (field === GAME_PREFIX && fields[field] === undefined) { return [keyOf(owner, field), DEFAULT_GAME_PREFIX]; }
 		if (fields[field] === undefined) {
 			if (field === TO_GAME || field === TO_DISCORD) { return [keyOf(owner, field), true]; }
 			if (field.startsWith("chat_relay.both_")) { return [keyOf(owner, field), false]; }
 		}
 		const value = valueOf(fields[field]);
-		// Legacy defaults of "off" and a cleared default have the same effect.
+		// Legacy defaults of "off" and a cleared default have the same effect. See docs/compatibility.md.
 		const clear = field === DEFAULT_CHANNEL && parseChannelSetting(value).kind === "off";
 		return [keyOf(owner, field), clear ? null : value];
 	});

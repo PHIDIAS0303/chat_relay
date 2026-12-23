@@ -243,7 +243,13 @@ describe("reviewScopes", () => {
 		expect(scopes(review({[AUTOSAVE.field]: false, [HOST.maintenanceField]: true}, {
 			config: {[AUTOSAVE.field]: true, [JOIN.field]: true},
 		}))).toEqual({});
-		expect(scopes(review({[SEPARATE_MAINTENANCE]: false}, {config: {[HOST.field]: true}}))).toEqual({});
+	});
+
+	it("covers the instances once the routing mode changes, because that moves plugin events", () => {
+		expect(scopes(review({[SEPARATE_MAINTENANCE]: true}, {config: {[SEPARATE_MAINTENANCE]: false}})))
+			.toEqual({instance: true});
+		expect(scopes(review({[SEPARATE_MAINTENANCE]: false}, {config: {[SEPARATE_MAINTENANCE]: true}})))
+			.toEqual({instance: false});
 	});
 
 	it("needs the maintenance channel once any alert of the scope uses it, in either order", () => {

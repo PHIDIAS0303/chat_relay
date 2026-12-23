@@ -562,3 +562,25 @@ test("a default that waits for a maintenance channel can be refused and is revie
 		}
 	}
 });
+
+test("with every place taken, a default can still be turned off and back on", async ({page}) => {
+	await openDashboard(page, "provider-defaults-full");
+	const regular = routeButton(page, "Griefing found", "Regular");
+	const maintenance = routeButton(page, "Griefing found", "Maintenance");
+	// Another route needs a place of its own.
+	await regular.click();
+	await expect(regular).toHaveAttribute("aria-pressed", "false");
+	await expect(maintenance).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+
+	await maintenance.click();
+	await expect(maintenance).toHaveAttribute("aria-pressed", "false");
+	await maintenance.click();
+	await expect(maintenance).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+	await maintenance.click();
+	await page.getByRole("button", {name: "Apply"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.plugin_notifications"]))
+		.toEqual({"guard.griefing": {enabled: false, maintenance: false}});
+});

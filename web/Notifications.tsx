@@ -111,6 +111,7 @@ export function Notifications({settings, separate, canWriteController, events, r
 		const {[key]: _previous, ...others} = preferences;
 		const save = (value?: Choice) => settings.set(null, PLUGIN_NOTIFICATIONS,
 			JSON.stringify(choices(value ? {...others, [key]: value} : others)));
+		const noPlace = full && !usesPlace(key);
 		const waits = !preferences[key] && initial?.enabled && !current[key].enabled;
 		const note = waits ? <>
 			For moderators. Starts once maintenance has its own channel.{" "}
@@ -120,10 +121,11 @@ export function Notifications({settings, separate, canWriteController, events, r
 		return row({field: key, label, event: key, note}, [current[key] ?? disabled], [before], ([next]) => {
 			// Going back to what applied before is no change. An Off is, when the default would turn the event on.
 			const same = sameChoice(next, before) && (next.enabled || !initial?.enabled || original[key]);
-			// With every place taken, turning a default off can only be saved without its route.
-			const chosen = full && !usesPlace(key) ? disabled : next;
-			save(same ? original[key] : chosen);
-		}, full && !usesPlace(key) && !current[key]?.enabled);
+			if (same) { return save(original[key]); }
+			if (!noPlace) { return save(next); }
+			// Without a place, a default can only be turned off, and its route is not remembered.
+			if (!next.enabled) { save(disabled); }
+		}, noPlace && !current[key]?.enabled && (!before.enabled || Boolean(original[key])));
 	}
 
 	return <section className="cr-panel cr-notices" data-single={!separate}>

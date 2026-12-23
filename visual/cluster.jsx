@@ -50,7 +50,7 @@ if (outage === "provider-route-spaces-default") {
 	}
 }
 if (outage === "provider-defaults-single") { config[fields.SEPARATE_MAINTENANCE] = false; }
-if (outage === "provider-full") {
+if (outage === "provider-full" || outage === "provider-defaults-full") {
 	config["chat_relay.plugin_notifications"] = Object.fromEntries(Array.from({length: 256},
 		(_, i) => [`former.event_${i}`, {enabled: true, maintenance: false}]));
 }

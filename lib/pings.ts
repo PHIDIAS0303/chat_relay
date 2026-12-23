@@ -1,5 +1,5 @@
 import {CHAT_PREFIX} from "./outbound.js";
-import type {ChatKind} from "../index.js";
+import type {ChatKind} from "./chatMessages.js";
 
 export const PING_MODES = ["off", "as-typed", "coordinates", "map-preview"] as const;
 export type PingMode = typeof PING_MODES[number];

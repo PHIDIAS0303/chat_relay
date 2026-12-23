@@ -1,4 +1,4 @@
-import type {Achievement, ChatKind} from "../index.js";
+import type {Achievement, ChatKind} from "./chatMessages.js";
 import {escapeMarkup} from "./markup.js";
 const formatCount = new Intl.NumberFormat("en-US");
 

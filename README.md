@@ -212,11 +212,11 @@ Development
 
 | Path | What is in it |
 |---|---|
-| `index.ts` | The plugin declaration, config fields and events. |
+| `index.ts` | The plugin declaration and config fields. Also exports the messages, permissions and notices defined in `lib/`. |
 | `controller.ts`, `instance.ts` | The two entrypoints. |
 | `relay.ts` | Which line goes to which channel and which instances print a Discord line, and when Discord is asked again. |
 | `discord/` | Everything that talks to Discord, and every import of discord.js. |
-| `lib/` | Settings, the template, the lines an instance sends and the dashboard's logic. |
+| `lib/` | Settings, the template, the lines an instance sends and the dashboard's logic. Most Clusterio messages are in `chatMessages.ts`, `iconMessages.ts`, `lookupMessages.ts`, `botStatus.ts` and `notices.ts`. |
 | `web/` | The Chat Relay page. |
 | `test/` | Tests. `test/lib/` and `test/discord/` follow the source folders; the files in `test/` itself test `index.ts`, `instance.ts` and `relay.ts`. |
 | `docs/` | Longer reference pages. |

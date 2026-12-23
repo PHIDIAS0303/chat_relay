@@ -49,6 +49,7 @@ if (outage === "provider-route-spaces-default") {
 		instanceOverrides.set(id, {...instanceOverrides.get(id), [fields.INSTANCE_MAINTENANCE]: "   "});
 	}
 }
+if (outage === "provider-defaults-single") { config[fields.SEPARATE_MAINTENANCE] = false; }
 if (outage === "provider-full") {
 	config["chat_relay.plugin_notifications"] = Object.fromEntries(Array.from({length: 256},
 		(_, i) => [`former.event_${i}`, {enabled: true, maintenance: false}]));
@@ -131,9 +132,9 @@ function previewResponse(request) {
 		}, ...outage === "provider-variables" ? [{
 			key: "statistics.session_ended", owner: "statistics", label: "Session ended", description: "",
 			fields: {player: "Ada", built: "1,250", score: "1,200"}, sample: "Ada built 1,250 (score 1,200)",
-		}] : [], ...outage === "provider-defaults" ? guardEvents : []] : [];
+		}] : [], ...outage?.startsWith("provider-defaults") ? guardEvents : []] : [];
 		if (request instanceof PluginNoticesRequest) { return events; }
-		const variables = outage === "provider-defaults"
+		const variables = outage?.startsWith("provider-defaults")
 			? [{name: "exp_server_list.display_name", example: "display name"}] : [];
 		return {events, variables};
 	}

@@ -89,8 +89,9 @@ defaults: {enabled: true, channel: "maintenance"},
 | `channel` | `"chat" \| "maintenance" \| "both"` | Where it goes. An event for `maintenance` alone stays off until the admin has turned on separate maintenance channels, so it never starts in public chat. |
 <!-- end: event defaults -->
 
-An admin's choice always wins, including **Off**, and it survives restarts. Turn an event on by default only if
-nobody would mind seeing it after they install your plugin.
+An admin's saved choice always wins, including **Off**, and it survives restarts. Turn an event on by default only if
+nobody would mind seeing it after they install your plugin. Chat Relay 2.2.1 and older did not save **Off**, so an event
+that was only turned off there follows your default after an upgrade.
 
 ### Variables
 
@@ -239,11 +240,13 @@ The dashboard saves only the changed event keys. With single-channel routing,
 enabled events use chat and the maintenance preference is remembered.
 Up to 256 plugin events can be on or have a saved maintenance route. An event that is
 off with **Regular** selected does not count.
-Invalid saved maps are reset to all off when Clusterio loads its config.
+When Clusterio loads its config, a saved entry that cannot be used becomes **Off** and the others are kept.
+An event without a saved entry follows its plugin's default. Without a default it is off.
 
 Use [settings export and import](seeding.md) to transfer choices. This entry
 replaces the whole plugin notification map, so start with a current export
-to preserve other providers. Omitting the field leaves it unchanged.
+to preserve other providers. An event that is missing from the map follows its plugin's default.
+Omitting the field leaves it unchanged.
 
 ```json
 {
@@ -267,7 +270,8 @@ use even if your own wording does not. Fixed wording needs a review once the eve
 
 - A plugin written for one version of Chat Relay keeps working in every later one until a new major version. New
   options are always optional, and none is renamed or changes its meaning.
-- A plugin written for a newer version works on an older one that has `chatRelay`. Options it does not know are ignored.
+- A plugin written for a newer version works on an older one that has `chatRelay`. Options it does not know are ignored,
+  and an event with an unknown `defaults` value starts off.
 - [`plugin-api.d.ts`](plugin-api.d.ts) and the tables on this page are generated from the code. A change to the public
   interface that is not in them fails the checks of a pull request.
 - The tests include frozen plugins for each form, and those must keep giving exactly the same messages.

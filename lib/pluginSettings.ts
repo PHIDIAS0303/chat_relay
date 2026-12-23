@@ -20,7 +20,7 @@ export const usedPlaces = (entries: Choices) => (
 );
 
 // Clusterio stores an object. Dashboard drafts and config writes use canonical JSON text.
-export function choices(raw: unknown): Choices {
+function readObject(raw: unknown): Record<string, unknown> {
 	if (raw === undefined || raw === null) { return {}; }
 	if (typeof raw === "string") {
 		try { raw = JSON.parse(raw); } catch { throw new Error("Invalid plugin notification JSON"); }
@@ -28,11 +28,20 @@ export function choices(raw: unknown): Choices {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
 		throw new Error("Expected an object of plugin notifications");
 	}
+	return raw as Record<string, unknown>;
+}
+
+const isEventKey = (key: string) => {
+	const parts = key.split(".");
+	return parts.length === 2 && parts.every(validName);
+};
+
+export function choices(raw: unknown): Choices {
 	const entries: Choices = {};
-	for (const key of Object.keys(raw).sort()) {
-		const parts = key.split(".");
-		const value: unknown = (raw as Record<string, unknown>)[key];
-		if (parts.length !== 2 || !parts.every(validName) || !matches(Choice, value)) {
+	const stored = readObject(raw);
+	for (const key of Object.keys(stored).sort()) {
+		const value = stored[key];
+		if (!isEventKey(key) || !matches(Choice, value)) {
 			throw new Error("Expected plugin.event with enabled and maintenance switches");
 		}
 		// Keep an explicit Off, so that a plugin's default cannot turn the event on again.
@@ -45,9 +54,22 @@ export function choices(raw: unknown): Choices {
 	return entries;
 }
 
-// Clusterio can restore an old JSON file without invoking the write validator.
+/**
+ * Clusterio can restore a JSON file without invoking the write validator. An entry that cannot be used becomes Off.
+ * Leaving it out would let the plugin's default turn on an event that an admin may have turned off.
+ */
 export function storedChoices(raw: unknown): Choices {
-	try { return choices(raw); } catch { return {}; }
+	let stored: Record<string, unknown>;
+	try { stored = readObject(raw); } catch { return {}; }
+	const entries: Choices = {};
+	let places = 0;
+	for (const key of Object.keys(stored).filter(isEventKey).sort()) {
+		let entry: Choices = {[key]: disabled};
+		try { entry = choices({[key]: stored[key]}); } catch { /* Off */ }
+		places += usedPlaces(entry);
+		entries[key] = places > MAX_PLUGIN_NOTICES ? disabled : entry[key];
+	}
+	return entries;
 }
 
 export function sameChoice(a: Choices[string], b: Choices[string]) {
@@ -59,16 +81,29 @@ export const initialChoices = (events: readonly {key: string, initial?: Choices[
 	Object.fromEntries(events.flatMap(({key, initial}) => (initial ? [[key, initial]] : [])))
 );
 
+/** Whether a default for moderators alone still has no channel of its own. */
+const waits = (choice: Choices[string], separate: boolean) => (
+	choice.enabled && choice.maintenance && !choice.both && !separate
+);
+
 /**
  * What applies: the admin's saved choice, or else the default of the event's author. A default for moderators alone
  * waits for a separate maintenance channel. Without one, it would go to regular chat although nobody chose that.
  */
 export function withDefaults(saved: Choices, defaults: Choices, separate: boolean): Choices {
-	const initial = Object.entries(defaults).map(([key, choice]) => {
-		const waits = choice.maintenance && !choice.both && !separate;
-		return [key, waits ? {...choice, enabled: false} : choice];
-	});
+	const initial = Object.entries(defaults).map(([key, choice]) => (
+		[key, waits(choice, separate) ? {...choice, enabled: false} : choice]
+	));
 	return {...Object.fromEntries(initial), ...saved};
+}
+
+/** Where an event goes now, saved or by default. */
+export function describeDelivery(key: string, saved: Choices, defaults: Choices, separate: boolean) {
+	if (!saved[key] && defaults[key] && waits(defaults[key], separate)) { return "Waits for a maintenance channel"; }
+	const {enabled, maintenance, both} = withDefaults(saved, defaults, separate)[key] ?? disabled;
+	if (!enabled) { return "Off"; }
+	if (!separate || !maintenance) { return "Chat"; }
+	return both ? "Both" : "Maintenance";
 }
 
 /** Share the exact changed keys between the review and Clusterio's per-property staged write. */
@@ -94,5 +129,5 @@ export function describeChoice(value: Choices[string] = disabled, separate?: boo
 
 export function describeChoices(raw: unknown) {
 	return Object.entries(storedChoices(raw)).map(([key, value]) => `${key} · ${describeChoice(value)}`)
-		.join(", ") || "All off";
+		.join(", ") || "No saved choices";
 }

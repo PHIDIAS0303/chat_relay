@@ -151,20 +151,25 @@ function defaultChoice(raw: unknown): Choices[string] | undefined {
 	return choice.enabled || choice.maintenance ? choice : undefined;
 }
 
-function define(name: string, definition: unknown): PluginEvent {
+function define(name: string, definition: unknown, report: (problem: string) => void): PluginEvent {
 	if (!isRecord(definition)) { throw new DefinitionError("must be an object"); }
 	// Reading an option that is not in the public interface is a type error.
 	const raw = definition as Partial<Record<keyof EventDefinition, unknown>>;
 	if (typeof raw.trigger !== "function") { throw new DefinitionError("needs a trigger function"); }
 	const variables = readers(raw.variables, templateNames(raw.template));
 	const words = name.replaceAll("_", " ");
+	let initial: Choices[string] | undefined;
+	// A later version may add a channel. The event still works here, and starts off.
+	try { initial = defaultChoice(raw.defaults); } catch (err) {
+		report(`starts off because it ${err instanceof DefinitionError ? err.message : "has unreadable defaults"}`);
+	}
 	const event = {
 		// Keep `this` for a definition that is an object with methods.
 		trigger: (send: Send) => (definition as unknown as PluginEvent).trigger(send),
 		template: raw.template as string, variables,
 		label: wording(raw.label, words[0].toUpperCase() + words.slice(1), "label", LIMITS.label),
 		description: wording(raw.description, "", "description", LIMITS.description),
-		initial: defaultChoice(raw.defaults),
+		initial,
 	};
 	const examples = raw.example === undefined
 		? Object.fromEntries(Object.keys(variables).map(key => [key, key.replaceAll("_", " ")]))
@@ -195,7 +200,7 @@ export function pluginEvents(raw: unknown, invalid: (problem: string) => void): 
 			invalid("an event name is reserved or not lower_snake_case");
 			continue;
 		}
-		try { events.set(name, define(name, event)); } catch (err) {
+		try { events.set(name, define(name, event, problem => invalid(`${name} ${problem}`))); } catch (err) {
 			invalid(`${name} ${err instanceof DefinitionError ? err.message : "could not be read"}`);
 		}
 	}

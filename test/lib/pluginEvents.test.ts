@@ -61,7 +61,7 @@ describe("Controller plugin notifications v1", () => {
 		}, "controller");
 		malformed.stage("chat_relay.notify_autosaves", "true", "control");
 		malformed.commitStaging();
-		expect(malformed.get(PLUGIN_NOTIFICATIONS)).toEqual({});
+		expect(malformed.get(PLUGIN_NOTIFICATIONS)).toEqual({[key]: {enabled: false, maintenance: false}});
 		expect(lib.ControllerConfig.fromJSON(config.toJSON(), "controller").get(PLUGIN_NOTIFICATIONS)).toEqual(value);
 	});
 
@@ -272,6 +272,8 @@ describe("Controller plugin notifications v1", () => {
 	it("audits admin choices without recording provider data", () => {
 		const options = {[key]: {enabled: true, maintenance: true}};
 		const change = auditChange("Controller", PLUGIN_NOTIFICATIONS, options, {});
-		expect(JSON.parse(change!)).toMatchObject({before: "All off", after: `${key} · On (Maintenance Only saved)`});
+		expect(JSON.parse(change!)).toMatchObject({
+			before: "No saved choices", after: `${key} · On (Maintenance Only saved)`,
+		});
 	});
 });

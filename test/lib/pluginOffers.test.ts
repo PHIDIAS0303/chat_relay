@@ -6,7 +6,9 @@ import {MessageTemplate} from "../../lib/messages.js";
 import {sampleValues} from "../../lib/samples.js";
 import {PluginNoticesRequest, PluginTemplatesRequest} from "../../lib/notices.js";
 import {discoverNotices} from "../../lib/pluginEvents.js";
-import {changedChoices, choices, storedChoices, withDefaults} from "../../lib/pluginSettings.js";
+import {
+	changedChoices, choices, describeDelivery, storedChoices, withDefaults,
+} from "../../lib/pluginSettings.js";
 import {mockLogger} from "../logger.js";
 
 const off = {enabled: false, maintenance: false};
@@ -51,8 +53,8 @@ describe("the default choice of an event", () => {
 			[{channel: "general"}, "needs defaults.channel to be chat, maintenance or both"],
 		]) {
 			const {offers, warnings} = await offer(event(defaults));
-			expect(offers.events).toEqual([]);
-			expect(warnings()).toEqual([expect.stringContaining(`demo: found ${problem}`)]);
+			expect(offers.events.map(({key, initial}) => [key, initial])).toEqual([["demo.found", undefined]]);
+			expect(warnings()).toEqual([expect.stringContaining(`demo: found starts off because it ${problem}`)]);
 		}
 	});
 
@@ -79,6 +81,34 @@ describe("the default choice of an event", () => {
 		// Clusterio writes the object as JSON and the migration reads it again.
 		const restarted = storedChoices(JSON.parse(JSON.stringify(choices({...patch}))));
 		expect(withDefaults(restarted, {"demo.found": chat}, false)).toEqual({"demo.found": off});
+	});
+
+	it("keeps every readable Off, and turns an entry off that cannot be read", () => {
+		const kept = {"demo.found": off, "demo.other": both};
+		for (const broken of [{enabled: false}, {...chat, later: 1}, "on", null]) {
+			expect(storedChoices({...kept, "demo.broken": broken})).toEqual({...kept, "demo.broken": off});
+		}
+		expect(storedChoices({...kept, "not a key": chat, "a.b.c": chat})).toEqual(kept);
+		for (const unreadable of ["{", [], 5]) { expect(storedChoices(unreadable)).toEqual({}); }
+		const many = Object.fromEntries(Array.from({length: 300}, (_, i) => (
+			[`demo.e_${String(i).padStart(3, "0")}`, chat]
+		)));
+		const read = storedChoices({...many, "demo.found": off});
+		expect(Object.keys(read)).toHaveLength(301);
+		expect(choices(read)).toEqual(read);
+		expect([read["demo.e_255"], read["demo.e_256"], read["demo.found"]]).toEqual([chat, off, off]);
+	});
+
+	it("says where an event goes now", () => {
+		const key = "demo.found";
+		const say = (saved: typeof off | undefined, initial: typeof off, separate: boolean) => (
+			describeDelivery(key, saved ? {[key]: saved} : {}, {[key]: initial}, separate)
+		);
+		expect(say(undefined, maintenance, false)).toBe("Waits for a maintenance channel");
+		expect(say(undefined, maintenance, true)).toBe("Maintenance");
+		expect(say(maintenance, off, false)).toBe("Chat");
+		expect(say(both, off, true)).toBe("Both");
+		expect(say(off, chat, true)).toBe("Off");
 	});
 
 	it("does not let events that are off use up the places for enabled ones", () => {

@@ -158,7 +158,8 @@ describe("Chat Relay settings transfer", () => {
 			expect(() => parseSettings(null, {plugin_notifications: {[key]: Object.values(choices)[0]}})).toThrow();
 		}
 		expect(() => parseSettings(null, {plugin_notifications: {"foo.job": {enabled: "false"}}})).toThrow();
-		expect(exportSettings(null, {[field]: {"foo.job": {enabled: "false"}}}).plugin_notifications).toEqual({});
+		expect(exportSettings(null, {[field]: {"foo.job": {enabled: "false"}}}).plugin_notifications)
+			.toEqual({"foo.job": {enabled: false, maintenance: false}});
 		expect(() => parseSettings(1, {plugin_notifications: choices})).toThrow();
 	});
 

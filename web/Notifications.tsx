@@ -1,5 +1,6 @@
 import {BellOutlined, EditOutlined} from "@ant-design/icons";
 import {Button, Switch, Typography} from "antd";
+import type {ReactNode} from "react";
 import {NOTICES, type PluginTemplateNotice} from "../index.js";
 import {
 	choices, disabled, initialChoices, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, sameChoice, usedPlaces, type Choices,
@@ -29,7 +30,7 @@ interface Notice {
 	field: string;
 	label: string;
 	event: string;
-	note?: string;
+	note?: ReactNode;
 }
 
 // An off → on → off round trip must not create a dormant route or take a plugin slot.
@@ -107,15 +108,22 @@ export function Notifications({settings, separate, canWriteController, events, r
 
 	function plugin({key, label, initial}: PluginTemplateNotice) {
 		const before = standing[key] ?? disabled;
+		const {[key]: _previous, ...others} = preferences;
+		const save = (value?: Choice) => settings.set(null, PLUGIN_NOTIFICATIONS,
+			JSON.stringify(choices(value ? {...others, [key]: value} : others)));
 		const waits = !preferences[key] && initial?.enabled && !current[key].enabled;
-		const note = waits ? "For moderators. Starts once maintenance has its own channel." : undefined;
+		const note = waits ? <>
+			For moderators. Starts once maintenance has its own channel.{" "}
+			<Button type="link" size="small" className="cr-inline-link" aria-label={`Keep ${label} off`}
+				disabled={!canWriteController} onClick={() => save(disabled)}>Keep off</Button>
+		</> : undefined;
 		return row({field: key, label, event: key, note}, [current[key] ?? disabled], [before], ([next]) => {
-			// Without a saved choice, going back to the default is no change.
-			const {[key]: _previous, ...others} = preferences;
-			const value = sameChoice(next, before) ? original[key] : next;
-			const chosen = value ? {...others, [key]: value} : others;
-			settings.set(null, PLUGIN_NOTIFICATIONS, JSON.stringify(choices(chosen)));
-		}, full && !usesPlace(key));
+			// Going back to what applied before is no change. An Off is, when the default would turn the event on.
+			const same = sameChoice(next, before) && (next.enabled || !initial?.enabled || original[key]);
+			// With every place taken, turning a default off can only be saved without its route.
+			const chosen = full && !usesPlace(key) ? disabled : next;
+			save(same ? original[key] : chosen);
+		}, full && !usesPlace(key) && !current[key]?.enabled);
 	}
 
 	return <section className="cr-panel cr-notices" data-single={!separate}>

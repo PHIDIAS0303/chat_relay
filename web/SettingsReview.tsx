@@ -4,7 +4,8 @@ import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
 import {templateForField} from "../lib/templates.js";
 import {validateTemplate} from "../lib/messages.js";
 import {
-	changedChoices, choices, describeChoice, initialChoices, PLUGIN_NOTIFICATIONS, withDefaults,
+	changedChoices, choices, describeChoice, describeDelivery, disabled, initialChoices,
+	PLUGIN_NOTIFICATIONS, withDefaults,
 } from "../lib/pluginSettings.js";
 import {NOTICES, type BotStatus, type PluginTemplateNotice} from "../index.js";
 import {parseChannelSetting} from "../lib/channels.js";
@@ -166,7 +167,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const targets = edits.length ? noticeTargets(rows, lookups.channels) : [];
 	const separate = settings.get(null, SEPARATE_MAINTENANCE) === true;
 	return <ChangeReview
-		changes={edits.flatMap(edit => {
+		changes={edits.flatMap<Change>(edit => {
 			const notice = Object.values(NOTICES).find(item => (
 				item.field === edit.field || item.maintenanceField === edit.field || item.bothField === edit.field
 			));
@@ -206,13 +207,28 @@ export function SettingsReview(props: SettingsReviewProps) {
 							? "Use this template with the plugin’s updated fields." : undefined,
 					}));
 			}
-			if (edit.field !== PLUGIN_NOTIFICATIONS) { return [reviewChange(edit, props)]; }
-			const saved = choices(settings.savedOf(null, edit.field));
+			const saved = choices(settings.savedOf(null, PLUGIN_NOTIFICATIONS));
+			const defaults = initialChoices(props.events);
 			const wasSeparate = settings.savedOf(null, SEPARATE_MAINTENANCE) === true;
-			const before = withDefaults(saved, initialChoices(props.events), wasSeparate);
+			const before = (key: string) => (saved[key]
+				? describeChoice(saved[key], wasSeparate) : describeDelivery(key, saved, defaults, wasSeparate));
+			if (edit.field === SEPARATE_MAINTENANCE) {
+				// The switch alone can start, stop or move an event that nobody edited.
+				const draft = choices(settings.get(null, PLUGIN_NOTIFICATIONS));
+				const listed = changedChoices(saved, draft);
+				const was = (key: string) => describeDelivery(key, saved, defaults, wasSeparate);
+				const now = (key: string) => describeDelivery(key, draft, defaults, separate);
+				const moved = props.events.filter(({key}) => !listed[key] && was(key) !== now(key));
+				return [reviewChange(edit, props), ...moved.map(({key}) => ({
+					key, group: "Plugin notifications", label: key, before: was(key), after: now(key),
+					detail: <NoticeDelivery label={key} host={false} separate={separate} targets={targets}
+						choice={withDefaults(draft, defaults, separate)[key] ?? disabled} />,
+				}))];
+			}
+			if (edit.field !== PLUGIN_NOTIFICATIONS) { return [reviewChange(edit, props)]; }
 			return Object.entries(changedChoices(saved, edit.value)).map(([key, value]) => ({
 				key, group: "Plugin notifications", label: key,
-				before: describeChoice(before[key], wasSeparate),
+				before: before(key),
 				after: describeChoice(value, separate),
 				detail: <NoticeDelivery label={key} host={false} separate={separate}
 					targets={targets} choice={value} />,

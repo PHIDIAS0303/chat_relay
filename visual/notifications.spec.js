@@ -531,3 +531,34 @@ test("a plugin's default turns its event on until an admin turns it off", async 
 			.toEqual({"guard.joined": {enabled: false, maintenance: false}});
 	}
 });
+
+test("a default that waits for a maintenance channel can be refused and is reviewed when it starts", async ({page}) => {
+	for (const width of [1040, 390]) {
+		await page.setViewportSize({width, height: 900});
+		await openDashboard(page, "provider-defaults-single");
+		const griefing = page.locator(".cr-notice", {hasText: "Griefing found"});
+		const review = page.getByRole("dialog").getByRole("row", {name: /Plugin notifications guard\.griefing/});
+		await expect(griefing).toContainText("Starts once maintenance has its own channel.");
+		await page.getByText("Separate maintenance channel", {exact: true}).click();
+		await page.getByRole("button", {name: "Apply"}).click();
+		await expect(review).toContainText("Waits for a maintenance channel");
+		await expect(review).toContainText("Maintenance");
+		await page.getByRole("dialog").getByRole("button", {name: "Back to editing"}).click();
+		await page.getByRole("button", {name: "Revert"}).click();
+
+		// On and Off again is still a refusal, although it looks like the start.
+		for (const refuse of [
+			() => page.getByRole("button", {name: "Keep Griefing found off"}).click(),
+			async () => {
+				await routeButton(page, "Griefing found", "Regular").click();
+				await routeButton(page, "Griefing found", "Regular").click();
+			},
+		]) {
+			await refuse();
+			await expect(griefing).not.toContainText("Starts once");
+			await page.getByText("Separate maintenance channel", {exact: true}).click();
+			await expect(routeButton(page, "Griefing found", "Maintenance")).toHaveAttribute("aria-pressed", "false");
+			await page.getByRole("button", {name: "Revert"}).click();
+		}
+	}
+});

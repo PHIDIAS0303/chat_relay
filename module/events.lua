@@ -58,6 +58,7 @@ events[e.on_player_left_game] = function(event)
 			storage.chat_relay.data_check[player].MachinesRemoved +
 			ExpPlayerStatistics.get(player, "MachinesBuilt") -
 			ExpPlayerStatistics.get(player, "MachinesRemoved")
+			storage.chat_relay.data_check[player] = nil
 		end
 		local o = {
 			['cursor'] = {}

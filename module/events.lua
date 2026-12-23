@@ -104,6 +104,7 @@ events[e.on_research_finished] = function(event)
 	api.send_json("chat_relay", data)
 end
 
+-- Older Factorio versions lack some guarded events in this file. See docs/compatibility.md.
 if e.on_achievement_gained then
 	events[e.on_achievement_gained] = function(event)
 		local player = game.get_player(event.player_index)

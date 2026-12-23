@@ -38,7 +38,10 @@ interface ChatMessage extends OutboundLine {
 // How many lines wait for a controller that cannot be reached. Past that the oldest is dropped.
 const QUEUE_LIMIT = 200;
 
-/** Keep Clusterio 2.1.2's slot prediction confined to hosts without the completion hook. */
+/**
+ * Keep Clusterio 2.1.2's slot prediction confined to hosts without the completion hook.
+ * See docs/compatibility.md for when it can go.
+ */
 function attachAutosaveFinished(
 	{instance, plugin, logger}: InstancePluginContext, finished: (name: string) => Promise<void>,
 ) {

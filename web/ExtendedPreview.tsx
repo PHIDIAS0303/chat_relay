@@ -19,7 +19,7 @@ function InstalledThumbnail() {
 		control.send(new AchievementPreviewRequest()).then(result => {
 			if (active) { setIcon(result.icon); }
 		}).catch(() => {
-			// Older controllers can still show the text-only preview.
+			// A failed request leaves the text-only preview.
 		});
 		return () => { active = false; };
 	}, [control, running]);

@@ -7,7 +7,7 @@ export function normalizePrefixStart(text: string) {
 	return text.trimStart().replace(/ +/g, " ");
 }
 
-/** A cleared Clusterio string is null. Older configurations have no field at all. */
+/** A cleared Clusterio string is null. Older controllers have no field at all (docs/compatibility.md). */
 export function validateGamePrefix(raw: unknown = DEFAULT_GAME_PREFIX) {
 	const text = typeof raw === "string" ? normalizePrefixStart(raw).trimEnd() : "";
 	let problem: string | undefined;

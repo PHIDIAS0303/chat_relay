@@ -8,7 +8,7 @@ export const PING_LABELS: Record<PingMode, string> = {
 };
 export const DEFAULT_PING_MODE = "coordinates";
 
-/** The first dashboard stored true for Coordinates and false for As typed. */
+/** Development builds stored true for Coordinates and false for As typed. See docs/compatibility.md. */
 export function parsePingMode(value: unknown): PingMode | undefined {
 	if (typeof value === "boolean") { return value ? "coordinates" : "as-typed"; }
 	return PING_MODES.find(mode => mode === value);

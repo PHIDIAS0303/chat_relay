@@ -37,7 +37,7 @@ export class ChatFromDiscordEvent {
 	constructor(
 		public author_name: string,
 		public message: string,
-		// Older controllers omit this field. An explicit empty string hides the label.
+		// Older controllers omit this field (docs/compatibility.md). An explicit empty string hides the label.
 		public prefix = DEFAULT_GAME_PREFIX,
 	) {}
 
@@ -184,7 +184,8 @@ export class PackIconDoctorRequest {
 	}
 }
 
-// Accept the original instance-scoped messages and the dashboard's direct pack selection, never both.
+// Accept the original instance-scoped messages (docs/compatibility.md) and the dashboard's direct
+// pack selection, never both.
 function selectionSchema<T extends TProperties>(fields: T) {
 	return Type.Union([
 		Type.Object({instanceId: Type.Integer(), ...fields}, {additionalProperties: false}),
@@ -565,6 +566,7 @@ export class AchievementPreviewRequest {
 
 // Older hosts send only the formatted line until they restart. Chat always has a colon
 // after the player name, so a player typing a notice cannot match these prefixes.
+// See docs/compatibility.md.
 function legacyChatKind(message: string): ChatKind {
 	if (/^\*\*AUTO SAVE SLOT \d+\*\*$/.test(message)) { return "AUTOSAVE"; }
 	const action = /^\*\*`[^`]*`\*\* (joined the game|left the game|was kicked)\b/.exec(message)?.[1];
@@ -1110,7 +1112,7 @@ export class TestNotificationRequest {
 		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
 		server: Type.String({maxLength: 19}),
 		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
-		// Older dashboards send this preference. Artwork now follows availability.
+		// Older dashboards send this preference. Artwork now follows availability. See docs/compatibility.md.
 		researchIcons: Type.Optional(Type.Boolean()),
 	});
 

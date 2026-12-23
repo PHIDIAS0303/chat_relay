@@ -19,6 +19,7 @@ const schema = Type.Object({
 	icons: Type.Array(Type.Object({
 		digest, emojiId: Type.Union([discordId, Type.Null()]),
 		// Legacy app records omit the name and use the image digest. Never infer a new name at lookup.
+		// See docs/compatibility.md.
 		name: Type.Optional(storedName),
 		pendingName: Type.Optional(storedName),
 		migrated: Type.Optional(Type.Literal(true)),

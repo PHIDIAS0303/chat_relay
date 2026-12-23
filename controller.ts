@@ -250,6 +250,7 @@ export default async function(context: ControllerPluginContext) {
 
 		// A line is stamped by the instance when it is said, and may arrive later. A stamp that
 		// names no moment is from an instance on an older version: the line is given the time now.
+		// See docs/compatibility.md.
 		const seconds = secondsOf(request.datetime) ?? Math.floor(Date.now() / 1000);
 		const currentPack = () => instancePack(src.id);
 		let card: NotificationCard | undefined;

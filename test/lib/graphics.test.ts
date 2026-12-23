@@ -194,9 +194,9 @@ describe("optional Graphics controller", () => {
 
 describe("Discord tile preparation", () => {
 	it("accepts encoded tiles from the existing emoji tools, including the old 32px quality overlay", async () => {
-		const assets = await exportedIconLookup(directory).itemAssets(pack);
-		const base = (await assets.icon("item", plate.id))!;
-		const badge = (await assets.icon("quality", "legendary"))!;
+		const images = exportedIconLookup(directory);
+		const base = (await images.icon(pack, "item", plate.id))!;
+		const badge = (await images.icon(pack, "quality", "legendary"))!;
 		expect(readTile(plate, base).digest).toBe(pixelDigest(decode(base)));
 		// Existing bindings use the 32px compositor's digest from the ordinary Clusterio export.
 		const legacy = "26cbeabf6b4ad631f8d520b2b532337b189507735c7b39a29441df37d16b1a86";

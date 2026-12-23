@@ -21,7 +21,7 @@ export function templateClocks(text: string) {
 	const fields = clocks.filter(match => match.index < prefix.length);
 	const body = text.slice(prefix.length);
 	const custom = clocks.length !== fields.length;
-	// A saved two-clock prefix can still be edited or replaced, but has no preset.
+	// A saved two-clock prefix can still be edited or replaced, but has no preset. See docs/compatibility.md.
 	const pair = fields.length === 2;
 	let mode: ClockMode | undefined = "off";
 	if (fields.length) { mode = pair ? undefined : sourceOf(fields[0][2]); }

@@ -25,7 +25,20 @@ concurrency:
 
 jobs:
   lua:
-    uses: ./.github/fmtk.yml
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v4
+        id: f
+        with:
+          filters: |
+            lua:
+              - '**/*.lua'
+              - '.emmyrc.json'
+              - '.github/workflows/fmtk.yml'
+      - if: steps.f.outputs.lua == 'true'
+        uses: ./.github/fmtk.yml
 
   # Pull requests and releases rely on this exact check name. Keep it on the supported
   # Clusterio release so that upstream changes cannot block them.

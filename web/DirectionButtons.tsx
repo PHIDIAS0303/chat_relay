@@ -9,6 +9,7 @@ interface Side {
 	name?: string;
 	id?: string;
 	hint?: ReactNode;
+	empty?: boolean;
 }
 
 interface Props {
@@ -49,10 +50,10 @@ export function DirectionButtons({name, left, right, disabled, sources, values, 
 		onChange([target !== "right", target !== "left"]);
 	}
 
-	function side({label, name: title, id, hint}: Side, index: 0 | 1) {
+	function side({label, name: title, id, hint, empty}: Side, index: 0 | 1) {
 		const state = states[index];
 		const button = <button type="button" id={id} aria-label={title} disabled={disabled}
-			aria-pressed={state} onClick={() => choose(index ? "right" : "left")}>
+			data-empty={empty || undefined} aria-pressed={state} onClick={() => choose(index ? "right" : "left")}>
 			{state === "mixed" && <MinusOutlined />}<span className="cr-side-label">{label}</span>
 		</button>;
 		return hint ? <Tooltip title={hint} trigger={["hover", "focus"]}>{button}</Tooltip> : button;

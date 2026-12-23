@@ -160,6 +160,11 @@ test("Both heading and chat controls align with notification buttons across widt
 	await expect(heading).toBeVisible();
 	for (const width of [1040, 670, 550, 390]) {
 		await page.setViewportSize({width, height: 960});
+		if (width === 390) {
+			const label = await page.getByRole("heading", {name: /Player chat/}).boundingBox();
+			const controls = await page.getByRole("group", {name: "Player chat direction"}).boundingBox();
+			expect(label.width).toBeCloseTo(controls.width, 0);
+		}
 		const notice = await bothButton(page, "Instance status").boundingBox();
 		const title = await heading.boundingBox();
 		expect(title.x + title.width / 2).toBeCloseTo(notice.x + notice.width / 2, 0);
@@ -179,7 +184,7 @@ for (const width of [1040, 390]) {
 		await openDashboard(page);
 		await page.getByRole("button", {name: "Reset Dev Two to default"}).click();
 		await clearPicker(page, "Discord channel for Default");
-		await routeButton(page, "Instance status", "Regular").click();
+		await routeButton(page, "Instance status", "Regular · No Channel Selected").click();
 		const save = page.getByRole("button", {name: "Apply"});
 		await save.click();
 		const review = page.getByRole("dialog");
@@ -226,6 +231,9 @@ test("review shows a stale override as skipped when the default server changes",
 	await server.fill("200000000000000002");
 	await page.getByText("#lunar-chat", {exact: true}).click();
 	await expect(page.getByRole("row", {name: /Dev One/})).toContainText("#lunar-chat");
+	const status = page.locator(".cr-notice").filter({has: bothButton(page, "Instance status")});
+	await expect(status).toContainText("Maintenance channel skipped for Dev One");
+	await expect(status.getByText("Channel skipped", {exact: true})).toBeVisible();
 	await bothButton(page, "Instance status").click();
 	await page.getByRole("button", {name: "Apply"}).click();
 	const delivery = page.getByRole("dialog").getByRole("group", {name: "Instance status after saving"});
@@ -245,6 +253,45 @@ test("review distinguishes unverified channels from empty routes", async ({page}
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
+test("a missing regular destination allows presets without a popup", async ({page}) => {
+	await openDashboard(page, "provider");
+	await clearPicker(page, "Discord channel for Default");
+	const empty = (label, side) => routeButton(page, label, `${side} · No Channel Selected`);
+	// Host notices use the default. Other notices still have Dev Two's override.
+	await expect(empty("Host connections", "Regular")).toBeEnabled();
+	await expect(routeButton(page, "Research Complete", "Regular")).toHaveText("#outpost");
+	await page.getByRole("button", {name: "Reset Dev Two to default"}).click();
+	for (const label of ["Research Complete", "Surface export finished"]) {
+		const regular = empty(label, "Regular");
+		await expect(regular).toBeEnabled();
+		await expect(regular).toHaveText("No Channel Selected");
+		await expect(regular).toHaveAttribute("data-empty", "true");
+		await expect(bothButton(page, label)).toBeEnabled();
+		await expect(routeButton(page, label, "Maintenance")).toBeEnabled();
+	}
+	const research = "Research Complete";
+	const regular = empty(research, "Regular");
+	await regular.hover();
+	await regular.focus();
+	await page.clock.runFor(500);
+	await expect(page.getByRole("tooltip")).toHaveCount(0);
+	await expect(regular).toHaveAttribute("aria-pressed", "true");
+	await regular.press("Space");
+	await expect(regular).toHaveAttribute("aria-pressed", "false");
+	await bothButton(page, research).click();
+	await expect(regular).toHaveAttribute("aria-pressed", "true");
+	const maintenance = routeButton(page, research, "Maintenance");
+	await maintenance.click();
+	await expect(maintenance).toHaveAttribute("aria-pressed", "true");
+	await expect(regular).toHaveAttribute("aria-pressed", "false");
+	await page.getByText("Single channel", {exact: true}).click();
+	await expect(regular).toBeEnabled();
+	await expect(bothButton(page, research)).toHaveCount(0);
+	await page.setViewportSize({width: 320, height: 640});
+	await expect.poll(() => regular.locator("span").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
 test("notification labels follow draft channels and optional blanks stay neutral", async ({page}) => {
 	await openDashboard(page);
 	const status = "Instance status";
@@ -253,10 +300,26 @@ test("notification labels follow draft channels and optional blanks stay neutral
 	await expect(routeButton(page, status, "Maintenance")).toHaveText("#operations");
 	await clearPicker(page, "Maintenance channel for Default");
 	await expect(routingTable(page).locator(".ant-select-status-warning")).toHaveCount(0);
-	await expect(routeButton(page, status, "Maintenance")).toHaveText("Maintenance");
-	await expect(page.getByText("No channel set", {exact: true})).toBeVisible();
+	const empty = routeButton(page, status, "Maintenance · No Channel Selected");
+	await expect(empty).toHaveText("No Channel Selected");
+	await expect(empty).toBeEnabled();
+	await expect(empty).toHaveAttribute("aria-pressed", "true");
+	await expect(bothButton(page, status)).toBeEnabled();
+	await expect(page.getByText("No channel set", {exact: true})).toHaveCount(0);
+	// Only an alert that uses the empty side turns grey. One with a working channel keeps its color.
+	const outline = label => page.getByRole("group", {name: label, exact: true})
+		.evaluate(el => getComputedStyle(el, "::after").borderColor);
+	const arrow = label => bothButton(page, label);
+	expect(await outline("Player deaths")).toBe("rgb(71, 157, 255)");
+	await expect(arrow("Player deaths")).toHaveCSS("color", "rgb(139, 184, 234)");
+	expect(await outline(status)).toBe("rgb(133, 140, 151)");
+	await expect(arrow(status)).toHaveCSS("color", "rgb(161, 166, 173)");
+	await arrow("Player deaths").click();
+	expect(await outline("Player deaths")).toBe("rgb(133, 140, 151)");
 	await page.getByText("Revert").click();
 	await expect(routeButton(page, status, "Maintenance")).toHaveText("#operations");
+	await expect(routeButton(page, status, "Maintenance")).toHaveAttribute("aria-pressed", "true");
+	await expect(bothButton(page, status)).toBeEnabled();
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 

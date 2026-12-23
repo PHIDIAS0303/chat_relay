@@ -246,3 +246,46 @@ it("announces an achievement from a 2.2 host using only the default catalog’s 
 	expect(problems()).toEqual([]);
 	await stop();
 });
+
+it("announces without artwork when the asset service hangs, and uses it once it answers", async () => {
+	const {provider: assets, open} = publishing();
+	let answer = () => {};
+	const snapshot = await open();
+	open.mockImplementation(() => new Promise(resolve => { answer = () => resolve(snapshot); }));
+	vi.spyOn(AssetLibrary, "connect").mockResolvedValue(assets);
+	const {send, say, problems, stop} = await start();
+	const achievement = {id: "first-step", title: "First step"};
+	const pending = [
+		say("Research done", "RESEARCH", {technology: "mining-productivity"}),
+		say("Ada unlocked it", "ACHIEVEMENT", {achievement}),
+	];
+	await vi.advanceTimersByTimeAsync(4_999);
+	expect(send).not.toHaveBeenCalled();
+	// Chat does not wait for the artwork of an earlier event.
+	expect((await say("Ada: hello", "CHAT"))[1]).toBe("[Game 1] Ada: hello");
+	await vi.advanceTimersByTimeAsync(1);
+	await Promise.all(pending);
+	expect(send.mock.calls.slice(1).map(([, message, card]) => [message, card])).toEqual([
+		["[Game 1] Research done", undefined],
+		["[Game 1] Ada unlocked it", {...achievement, description: undefined}],
+	]);
+	answer();
+	await vi.advanceTimersByTimeAsync(0);
+	expect((await say("Research done", "RESEARCH", {technology: "mining-productivity"}))[2])
+		.toHaveProperty("researchIcon");
+	expect(problems()).toEqual([]);
+	await stop();
+});
+
+it.each(["RESEARCH", "ACHIEVEMENT"] as const)("sends a %s test when the asset service hangs", async kind => {
+	const {provider: assets, open} = publishing();
+	open.mockImplementation(() => new Promise(() => {}));
+	vi.spyOn(AssetLibrary, "connect").mockResolvedValue(assets);
+	const {send, request, stop} = await start();
+	const pending = request(TestNotificationRequest,
+		new TestNotificationRequest(kind, null, CHANNEL, null, GUILD, "{content}"));
+	await vi.advanceTimersByTimeAsync(5_000);
+	expect(send).toHaveBeenCalledOnce();
+	await pending;
+	await stop();
+});

@@ -53,43 +53,57 @@ permission on the destination server to add emojis.
 
 ## Optional Clusterio Graphics
 
-Artwork is optional. Without the Asset Library or Graphics, chat, notifications, pings,
+Artwork is optional. Without the Asset Library service or the Graphics plugin, chat, notifications, pings,
 test messages, settings and unlinked emoji management work normally, and emojis
 already added keep appearing in chat. Icon previews, new icons to add and event
-thumbnails need both, plus a catalog published for the controller’s
-default mod pack. A Clusterio export alone no longer supplies images.
+thumbnails need both, and only show art for the controller’s default mod pack.
+A Clusterio export alone no longer supplies images.
 
 Package managers install the optional `@solarcloud7/clusterio-asset-library` package
 with Chat Relay. If your Docker image omits optional dependencies, rebuild
 it with optional dependencies enabled and restart the controller.
 
-### Publish a catalog
+### Set up the Asset Library service
 
-You need one Clusterio host with a full Factorio client that matches the game version.
-A headless server has no artwork. That host runs Factorio offline to build the catalog.
+The images come from a separate service that reads them from a full Factorio client.
+Your game servers can stay headless. Use the service and the Graphics plugin from the same
+release, v0.5.0. When upgrading from v0.4.0, update Chat Relay first. This version works with
+both releases, but Chat Relay 2.2 and earlier cannot read images from v0.5.0.
 
-1. **Choose the default pack** in Clusterio’s controller settings. Confirm enabled
-   mod versions and startup settings. No instance or Clusterio data export is required.
-2. **Install the Graphics plugin**, v0.4.0 or newer, on the controller, the build host and
-   the machine running `clusterioctl`. It is not published on npm. Check out a
-   [release](https://github.com/solarcloud7/clusterio-graphics/releases), build it and
-   add its `packages/plugin` folder to each plugin list as `graphics`. The
-   [Graphics setup guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.4.0/docs/clusterio.md#setup)
-   has the commands. Restart the affected processes.
-3. **Configure the build host.** Set `graphics.data_directory` on the host to the full
-   client’s `data` directory. Keep the client’s executable and `doc-html` folder beside it.
-   The host downloads the pack’s mods through Clusterio.
-4. **Select the host.** Set `graphics.host_id` on the controller to its numeric ID. If the
-   pack has a partial version such as `2.1`, also set `graphics.game_version` to the
-   exact one, for example `2.1.25`.
-5. **Verify publication.** An operator with `graphics.manage` can run
-   `clusterioctl graphics status <pack-id>`. Wait for `ready` with `available: true`. In
+1. **Get the release.** The service and plugin are not published on npm. Check out
+   [v0.5.0](https://github.com/solarcloud7/clusterio-graphics/releases/tag/v0.5.0), then follow
+   its [service guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.5.0/docs/service.md)
+   to install it and register a clean, full Factorio client. A headless server has no artwork.
+2. **Start the service** with two different secrets in its environment,
+   `FACTORIO_ASSET_READ_TOKEN` and `FACTORIO_ASSET_CONTROLLER_TOKEN`. Give the controller only
+   the second. The service listens on `127.0.0.1` unless you set `FACTORIO_ASSET_HOST`, for
+   example for a controller in another container. It speaks HTTP, so use a private network or a
+   TLS proxy between two machines.
+3. **Install the Graphics plugin** on the controller and the machine running `clusterioctl`.
+   Build it and add its `packages/plugin` folder to each plugin list as `graphics`. The
+   [plugin guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.5.0/docs/clusterio.md#setup)
+   has the commands. Hosts do not need it. Restart the controller.
+4. **Connect them.** On the controller, set `graphics.service_url` to the address of the service.
+   If the mod pack has a partial version such as `2.1`, also set `graphics.game_version` to the
+   exact one, for example `2.1.25`. A pack for 2.0 cannot use a 2.1 client.
+5. **Choose the default mod pack** in Clusterio’s controller settings. Confirm its enabled mods and
+   startup settings. The controller sends the service any mods it is missing.
+6. **Check the result.** An operator with `graphics.manage` can run
+   `clusterioctl graphics status <pack-id>` and look for `available: true`. In
    **Chat Relay → Emojis**, choose **Refresh** and check the pack and its inventory.
+
+If you used v0.4.0, `graphics.host_id`, `graphics.data_directory`, `graphics.executable` and
+`graphics.cache_directory` no longer do anything. The service replaces the build host. Remove the plugin there, unless
+that machine also runs the controller or `clusterioctl`.
+
+If the service stops, chat and notifications continue without new images. An announcement waits up
+to five seconds for its artwork. Images return when the service does. In **Emojis**, choose
+**Refresh** before you approve icons after an outage.
 
 Chat Relay asks the Asset Library for item, entity, virtual signal, fluid, location,
 achievement and technology art by name. It uses existing Clusterio locale text for
 labels when available. Opening the dashboard, reading chat and browsing emojis never
-start a build. If a publication disappears, the relay discards stale previews and
+start Factorio. If the default mod pack changes or its artwork is withdrawn, the relay discards stale previews and
 approvals for pending uploads. Messages remain readable as text.
 
 ### Upgrade from Clusterio exports
@@ -115,7 +129,7 @@ need their slots.
 The dashboard requests 32 px previews of visible entries. Discord uploads use
 the original tile up to 128 px.
 For example, a 128 px planet can use its full detail and a 56 px item scales
-to fit. The controller keeps the catalog files private.
+to fit. Original game files stay on the service.
 
 In this historical Discord Web comparison, both sets of emojis take up the same space in
 chat. The standard export used 32 px source images. Graphics supplied 128 px
@@ -126,7 +140,7 @@ in the coastlines on Nauvis and the lava on Vulcanus.
 ![Discord Web showing the same five emojis before and after enabling Graphics, with both sets enlarged below](images/discord-emoji-comparison.jpg)
 
 Updating a catalog can change the artwork and the number of slots needed.
-Publishing a catalog refreshes the inventory without uploading anything.
+New artwork refreshes the inventory without uploading anything.
 Sync changed icons to use the new artwork. Identical images can reuse a
 verified emoji even if the sheets were repacked.
 
@@ -319,7 +333,7 @@ replacement works. Only one controller may write the journal.
 
 1. Finish or stop any sync and stop the controller. Back up the database
    volume including all journals, preserving ownership and permissions.
-   Preserve the verified Graphics catalog or rebuild it for the default pack.
+   Stop the Asset Library service before copying its storage, or import the client and mods again later.
 2. For a restore, keep a copy of the current volume first. With the
    controller stopped, restore the backup to the original mount. Keep
    application IDs, server IDs and filenames unchanged. Remote uploads survive a restore.

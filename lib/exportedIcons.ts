@@ -78,6 +78,18 @@ function assetCache<T>() {
 	};
 }
 
+// The asset service runs elsewhere and can hang. An announcement is worth more on time than with its picture.
+const ANNOUNCEMENT_BUDGET_MS = 5000;
+
+/** The result if it is ready in time. A late one still fills the cache for the next announcement. */
+async function inTime<T>(work: Promise<T>): Promise<T | undefined> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<undefined>(resolve => {
+		timer = setTimeout(() => resolve(undefined), ANNOUNCEMENT_BUDGET_MS);
+	});
+	try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
+}
+
 // A null connection means the optional library is absent or failed. Names still work without artwork.
 export function exportedIconLookup(directory: string, connection: AssetConnection | null) {
 	const namesFor = assetCache<Map<string, string>>();
@@ -192,11 +204,14 @@ export function exportedIconLookup(directory: string, connection: AssetConnectio
 			const tiles = await this.selection(pack, refs, expected);
 			return tiles.map(tile => (tile.image ? thumbnail(tile.image) : null));
 		},
+		/** The artwork of an announcement. */
 		async icon(pack: IconPack | undefined | (() => IconPack | undefined), category: Category, id: string) {
 			const current = () => (typeof pack === "function" ? pack() : pack);
-			const loaded = await load(current());
-			const icon = await encoded(loaded, category, id);
-			return loaded?.revision === revision(current()) ? icon : undefined;
+			return inTime((async () => {
+				const loaded = await load(current());
+				const icon = await encoded(loaded, category, id);
+				return loaded?.revision === revision(current()) ? icon : undefined;
+			})());
 		},
 		async preview(pack: IconPack | undefined): Promise<ImageExport> {
 			const index = await load(pack);

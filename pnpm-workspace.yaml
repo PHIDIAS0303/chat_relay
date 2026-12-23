@@ -1,2 +1,2 @@
 minimumReleaseAgeExclude:
-  - '@solarcloud7/clusterio-asset-library@0.4.0'
+  - '@solarcloud7/clusterio-asset-library@0.5.0'

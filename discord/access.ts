@@ -166,7 +166,7 @@ export function effectivePermissions(
 	return permissions;
 }
 
-/** Asks Discord about channels on behalf of the bot. One per check: it remembers the servers it read. */
+/** Asks Discord about channels on behalf of the bot. It remembers the servers it read, so do not keep one for long. */
 export class ChannelInspector {
 	private readonly guilds = new Map<string, Promise<GuildContext>>();
 
@@ -299,14 +299,18 @@ export class ChannelInspector {
 		if (!context) {
 			context = this.readGuild(guildId);
 			this.guilds.set(guildId, context);
+			// Only an answer is worth sharing.
+			context.catch(() => this.guilds.delete(guildId));
 		}
 
 		return context;
 	}
 
 	private async readGuild(guildId: string): Promise<GuildContext> {
-		const guild = await this.rest.get(Routes.guild(guildId)) as APIGuild;
-		const member = await this.rest.get(Routes.guildMember(guildId, this.botUserId)) as APIGuildMember;
+		const [guild, member] = await Promise.all([
+			this.rest.get(Routes.guild(guildId)) as Promise<APIGuild>,
+			this.rest.get(Routes.guildMember(guildId, this.botUserId)) as Promise<APIGuildMember>,
+		]);
 
 		return {guild, member: {userId: this.botUserId, roleIds: member.roles}};
 	}

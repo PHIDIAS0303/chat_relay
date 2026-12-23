@@ -233,6 +233,9 @@ export interface DiscordConnections {
 	gateway(): GatewayClient;
 }
 
+/** How long the page's checks share what they read about a server. */
+const PAGE_LOOKUP_MS = 5_000;
+
 const DISCORD_JS: DiscordConnections = {
 	rest: token => new REST({version: "10"}).setToken(token),
 	gateway: () => new Client({intents: [
@@ -249,6 +252,7 @@ export class DiscordBot {
 	private token: string | null = null;
 	private botUserId: string | null = null;
 	private closed = false;
+	private page: {discord: RestClient, inspector: ChannelInspector, until: number} | null = null;
 	// Whether `listen` was last asked to receive, and whether a gateway is being opened for it.
 	private wanted = false;
 	private opening = false;
@@ -440,14 +444,25 @@ export class DiscordBot {
 		return channelId => inspector.inspect(channelId);
 	}
 
+	/**
+	 * The page checks every channel at once, and most are on the same server. Its checks share what
+	 * they read about a server for a moment, so a permission changed in Discord still shows up quickly.
+	 */
+	private pageInspector(): ChannelInspector | null {
+		const discord = this.rest;
+		if (!discord || !this.botUserId || this.closed) { return null; }
+		const now = performance.now();
+		if (this.page?.discord !== discord || this.page.until <= now) {
+			const inspector = new ChannelInspector(discord, this.botUserId);
+			this.page = {discord, inspector, until: now + PAGE_LOOKUP_MS};
+		}
+		return this.page.inspector;
+	}
+
 	/** Check a channel as it was typed into the dashboard. */
 	checkChannel(raw: unknown): Promise<ChannelCheck> {
-		const discord = this.rest;
-		const probe = discord && this.botUserId && !this.closed
-			? {inspector: new ChannelInspector(discord, this.botUserId)}
-			: null;
-
-		return checkChannel(raw, probe);
+		const inspector = this.pageInspector();
+		return checkChannel(raw, inspector && {inspector});
 	}
 
 	/** The servers the bot is in. Null when Discord cannot be asked. */
@@ -465,12 +480,12 @@ export class DiscordBot {
 
 	/** The channels of one server that the bot can use. Null when Discord cannot be asked. */
 	async listChannels(server: string): Promise<ChannelEntry[] | null> {
-		const discord = this.rest;
+		const inspector = this.pageInspector();
 		// The ID becomes part of the address that is asked of Discord, so it has to be one.
-		if (!discord || !this.botUserId || this.closed || !isDiscordId(server)) { return null; }
+		if (!inspector || !isDiscordId(server)) { return null; }
 
 		try {
-			return await new ChannelInspector(discord, this.botUserId).usableChannels(server);
+			return await inspector.usableChannels(server);
 		} catch (err) {
 			this.logger.warn(`[Chat Relay] Discord would not list the channels of server ${server}:\n${stackOf(err)}`);
 			return null;

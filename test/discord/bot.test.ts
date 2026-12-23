@@ -1,4 +1,6 @@
-import {ApplicationFlags, RESTJSONErrorCodes, Routes, type Message} from "discord.js";
+import {
+	ApplicationFlags, ChannelType, PermissionFlagsBits, RESTJSONErrorCodes, Routes, type Message,
+} from "discord.js";
 import {describe, expect, it, vi} from "vitest";
 
 import {DiscordBot, type DiscordConnections, type GatewayClient} from "../../discord/bot.js";
@@ -280,6 +282,81 @@ describe("DiscordBot.listen", () => {
 
 		await bot.listen(true);
 		expect(world.gateways[1].loggedInWith).toBe("token-2");
+	});
+});
+
+describe("DiscordBot dashboard lookups", () => {
+	const GUILD = "223456789012345678";
+	const ids = ["323456789012345678", "423456789012345678", "523456789012345678"].map(channelId);
+
+	async function connected() {
+		const {connections} = fakeDiscord();
+		const asked: string[] = [];
+		const answers = {roles: [] as string[], failGuild: false};
+		const bot = new DiscordBot(mockLogger(), async () => {}, undefined, {
+			...connections,
+			rest: token => {
+				const rest = connections.rest(token);
+				return {...rest, get: async route => {
+					if (!route.startsWith("/channels/") && !route.startsWith("/guilds/")) { return rest.get(route); }
+					asked.push(route);
+					if (route === `/guilds/${GUILD}`) {
+						if (answers.failGuild) { throw new Error("Discord is down"); }
+						const permissions = String(PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages);
+						return {id: GUILD, name: "Demo", owner_id: "1", roles: [
+							{id: GUILD, permissions: "0"}, {id: "77", permissions},
+						]};
+					}
+					if (route.includes("/members/")) { return {roles: answers.roles}; }
+					if (route.endsWith("/channels")) { return []; }
+					if (route.endsWith("/threads/active")) { return {threads: []}; }
+					return {id: route.slice(10), guild_id: GUILD, type: ChannelType.GuildText, name: "chat"};
+				}};
+			},
+		});
+		await bot.connect("token");
+		const server = () => asked.filter(route => (
+			route === `/guilds/${GUILD}` || route.startsWith(`/guilds/${GUILD}/members/`)
+		));
+		return {bot, asked, answers, server};
+	}
+
+	it("reads a server once for all the channels and lists of one page load", async () => {
+		const {bot, asked, answers, server} = await connected();
+		answers.roles = ["77"];
+		const checks = await Promise.all(ids.map(id => bot.checkChannel(id)));
+		await bot.listChannels(GUILD);
+		expect(checks.map(check => check.verdict)).toEqual(["ok", "ok", "ok"]);
+		expect(server()).toHaveLength(2);
+		expect(asked.filter(route => route.startsWith("/channels/"))).toHaveLength(3);
+	});
+
+	it("notices a new role a few seconds later, and always asks about the channel itself", async () => {
+		vi.useFakeTimers();
+		try {
+			const {bot, asked, answers} = await connected();
+			expect((await bot.checkChannel(ids[0])).verdict).toBe("refused");
+			answers.roles = ["77"];
+			vi.advanceTimersByTime(5_001);
+			expect((await bot.checkChannel(ids[0])).verdict).toBe("ok");
+			await bot.checkChannel(ids[0]);
+			expect(asked.filter(route => route.startsWith("/channels/"))).toHaveLength(3);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("asks again after a failed server lookup or a new token", async () => {
+		const {bot, answers, server} = await connected();
+		answers.roles = ["77"];
+		answers.failGuild = true;
+		expect((await bot.checkChannel(ids[0])).verdict).toBe("unchecked");
+		answers.failGuild = false;
+		expect((await bot.checkChannel(ids[0])).verdict).toBe("ok");
+		const before = server().length;
+		await bot.connect("another");
+		expect((await bot.checkChannel(ids[0])).verdict).toBe("ok");
+		expect(server()).toHaveLength(before + 2);
 	});
 });
 

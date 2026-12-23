@@ -102,31 +102,99 @@ export function styleContent(text: string, mark: "**" | "_") {
 	});
 }
 
-// Escaped characters and code spans are matched so that the marks inside them stay as typed.
-const TEXT_MARK = /\\[^]|`[^`]*`|\*+|(?<!\w)_(?!_)|(?<!_)_(?!\w)/g;
+type Style = "**" | "_";
+interface Mark { from: number; to: number; char: string; opens: boolean; closes: boolean }
 
-/** How much of a run of marks belongs to this style. `***` is both bold and italic. */
-function markLength(run: string, mark: "**" | "_") {
-	if (run === "_") { return mark === "_" ? 1 : 0; }
-	if (!run.startsWith("*")) { return 0; }
-	return mark === "_" ? run.length % 2 : run.length - run.length % 2;
+// Escaped characters, code, placeholders and links are matched first, so nothing in them is a mark.
+const TOKEN = /\\[^]|`[^`]*`|\{[\w.]+(?::\w)?\}|https?:\/\/\S+|\*+|_+/g;
+
+/** The marks of one style. `***` holds both a bold and an italic mark. */
+function marksOf(text: string, style: Style) {
+	const marks: Mark[] = [];
+	for (const {0: run, index: from} of text.matchAll(TOKEN)) {
+		const [char] = run;
+		const to = from + run.length;
+		const before = text[from - 1] ?? " ";
+		const after = text[to] ?? " ";
+		if (char === "_") {
+			if (style !== "_" || run !== "_") { continue; }
+			marks.push({from, to, char, opens: !/\w/.test(before) && /\S/.test(after),
+				closes: /\S/.test(before) && !/\w/.test(after)});
+		} else if (char === "*" && (style === "**" ? run.length > 1 : run.length % 2)) {
+			const mark = {from, to, char, opens: /\S/.test(after), closes: /\S/.test(before)};
+			// `**a****b**` closes one span and opens the next.
+			if (style === "**" && run.length > 3) {
+				marks.push({...mark, to: from + 2, opens: false}, {...mark, from: to - 2, closes: false});
+			} else {
+				marks.push(mark);
+			}
+		}
+	}
+	return marks;
+}
+
+function spansOf(text: string, style: Style) {
+	const spans: {from: number, to: number, marks: [Mark, Mark]}[] = [];
+	const open = new Map<string, Mark>();
+	for (const mark of marksOf(text, style)) {
+		const start = open.get(mark.char);
+		if (start && mark.closes) {
+			spans.push({from: start.from, to: mark.to, marks: [start, mark]});
+			open.delete(mark.char);
+		} else if (!start && mark.opens) {
+			open.set(mark.char, mark);
+		}
+	}
+	return spans;
+}
+
+/** The marks to put around text, or null if a literal mark in it would end the style early. */
+function wrapFor(text: string, style: Style, joined: boolean) {
+	const literal = text.replace(/\\[^]|`[^`]*`|\{[\w.]+(?::\w)?\}/g, " ");
+	if (style === "**") {
+		const italics = spansOf(text, "_");
+		const loose = (text.startsWith("*") && !italics.some(span => span.from === 0))
+			|| (/(?<!\\)\*$/.test(text) && !italics.some(span => span.to === text.length));
+		return loose || marksOf(text, style).length ? null : style;
+	}
+	// Discord ends an underscore span at any other underscore, and does not start one beside a word.
+	if (!joined && !literal.includes("_")) { return style; }
+	return marksOf(text, style).some(mark => mark.char === "*") ? null : "*";
 }
 
 /**
- * Style text as one span, or take the style off when it already is one. The same style on a part of
- * it is dropped, because Discord would close the new span there. `joined` is text next to a word.
+ * Style a range, or take the style off if the range is in one styled span. A span that the range
+ * only touches is joined to it. Literal stars and underscores stay. Null if they make it impossible.
  */
-export function styleText(text: string, mark: "**" | "_", joined = false) {
-	const [, before, body, after] = /^(\s*)([^]*?)(\s*)$/.exec(text)!;
-	if (!body) { return text; }
-	const marks = [...body.matchAll(TEXT_MARK)].filter(([run]) => markLength(run, mark));
-	const [first, last] = marks;
-	const styled = marks.length === 2 && first.index === 0 && last.index + last[0].length === body.length
-		&& first[0][0] === last[0][0];
-	const bare = body.replace(TEXT_MARK, run => run.slice(markLength(run, mark)));
-	// Use stars where underscores would join a word or an existing underline.
-	const wrap = mark === "_" && (joined || /^_|_$/.test(bare)) ? "*" : mark;
-	return before + (styled ? bare : wrap + bare + wrap) + after;
+export function styleText(text: string, style: Style, start = 0, end = text.length) {
+	const range = text.slice(start, end);
+	if (!range.trim()) { return {text, caret: end}; }
+	let from = start + range.length - range.trimStart().length;
+	let to = end - (range.length - range.trimEnd().length);
+	const remove = (marks: Mark[]) => {
+		const at = new Set(marks.flatMap(mark => (style === "**" ? [mark.from, mark.from + 1] : [mark.from])));
+		return (a: number, b: number) => [...text.slice(a, b).split("")].filter((_, i) => !at.has(a + i)).join("");
+	};
+
+	const spans = spansOf(text, style);
+	// The range can include marks of the other style around the same words.
+	const core = /^[*_]*([^]*?)[*_]*$/.exec(text.slice(from, to))!;
+	const coreFrom = core[1] ? from + core[0].indexOf(core[1]) : from;
+	const coreTo = core[1] ? coreFrom + core[1].length : to;
+	const inside = spans.find(span => span.from <= coreFrom && coreTo <= span.to);
+	if (inside) {
+		const without = remove(inside.marks);
+		return {text: without(0, text.length), caret: without(0, inside.to).length};
+	}
+
+	const touched = spans.filter(span => span.from < to && from < span.to);
+	from = Math.min(from, ...touched.map(span => span.from));
+	to = Math.max(to, ...touched.map(span => span.to));
+	const bare = remove(touched.flatMap(span => span.marks))(from, to);
+	const wrap = wrapFor(bare, style, /\w/.test(text[from - 1] ?? "") || /\w/.test(text[to] ?? ""));
+	if (!wrap) { return null; }
+	const styled = text.slice(0, from) + wrap + bare + wrap;
+	return {text: styled + text.slice(to), caret: styled.length};
 }
 
 /** Accept a bold placeholder pasted from Markdown with the first star of each pair escaped. */

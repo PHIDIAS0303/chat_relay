@@ -158,9 +158,13 @@ function EditorWarnings({editor, current, problem}: {editor: Editor, current: Ed
 	</>;
 }
 
-/** Empty text has no stored layout choice. Keep it while an admin clears the message to type another. */
-function useLayoutChoice({text, wrapped}: {text: string, wrapped: boolean}) {
+/**
+ * Empty text has no stored layout choice. Keep it while an admin clears a saved message to type another.
+ * Once the empty text is saved or the edit is reverted, the event has its default again.
+ */
+function useLayoutChoice({text, wrapped}: {text: string, wrapped: boolean}, dirty: boolean) {
 	const [cleared, setCleared] = useState(true);
+	if (!dirty && !cleared) { setCleared(true); }
 	const keepChoice = (next: string, wrap: boolean) => setCleared(next ? true : wrap);
 	return {original: text, wrapped: text ? wrapped : cleared, keepChoice};
 }
@@ -168,7 +172,7 @@ function useLayoutChoice({text, wrapped}: {text: string, wrapped: boolean}) {
 function MessageEditor({current, props, editLayout, back, focus, highlight, unused, content}: HighlightProps & {
 	current: EditorItem, props: TemplateFieldProps, editLayout: () => void, back?: () => void, focus: boolean,
 }) {
-	const {original, wrapped, keepChoice} = useLayoutChoice(currentValue(current, props));
+	const {original, wrapped, keepChoice} = useLayoutChoice(currentValue(current, props), current.dirty);
 	const {id, label, plugin} = current;
 	const disabled = props.disabled || Boolean(plugin && props.state !== "ready");
 	const saved = props.preview.pluginOverrides?.[id];

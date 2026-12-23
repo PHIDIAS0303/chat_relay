@@ -425,6 +425,10 @@ test("search opens a template by its variable and a selection can be styled with
 	await bold.click();
 	await expect(field).toHaveValue("**{user} died from {cause}**");
 	await expect(page.locator(".cr-preview-card strong")).toHaveText("Ada died from a big biter");
+	await field.fill("*** {user} ***");
+	await bold.click();
+	await expect(field).toHaveValue("*** {user} ***");
+	await expect(page.getByText(/would end the style early/)).toBeVisible();
 	await field.fill("__{user}__");
 	await italic.click();
 	await expect(field).toHaveValue("*__{user}__*");
@@ -435,26 +439,35 @@ test("search opens a template by its variable and a selection can be styled with
 	expect(await page.evaluate(() => window.testNotice ?? window.controllerWrites)).toBeUndefined();
 });
 
-test("a full message stays full when it is cleared and typed again", async ({page}) => {
+test("a saved full message stays full while it is retyped, until the change is reverted or saved", async ({page}) => {
 	await openDashboard(page);
 	await page.getByRole("button", {name: "Edit Player joins template"}).click();
 	const field = page.getByLabel("Player joins template", {exact: true});
 	const toggle = page.getByRole("switch", {name: "Use shared layout"});
+	const apply = page.getByRole("button", {name: "Apply"});
+	const save = async () => {
+		await apply.click();
+		await page.getByText("Confirm save").click();
+		await expect(apply).toHaveCount(0);
+	};
 	await field.fill("[{instance_name}] {user} is here");
 	await toggle.click();
-	await field.press("Control+a");
-	await field.press("Delete");
-	await expect(field).toHaveValue("");
+	await save();
+	await field.fill("");
 	await expect(toggle).not.toBeChecked();
 	await field.pressSequentially("Hi {user}");
 	await expect(toggle).not.toBeChecked();
 	await expect(page.locator(".cr-preview-card .cr-message")).toHaveText("Hi Ada");
 	await page.getByRole("button", {name: "Restore default"}).click();
 	await expect(toggle).toBeChecked();
-	await field.fill("Hi {user}");
-	await expect(toggle).toBeChecked();
-	await toggle.click();
 	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(toggle).not.toBeChecked();
+	await field.fill("");
+	await save();
+	await expect(toggle).toBeChecked();
+	await field.fill("Hi {user}");
+	await toggle.click();
+	await field.fill("");
 	await expect(toggle).toBeChecked();
 });
 

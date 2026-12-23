@@ -150,23 +150,53 @@ describe("styling a message or a selection", () => {
 		["**{user}** joined as **{online}**", "**", "**{user} joined as {online}**"],
 		["Welcome **{user}**!", "**", "**Welcome {user}!**"],
 		["***a** b*", "**", "***a b***"],
+		["**a****b** c", "**", "**ab c**"],
 		["`**` {user}", "**", "**`**` {user}**"],
+		["5 * {count} * 2", "**", "**5 * {count} * 2**"],
+		["{user}\n{online}", "**", "**{user}\n{online}**"],
 		["\\*{user}\\*", "_", "_\\*{user}\\*_"],
 		["Welcome {user}", "_", "_Welcome {user}_"],
 		["_{user}_ and _{online}_", "_", "_{user} and {online}_"],
 		["__{user}__", "_", "*__{user}__*"],
 		["**{user}**", "_", "_**{user}**_"],
 		[" {user} ", "_", " _{user}_ "],
-		["{user}\n{online}", "**", "**{user}\n{online}**"],
+		["5 * {count} * 2", "_", "_5 * {count} * 2_"],
+		["* {user} joined", "_", "_* {user} joined_"],
+		["{user} _ {online}", "_", "*{user} _ {online}*"],
+		["https://x.y/_a_ {user}", "_", "*https://x.y/_a_ {user}*"],
 	] as const)("%j with %s becomes %j and comes back off as one span", (source, mark, styled) => {
-		expect(styleText(source, mark)).toBe(styled);
-		const plain = styleText(styled, mark);
+		expect(styleText(source, mark)?.text).toBe(styled);
+		const plain = styleText(styled, mark)!.text;
 		expect(plain).not.toBe(styled);
-		expect(styleText(plain, mark)).toBe(styled);
+		expect(styleText(plain, mark)?.text).toBe(styled);
+		// Only marks change. Nothing an admin typed is lost.
+		const words = (text: string) => text.replace(/[*_]/g, "");
+		expect(words(styled)).toBe(words(source));
 	});
 
-	it("uses stars beside a word and leaves blank text alone", () => {
-		expect(styleText("{user}", "_", true)).toBe("*{user}*");
-		expect(styleText("  ", "**")).toBe("  ");
+	it.each([
+		["**{user}** hi", "{user}", "**", "{user} hi"],
+		["**Hello {user}**", "Hello", "**", "Hello {user}"],
+		["**A** B {user}", "A** B", "**", "**A B** {user}"],
+		["**A** B {user}", "**A** B", "**", "**A B** {user}"],
+		["_**{user}**_ hi", "_**{user}**_", "**", "_{user}_ hi"],
+		["***{user}***", "{user}", "_", "**{user}**"],
+		["snake_case {user}", "_case", "_", "snake*_case* {user}"],
+		["a {user}", "{user}", "_", "a _{user}_"],
+	] as const)("%j with %j selected and %s becomes %j", (source, selected, mark, next) => {
+		const start = source.indexOf(selected);
+		const result = styleText(source, mark, start, start + selected.length)!;
+		expect(result.text).toBe(next);
+		expect(result.caret).toBeLessThanOrEqual(next.length);
+	});
+
+	it.each([
+		["*** {user} joined ***", "**"], ["a ** {user}", "**"], ["* {user}", "**"], ["snake_case * {user}", "_"],
+	] as const)("refuses %j with %s instead of dropping a literal mark", (source, mark) => {
+		expect(styleText(source, mark)).toBeNull();
+	});
+
+	it("leaves blank text alone", () => {
+		expect(styleText("  ", "**")?.text).toBe("  ");
 	});
 });

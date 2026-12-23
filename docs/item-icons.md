@@ -74,9 +74,11 @@ both releases, but Chat Relay 2.2 and earlier cannot read images from v0.5.0.
    [v0.5.0](https://github.com/solarcloud7/clusterio-graphics/releases/tag/v0.5.0), then follow
    its [service guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.5.0/docs/service.md)
    to install it and register a clean, full Factorio client. A headless server has no artwork.
-2. **Start the service** where the controller can reach it. Give the service and the controller
-   the same secret in the `FACTORIO_ASSET_CONTROLLER_TOKEN` environment variable. The service
-   speaks HTTP, so use a private network or a TLS proxy between two machines.
+2. **Start the service** with two different secrets in its environment,
+   `FACTORIO_ASSET_READ_TOKEN` and `FACTORIO_ASSET_CONTROLLER_TOKEN`. Give the controller only
+   the second. The service listens on `127.0.0.1` unless you set `FACTORIO_ASSET_HOST`, for
+   example for a controller in another container. It speaks HTTP, so use a private network or a
+   TLS proxy between two machines.
 3. **Install the Graphics plugin** on the controller and the machine running `clusterioctl`.
    Build it and add its `packages/plugin` folder to each plugin list as `graphics`. The
    [plugin guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.5.0/docs/clusterio.md#setup)
@@ -91,10 +93,11 @@ both releases, but Chat Relay 2.2 and earlier cannot read images from v0.5.0.
    **Chat Relay → Emojis**, choose **Refresh** and check the pack and its inventory.
 
 If you used v0.4.0, `graphics.host_id`, `graphics.data_directory`, `graphics.executable` and
-`graphics.cache_directory` no longer do anything. The service replaces the build host.
+`graphics.cache_directory` no longer do anything. The service replaces the build host, so remove the plugin there.
 
-If the service stops, chat and notifications continue without new images. Artwork returns when
-the service does, and open icon reviews stay valid if nothing changed.
+If the service stops, chat and notifications continue without new images. An announcement waits up
+to five seconds for its artwork. Images return when the service does. In **Emojis**, choose
+**Refresh** before you approve icons after an outage.
 
 Chat Relay asks the Asset Library for item, entity, virtual signal, fluid, location,
 achievement and technology art by name. It uses existing Clusterio locale text for
@@ -136,7 +139,7 @@ in the coastlines on Nauvis and the lava on Vulcanus.
 ![Discord Web showing the same five emojis before and after enabling Graphics, with both sets enlarged below](images/discord-emoji-comparison.jpg)
 
 Updating a catalog can change the artwork and the number of slots needed.
-Publishing a catalog refreshes the inventory without uploading anything.
+New artwork refreshes the inventory without uploading anything.
 Sync changed icons to use the new artwork. Identical images can reuse a
 verified emoji even if the sheets were repacked.
 
@@ -329,7 +332,7 @@ replacement works. Only one controller may write the journal.
 
 1. Finish or stop any sync and stop the controller. Back up the database
    volume including all journals, preserving ownership and permissions.
-   Back up the Asset Library service’s own storage separately, or import the client and mods again.
+   Stop the Asset Library service before copying its storage, or import the client and mods again later.
 2. For a restore, keep a copy of the current volume first. With the
    controller stopped, restore the backup to the original mount. Keep
    application IDs, server IDs and filenames unchanged. Remote uploads survive a restore.

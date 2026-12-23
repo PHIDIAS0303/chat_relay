@@ -145,7 +145,7 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	const {data, remote} = inventory;
 	if (!tiles || !pack) {
 		steps.push("No artwork catalog for this mod pack. Text and emojis already added keep working. " +
-			"Publish a Graphics catalog for the default mod pack to check or add icons.");
+			"Set up the Asset Library for the default mod pack to check or add icons.");
 		return report;
 	}
 	tiles = tiles.filter(tile => isCatalogIcon(tile.ref));
@@ -153,7 +153,7 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	report.revision = revision ?? null;
 	report.usable = usable.length;
 	report.unique = new Set(usable.map(tile => tile.digest)).size;
-	if (usable.length !== tiles.length) { steps.push("Rebuild the catalog to restore unavailable tiles."); }
+	if (usable.length !== tiles.length) { steps.push("Some artwork is unavailable. Check the Asset Library status for the default mod pack."); }
 	const diff = data && remote ? compare(tiles, data, remote, inventory.remaining) : undefined;
 	const bindings = new Map(data?.bindings.filter(b => b.packId === pack.id && isCatalogIcon(b))
 		.map(b => [bindingKey(pack.id, b), b]));

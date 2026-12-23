@@ -1,0 +1,135 @@
+import type * as lib from "@clusterio/lib";
+import {Type, type Static} from "@sinclair/typebox";
+import type {ChatKind} from "./chatMessages.js";
+import {CHECK_CHANNEL_PERMISSION} from "./permissions.js";
+import {MAX_PLUGIN_NOTICES} from "./pluginSettings.js";
+
+export const MAX_TEMPLATE_LENGTH = 200;
+
+// Only display data crosses the control link. No provider code or event emission endpoint.
+const PluginNoticeSchema = Type.Object({
+	owner: Type.String({maxLength: 64}), key: Type.String({maxLength: 129}),
+	label: Type.String({maxLength: 64}), description: Type.String({maxLength: 200}),
+	sample: Type.String({maxLength: 512}),
+}, {additionalProperties: false});
+export type PluginNotice = Static<typeof PluginNoticeSchema>;
+
+export class PluginNoticesRequest {
+	declare ["constructor"]: typeof PluginNoticesRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = "core.controller.get_config" as const;
+	static Response = {
+		jsonSchema: Type.Array(PluginNoticeSchema, {maxItems: MAX_PLUGIN_NOTICES}),
+		fromJSON: (result: PluginNotice[]) => result,
+	};
+}
+
+export type NoticeKind = Exclude<ChatKind, "CHAT"> | "INSTANCE" | "HOST";
+export type TestKind = NoticeKind;
+
+function notice<S extends string>(
+	suffix: S, label: string, description: string, {enabled = true, maintenance = false} = {},
+) {
+	return {
+		label, description, enabled, maintenance,
+		field: `chat_relay.notify_${suffix}` as const,
+		bothField: `chat_relay.both_${suffix}` as const,
+		maintenanceField: `chat_relay.maintenance_${suffix}` as const,
+		templateField: `chat_relay.template_${suffix}` as const,
+	};
+}
+
+/** The same events, in dashboard order, drive registration, settings, routing and tests. */
+export const NOTICES = {
+	INSTANCE: notice("instance_status", "Instance status", "Post starts, stops and failed starts.",
+		{maintenance: true}),
+	JOIN: notice("player_joins", "Player joins", "Post who joined and the online count."),
+	HOST: notice("host_connections", "Host connections",
+		"Post connections and disconnections using the Default row.", {maintenance: true}),
+	LEAVE: notice("player_leaves", "Player leaves", "Post who left and the online count."),
+	AUTOSAVE: notice("autosaves", "Autosaves", "Post the filename when an autosave finishes.",
+		{enabled: false, maintenance: true}),
+	KICK: notice("player_kicks", "Player kicks", "Post who was kicked and the reason given."),
+	DEATH: notice("player_deaths", "Player deaths", "Show who died and the cause when known. Requires save patching."),
+	ACHIEVEMENT: notice("achievements", "Achievements",
+		"Show achievement unlocks reported by Factorio. Requires save patching and an eligible save."),
+	ROCKET: notice("rocket_launched", "Rocket launched",
+		"Announce each milestone once per force at 1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000 launches " +
+		"and so on. The 1, 2, 5 pattern repeats at each power of ten. Requires save patching."),
+	RESEARCH: notice("research_finished", "Research Complete",
+		"Announce completed research with its technology icon when available. Requires save patching."),
+} as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;
+
+type Notice = typeof NOTICES[NoticeKind];
+export const NOTICE_KINDS = Object.keys(NOTICES) as readonly NoticeKind[];
+
+export function mapNotices<T>(select: (notice: Notice) => T): Record<NoticeKind, T> {
+	return Object.fromEntries(NOTICE_KINDS.map(kind => [kind, select(NOTICES[kind])])) as Record<NoticeKind, T>;
+}
+
+export const MAINTENANCE_FIELDS = mapNotices(item => item.maintenanceField);
+
+export type NoticeFields = Record<Notice["field" | "maintenanceField" | "bothField"], boolean>
+	& Record<Notice["templateField"], string | null>;
+
+export function noticeFields() {
+	const flag = (title: string, description: string, initialValue: boolean) => ({
+		title, description, type: "boolean" as const, initialValue, hidden: true,
+	});
+	return Object.fromEntries(Object.values(NOTICES).flatMap(item => {
+		const name = item.label.toLowerCase();
+		return [
+			[item.templateField, {
+				title: `Template for ${name}`, type: "string", optional: true, hidden: true,
+				description: `Format for ${name}. Include {content} or leave empty to use the shared template.`,
+			}],
+			[item.field, flag(`Notify ${item.label}`, item.description, item.enabled)],
+			[item.bothField, flag(`Both channels for ${name}`,
+				`Also send ${name} to the regular channel when routed to maintenance.`, false)],
+			[item.maintenanceField, flag(`Maintenance channel for ${name}`,
+				`Route ${name} to the maintenance channel when separate routing is enabled.`, item.maintenance)],
+		] as const;
+	}));
+}
+
+/** Only controller editors with channel access can send a sample to the saved route. */
+export class TestNotificationRequest {
+	declare ["constructor"]: typeof TestNotificationRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission(user: lib.IUser) {
+		user.checkPermission("core.controller.update_config");
+		user.checkPermission(CHECK_CHANNEL_PERMISSION);
+	}
+
+	constructor(
+		public kind: TestKind,
+		public instanceId: number | null,
+		public chat: string | null,
+		public maintenance: string | null,
+		public server: string,
+		public template: string,
+		public both?: boolean,
+	) {}
+
+	static jsonSchema = Type.Object({
+		kind: Type.Union(NOTICE_KINDS.map(kind => Type.Literal(kind))),
+		instanceId: Type.Union([Type.Integer(), Type.Null()]),
+		chat: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
+		both: Type.Optional(Type.Boolean()),
+		maintenance: Type.Union([Type.String({maxLength: 19}), Type.Null()]),
+		server: Type.String({maxLength: 19}),
+		template: Type.String({maxLength: MAX_TEMPLATE_LENGTH}),
+		// Older dashboards send this preference. Artwork now follows availability. See docs/compatibility.md.
+		researchIcons: Type.Optional(Type.Boolean()),
+	});
+
+	static fromJSON(json: Static<typeof TestNotificationRequest.jsonSchema>) {
+		return new this(json.kind, json.instanceId, json.chat, json.maintenance, json.server, json.template, json.both);
+	}
+}

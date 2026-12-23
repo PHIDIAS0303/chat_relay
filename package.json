@@ -71,7 +71,6 @@
 		"pngjs": "7.0.0"
 	},
 	"optionalDependencies": {
-		"@expcluster/player-statistics": "^7.0.5",
 		"@solarcloud7/clusterio-asset-library": "0.5.0"
 	},
 	"devDependencies": {

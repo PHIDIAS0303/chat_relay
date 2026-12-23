@@ -1,22 +1,7 @@
 local api = require("modules/clusterio/api")
-local ExpPlayerStatisticsStatus, ExpPlayerStatistics = pcall(require, "modules/exp_player_statistics")
 
 local events = {}
 local e = defines.events
-
-if not storage.chat_relay then
-	storage.chat_relay = {}
-end
-
-for _, v in pairs({'data_check', 'rocket_milestones'}) do
-	if not storage.chat_relay[v] then
-		storage.chat_relay[v] = {}
-	end
-end
-
-if storage.chat_relay_rocket_milestones then
-	storage.chat_relay.rocket_milestones = table.deepcopy(storage.chat_relay_rocket_milestones)
-end
 
 -- Only send data. The host validates it and formats Discord messages and previews.
 local departure = {
@@ -55,14 +40,6 @@ events[e.on_player_left_game] = function(event)
 	if reason == "kicked" or reason == "kicked_and_deleted" then return end
 	local player = game.get_player(event.player_index)
 	if player then
-		local build_score
-		if ExpPlayerStatisticsStatus and storage.chat_relay.data_check[player] then
-			build_score = ExpPlayerStatistics.get(player, "MachinesBuilt") -
-			ExpPlayerStatistics.get(player, "MachinesRemoved") -
-			storage.chat_relay.data_check[player].MachinesBuilt +
-			storage.chat_relay.data_check[player].MachinesRemoved
-			storage.chat_relay.data_check[player] = nil
-		end
 		local o = {
 			['cursor'] = {}
 		}
@@ -85,7 +62,7 @@ events[e.on_player_left_game] = function(event)
 		api.send_json("chat_relay", {
 			kind = "LEAVE", player = player.name, online = #game.connected_players,
 			reason = departure[reason] or "left the game", reasonCode = reason,
-			build_score = build_score, inventory = helpers.table_to_json(o),
+			inventory = helpers.table_to_json(o),
 		})
 	end
 end
@@ -129,7 +106,7 @@ if e.on_cargo_pod_finished_ascending then
 		-- Overlapping launches can move the total past a milestone before a pod reports it.
 		-- Remember the highest one, so that it is announced late rather than never, and only
 		-- once even if pods report the same total or a script resets the counter.
-		local reached = storage.chat_relay.rocket_milestones
+		local reached = storage.chat_relay_rocket_milestones
 		local previous = reached[force.index]
 		if previous and milestone <= previous then return end
 		reached[force.index] = milestone
@@ -142,7 +119,7 @@ if e.on_cargo_pod_finished_ascending then
 	-- Factorio can reuse a removed force's index.
 	--- @param event EventData.on_forces_merged
 	events[e.on_forces_merged] = function(event)
-		local reached = storage.chat_relay.rocket_milestones
+		local reached = storage.chat_relay_rocket_milestones
 		if reached then reached[event.source_index] = nil end
 	end
 end

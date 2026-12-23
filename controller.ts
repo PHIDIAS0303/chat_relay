@@ -26,9 +26,10 @@ import {secondsOf, type InstanceDetails} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, NOTICE_TEMPLATES, PING_COORDINATES, PLAYER_CHAT,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, PLAYER_CHAT,
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
+import {TEMPLATES} from "./lib/templates.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
@@ -42,7 +43,7 @@ import {PLUGIN_NOTIFICATIONS, storedChoices} from "./lib/pluginSettings.js";
 
 // The controller settings that are only checked, with nothing to reconnect, when one changes.
 const SETTINGS_CHECKED: ReadonlySet<string> = new Set([
-	TEMPLATE, PLAYER_CHAT, INVITE, ...NOTICE_TEMPLATES,
+	TEMPLATE, INVITE, ...Object.values(TEMPLATES).map(item => item.field),
 ]);
 
 export default async function(context: ControllerPluginContext) {

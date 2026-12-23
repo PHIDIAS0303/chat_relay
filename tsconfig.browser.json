@@ -11,7 +11,7 @@
 	},
 	"include": [
 		"lib/pluginSettings.ts", "lib/permissions.ts", "lib/chatMessages.ts", "lib/iconMessages.ts",
-		"lib/lookupMessages.ts", "lib/botStatus.ts", "lib/notices.ts",
+		"lib/lookupMessages.ts", "lib/botStatus.ts", "lib/notices.ts", "lib/templates.ts",
 		"web/**/*.tsx", "web/**/*.ts", "index.ts", "lib/channels.ts", "lib/diagnostics.ts", "lib/messages.ts",
 		"lib/gameChat.ts", "lib/outbound.ts", "lib/pings.ts", "lib/samples.ts", "lib/templateEditor.ts",
 		"lib/iconReport.ts", "lib/iconReview.ts", "lib/iconPack.ts", "lib/markup.ts", "lib/invites.ts", "lib/lookups.ts", "lib/places.ts", "lib/settings.ts",

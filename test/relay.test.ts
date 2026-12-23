@@ -1362,6 +1362,14 @@ describe("Relay: what is wrong with the settings", () => {
 		]);
 	});
 
+	it("accepts a join template that has only the player, and no other event's", async () => {
+		const {relay, logged} = setup(undefined, {templates: {JOIN: "Welcome {user}!", DEATH: "{user} died"}});
+		await relay.start();
+		expect(logged("warn").filter(text => text.includes("template"))).toEqual([
+			"[Chat Relay] Invalid chat_relay.template_player_deaths. Using the message template.",
+		]);
+	});
+
 	it("identifies an invalid notification template once without logging its contents", async () => {
 		const {relay, logged} = setup(undefined, {templates: {JOIN: "private draft", HOST: null}});
 		await relay.start();

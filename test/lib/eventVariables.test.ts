@@ -5,6 +5,7 @@ import {MessageTemplate} from "../../lib/messages.js";
 import {actionLine} from "../../lib/outbound.js";
 import {exampleMessage, sampleValues} from "../../lib/samples.js";
 import {messageSetting} from "../../lib/settings.js";
+import {exportSettings, parseSeed} from "../../lib/transfer.js";
 import {analyzeTemplate} from "../../lib/templateEditor.js";
 import {sendTestNotification} from "../../lib/testNotification.js";
 
@@ -28,6 +29,19 @@ describe("event variables", () => {
 		expect(joined("{user} {user} {content}", {player: "A_{online}*$&", online: 5}))
 			.toBe(`A\\_{online}\\*$& A\\_{online}\\*$& ${said}`);
 		expect(joined("{user} is alone: {online}", {player: "Ada", online: 0})).toBe("Ada is alone: 0");
+	});
+
+	it("writes the name as it is inside a code span, where Discord shows a backslash", () => {
+		const name = {player: "A_b", online: 5};
+		expect(joined("`{user}` arrived", name)).toBe("`A_b` arrived");
+		expect(joined("`{user} joined` {user}", name)).toBe("`A_b joined` A\\_b");
+		expect(joined("a ` b {user}", name)).toBe("a ` b A\\_b");
+		const chat = MessageTemplate.forEvent("CHAT", shared, "`{user}`: {content}", {});
+		expect(chat.renderChat("Dev One", "**`A_b`**: hi", 0)).toBe("`A_b`: hi");
+	});
+
+	it("treats an empty name as missing, so the event is not lost", () => {
+		expect(joined("{user}", {player: "", online: 5})).toBe(`[Dev One] ${said}`);
 	});
 
 	it("uses the shared template when the host did not report a variable the template needs", () => {
@@ -55,6 +69,15 @@ describe("event variables", () => {
 		expect(problem("template_player_deaths", "{user} died")).toMatch(/\{content\}/);
 		expect(problem("player_chat_template", "{user}")).toMatch(/\{content\}/);
 		expect(problem("message_template", "{user}")).toMatch(/\{content\}/);
+	});
+
+	it("keeps a template without {content} through a seed export and import", () => {
+		const field = "chat_relay.template_player_joins";
+		const value = "Welcome {user}!";
+		const saved = exportSettings(null, {[field]: value}).template_player_joins;
+		expect(saved).toBe(value);
+		expect(parseSeed({version: 1, controller: {template_player_joins: saved}}, []))
+			.toEqual([{owner: null, field, value}]);
 	});
 
 	it("offers the variables in the editor of these events only", () => {

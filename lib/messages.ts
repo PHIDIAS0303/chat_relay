@@ -109,6 +109,10 @@ export function validateTemplateOverride(raw: unknown, kind?: TemplateKind) {
 // Action lines already start with a bold player, status or autosave label.
 // Keep code spans and escaped player text intact when the template bolds the entire line.
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
+/** Discord shows a backslash inside a code span, so nothing is escaped there. A backtick would end it. */
+function inCode(template: string, at: number) {
+	return template.slice(0, at).split("`").length % 2 === 0 && template.includes("`", at);
+}
 function boldContent(content: string) {
 	const unwrapped = content.replace(/^\*\*(`[^`]*`|[^*]+?)\*\*/, "$1");
 	return `**${unwrapped}**`;
@@ -192,13 +196,16 @@ export class MessageTemplate {
 		// One pass with a replacer function: a `$&` typed by a player is not a pattern, and a
 		// `{content}` in a chat line or an instance name is not expanded again. Braces around
 		// any other word are left as they are.
-		return template.replace(RENDER_PART, (match, name: string, clock: Clock, style?: TimestampStyle) => {
+		return template.replace(RENDER_PART, (
+			match, name: string, clock: Clock, style: TimestampStyle | undefined, at: number,
+		) => {
 			if (match === "**{content}**") { return boldContent(content); }
 			if (name === "content") { return content; }
 			if (name === "instance_name") { return instanceName; }
 			if (name === "host_name") { return escapeMarkup(host || "Unassigned"); }
 			if (EVENT_PLACEHOLDERS.has(name)) {
-				return values && Object.hasOwn(values, name) ? escapeMarkup(values[name]) : match;
+				if (!values || !Object.hasOwn(values, name)) { return match; }
+				return inCode(template, at) ? values[name].replace(/`/g, "") : escapeMarkup(values[name]);
 			}
 			if (name) { return escapeMarkup(detail(name, instance ?? undefined)?.trim() || "Unknown"); }
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);

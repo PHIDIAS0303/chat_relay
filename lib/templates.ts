@@ -4,7 +4,7 @@ import {mapNotices, PRESENCE} from "./notices.js";
 
 /** Read what the game server reported. A variable without a value is undefined. */
 const VARIABLES = {
-	user: ({player}: EventValues) => player,
+	user: ({player}: EventValues) => player || undefined,
 	online: ({online}: EventValues) => online,
 };
 type Variable = keyof typeof VARIABLES;

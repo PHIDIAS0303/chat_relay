@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-### Features
-
-- Templates for player joins, leaves and kicks can use `{user}` and `{online}`, and may leave out `{content}` when they do. Saved templates for these events that already contain `{user}` or `{online}` as plain text now show the values. Update the controller and hosts together. An older host does not report them, so its events use the shared template.
-
 ### Changes
 
 - Factorio artwork is an optional feature that needs the Clusterio Graphics provider and a catalog for the controller's default mod pack. Chat, notifications, settings and unlinked emoji management work the same without it. Without Graphics, you no longer see images that came from an ordinary Clusterio export or installed game files: achievement and research thumbnails and the Factorio icons in the Emojis tab, where you add, check and remove registered emojis. Instances using another mod pack also get announcements without thumbnails. #63

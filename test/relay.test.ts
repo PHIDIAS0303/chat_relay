@@ -1,8 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
-import type {ControllerPluginContext} from "@clusterio/controller";
 
 import {actionLine} from "../lib/outbound.js";
-import loadController from "../controller.js";
 import {DiscordBot, type ChannelAccess, type SendOutcome} from "../discord/index.js";
 import {BotStatus, mapNotices} from "../index.js";
 import type {ChannelId, InstanceView} from "../lib/channels.js";
@@ -11,6 +9,7 @@ import {watchIcons} from "../lib/iconWatcher.js";
 import {discoverNotices, type Emit, type PluginMessage} from "../lib/pluginEvents.js";
 import {INSTANCE_CHANNEL} from "../lib/settings.js";
 import {Relay, type Cluster, type RelayBot, type RelayConfig} from "../relay.js";
+import {startController} from "./controller.js";
 import {mockLogger} from "./logger.js";
 
 const DEFAULT = "111111111111111111";
@@ -1071,26 +1070,16 @@ describe("Relay: the connection", () => {
 			if (serverId === "alpha") { throw new Error("private inventory failure"); }
 			return [];
 		});
-		const instances = channels.map((channel, id) => ({
-			id, status: "running", config: {get: (key: string) => (key === INSTANCE_CHANNEL ? channel : undefined)},
-		}));
-		const hook = {attach: vi.fn(), detach: vi.fn()};
-		const shutdown = {attach: vi.fn(), detach: vi.fn()};
-		const hooks = {
-			modPacksUpdated: hook, playerEvent: hook, instanceConfigFieldChanged: hook, instanceStatusChanged: hook,
-			hostConnectionEvent: hook, shutdown,
-		};
-		const controller = {instances, config: {get: vi.fn(), on: vi.fn()}, hooks, handle: vi.fn()};
-		const logger = mockLogger();
 		try {
-			const context = {controller, plugin: {name: "chat_relay"}, logger};
-			await loadController(context as unknown as ControllerPluginContext);
+			const {hooks, logger} = await startController({
+				instances: channels.map((channel, id) => ({id, settings: {[INSTANCE_CHANNEL]: channel}})),
+			});
 			await vi.advanceTimersByTimeAsync(2001);
 			expect(scan.mock.calls).toEqual([[[0, 1, 2], undefined], [[0], "alpha"], [[1], "beta"]]);
 			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Could not refresh item icons"));
 			expect(logger.warn.mock.calls.flat().join(" ")).not.toContain("private inventory failure");
-			for (const [, close] of shutdown.attach.mock.calls) { await close(); }
-			expect(shutdown.detach).toHaveBeenCalledOnce();
+			await hooks.shutdown.invoke();
+			expect(hooks.shutdown.detach).toHaveBeenCalledOnce();
 			expect(vi.getTimerCount()).toBe(0);
 		} finally {
 			vi.restoreAllMocks();

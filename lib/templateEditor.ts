@@ -52,7 +52,7 @@ export function templateClocks(text: string) {
 }
 
 export function analyzeTemplate(raw: string, kind?: TemplateKind) {
-	const validation = validateTemplate(raw);
+	const validation = validateTemplate(raw, kind);
 	const {text} = validation;
 	const extra = kind ? TEMPLATES[kind].placeholders : [];
 	const fields = [...extra.map(name => `{${name}}`), ...FIELDS];

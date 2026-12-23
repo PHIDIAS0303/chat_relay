@@ -1,6 +1,6 @@
 import {DEFAULT_PING_MODE, parsePingMode, PING_LABELS} from "./pings.js";
 import {validateTemplateOverride, validateTemplate} from "./messages.js";
-import {TEMPLATES, templateForField} from "./templates.js";
+import {TEMPLATES, templateKind} from "./templates.js";
 import {validateGamePrefix} from "./gameChat.js";
 import {DEFAULT_GAME_PREFIX, NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
@@ -130,7 +130,8 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 /** Shared by dashboard writes, CLI edits and seed transfers. */
 export function messageSetting(field: string, value: unknown) {
 	if (field === TEMPLATE) { return validateTemplate(value); }
-	if (templateForField(field)) { return validateTemplateOverride(value); }
+	const kind = templateKind(field);
+	if (kind) { return validateTemplateOverride(value, kind); }
 	if (field === GAME_PREFIX) { return validateGamePrefix(value); }
 	return undefined;
 }

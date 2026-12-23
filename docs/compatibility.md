@@ -19,6 +19,7 @@ to find the code.
 | `retiredFields` in `lib/transfer.ts` | Version 1 seeds from development builds before 2.0.0 (debug switches) and 2.2.0 (artwork switches) | 2.0.0 and 2.2.0 | The seed version moves past 1 |
 | Unnamed icons, quality badges and placeholder items in the emoji registry | Registries from development builds after 2.1.0 | 2.2.0 | A registry version 2 converts or drops them, and `icons names --restore` is gone. It writes unnamed records today |
 | The `icon` that `ChatEvent` accepts with an achievement and the controller ignores | Hosts through 2.2, which send their own artwork | The release that drops export artwork (#63) | The next major version. The schema accepts unknown fields, so only the comment and tests refer to it |
+| Optional `values` in `ChatEvent` and the shared template for a missing value in `MessageTemplate.forEvent` | Hosts through 2.2.1. They send only the sentence | The release that adds `{user}` and `{online}` to join templates | The next major version, with that release as the oldest supported host |
 | Event guards in `module/events.lua` | Factorio before 2.0.22. Its API adds `on_cargo_pod_finished_ascending` in 2.0.22. The other guarded names are in every published 2.0 API | Factorio 2.0.22 | Chat Relay states 2.0.22 or later as the oldest supported Factorio |
 
 Upgrade notes already ask for the controller and hosts to be updated together, but Clusterio only warns

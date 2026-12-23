@@ -126,6 +126,12 @@ export class ActiveModPackEvent {
 	}
 }
 
+/** What an event is about, beside its sentence. An older host does not send it. See docs/compatibility.md. */
+export interface EventValues {
+	player?: string;
+	online?: number;
+}
+
 export class ChatEvent {
 	declare ["constructor"]: typeof ChatEvent;
 	static type = "event" as const;
@@ -142,6 +148,7 @@ export class ChatEvent {
 		public achievement?: Achievement,
 		public technology?: string,
 		public atlasWorld?: string,
+		public values?: EventValues,
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -152,12 +159,16 @@ export class ChatEvent {
 		"achievement": Type.Optional(AchievementSchema),
 		"technology": Type.Optional(Type.String({minLength: 1, maxLength: 200})),
 		"atlasWorld": Type.Optional(Type.String({maxLength: 36})),
+		"values": Type.Optional(Type.Object({
+			"player": Type.Optional(Type.String()),
+			"online": Type.Optional(Type.Number()),
+		})),
 	});
 
 	static fromJSON(json: Static<typeof ChatEvent.jsonSchema>) {
 		return new this(
 			json.instance_name, json.datetime, json.message, json.kind,
-			json.achievement, json.technology, json.atlasWorld,
+			json.achievement, json.technology, json.atlasWorld, json.values,
 		);
 	}
 }

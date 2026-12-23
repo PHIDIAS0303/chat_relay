@@ -72,7 +72,7 @@ describe("actionLine", () => {
 	] as const)("counts %s once on either side of the roster update", (kind, text, count) => {
 		for (const roster of [new Set<string>(), new Set(["Ada"])]) {
 			expect(actionLine(kind, `Ada ${text}`, roster)).toEqual({
-				kind, message: `**\`Ada\`** ${text} · ${count} online`,
+				kind, message: `**\`Ada\`** ${text} · ${count} online`, values: {player: "Ada", online: count},
 			});
 		}
 	});

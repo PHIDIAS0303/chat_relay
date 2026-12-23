@@ -5,7 +5,7 @@ import {SendOutlined} from "@ant-design/icons";
 import {
 	TestNotificationRequest, type TestKind, type ChannelPlace, type ImageExport, type PluginNotice,
 } from "../index.js";
-import {noticeTemplate} from "../lib/messages.js";
+import {validateTemplate, validateTemplateOverride} from "../lib/messages.js";
 import type {TemplateKind} from "../lib/templates.js";
 import type {PingMode} from "../lib/pings.js";
 import {sameServer} from "../lib/channels.js";
@@ -88,10 +88,11 @@ function TestForm(props: TestProps & {close: () => void}) {
 	const send = async () => {
 		if (blocked || !route || !place || sending) { return; }
 		setSending(true);
+		const own = validateTemplateOverride(props.templates[kind], kind).effective;
 		try {
 			await control.send(new TestNotificationRequest(
 				kind, owner, route.chat, route.maintenance, place.guildId,
-				noticeTemplate(template, props.templates[kind]), route.both,
+				own || validateTemplate(template).effective, route.both, own ? true : undefined,
 			));
 			close();
 			message.success(route.both

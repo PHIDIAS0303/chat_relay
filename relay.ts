@@ -4,6 +4,7 @@ import {
 	type DiscordMessage, type SendOutcome,
 } from "./discord/index.js";
 import {NOTICE_KINDS, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
+import type {EventValues} from "./lib/chatMessages.js";
 import type {MapLoader} from "./lib/atlas.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
@@ -79,7 +80,7 @@ type LiveEvent =
 	| {kind: "PLUGIN", instance: InstanceView, key: string, message: PluginMessage, active: () => boolean}
 	| {
 		kind: ChatKind, instance: InstanceView, message: string, seconds: number,
-		card?: NotificationCard, map?: MapLoader,
+		card?: NotificationCard, map?: MapLoader, values?: EventValues,
 	}
 	| {kind: "INSTANCE", instance: InstanceView, previous: lib.InstanceStatus | undefined, status: lib.InstanceStatus}
 	| {kind: "HOST", hostName: string, event: HostEvent};
@@ -209,7 +210,7 @@ export class Relay {
 		}
 
 		for (const kind of TEMPLATE_KINDS) {
-			if (validateTemplateOverride(config.templates?.[kind]).problem) {
+			if (validateTemplateOverride(config.templates?.[kind], kind).problem) {
 				problems.push({
 					level: "warn", text: `Invalid ${TEMPLATES[kind].field}. Using the message template.`,
 				});
@@ -323,9 +324,9 @@ export class Relay {
 	/** A line of an instance's game, said at `seconds` since 1970: post it where that instance's chat goes. */
 	chat(
 		instance: InstanceView, seconds: number, message: string, kind: ChatKind = "CHAT",
-		card?: NotificationCard, map?: MapLoader,
+		card?: NotificationCard, map?: MapLoader, values?: EventValues,
 	) {
-		return this.dispatch({kind, instance, message, seconds, card, map});
+		return this.dispatch({kind, instance, message, seconds, card, map, values});
 	}
 
 	// ---------------------------------------------------------------- notices
@@ -381,7 +382,9 @@ export class Relay {
 			hostName: event.kind === "HOST" ? event.hostName : event.instance.hostName,
 		};
 		const format = event.kind === "PLUGIN" ? MessageTemplate.parse(template, context)
-			: MessageTemplate.forEvent(event.kind, template, config.templates?.[event.kind], context);
+			: MessageTemplate.forEvent(event.kind, template, config.templates?.[event.kind], {
+				...context, values: "values" in event ? event.values : undefined,
+			});
 		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
 		switch (event.kind) {
 			case "PLUGIN": {

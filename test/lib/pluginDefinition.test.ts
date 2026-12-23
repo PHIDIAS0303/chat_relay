@@ -180,9 +180,15 @@ describe("The chatRelay definition", () => {
 
 	it("keeps harmless slashes and joined emojis, and never splits an emoji", async () => {
 		const {send, sent} = await load(event({template: "{player}"}));
-		const kept = ["5/10", "AC/DC", "12/23/2026", "👨‍👩‍👧"];
+		const kept = ["5/10", "AC/DC", "हिन्दी/उर्दू", "👨‍👩‍👧"];
 		for (const player of [...kept, `${"x".repeat(98)}😀😀`]) { await send({...session, player}); }
 		expect(sent).toEqual([...kept, `${"x".repeat(98)}…`].map(text => `[Nauvis] ${text}`));
+	});
+
+	it("does not split an emoji where a long value is cut before it is read", async () => {
+		const {send, sent} = await load(event({template: "{player}"}));
+		await send({...session, player: `${" ".repeat(990)}${"x".repeat(9)}😀`});
+		expect(sent).toEqual([`[Nauvis] ${"x".repeat(9)}`]);
 	});
 
 	it("handles a huge value at once", async () => {

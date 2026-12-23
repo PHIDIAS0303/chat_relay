@@ -203,7 +203,7 @@ To send an event to both channels in this file, set `maintenance` and `both` to 
 A saved template stays available when its provider returns. It is used
 while every variable in it still exists. If you drop one, Chat Relay sends your default message until an admin reviews
 the template. A variable exists when it is in your default template or in `variables`, so list the ones that admins may
-use even if your own wording does not.
+use even if your own wording does not. Fixed wording needs a review once the event has variables.
 
 ## Support older versions
 

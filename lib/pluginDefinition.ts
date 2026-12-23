@@ -44,20 +44,22 @@ export function plain(value: string) {
 }
 
 /** Unlike `plain`, this allows a slash between words or before a number, as in `AC/DC` and `5 /10`. */
-const LINK_OR_PATH = /\w:\/|www\.|discord\.gg|discord(?:app)?\.com\/invite|\\|(?:^|[^\p{L}\p{N}])\/[^\s\d]/iu;
+const LINK_OR_PATH = /\w:\/|www\.|discord\.gg|discord(?:app)?\.com\/invite|\\|(?:^|[^\p{L}\p{M}\p{N}%+])\/[^\s\d]/iu;
+
+/** Shorten text without leaving half of an emoji. */
+const cut = (text: string, length: number) => text.slice(0, length).replace(/[\uD800-\uDBFF]$/, "");
 
 /** A value as people read it. Null when it cannot be shown. */
 function display(value: unknown): string | null {
 	if (value === undefined || value === null) { return ""; }
 	if (typeof value === "number" && !Number.isFinite(value)) { return null; }
 	if (typeof value !== "number" && typeof value !== "string") { return null; }
-	const raw = typeof value === "number" ? formatCount.format(value) : value.slice(0, MAX_READ);
+	const raw = typeof value === "number" ? formatCount.format(value) : cut(value, MAX_READ);
 	// Drop invisible characters, except the one that joins emojis.
 	const text = raw.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "").trim();
 	if (LINK_OR_PATH.test(text)) { return null; }
 	if (text.length <= MAX_VALUE) { return text; }
-	// Do not leave half of an emoji before the ellipsis.
-	return `${text.slice(0, MAX_VALUE - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+	return `${cut(text, MAX_VALUE - 1)}…`;
 }
 
 /** An async function returns too late to be used. Without this, its failure would stop the controller. */

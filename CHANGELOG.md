@@ -12,6 +12,7 @@
 
 ### Fixes
 
+- Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
 
 ### Meta

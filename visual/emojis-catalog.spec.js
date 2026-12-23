@@ -47,13 +47,34 @@ test("a shared row identifies the matching category and keeps one selection", as
 	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
 	await tab.getByRole("button", {name: "Shared image for Steel chest"}).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Item · steel-chest");
-	await expect(dialog).toContainText("Entity · steel-chest");
+	await expect(dialog.getByRole("row", {name: /Steel chest Item Unlinked/})).toBeVisible();
+	await expect(dialog.getByRole("row", {name: /Steel chest .*Entity Unlinked/})).toBeVisible();
+	await expect(dialog.getByText(/steel-chest/)).toHaveCount(0);
+	await dialog.getByRole("button", {name: "Steel chest", exact: true}).focus();
+	await expect(page.getByRole("tooltip")).toHaveText("steel-chest");
+	await expect(dialog).not.toContainText("Removing");
 	await dialog.getByRole("button", {name: "Close"}).click();
 	await syncAction(tab).click();
 	await expect.poll(() => page.evaluate(() => window.review)).toEqual([
 		{category: "item", id: "steel-chest"}, {category: "entity", id: "steel-chest"},
 	]);
+});
+
+test("shared artwork distinguishes linked objects on a phone and reports the full removal scope", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	const tab = await openIcons(page, "aliases");
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	await tab.getByRole("button", {name: /Shared image for/}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByRole("table")).toBeVisible();
+	await expect(dialog).toContainText(":iron_plate:");
+	await expect(dialog).toContainText("1 Discord emoji slot");
+	await expect(dialog.getByRole("row", {name: /Linked/})).toHaveCount(2);
+	await expect(dialog).toContainText("3 entries across 2 mod packs");
+	expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+	await dialog.getByRole("button", {name: "Close"}).press("Escape");
+	await expect(dialog).toBeHidden();
+	expect(await page.evaluate(() => window.review ?? window.removedIcons)).toBeUndefined();
 });
 
 test("empty categories do not imply that Discord has no editable emojis", async ({page}) => {

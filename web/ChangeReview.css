@@ -19,6 +19,7 @@
 	border-radius: 8px;
 	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
+.change-review .ant-btn-link { color: #79b7ff; }
 .cr-settings-header:has(~ .change-review) ~ .ant-tabs,
 .cr-settings-header:has(~ .change-review) ~ .cr-dashboard {
 	padding-bottom: calc(var(--cr-bar-height, 0px) + 32px);

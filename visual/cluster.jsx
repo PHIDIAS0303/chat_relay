@@ -450,6 +450,7 @@ export function useAccount() {
 			&& ((canRemove && outage !== "no-server-remove") || permission !== "chat_relay.server_emojis.remove")
 			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
 			&& !(outage === "controller-reader" && permission === "core.controller.update_config")
+			&& !(outage === "no-controller" && permission === "core.controller.get_config")
 			&& !(outage === "no-instances" && permission === "core.instance.get_config")
 			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
 			&& !(outage === "no-access" && permission === "core.mod_pack.list"),

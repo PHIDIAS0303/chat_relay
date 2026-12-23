@@ -1,5 +1,5 @@
 import {BellOutlined, InfoCircleOutlined} from "@ant-design/icons";
-import {Tooltip, Typography} from "antd";
+import {Button, Tooltip, Typography} from "antd";
 import {NOTICES, type PluginNotice} from "../index.js";
 import {choices, disabled, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, type Choices} from "../lib/pluginSettings.js";
 import {DirectionButtons, type Pair} from "./DirectionButtons.js";
@@ -16,6 +16,7 @@ interface Props {
 	canWriteController: boolean;
 	events: PluginNotice[];
 	rows: ChannelRow[];
+	openTemplates: () => void;
 }
 
 interface Notice {
@@ -31,7 +32,7 @@ function update(value: Choice, saved: Choice, [regular, maintenance]: Pair, sepa
 	return {enabled: true, maintenance, both: regular && maintenance};
 }
 
-export function Notifications({settings, separate, canWriteController, events, rows}: Props) {
+export function Notifications({settings, separate, canWriteController, events, rows, openTemplates}: Props) {
 	const {get, savedOf, setMany} = settings;
 	const preferences = choices(settings.text(null, PLUGIN_NOTIFICATIONS));
 	const original = choices(settings.savedOf(null, PLUGIN_NOTIFICATIONS));
@@ -95,6 +96,10 @@ export function Notifications({settings, separate, canWriteController, events, r
 			<h3><BellOutlined />Notifications</h3>
 			<div>{heading(0)}{separate && <><span>Both</span>{heading(1)}</>}</div>
 		</div>
+		<p className="cr-muted">
+			Message wording and previews are in{" "}
+			<Button type="link" size="small" className="cr-inline-link" onClick={openTemplates}>Templates</Button>.
+		</p>
 		<div>{builtIns.map(notice)}</div>
 		{full && events.some(({key}) => !preferences[key]) && <Typography.Paragraph type="warning" role="alert">
 			{MAX_PLUGIN_NOTICES} saved plugin notifications. Turn off a regular-only event or remove

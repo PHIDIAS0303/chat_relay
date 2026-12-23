@@ -16,11 +16,13 @@ interface ChangeReviewProps {
 	changes: readonly Change[];
 	saving: boolean;
 	problem?: string;
+	/** Leads to the problem when its field is out of view. */
+	problemLink?: ReactNode;
 	onDiscard: () => void;
 	onSave: () => Promise<void>;
 }
 
-export function ChangeReview({changes, saving, problem, onDiscard, onSave}: ChangeReviewProps) {
+export function ChangeReview({changes, saving, problem, problemLink, onDiscard, onSave}: ChangeReviewProps) {
 	const [open, setOpen] = useState(false);
 	const count = changes.length;
 	const blocked = !count || Boolean(problem);
@@ -60,6 +62,7 @@ export function ChangeReview({changes, saving, problem, onDiscard, onSave}: Chan
 			<span role="status" title={summary}>
 				{problem ? <Typography.Text type="warning">{problem}</Typography.Text> : "You have unsaved changes"}
 			</span>
+			{problem && problemLink}
 			<Space>
 				<Button disabled={saving} onClick={onDiscard}>Revert</Button>
 				<Button type="primary" disabled={blocked || saving} onClick={() => setOpen(true)}>Apply</Button>

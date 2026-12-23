@@ -34,9 +34,10 @@ export async function openDashboard(page, outage = "") {
 	}
 }
 
-/** Open the message template editor with its tools and preview. */
+/** Open the tab with the message template editor and preview. */
 export async function openTemplates(page) {
-	await page.getByText("Extended preview", {exact: true}).click();
+	await page.getByRole("tab", {name: "Templates"}).click();
+	await expect(page.getByRole("tabpanel", {name: "Templates"})).toBeVisible();
 }
 
 export async function clearPicker(page, name) {

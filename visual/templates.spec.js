@@ -1,5 +1,5 @@
 import {test, expect} from "@playwright/test";
-import {previewCount, openDashboard} from "./helpers.js";
+import {previewCount, openDashboard, openTemplates} from "./helpers.js";
 
 async function editEvent(page, label) {
 	await page.getByRole("combobox", {name: "Event template", exact: true}).press("Enter");
@@ -11,7 +11,7 @@ async function editEvent(page, label) {
 
 test("only Player chat offers the sender and substitutes it in the Chat row", async ({page}) => {
 	await openDashboard(page);
-	await page.getByText("Extended preview", {exact: true}).click();
+	await openTemplates(page);
 	const chat = await editEvent(page, "Player chat");
 	await chat.fill("{user} > {content}");
 	const preview = page.getByRole("table", {name: "Discord preview"});
@@ -29,7 +29,7 @@ test("only Player chat offers the sender and substitutes it in the Chat row", as
 
 test("instance fields preview in shared, player and status templates without saving", async ({page}) => {
 	await openDashboard(page);
-	await page.getByText("Extended preview", {exact: true}).click();
+	await openTemplates(page);
 	const shared = page.getByLabel("Message template", {exact: true});
 	await shared.fill("{instance_version} {instance_port} {instance_whitelist} {instance_modpack} {content}");
 	const preview = page.getByRole("table", {name: "Discord preview"});
@@ -52,7 +52,7 @@ test("instance fields preview in shared, player and status templates without sav
 
 test("individual notice templates preview, test and review only the intended drafts", async ({page}) => {
 	await openDashboard(page, "provider");
-	await page.getByText("Extended preview", {exact: true}).click();
+	await openTemplates(page);
 	const preview = page.getByRole("table", {name: "Discord preview"});
 	const provider = preview.getByRole("row", {name: /Surface export finished/});
 	const original = await provider.textContent();
@@ -93,7 +93,7 @@ test("individual notice templates preview, test and review only the intended dra
 
 test("notification styles preserve underline and recover after a rejected edit", async ({page}) => {
 	await openDashboard(page);
-	await page.getByText("Extended preview", {exact: true}).click();
+	await openTemplates(page);
 	const field = await editEvent(page, "Research Complete");
 	const bold = page.getByRole("button", {name: "Bold content"});
 	const italic = page.getByRole("button", {name: "Italicize content"});
@@ -117,7 +117,7 @@ test("notification styles preserve underline and recover after a rejected edit",
 test("an invalid notice stays recoverable when the editor switches on a narrow screen", async ({page}) => {
 	await page.setViewportSize({width: 390, height: 844});
 	await openDashboard(page);
-	await page.getByText("Extended preview", {exact: true}).click();
+	await openTemplates(page);
 	const save = page.getByRole("button", {name: "Apply"});
 	const field = await editEvent(page, "Host connections");
 	await field.fill("{host_name}");
@@ -138,7 +138,7 @@ test("an invalid notice stays recoverable when the editor switches on a narrow s
 
 test("player chat edits stay separate from notices and persist only on confirmation", async ({page}) => {
 	await openDashboard(page, "provider");
-	await page.getByText("Extended preview", {exact: true}).click();
+	await openTemplates(page);
 	const field = page.getByLabel("Player chat template", {exact: true});
 	const save = page.getByRole("button", {name: "Apply"});
 	const chat = page.locator(".cr-message").first();
@@ -163,9 +163,7 @@ test("player chat edits stay separate from notices and persist only on confirmat
 	await expect(chat).toContainText("[Nauvis Hub] Ada: Copper");
 	await field.fill("{user}");
 	await expect(save).toBeDisabled();
-	await page.getByText("Extended preview", {exact: true}).click();
 	await expect(page.getByRole("alert")).toContainText("Include {content}");
-	await page.getByText("Extended preview", {exact: true}).click();
 	await field.press("End");
 	await page.keyboard.insertText(" > {content}");
 	await save.click();
@@ -183,7 +181,7 @@ test("player chat edits stay separate from notices and persist only on confirmat
 test("a full player chat template rejects an insertion and accepts the next edit on mobile", async ({page}) => {
 	await page.setViewportSize({width: 390, height: 844});
 	await openDashboard(page);
-	await page.getByText("Extended preview", {exact: true}).click();
+	await openTemplates(page);
 	const field = page.getByLabel("Player chat template", {exact: true});
 	const full = "{content}".padEnd(200, "a");
 	await field.fill(full);
@@ -209,10 +207,8 @@ test("a full player chat template rejects an insertion and accepts the next edit
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
-test("template controls and ping guidance collapse together without losing the draft", async ({page}) => {
+test("template controls and ping guidance stay in their tab without losing the draft", async ({page}) => {
 	await openDashboard(page);
-	const toggle = page.getByText("Extended preview");
-	const field = page.getByLabel("Message template");
 	const tools = [
 		page.getByRole("button", {name: "{content}", exact: true}),
 		page.getByRole("button", {name: "{instance_name}", exact: true}),
@@ -220,47 +216,44 @@ test("template controls and ping guidance collapse together without losing the d
 		page.getByLabel("Ping coordinates", {exact: true}),
 		page.getByRole("button", {name: "Reset template"}),
 	];
-	await expect(field).toBeVisible();
 	for (const control of tools) { await expect(control).toHaveCount(0); }
-	await toggle.click();
+	await openTemplates(page);
+	const field = page.getByLabel("Message template");
+	await expect(field).toBeVisible();
 	for (const control of tools) { await expect(control).toBeVisible(); }
 	await page.getByText("UTC", {exact: true}).click();
 	await page.getByText("Map preview", {exact: true}).click();
 	await expect(page.getByText(/Atlas adds a 64/)).toBeVisible();
-	await toggle.click();
-	for (const control of tools) { await expect(control).toHaveCount(0); }
-	await expect(page.getByText(/Atlas adds a 64/)).toHaveCount(0);
+	await page.getByRole("tab", {name: "Settings"}).click();
+	for (const control of tools) { await expect(control).toBeHidden(); }
+	await expect(page.getByText(/Atlas adds a 64/)).toBeHidden();
+	await openTemplates(page);
 	await expect(field).toHaveValue("{utctime} - [{instance_name}] {content}");
-	await toggle.click();
 	await expect(page.getByRole("radio", {name: "Map preview"})).toBeChecked();
 	await expect(page.getByRole("radio", {name: "UTC"})).toBeChecked();
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
-test("the preview is mounted only while expanded and bold content renders once for every event", async ({page}) => {
+test("the preview is mounted only once opened and bold content renders once for every event", async ({page}) => {
 	await openDashboard(page);
-	const toggle = page.getByText("Extended preview");
 	const lines = page.locator(".cr-message");
-	await page.getByLabel("Message template").fill("**{content}**");
 	await expect(lines).toHaveCount(0);
-	await toggle.click();
+	await openTemplates(page);
+	await page.getByLabel("Message template").fill("**{content}**");
 	await expect(lines).toHaveCount(previewCount);
 	await expect(lines.locator(":scope > strong")).toHaveCount(previewCount);
 	await expect(page.getByRole("table", {name: "Discord preview"})).not.toContainText("**");
 	await expect(lines.filter({hasText: "💾"}).locator("strong code")).toHaveText("_autosave2.zip");
-	await toggle.click();
-	await expect(lines).toHaveCount(0);
 });
 
 test("invalid drafts block save and test, while clearing restores the default", async ({page}) => {
 	await openDashboard(page);
+	await openTemplates(page);
 	const field = page.getByLabel("Message template");
 	const save = page.getByRole("button", {name: "Apply"});
 	await field.fill("{instance_name}");
 	await expect(page.getByRole("alert")).toContainText("Include {content}");
-	await page.getByText("Extended preview").click();
 	const send = page.getByRole("button", {name: /Send test/});
-	await expect(page.getByRole("alert")).toContainText("Include {content}");
 	await expect(save).toBeDisabled();
 	await expect(send).toBeDisabled();
 	await field.fill("");
@@ -275,10 +268,10 @@ test("invalid drafts block save and test, while clearing restores the default", 
 
 test("saved paired clocks still render and can be replaced with one preset", async ({page}) => {
 	await openDashboard(page);
+	await openTemplates(page);
 	const field = page.getByLabel("Message template");
 	await field.fill("{utctime} UTC - {datetime:R}\n[{instance_name}] {content}");
 	await expect(field).toHaveValue("{utctime} UTC - {datetime:R}\n[{instance_name}] {content}");
-	await page.getByText("Extended preview").click();
 	const lines = page.locator(".cr-message");
 	await expect(lines.locator(".cr-timestamp")).toHaveCount(previewCount);
 	expect((await lines.allTextContents()).every(line => line.startsWith("08:05 UTC - "))).toBe(true);
@@ -288,7 +281,7 @@ test("saved paired clocks still render and can be replaced with one preset", asy
 
 test("the time guide edits only the intended clock in a pair", async ({page}) => {
 	await openDashboard(page);
-	await page.getByText("Extended preview").click();
+	await openTemplates(page);
 	const guide = page.getByRole("button", {name: "Timestamp formats and examples"});
 	const field = page.getByLabel("Message template");
 	await field.fill("{utctime} UTC - {datetime}\n[{instance_name}] {content}");

@@ -1,4 +1,5 @@
 import {useSyncExternalStore} from "react";
+import {Button} from "antd";
 import {templateForField} from "../lib/templates.js";
 import {validateTemplate} from "../lib/messages.js";
 import {changedChoices, choices, describeChoice, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
@@ -18,6 +19,7 @@ import {ChangeReview, type Change} from "./ChangeReview.js";
 import {ALL_SERVERS, type Lookups} from "./DiscordLookupContext.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import type {RelaySettings, SaveOptions} from "./useRelaySettings.js";
+import type {Tab} from "./RelayPage.js";
 
 /** The channel or invite an edit holds, with the cache that knows about it. */
 function lookupOf({field, value}: Edit, lookups: Lookups) {
@@ -81,6 +83,8 @@ interface SettingsReviewProps extends Pick<SaveOptions, "onTokenStored" | "onAll
 	rows: readonly ChannelRow[];
 	lookups: Lookups;
 	bot: BotStatus | null;
+	tab: Tab;
+	openTab: (tab: Tab) => void;
 	onDiscard: () => void;
 }
 
@@ -106,7 +110,7 @@ function reviewChange({owner, field, value}: Edit, {settings, rows, lookups, bot
 
 /** Recheck pending Discord answers on confirmation before writing any settings. */
 export function SettingsReview(props: SettingsReviewProps) {
-	const {settings, rows, lookups, onTokenStored, onAllStored, onDiscard} = props;
+	const {settings, rows, lookups, tab, openTab, onTokenStored, onAllStored, onDiscard} = props;
 	useSyncExternalStore(lookups.channels.subscribe, lookups.channels.getVersion);
 	useSyncExternalStore(lookups.invites.subscribe, lookups.invites.getVersion);
 
@@ -114,13 +118,16 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const incomplete = rows.filter(row => row.cells.selection.assignment === "incomplete");
 	const refused = edits.filter(edit => isRefused(lookupOf(edit, lookups)));
 	const invalid = edits.find(edit => messageSetting(edit.field, edit.value)?.problem);
-	let problem = invalid ? `Invalid ${reviewLabel(invalid.field).toLowerCase()}` : undefined;
-	if (refused.length) { problem = `Invalid settings (${refused.length})`; }
+	let problem = invalid && `Invalid ${reviewLabel(invalid.field).toLowerCase()}`;
+	let problemTab: Tab = invalid && invalid.field !== GAME_PREFIX ? "templates" : "settings";
+	// The rest are about fields in Settings. The last problem found is the one shown.
+	const inSettings = (text: string) => { problem = text; problemTab = "settings"; };
+	if (refused.length) { inSettings(`Invalid settings (${refused.length})`); }
 	if (settings.edits.has(keyOf(null, DEFAULT_CHANNEL)) && !settings.get(null, DEFAULT_CHANNEL)
 		&& settings.get(null, DEFAULT_MAINTENANCE) && !settings.get(null, DEFAULT_SERVER)) {
-		problem = "Select a default server to keep maintenance routing, or clear the row.";
+		inSettings("Select a default server to keep maintenance routing, or clear the row.");
 	}
-	if (incomplete.length) { problem = `Choose a channel (${incomplete.length})`; }
+	if (incomplete.length) { inSettings(`Choose a channel (${incomplete.length})`); }
 
 	const save = async () => {
 		if (problem) { return; }
@@ -177,6 +184,8 @@ export function SettingsReview(props: SettingsReviewProps) {
 			}));
 		})}
 		problem={problem}
+		problemLink={problemTab !== tab && <Button type="link" size="small" className="cr-inline-link"
+			onClick={() => openTab(problemTab)}>Open {problemTab === "settings" ? "Settings" : "Templates"}</Button>}
 		saving={settings.saving}
 		onDiscard={onDiscard}
 		onSave={save}

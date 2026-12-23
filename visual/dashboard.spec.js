@@ -1,5 +1,5 @@
 import {test, expect} from "@playwright/test";
-import {previewCount, openDashboard, routeButton} from "./helpers.js";
+import {previewCount, openDashboard, openTemplates, routeButton} from "./helpers.js";
 
 for (const width of [1040, 390]) {
 	test(`plugin notices preview and save only on confirmation at ${width}px`, async ({page}) => {
@@ -8,10 +8,11 @@ for (const width of [1040, 390]) {
 		const label = "Surface export finished";
 		const toggle = routeButton(page, label, "Maintenance");
 		await expect(toggle).toHaveAttribute("aria-pressed", "false");
-		await page.getByText("Extended preview").click();
+		await openTemplates(page);
 		const preview = page.getByRole("table", {name: "Discord preview"});
 		await expect(preview.getByRole("row", {name: /Surface export finished/}))
 			.toContainText("[Nauvis Hub] Surface export finished for Nauvis_7 *ok*");
+		await page.getByRole("tab", {name: "Settings"}).click();
 		await toggle.click();
 		await page.getByRole("button", {name: "Revert"}).click();
 		await expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -46,14 +47,9 @@ for (const width of [1040, 390]) {
 		await expect.poll(() => clearsBar(prefix)).toBe(true);
 		await page.keyboard.press("Tab"); // Reset
 		await page.keyboard.press("Tab");
-		const template = page.getByLabel("Message template", {exact: true});
-		await expect(template).toBeFocused();
-		await expect.poll(() => clearsBar(template)).toBe(true);
-		const preview = page.locator(".cr-dashboard summary");
-		await preview.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - (innerHeight - 50)));
-		await page.keyboard.press("Tab");
-		await expect(preview).toBeFocused();
-		await expect.poll(() => clearsBar(preview)).toBe(true);
+		const link = page.getByRole("button", {name: "Templates", exact: true});
+		await expect(link).toBeFocused();
+		await expect.poll(() => clearsBar(link)).toBe(true);
 		await prefix.focus();
 		if (width === 390) { await page.setViewportSize({width, height: 320}); }
 		// Put the previous control under the pinned actions, then tab back to it.
@@ -84,6 +80,17 @@ for (const width of [1040, 390]) {
 		await expect(prefix).toHaveValue("[test]");
 		await bar.getByText("Revert").click();
 		await expect(bar).toHaveCount(0);
+		await openTemplates(page);
+		await expect(header.getByRole("button")).toHaveCount(0);
+		const template = page.getByLabel("Message template", {exact: true});
+		await template.fill("{content}!");
+		await expect.poll(() => clearsBar(template)).toBe(true);
+		const insert = page.getByRole("button", {name: "{content}", exact: true});
+		await insert.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - (innerHeight - 50)));
+		await page.keyboard.press("Tab");
+		await expect(insert).toBeFocused();
+		await expect.poll(() => clearsBar(insert)).toBe(true);
+		await expect(header).toBeInViewport({ratio: 1});
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 		await page.getByRole("tab", {name: "Emojis"}).click();
 		await expect(header.getByRole("button")).toHaveCount(0);
@@ -92,7 +99,9 @@ for (const width of [1040, 390]) {
 	test(`dashboard at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 960});
 		await openDashboard(page);
-		await page.getByText("Extended preview").click();
+		await expect(page.locator("header").getByRole("button")).toHaveText(["Manage bot"]);
+		await expect(page.getByRole("main")).toHaveScreenshot(`dashboard-${width}.png`);
+		await openTemplates(page);
 		await expect(page.locator(".cr-extended").getByText("Both", {exact: true})).toHaveCount(0);
 		await page.getByLabel("Timestamp format", {exact: true}).getByText("Discord", {exact: true}).click();
 		const preview = page.getByRole("table", {name: "Discord preview"});
@@ -108,11 +117,9 @@ for (const width of [1040, 390]) {
 		await expect(preview.locator(".cr-achievement img")).toHaveCount(0);
 		await expect(preview).not.toContainText("-test");
 		await page.mouse.move(0, 0);
-		const header = page.locator("header");
-		await expect(header.getByRole("button")).toHaveText(["Manage bot"]);
 		// Capture the full page from the top, regardless of which preview control scrolled into view.
 		await page.evaluate(() => window.scrollTo(0, 0));
-		await expect(page.getByRole("main")).toHaveScreenshot(`dashboard-${width}.png`);
+		await expect(page.getByRole("main")).toHaveScreenshot(`templates-${width}.png`);
 	});
 }
 

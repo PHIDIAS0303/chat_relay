@@ -25,12 +25,6 @@ events[e.on_player_joined_game] = function(event)
 	if player then
 		api.send_json("chat_relay", {kind = "JOIN", player = player.name, online = #game.connected_players})
 	end
-	if ExpPlayerStatisticsStatus then
-		storage.chat_relay.data_check[player] = {
-			MachinesBuilt = ExpPlayerStatistics.get(player, "MachinesBuilt"),
-			MachinesRemoved = ExpPlayerStatistics.get(player, "MachinesRemoved"),
-		}
-	end
 end
 
 --- @param event EventData.on_player_left_game

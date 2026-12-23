@@ -1,6 +1,6 @@
 import type {Achievement, ChatKind, EventValues} from "./chatMessages.js";
 import {escapeMarkup} from "./markup.js";
-const formatCount = new Intl.NumberFormat("en-US");
+export const formatCount = new Intl.NumberFormat("en-US");
 
 export interface OutboundLine {
 	kind: ChatKind;
@@ -30,28 +30,49 @@ function nameSpan(name: string): string {
 	return `**${playerCode(name)}**`;
 }
 
+/** Used by the live transfer and its preview. Instance names are text, never markup. */
+export function transferLine(player: string, online: number, to: string, from?: string) {
+	const action = from === undefined ? "reconnected" : `moved from ${escapeMarkup(from)}`;
+	return {
+		message: `${nameSpan(player)} ${action} to ${escapeMarkup(to)} · ${online} online`,
+		values: {player, online, toInstance: to, fromInstance: from},
+	};
+}
+
 export function deathLine(player: string, cause?: string, killer?: string): OutboundLine {
-	const entity = escapeMarkup((cause ?? "").replace(/[-_\r\n]+/g, " ").trim());
+	const entity = (cause ?? "").replace(/[-_\r\n]+/g, " ").trim();
 	const article = /^[aeiou]/i.test(entity) ? "an" : "a";
-	const by = killer ? playerCode(killer) : entity && `${article} ${entity}`;
-	const message = by ? `was killed by ${by}.` : "died.";
-	return {kind: "DEATH", message: `${nameSpan(player)} ${message} 💀`};
+	const by = killer ? playerName(killer) : entity && `${article} ${entity}`;
+	const message = by ? `was killed by ${killer ? playerCode(killer) : escapeMarkup(by)}.` : "died.";
+	return {
+		kind: "DEATH", values: {player: playerName(player), ...by && {cause: by}},
+		message: `${nameSpan(player)} ${message} 💀`,
+	};
 }
 
 export function achievementLine(player: string, achievement: Achievement): OutboundLine {
-	return {kind: "ACHIEVEMENT", message: `${nameSpan(player)} unlocked an achievement! 🏆`, achievement};
+	return {
+		kind: "ACHIEVEMENT", message: `${nameSpan(player)} unlocked an achievement! 🏆`,
+		achievement, values: {player: playerName(player), achievement: achievement.title},
+	};
 }
 
 export function rocketLine(count: number): OutboundLine {
-	return {kind: "ROCKET", message: `${formatCount.format(count)} ${count === 1 ? "rocket" : "rockets"} launched`};
+	return {
+		kind: "ROCKET", values: {count},
+		message: `${formatCount.format(count)} ${count === 1 ? "rocket" : "rockets"} launched`,
+	};
 }
 
 export function researchLine(technology: string, level?: number): OutboundLine {
 	// Prototype names are stable strings. LocalisedString values can be Lua tables.
 	const base = level === undefined ? technology : technology.replace(/-\d+$/, "");
-	const name = escapeMarkup(base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase()));
-	const suffix = level === undefined ? "" : ` at level ${formatCount.format(level)}`;
-	return {kind: "RESEARCH", technology, message: `${name}${suffix} has been researched`};
+	const name = base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase());
+	const number = level === undefined ? "" : formatCount.format(level);
+	return {
+		kind: "RESEARCH", technology, values: {technology: number ? `${name} ${number}` : name},
+		message: `${escapeMarkup(name)}${number && ` at level ${number}`} has been researched`,
+	};
 }
 
 export function presenceLine(
@@ -93,6 +114,18 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 	}
 
 	return null;
+}
+
+/** Only attach an exact log identity. Ambiguous log lines keep ordinary delivery. */
+export function actionActor(action: string, message: string) {
+	const text = message.trim();
+	if (action === "CHAT" || action === "SHOUT") {
+		return /^([^:\s]+)(?: \(shout\))?:/.exec(text)?.[1];
+	}
+	if (action === "JOIN") { return /^(\S+) joined the game\b/.exec(text)?.[1]; }
+	if (action === "LEAVE") { return /^(\S+) left the game\b/.exec(text)?.[1]; }
+	if (action === "KICK") { return /^(\S+) was kicked\b/.exec(text)?.[1]; }
+	return undefined;
 }
 
 /** Older server events supply the basename. The newer instance hook includes .zip. See docs/compatibility.md. */

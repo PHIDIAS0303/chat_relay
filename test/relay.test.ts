@@ -709,9 +709,29 @@ describe("Relay: maintenance routing", () => {
 		const selected = {...maintenance.selected, [kind]: true};
 		world.config = {...world.config, maintenance: {...maintenance, selected}};
 		await relay.chat(game, 2, "second", kind, card);
-		expect(send).toHaveBeenLastCalledWith(custom, "[Nauvis] second", card, undefined);
+		expect(send).toHaveBeenLastCalledWith(custom, "[Nauvis] second", card, expect.any(Function));
 		await relay.chat({...game, channel: "off"}, 3, "quiet", kind, card);
 		expect(send).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		["moved to another channel", {defaultChannel: OTHER, selected: mapNotices(() => true)}],
+		["turned off", null],
+	])("drops an alert when its maintenance channel is %s while Discord checks permissions", async (_, next) => {
+		const {bot, relay, world} = setup([{...game, maintenance: undefined}], {
+			maintenance: {defaultChannel: custom, selected: mapNotices(() => true)},
+		});
+		bot.servers = new Map([[DEFAULT, "s"], [custom, "s"], [OTHER, "s"]]);
+		const open: (boolean | undefined)[] = [];
+		vi.spyOn(bot, "send").mockImplementation(async (_channel, _message, _card, current) => {
+			open.push(current?.());
+			world.config = {...world.config, maintenance: next};
+			relay.channelsChanged();
+			open.push(current?.());
+			return {sent: 0};
+		});
+		await relay.chat({...game, maintenance: undefined}, 1, "saved", "ROCKET");
+		expect(open).toEqual([true, false]);
 	});
 
 	it("routes selected events exactly once, keeps regular chat and honors the master switches", async () => {
@@ -882,6 +902,24 @@ describe("Relay: notices", () => {
 		await settle();
 		expect(bot.sent).toHaveLength(4);
 		expect(config).toHaveBeenCalledTimes(4);
+	});
+
+	it.each(["HOST", "INSTANCE"])("keeps one %s timestamp across a slow first send", async kind => {
+		const {relay, bot} = setup(undefined, {
+			maintenance: {defaultChannel: OTHER, selected: mapNotices(() => true), both: {HOST: true, INSTANCE: true}},
+			template: "{datetime} {content}",
+		});
+		bot.servers.set(DEFAULT, "guild");
+		bot.servers.set(OTHER, "guild");
+		if (kind === "HOST") {
+			relay.hostEvent("Host A", "close");
+		} else {
+			relay.instanceStatusChanged(instance(1, "Nauvis"), "stopping", "stopped");
+		}
+		vi.setSystemTime(Date.now() + 5000);
+		await settle();
+		expect(bot.sent).toHaveLength(2);
+		expect(bot.sent[1].message).toBe(bot.sent[0].message);
 	});
 
 	it("uses the event time, host or instance name and message template on live notices", async () => {
@@ -1362,8 +1400,8 @@ describe("Relay: what is wrong with the settings", () => {
 		]);
 	});
 
-	it("accepts a join template that has only the player, and no other event's", async () => {
-		const {relay, logged} = setup(undefined, {templates: {JOIN: "Welcome {user}!", DEATH: "{user} died"}});
+	it("accepts a join template with only the player and rejects a foreign variable on death", async () => {
+		const {relay, logged} = setup(undefined, {templates: {JOIN: "Welcome {user}!", DEATH: "{online} died"}});
 		await relay.start();
 		expect(logged("warn").filter(text => text.includes("template"))).toEqual([
 			"[Chat Relay] Invalid chat_relay.template_player_deaths. Using the message template.",

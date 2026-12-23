@@ -76,7 +76,9 @@ Controller config
 | `chat_relay.ping_coordinates` | `coordinates` | Choose `off`, `as-typed`, `coordinates` or `map-preview` for outgoing map pings. |
 | `chat_relay.message_template` | `[{instance_name}] {content}` | Shared template for chat and notifications. See [Message template](docs/message-template.md). |
 | `chat_relay.template_<event>` | Empty | Optional format for the matching built-in notification, such as `template_research_finished`. See [event templates](docs/message-template.md#individual-notifications). |
-| `chat_relay.player_chat_template` | Empty | Override chat and `/shout` under **Templates → Event template → Player chat**. Use `{user}` for the sender and `{content}` for the message. |
+| `chat_relay.detect_transfers` | On | Combine quick moves or reconnects for channels that would receive both the departure and arrival. |
+| `chat_relay.plugin_templates` | Empty | Plugin template overrides, keyed by provider and event. Edit these in **Templates**. |
+| `chat_relay.player_chat_template` | Empty | Override chat and `/shout` under **Templates → Player chat**. Use `{user}` for the sender and `{content}` for the message. |
 | `chat_relay.notify_instance_status` | `true` | Post a line when an instance starts, stops or fails to start. |
 | `chat_relay.notify_host_connections` | `true` | Post a line when a host connects or disconnects. |
 | `chat_relay.notify_autosaves` | `false` | Post the filename when an autosave finishes. Game saves continue either way. |
@@ -149,7 +151,7 @@ Notices
 | `[<name>] **INSTANCE STOPPED WITHOUT SHUTTING DOWN**` | It crashed or was killed. |
 | `[<name>] **HOST CONNECTED**` / `[<name>] **HOST DISCONNECTED**` | A host connected, or its connection was closed. |
 
-Built-in notices inherit the shared message template unless you set a [custom event template](docs/message-template.md#individual-notifications). Plugin notices use the shared template. For host connections, both `{host_name}` and `{instance_name}` refer to the host. Status messages include the source name when the template omits it.
+Built-in notices inherit the shared message template unless you set a [custom event template](docs/message-template.md#individual-notifications). Plugin notices can also have their own wording. The default shared layout adds the instance name. For host connections, both `{host_name}` and `{instance_name}` refer to the host. Status messages include the source name when the template omits it.
 
 Invite link
 ------------------------
@@ -178,7 +180,7 @@ The config pages show only `Load Plugin` for the plugin.
 | Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. A dot on **No Channel Selected** means the alert is selected in advance. That destination receives nothing until you assign a channel. Changes take effect on save. Player chat has separate controls. |
 | Plugin notifications | Enabled controller plugins can [offer their own events](docs/plugin-notifications.md). They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text in **Templates** and opt in by provider under **Notifications**. |
 | Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item, entity, virtual signal, fluid or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Unlinked Discord emojis** to rename or remove eligible emojis outside the registry. |
-| Send test | In **Templates**, open **Send test** and choose an event and a saved route. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
+| Send test | For a built-in notification, open **Send test** and choose an event and a saved route. Player chat, transfers, reconnects and plugin events offer a local preview only. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 When you edit a setting, a bar appears at the bottom of the screen. Settings and Templates share it. **Revert** discards all pending edits on both tabs. If a problem on the other tab blocks **Apply**, the bar links to it. **Apply** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
 

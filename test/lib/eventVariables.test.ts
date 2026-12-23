@@ -1,8 +1,11 @@
 import {Check as matches} from "@sinclair/typebox/value";
 import {describe, expect, it, vi} from "vitest";
-import {ChatEvent, TestNotificationRequest} from "../../index.js";
+import {ChatEvent, plugin, TestNotificationRequest} from "../../index.js";
 import {MessageTemplate} from "../../lib/messages.js";
-import {actionLine} from "../../lib/outbound.js";
+import {
+	achievementLine, actionLine, deathLine, researchLine, rocketLine, type OutboundLine,
+} from "../../lib/outbound.js";
+import {eventVariables, TEMPLATE_KINDS, TEMPLATES} from "../../lib/templates.js";
 import {exampleMessage, sampleValues} from "../../lib/samples.js";
 import {messageSetting} from "../../lib/settings.js";
 import {exportSettings, parseSeed} from "../../lib/transfer.js";
@@ -56,7 +59,7 @@ describe("event variables", () => {
 	it("leaves the variables as typed in the shared template and in other events", () => {
 		expect(joined(null, values, "{user} {online} {content}")).toBe(`{user} {online} ${said}`);
 		const death = MessageTemplate.forEvent("DEATH", shared, "{user} {online} {content}", {values});
-		expect(death.render("Dev One", "died", 0)).toBe("{user} {online} died");
+		expect(death.render("Dev One", "died", 0)).toBe("Ada {online} died");
 		const chat = MessageTemplate.forEvent("CHAT", shared, "{user} {online} > {content}", {values});
 		expect(chat.renderChat("Dev One", "**`Bob`**: hi", 0)).toBe("Bob {online} > hi");
 	});
@@ -66,7 +69,7 @@ describe("event variables", () => {
 		expect(problem("template_player_joins", "Welcome {user}!")).toBeUndefined();
 		expect(problem("template_player_kicks", "{online} left")).toBeUndefined();
 		expect(problem("template_player_joins", "Welcome!")).toBe("Include {content}, {user} or {online}.");
-		expect(problem("template_player_deaths", "{user} died")).toMatch(/\{content\}/);
+		expect(problem("template_player_deaths", "{online} died")).toMatch(/\{content\}/);
 		expect(problem("player_chat_template", "{user}")).toMatch(/\{content\}/);
 		expect(problem("message_template", "{user}")).toMatch(/\{content\}/);
 	});
@@ -98,6 +101,7 @@ describe("event variables", () => {
 		expect(ChatEvent.fromJSON(old).values).toBeUndefined();
 		// A later host may report more than this controller knows.
 		expect(matches(ChatEvent.jsonSchema, {...wire, values: {...values, cause: "biter"}})).toBe(true);
+		expect(matches(ChatEvent.jsonSchema, {...wire, values: {technology: "Automation", level: 6}})).toBe(true);
 	});
 
 	it("tests exactly what the preview shows, for a custom and for the shared template", async () => {
@@ -120,5 +124,59 @@ describe("event variables", () => {
 		expect(preview(shared, "Welcome {user}! ({online})")).toBe("Welcome Ada! (3)");
 		expect(await send("{user} {content}")).toBe(`${preview("{user} {content}", null)} -test`);
 		await expect(send("Welcome!", true)).rejects.toThrow("Include {content}, {user} or {online}.");
+	});
+});
+
+describe("the variables of deaths, achievements, rockets and research", () => {
+	const post = (line: OutboundLine, template: string) => (
+		MessageTemplate.forEvent(line.kind, shared, template, {values: line.values}).render("Dev One", line.message, 0)
+	);
+
+	it("reads like the normal sentence", () => {
+		expect(post(deathLine("Ada", "big-biter"), "{user} lost to {cause}")).toBe("Ada lost to a big biter");
+		expect(post(deathLine("Ada", "iron_golem"), "{user} lost to {cause}")).toBe("Ada lost to an iron golem");
+		expect(post(deathLine("Ada", "character", "A_b"), "{user} lost to {cause}")).toBe("Ada lost to A\\_b");
+		expect(post(rocketLine(1000), "Launch {count}")).toBe("Launch 1,000");
+		expect(post(achievementLine("Ada", {title: "Rail *world*"}), "{user}: {achievement}"))
+			.toBe("Ada: Rail \\*world\\*");
+	});
+
+	it("uses one template for research with and without levels", () => {
+		expect(post(researchLine("automation"), "{technology} is done")).toBe("Automation is done");
+		expect(post(researchLine("mining-productivity-4", 1006), "{technology} is done"))
+			.toBe("Mining productivity 1,006 is done");
+		// A draft from a local build that had {level}: the editor names it, and the relay posts it as typed.
+		expect(analyzeTemplate("{technology}, level {level}", "RESEARCH").unknown).toEqual(["{level}"]);
+		expect(post(researchLine("mining-productivity-4", 6), "{technology}, level {level}"))
+			.toBe("Mining productivity 6, level {level}");
+		expect(analyzeTemplate("Level {level}", "RESEARCH").problem).toBe("Include {content} or {technology}.");
+	});
+
+	it("keeps the original sentence when the game gives no usable value", () => {
+		for (const cause of [undefined, "", " ", "-", "\n"]) {
+			const line = deathLine("Ada", cause);
+			expect(post(line, "{user} lost to {cause}")).toBe("[Dev One] **`Ada`** died. 💀");
+		}
+		const untitled = achievementLine("Ada", {title: ""});
+		expect(post(untitled, "{user}: {achievement}")).toBe(`[Dev One] ${untitled.message}`);
+	});
+
+	it("cleans a player name the way the sentence does", () => {
+		for (const line of [deathLine("A`d\na"), achievementLine("A`d\na", {title: "First"})]) {
+			expect(line.values?.player).toBe("Ada");
+		}
+		expect(deathLine("Ada", undefined, "B`o\nb").values?.cause).toBe("Bob");
+	});
+});
+
+describe("the list of variables", () => {
+	it.each(TEMPLATE_KINDS.filter(kind => kind !== "CHAT"))("appears in the description of the %s setting", kind => {
+		const {field, placeholders} = TEMPLATES[kind];
+		const {description} = plugin.controllerConfigFields![field];
+		for (const name of ["content", ...placeholders]) { expect(description).toContain(`{${name}}`); }
+	});
+
+	it.each(TEMPLATE_KINDS.filter(kind => kind !== "CHAT"))("has a sample of every variable of %s", kind => {
+		expect(Object.keys(eventVariables(kind, sampleValues(kind)))).toEqual([...TEMPLATES[kind].placeholders]);
 	});
 });

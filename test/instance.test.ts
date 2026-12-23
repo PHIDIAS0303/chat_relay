@@ -116,6 +116,59 @@ describe("Discord chat printed in Factorio", () => {
 	});
 });
 
+describe("transfer identity", () => {
+	it("reuses an opaque ID on retry and marks queued messages ineligible", async () => {
+		const {sendTo, playerEvent, connector, connection, output} = await setup(true, true);
+		sendTo.mockImplementationOnce(() => { throw new Error("retry"); });
+		await playerEvent({kind: "LEAVE", player: "Ada", online: 0,
+			reason: "is switching servers", reasonCode: "switching_servers"});
+		await connection("resume");
+		connector.connected = false;
+		await playerEvent({kind: "JOIN", player: "Ada", online: 1});
+		connector.connected = true;
+		await connection("resume");
+		await output({type: "action", action: "SHOUT", message: "Ada (shout): hello"});
+		const [first, retry, queued, chat] = sendTo.mock.calls.map(([, event]) => ChatEvent.fromJSON(event).actor);
+		expect(first).toMatchObject({name: "Ada", reasonCode: "switching_servers", delayed: false});
+		expect(retry).toEqual({...first, delayed: true});
+		expect(queued).toMatchObject({name: "Ada", delayed: true});
+		expect(queued?.id).not.toBe(first?.id);
+		expect(chat).toMatchObject({name: "Ada", delayed: false});
+	});
+
+	it("lets every event of one burst be matched, and none that waited out a broken connection", async () => {
+		const {sendTo, playerEvent, connector, connection} = await setup(true, true);
+		const names = ["Ada", "Bob", "Cy", "Di"];
+		const leave = () => Promise.all(names.map(player => playerEvent({kind: "LEAVE", player, online: 0,
+			reason: "is switching servers", reasonCode: "switching_servers"})));
+		const delayed = () => sendTo.mock.calls.splice(0).map(([, event]) => event.actor.delayed);
+		await leave();
+		expect(delayed()).toEqual([false, false, false, false]);
+		// The connection breaks while the first is sent. The others were queued when it still worked.
+		sendTo.mockImplementationOnce(() => { throw new Error("lost"); });
+		await leave();
+		expect(delayed()).toEqual([false]);
+		await connection("resume");
+		expect(delayed()).toEqual([true, true, true, true]);
+		sendTo.mockImplementationOnce(() => { connector.connected = false; });
+		await leave();
+		connector.connected = true;
+		sendTo.mockClear();
+		await connection("resume");
+		expect(delayed()).toEqual([true, true, true]);
+		await leave();
+		expect(delayed()).toEqual([false, false, false, false]);
+	});
+
+	it("uses precise identities for unpatched actions and leaves ambiguous lines alone", async () => {
+		const {sendTo, output} = await setup();
+		await output({type: "action", action: "JOIN", message: "Ada joined the game"});
+		await output({type: "action", action: "LEAVE", message: "Ada Smith left the game"});
+		expect(sendTo.mock.calls[0][1].actor).toMatchObject({name: "Ada", delayed: false});
+		expect(sendTo.mock.calls[1][1].actor).toBeUndefined();
+	});
+});
+
 describe("patched player events", () => {
 	it.each([true, false])("keeps the active presence source until restart (patched: %s)", async patched => {
 		const {instance, sendTo, playerEvent, output} = await setup(true, patched);
@@ -161,6 +214,9 @@ describe("patched player events", () => {
 			["RESEARCH", "Automation 2 has been researched"],
 			["RESEARCH", "Mining productivity at level 6 has been researched"],
 		]);
+		expect(sendTo.mock.calls.map(([, e]) => e.values)).toEqual([
+			{count: 1}, {count: 500}, {technology: "Automation 2"}, {technology: "Mining productivity 6"},
+		]);
 		const event = ChatEvent.fromJSON(JSON.parse(JSON.stringify(sendTo.mock.calls[3][1])));
 		expect(event.technology).toBe("mining-productivity-4");
 	});
@@ -174,6 +230,9 @@ describe("patched player events", () => {
 		await playerEvent(death);
 		expect(sendTo.mock.calls.map(([, event]) => event.message)).toEqual([
 			"**`Ada`** was killed by a big biter. 💀", "**`Ada`** was killed by `Bob`. 💀", "**`Ada`** died. 💀",
+		]);
+		expect(sendTo.mock.calls.map(([, event]) => event.values)).toEqual([
+			{player: "Ada", cause: "a big biter"}, {player: "Ada", cause: "Bob"}, {player: "Ada"},
 		]);
 	});
 
@@ -255,7 +314,8 @@ describe("instance queue", () => {
 			await connection("resume");
 			expect(sendTo.mock.calls.map(([, line]) => line)).toEqual([
 				new ChatEvent("Dev", first, "💾 `_autosave4.zip`", "AUTOSAVE"),
-				new ChatEvent("Dev", second, "**`Ada`**: hi", "CHAT"),
+				new ChatEvent("Dev", second, "**`Ada`**: hi", "CHAT", undefined, undefined, undefined, undefined,
+					{id: expect.any(String), name: "Ada", delayed: true}),
 			]);
 		} finally {
 			vi.useRealTimers();
@@ -268,7 +328,8 @@ describe("instance queue", () => {
 		await output({type: "action", action: "LEAVE", message: "Ada left the game"});
 		await output({type: "action", action: "COMMAND", message: "Ada ran a command"});
 		expect(sendTo).toHaveBeenCalledTimes(2);
-		expect(sendTo.mock.calls[1]).toEqual(sendTo.mock.calls[0]);
+		const [target, original] = sendTo.mock.calls[0];
+		expect(sendTo.mock.calls[1]).toEqual([target, {...original, actor: {...original.actor, delayed: true}}]);
 		expect(sendTo.mock.calls[1][1]).toMatchObject({kind: "LEAVE", message: "**`Ada`** left the game · 0 online"});
 	});
 });

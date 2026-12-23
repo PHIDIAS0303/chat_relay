@@ -1,22 +1,36 @@
+import {decodeOverride, encodeOverride} from "./templateMode.js";
+import {templateKind} from "./templates.js";
+import {PLUGIN_TEMPLATES} from "./pluginTemplates.js";
 import {parsePingMode, PING_MODES} from "./pings.js";
 import {CommandError} from "@clusterio/lib";
 import {parseChannelSetting} from "./channels.js";
 import {parseInviteSetting} from "./invites.js";
 import {
-	DEFAULT_SERVER, INSTANCE_CHANNEL, INVITE, PING_COORDINATES, isChannelField, messageSetting,
+	DETECT_TRANSFERS, DEFAULT_SERVER, INSTANCE_CHANNEL, INVITE, PING_COORDINATES, isChannelField, messageSetting,
 	fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
 import {choices, type Choices, PLUGIN_NOTIFICATIONS} from "./pluginSettings.js";
 
-type Settings = Record<string, Value | Choices>;
+type Settings = Record<string, Value | Choices | {body: string}>;
 export interface InstanceRef { id: number; name: string }
 export interface Seed {
-	version: 1;
+	version: 1 | 2;
 	controller: Settings;
 	instances: {id: number; name: string; settings: Settings}[];
 }
 
 const short = (field: string) => field.replace(/^chat_relay\./, "");
+
+/** Keep older readers usable when the export has no new options. */
+export function seedVersion(settings: Settings): 1 | 2 {
+	return Object.keys(settings).some(key => newField(`chat_relay.${key}`)
+		|| (templateKind(`chat_relay.${key}`) && typeof settings[key] === "object" && settings[key])) ? 2 : 1;
+}
+
+function newField(field: string) {
+	return field === PLUGIN_TEMPLATES || field === DETECT_TRANSFERS
+		|| field === "chat_relay.template_player_transfers" || field === "chat_relay.template_player_reconnects";
+}
 
 /** Only plugin settings that are safe to read. The token is write-only. */
 export function exportSettings(owner: Owner, config: unknown): Settings {
@@ -28,7 +42,11 @@ export function exportSettings(owner: Owner, config: unknown): Settings {
 		// Export what actually runs, even when the raw config contains invalid text.
 		const setting = messageSetting(field, value);
 		const normal = setting ? setting.effective || null : value;
-		settings[short(field)] = field === PLUGIN_NOTIFICATIONS ? choices(value) : normal;
+		if (newField(field) && (normal === null || (field === DETECT_TRANSFERS && normal === true))) { continue; }
+		const own = templateKind(field) && typeof normal === "string" ? decodeOverride(normal) : null;
+		if (field === PLUGIN_NOTIFICATIONS) { settings[short(field)] = choices(value); } else {
+			settings[short(field)] = own?.wrapped ? {body: own.text} : normal;
+		}
 	}
 	return settings;
 }
@@ -51,6 +69,18 @@ function pingSetting(raw: unknown, cli: boolean) {
 	return mode;
 }
 
+function overrideValue(raw: unknown, cli: boolean) {
+	if (cli && typeof raw === "string" && raw.startsWith("body:")) {
+		return encodeOverride(raw.slice(5), true);
+	}
+	if (raw && typeof raw === "object") {
+		const body = record(raw, "event template", ["body"]).body;
+		if (typeof body !== "string") { throw new CommandError("Expected a template body"); }
+		return encodeOverride(body, true);
+	}
+	return raw;
+}
+
 function settingValue(field: string, raw: unknown, cli: boolean): Value {
 	if (field === PLUGIN_NOTIFICATIONS) {
 		try { return JSON.stringify(choices(raw)); } catch { throw new CommandError("Invalid plugin notifications"); }
@@ -69,6 +99,7 @@ function settingValue(field: string, raw: unknown, cli: boolean): Value {
 		if (invite.kind === "invalid") { throw new CommandError("Invalid Discord invite"); }
 		return invite.kind === "invite" ? invite.code : null;
 	}
+	if (templateKind(field)) { raw = overrideValue(raw, cli); }
 	const setting = messageSetting(field, raw);
 	if (setting) {
 		if (setting.problem) { throw new CommandError(setting.problem); }
@@ -115,7 +146,7 @@ export function resolveOwner(instances: InstanceRef[], name: unknown, id?: unkno
 /** Validate the complete document and resolve every owner before issuing a write. */
 export function parseSeed(input: unknown, instances: InstanceRef[]): Edit[] {
 	const data = record(input, "seed", ["version", "controller", "instances"]);
-	if (data.version !== 1) { throw new CommandError("Expected Chat Relay seed version 1"); }
+	if (data.version !== 1 && data.version !== 2) { throw new CommandError("Expected Chat Relay seed version 1 or 2"); }
 	const edits = data.controller === undefined ? [] : parseSettings(null, data.controller);
 	const rows = data.instances === undefined ? [] : data.instances;
 	if (!Array.isArray(rows)) { throw new CommandError("Expected an instances array"); }

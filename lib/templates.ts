@@ -1,16 +1,22 @@
 import type {ControllerConfigFields} from "@clusterio/lib";
 import type {EventValues} from "./chatMessages.js";
-import {mapNotices, PRESENCE} from "./notices.js";
+import {mapNotices, requiredText, type EventVariable} from "./notices.js";
+import {formatCount} from "./outbound.js";
 
 /** Read what the game server reported. A variable without a value is undefined. */
 const VARIABLES = {
 	user: ({player}: EventValues) => player || undefined,
 	online: ({online}: EventValues) => online,
-};
-type Variable = keyof typeof VARIABLES;
+	from_instance: ({fromInstance}: EventValues) => fromInstance,
+	to_instance: ({toInstance}: EventValues) => toInstance,
+	count: ({count}: EventValues) => (count === undefined ? undefined : formatCount.format(count)),
+	cause: ({cause}: EventValues) => cause || undefined,
+	technology: ({technology}: EventValues) => technology || undefined,
+	achievement: ({achievement}: EventValues) => achievement || undefined,
+} satisfies Record<EventVariable, (values: EventValues) => string | number | undefined>;
 
 function entry<F extends keyof ControllerConfigFields>(
-	label: string, field: F, placeholders: readonly Variable[] = [],
+	label: string, field: F, placeholders: readonly EventVariable[] = [],
 ) {
 	return {label, field, placeholders};
 }
@@ -18,7 +24,10 @@ function entry<F extends keyof ControllerConfigFields>(
 /** Built-in overrides in editor and warning order. Only notices have delivery settings. */
 export const TEMPLATES = {
 	CHAT: entry("Player chat", "chat_relay.player_chat_template", ["user"]),
-	...mapNotices((item, kind) => entry(item.label, item.templateField, PRESENCE.has(kind) ? ["user", "online"] : [])),
+	...mapNotices(item => entry(item.label, item.templateField, item.variables)),
+	TRANSFER: entry("Player transfer", "chat_relay.template_player_transfers",
+		["user", "from_instance", "to_instance", "online"]),
+	RECONNECT: entry("Player reconnect", "chat_relay.template_player_reconnects", ["user", "online", "to_instance"]),
 };
 
 export type TemplateKind = keyof typeof TEMPLATES;
@@ -41,9 +50,20 @@ export function templateKind(field: string) {
 }
 
 /** Chat must keep what was said. Another event may be described by its own variables alone. */
-export function requiredFields(kind?: TemplateKind): string[] {
-	const own = kind && kind !== "CHAT" ? TEMPLATES[kind].placeholders : [];
-	return ["content", ...own].map(name => `{${name}}`);
+export function requiredVariables(kind?: TemplateKind): readonly EventVariable[] {
+	return kind && kind !== "CHAT" ? TEMPLATES[kind].placeholders : [];
+}
+
+/** The settings of the combined messages. They have no notice, so no switch or route of their own. */
+export function transferFields() {
+	return Object.fromEntries((["TRANSFER", "RECONNECT"] as const).map(kind => {
+		const {label, field, placeholders} = TEMPLATES[kind];
+		return [field, {
+			title: `${label} template`, type: "string" as const, optional: true, hidden: true,
+			description: `Format for a ${label.toLowerCase()}. Include ${requiredText(placeholders)} ` +
+				"or leave empty to use the shared template.",
+		}];
+	}));
 }
 
 /** The event's variables that have a value, each worked out once. */

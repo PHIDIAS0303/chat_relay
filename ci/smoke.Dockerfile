@@ -26,4 +26,11 @@ RUN --mount=type=cache,target=/pnpm/store \
 RUN install -d -m 0700 -o node -g node /consumer/database
 COPY ci/smoke.mjs ci/registry.mjs ci/startup.test.mjs ./
 COPY ci/startup.test.mjs /text-only/
+
+# Only the opt-in multiplayer test needs a display. The licensed client stays on a read-only mount.
+ARG WITH_CLIENT=false
+RUN if [ "$WITH_CLIENT" = true ]; then \
+    apt-get update && apt-get install -y --no-install-recommends \
+        xvfb xauth xdotool libgl1-mesa-dri libglx-mesa0 libopengl0 libxrandr2 libxi6 libxcursor1 libxinerama1 libasound2 \
+        && rm -rf /var/lib/apt/lists/*; fi
 CMD ["node", "smoke.mjs"]

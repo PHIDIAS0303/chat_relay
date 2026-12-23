@@ -114,6 +114,8 @@ test check per-channel delivery, gateway recovery and the autosave filename with
 RCON sends GPS tags through chat and `/shout` on patched and unpatched saves. The test checks
 the resulting Discord messages, the legacy **As typed** migration and original tags. With **Off**,
 it checks that a ping alone sends nothing and that a mixed message keeps its text.
+A powered lab finishes a technology and a silo launches a rocket on the patched save, to check their
+event templates. Joins, deaths and achievements need a connected player, so unit tests cover those.
 
 On first use the [cache helper](../ci/game/test.mjs) downloads its pinned headless Factorio version from factorio.com into a named
 Docker volume. Repeated runs on the same Docker engine reuse that installation read-only. To use an
@@ -129,6 +131,28 @@ pnpm run test:game
 For a manual CI run, select **Actions → Two-host game test → Run workflow** on main.
 Hosted runners start with an empty cache. Ordinary PR jobs skip this download. Game binaries,
 saves and temporary credentials stay outside the package and workflow artifacts.
+
+### Player transfer and reconnect test
+
+Run `pnpm run test:game:client` locally with a licensed Linux x86-64 Factorio 2.1.25
+installation in an existing Docker volume. Set `CHAT_RELAY_CLIENT_VOLUME` to the
+volume with `bin/x64/factorio` and `data/` at its root. The headless cache above
+is separate. Both installations are mounted read-only. For example, in PowerShell
+
+```powershell
+$env:CHAT_RELAY_GAME_CACHE = "sx-rig-factorio-headless"
+$env:CHAT_RELAY_CLIENT_VOLUME = "factorio-client"
+pnpm run test:game:client
+```
+
+The test starts two disposable patched games sharing one test destination. A full
+client on a private virtual display joins Dev One, accepts a switch to Dev Two,
+connects again to Dev Two, then quits. Factorio reports both switches as
+`switching_servers`. The second connection exercises same-instance matching.
+The test checks the rosters and all four outgoing messages in order, including
+online counts, then watches for extra posts for another 31 seconds.
+The Discord stub captures delivery without credentials or network access.
+The regular `test:game` and hosted workflow require only the headless build.
 
 See [local operations](local.md) for deployment, verification and recovery.
 

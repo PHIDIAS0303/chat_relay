@@ -10,7 +10,11 @@ const version = process.env.FACTORIO_VERSION ?? "2.1.25";
 const bin = app => `/consumer/node_modules/@clusterio/${app}/dist/node/${app}.js`;
 const children = [];
 const events = [];
-const games = [
+const clientTest = process.argv.includes("--client");
+const games = clientTest ? [
+	{id: 1, name: "Dev One", channel: "111111111111111111"},
+	{id: 2, name: "Dev Two", channel: "111111111111111111"},
+] : [
 	{id: 1, name: "Alpha", channel: "111111111111111111"},
 	{id: 2, name: "Bravo", channel: "222222222222222222"},
 ];
@@ -72,7 +76,7 @@ async function startGame(game, control) {
 	await instance("create", game.name, "--id", id);
 	const fields = {
 		"factorio.version": version,
-		"factorio.enable_save_patching": String(game.id === 1),
+		"factorio.enable_save_patching": String(clientTest || game.id === 1),
 		"factorio.game_port": String(34190 + game.id),
 		"factorio.settings": JSON.stringify({
 			visibility: {public: false, lan: false}, require_user_verification: false,
@@ -131,6 +135,50 @@ async function checkPings() {
 	process.stdout.write("Verified GPS formatting, routing, As typed and Off on two headless games\n");
 }
 
+// Chat Relay ignores technologies that a script unlocks, so use a real lab and silo.
+async function checkMilestones() {
+	const templates = {rocket_launched: "Launch number {count}!", research_finished: "{technology} is done"};
+	for (const [event, template] of Object.entries(templates)) {
+		await ctl("controller", "config", "set", `chat_relay.template_${event}`, template);
+	}
+	const start = events.length;
+	const posts = text => events.slice(start).filter(event => event.content?.includes(text));
+	const built = await instance("send-rcon", "1", `/sc
+		local surface, force = game.surfaces.nauvis, game.forces.player
+		surface.request_to_generate_chunks({0, 0}, 3)
+		surface.force_generate_chunk_requests()
+		for _, entity in pairs(surface.find_entities({{-30, -30}, {30, 30}})) do entity.destroy() end
+		local tiles = {}
+		for x = -30, 30 do for y = -30, 30 do table.insert(tiles, {name = "concrete", position = {x, y}}) end end
+		surface.set_tiles(tiles)
+		local function build(name, x, y)
+			return assert(surface.create_entity({name = name, position = {x, y}, force = force}), name)
+		end
+		build("electric-energy-interface", 0, 0)
+		build("substation", 4, 0)
+		build("lab", 8, 0).insert({name = "automation-science-pack", count = 50})
+		local silo = build("rocket-silo", -8, 0)
+		local automation = force.technologies.automation
+		for _, technology in pairs(automation.prerequisites) do technology.researched = true end
+		assert(force.add_research(automation), "research")
+		silo.rocket_parts = silo.prototype.rocket_parts_required
+		game.speed = 20
+		rcon.print("built")`.replace(/\s+/g, " "));
+	assert.match(built, /built/);
+	const launchRocket = `/sc
+		local silo = game.surfaces.nauvis.find_entities_filtered({name = "rocket-silo"})[1]
+		rcon.print(silo.launch_rocket())`.replace(/\s+/g, " ");
+	await until("rocket on the pad", async () => (await instance("send-rcon", "1", launchRocket)).includes("true"));
+	await until("research", () => posts("is done").length, 60);
+	await until("rocket launch", () => posts("Launch number").length, 60);
+	assert.deepEqual([...posts("is done"), ...posts("Launch number")], [
+		{channelId: games[0].channel, content: "Automation is done"},
+		{channelId: games[0].channel, content: "Launch number 1!"},
+	]);
+	await instance("send-rcon", "1", "/sc game.speed = 1");
+	process.stdout.write("Verified the variables of finished research and a rocket launch\n");
+}
+
 async function run() {
 	await setup(directory);
 	await command("controller", "--create-config", "bootstrap", "create-admin", "tester");
@@ -151,6 +199,10 @@ async function run() {
 		"{instance_version} {instance_port} {instance_whitelist} {instance_modpack} {content}");
 	await Promise.all(games.map(game => startGame(game, control)));
 	await until("gateway", () => events.some(event => event.listening));
+	if (clientTest) {
+		const {checkTransfers} = await import("./client.mjs");
+		return checkTransfers({games, instance, events, until});
+	}
 	for (const game of games) {
 		const started = () => events.find(e => e.channelId === game.channel && e.content?.includes("STARTED"));
 		await until(`startup notice for ${game.name}`, started, 10);
@@ -160,6 +212,7 @@ async function run() {
 		await until(`route to ${game.name}`, async () => (await log(game)).includes(`Ada: route-${game.name}`), 20);
 	}
 	await checkPings();
+	await checkMilestones();
 	const connections = () => events.filter(event => event.listening).length;
 	const before = connections();
 	controller.send("disconnect");

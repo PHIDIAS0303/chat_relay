@@ -1,8 +1,10 @@
 import {useLayoutEffect, useRef, useState, type ComponentRef} from "react";
 import {Input, message} from "antd";
-import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
+import {MAX_TEMPLATE_LENGTH} from "../index.js";
 import type {TemplateKind} from "../lib/templates.js";
-import {analyzeTemplate, insertPlaceholder, normalizeBold, type ClockMode} from "../lib/templateEditor.js";
+import {
+	analyzeTemplate, insertPlaceholder, normalizeBold, styleContent, styleText, type ClockMode,
+} from "../lib/templateEditor.js";
 
 export function useTemplateEditor(value: string, onChange: (next: string) => void, kind?: TemplateKind) {
 	const analysis = analyzeTemplate(value, kind);
@@ -48,11 +50,27 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 		}
 	};
 
+	function emphasize(mark: "**" | "_") {
+		const field = input.current?.resizableTextArea?.textArea;
+		if (!field) { return; }
+		const {selectionStart: start, selectionEnd: end} = field;
+		if (start === end && (!text || text.includes("{content}"))) {
+			apply(styleContent(text || "{content}", mark));
+			return;
+		}
+		// With only event variables, style the whole message unless the admin chose a range.
+		const styled = start === end ? styleText(text, mark) : styleText(text, mark, start, end);
+		if (styled) {
+			apply(styled.text, styled.caret);
+		} else {
+			setHint("A * or _ in this text would end the style early. Remove it or add \\ before it.");
+		}
+	}
+
 	return {
-		...analysis, input, hint, insert,
+		emphasize, ...analysis, input, hint, insert,
 		clearHint: () => setHint(""),
 		typeText: (next: string) => apply(normalizeBold(next)),
 		changeClock: (mode: ClockMode) => apply(clocks.change(mode)),
-		reset: () => apply(DEFAULT_TEMPLATE),
 	};
 }

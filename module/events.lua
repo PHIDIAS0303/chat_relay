@@ -84,7 +84,7 @@ events[e.on_player_left_game] = function(event)
 		end
 		api.send_json("chat_relay", {
 			kind = "LEAVE", player = player.name, online = #game.connected_players,
-			reason = departure[reason] or "left the game",
+			reason = departure[reason] or "left the game", reasonCode = reason,
 			build_score = build_score, inventory = helpers.table_to_json(o),
 		})
 	end

@@ -3,6 +3,8 @@ import {promisify} from "node:util";
 import {resolve} from "node:path";
 
 const version = "2.1.25";
+const clientTest = process.argv.includes("--client");
+const client = process.env.CHAT_RELAY_CLIENT_VOLUME;
 const external = process.env.CHAT_RELAY_GAME_CACHE;
 const volume = external || `chat-relay-headless-linux-amd64-${version}`;
 if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/.test(volume)) { throw new Error("Expected a Docker volume name"); }
@@ -21,7 +23,14 @@ if (!external && info.Labels?.["chat-relay.cache"] !== "headless") {
 	throw new Error("Refusing to populate an unrelated volume");
 }
 const bin = `/opt/factorio/${version}/bin/x64/factorio`;
-const image = await docker("build", "--quiet", "-f", "ci/smoke.Dockerfile", ".");
+if (clientTest) {
+	if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/.test(client ?? "")) {
+		throw new Error("Set CHAT_RELAY_CLIENT_VOLUME to a prepared full Factorio client volume");
+	}
+	await docker("volume", "inspect", client);
+}
+const image = await docker("build", "--quiet", "-f", "ci/smoke.Dockerfile",
+	...clientTest ? ["--build-arg", "WITH_CLIENT=true"] : [], ".");
 const run = ["run", "--rm", "--network", "none", "--user", "node", "--read-only",
 	"--mount", `${mount},readonly`, "--tmpfs", "/tmp:rw,exec,mode=1777"];
 if (await docker(...run, image, "sh", "-c", 'test ! -x "$1" || echo ready', "check", bin) !== "ready") {
@@ -40,7 +49,17 @@ if (await docker(...run, image, "sh", "-c", 'test ! -x "$1" || echo ready', "che
 	`, "install", version);
 }
 process.stdout.write(`Using ${volume} read-only\n`);
+if (clientTest) {
+	run.push("--mount", `type=volume,src=${client},dst=/client,readonly`, "--env", "HOME=/tmp",
+		"--env", "LIBGL_ALWAYS_SOFTWARE=1");
+	const full = await docker(...run, image, "/client/bin/x64/factorio", "--version");
+	if (!full.startsWith(`Version: ${version} `) || !full.includes("linux64, full)")) {
+		throw new Error(`Expected a full Linux Factorio ${version} client`);
+	}
+}
 process.stdout.write(await docker(...run, "--init",
 	"--mount", `type=bind,src=${resolve("ci/game")},dst=/suite,readonly`,
-	"--env", `FACTORIO_VERSION=${version}`, image, "node", "/suite/run.mjs"));
+	"--env", `FACTORIO_VERSION=${version}`, image,
+	...clientTest ? ["xvfb-run", "-a", "-s", "-screen 0 1024x768x24", "node", "/suite/run.mjs", "--client"]
+		: ["node", "/suite/run.mjs"]));
 process.stdout.write("\n");

@@ -5,8 +5,8 @@ import {Button, Space, Spin, Tabs, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
-	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, PluginNoticesRequest,
-	SERVER_EMOJI_PERMISSION, type PluginNotice,
+	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, PluginTemplatesRequest,
+	SERVER_EMOJI_PERMISSION, type PluginTemplateNotice,
 } from "../index.js";
 import {DirectionButtons} from "./DirectionButtons.js";
 import {Notifications} from "./Notifications.js";
@@ -17,7 +17,8 @@ import {
 	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, SEPARATE_MAINTENANCE,
 	TEMPLATE, TOKEN,
 } from "../lib/settings.js";
-import {mapTemplates, TEMPLATES} from "../lib/templates.js";
+import {mapTemplates, TEMPLATES, templateKind} from "../lib/templates.js";
+import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
 import {isDiscordId} from "../lib/channels.js";
 import {useLookup} from "./SelectById.js";
 import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
@@ -66,7 +67,8 @@ function SettingsHeader({tab, bot, showBot, mayWrite}: {
 
 function usePluginNotices(read: boolean) {
 	const control = useContext(ControlContext);
-	const [events, setEvents] = useState<PluginNotice[]>([]);
+	const [events, setEvents] = useState<PluginTemplateNotice[]>([]);
+	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 	useEffect(() => {
 		if (!read) { return; }
 		let generation = 0;
@@ -74,17 +76,17 @@ function usePluginNotices(read: boolean) {
 			generation += 1;
 			const request = generation;
 			try {
-				const result = await control.send(new PluginNoticesRequest());
-				if (request === generation) { setEvents(result); }
+				const result = await control.send(new PluginTemplatesRequest());
+				if (request === generation) { setEvents(result); setState("ready"); }
 			} catch {
-				if (request === generation) { setEvents([]); }
+				if (request === generation) { setState("failed"); }
 			}
 		};
 		void refresh();
 		window.addEventListener("focus", refresh);
 		return () => { generation += 1; window.removeEventListener("focus", refresh); };
 	}, [control, read]);
-	return events;
+	return {events, state};
 }
 
 function useRelayPermissions() {
@@ -128,12 +130,16 @@ function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, 
 		templates: [home, {name: "Templates"}],
 		emojis: [home, {name: "Emojis", path: path("emojis")}, {name}],
 	}[tab];
-	const setTab = (to: string) => navigate(location(to, serverId));
+	const setTab = (to: string, event?: string) => {
+		const next = location(to, serverId);
+		if (event === "") { next.delete("event"); } else if (event) { next.set("event", event); }
+		navigate(next);
+	};
 	return {
-		tab, nav, setTab,
+		tab, nav, setTab, event: params.get("event") ?? "",
 		// A link hides the panel it was in. Continue at the top of the other one.
-		openTab: (to: Tab) => {
-			setTab(to);
+		openTab: (to: Tab, event?: string) => {
+			setTab(to, event);
 			document.getElementById(`cr-tab-${to}`)?.focus();
 		},
 		destination: {
@@ -166,7 +172,7 @@ export default function RelayPage() {
 		: [];
 	const settings = useRelaySettings(relaying.map(instance => instance.id), canReadController);
 	const {text, set} = settings;
-	const events = usePluginNotices(canReadController);
+	const {events, state} = usePluginNotices(canReadController);
 
 	const instanceRows: Row[] = relaying.map(instance => ({
 		key: String(instance.id), owner: instance.id, name: instance.name, unread: settings.unread.has(instance.id),
@@ -177,7 +183,7 @@ export default function RelayPage() {
 		canReadController, canWriteController, canWriteInstances,
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
-	const {tab, setTab, openTab, nav, destination} = useTabNavigation(lookups,
+	const {tab, setTab, openTab, nav, destination, event} = useTabNavigation(lookups,
 		canChooseServer, canReadController, bot?.name);
 	const {images, refreshImages} = useImageExport(canReadController);
 	const typedToken = text(null, TOKEN);
@@ -194,7 +200,7 @@ export default function RelayPage() {
 
 	const preview = {
 		templates: mapTemplates(item => text(null, item.field)),
-		events,
+		events, pluginOverrides: storedTemplates(text(null, PLUGIN_TEMPLATES), true),
 		images, pingMode: parsePingMode(settings.get(null, PING_COORDINATES)) ?? DEFAULT_PING_MODE,
 		rows: rows.filter(row => !row.unread),
 		savedOf: settings.savedOf,
@@ -215,7 +221,10 @@ export default function RelayPage() {
 		lookups={lookups}
 		bot={bot}
 		tab={tab}
-		openTab={openTab}
+		openTab={to => {
+			const invalid = [...settings.edits.values()].find(edit => messageSetting(edit.field, edit.value)?.problem);
+			openTab(to, to === "templates" && invalid ? templateKind(invalid.field) ?? "" : undefined);
+		}}
 		onDiscard={discard}
 		onTokenStored={() => {
 			tokenStored();
@@ -227,7 +236,8 @@ export default function RelayPage() {
 	const dashboard = (
 		<LookupContext.Provider value={lookups}>
 			<div className="cr-dashboard">
-				<SavedTemplateWarning settings={settings} open={() => openTab("templates")} />
+				<SavedTemplateWarning settings={settings}
+					open={field => openTab("templates", templateKind(field) ?? "")} />
 				{showBot && <div className="cr-connections">
 					<BotRow {...botProps} />
 					{canReadController && <section className="cr-panel">
@@ -258,13 +268,15 @@ export default function RelayPage() {
 						/>
 					</section>
 					<Notifications settings={settings} separate={separate} canWriteController={canWriteController}
-						events={events} rows={channelRows} openTemplates={() => openTab("templates")} />
+						samples={{...preview, template: text(null, TEMPLATE)}}
+						rows={channelRows} openTemplates={key => openTab("templates", key)} />
 				</>}
 			</div>
 		</LookupContext.Provider>
 	);
 	const editor = <LookupContext.Provider value={lookups}>
-		<Templates settings={settings} disabled={!canWriteController} preview={preview} />
+		<Templates settings={settings} disabled={!canWriteController || settings.saving} preview={preview}
+			bot={bot} state={state} event={event} choose={key => setTab("templates", key)} />
 	</LookupContext.Provider>;
 	const emojis = <LookupContext.Provider value={lookups}>
 		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
@@ -288,7 +300,7 @@ export default function RelayPage() {
 }
 
 /** The bar covers an edit. A template that was saved like this would otherwise only show on its own tab. */
-function SavedTemplateWarning({settings, open}: {settings: RelaySettings, open: () => void}) {
+function SavedTemplateWarning({settings, open}: {settings: RelaySettings, open: (field: string) => void}) {
 	const field = [TEMPLATE, ...Object.values(TEMPLATES).map(item => item.field)].find(name => (
 		!settings.edits.has(keyOf(null, name)) && messageSetting(name, settings.text(null, name))?.problem
 	));
@@ -296,26 +308,25 @@ function SavedTemplateWarning({settings, open}: {settings: RelaySettings, open: 
 	return <Typography.Text type="warning" role="alert">
 		The saved {reviewLabel(field).toLowerCase()} is invalid. Messages use
 		the {field === TEMPLATE ? "default" : "shared"} template.{" "}
-		<Button type="link" size="small" className="cr-inline-link" onClick={open}>Open Templates</Button>
+		<Button type="link" size="small" className="cr-inline-link" onClick={() => open(field)}>Open Templates</Button>
 	</Typography.Text>;
 }
 
-function Templates({settings: {text, set}, disabled, preview}: {
-	settings: RelaySettings, disabled: boolean, preview: PreviewProps,
+function Templates({settings, disabled, preview, event, choose, bot, state}: {
+	settings: RelaySettings, disabled: boolean, preview: PreviewProps, bot: BotRowProps["bot"],
+	event: string, choose: (key: string) => void, state: ReturnType<typeof usePluginNotices>["state"],
 }) {
+	const {text, set} = settings;
 	return <div className="cr-dashboard">
-		<section className="cr-panel">
-			<h3><MessageOutlined /><label htmlFor="cr-template">Message template</label></h3>
-			<TemplateField
-				id="cr-template"
-				value={text(null, TEMPLATE) ?? ""}
-				onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}
-				onChange={value => set(null, TEMPLATE, value === "" ? null : value)}
-				disabled={disabled}
-				onPingChange={value => set(null, PING_COORDINATES, value)}
-				preview={preview}
-			/>
-		</section>
+		<TemplateField
+			event={event} choose={choose} bot={bot} settings={settings} state={state}
+			value={text(null, TEMPLATE) ?? ""}
+			onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}
+			onChange={value => set(null, TEMPLATE, value || null)}
+			disabled={disabled}
+			onPingChange={value => set(null, PING_COORDINATES, value)}
+			preview={preview}
+		/>
 	</div>;
 }
 

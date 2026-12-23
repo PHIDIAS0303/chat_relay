@@ -128,6 +128,27 @@
 	.ir-state { font-size: 11px; }
 	.ir-footer { gap: 8px; }
 }
+.ir-shared { color: #b4c0ce; overflow-wrap: anywhere; container-type: inline-size; }
+.ir-shared-heading { display: flex; align-items: center; gap: 12px; padding: 6px 0 16px; }
+.ir-shared code { color: #8dddbb; font-size: 13px; }
+.ir-shared-heading code { font-size: 15px; }
+.ir-shared-scroll { max-height: 48vh; overflow-y: auto; }
+.ir-shared table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ir-shared th, .ir-shared td { text-align: left; padding: 11px 9px; border-bottom: 1px solid #373c45; }
+.ir-shared th { position: sticky; top: 0; background: #292e36; font-size: 13px; font-weight: 500; }
+.ir-shared th:first-child { width: 52%; }
+.ir-shared td code { display: block; }
+.ir-shared td button {
+	background: none; border: none; padding: 0; text-align: left; font: inherit;
+	color: #e7eaee; cursor: help; overflow-wrap: anywhere;
+}
+.ir-shared td button:hover, .ir-shared td button:focus-visible { color: #8bc2ff; }
+.ir-shared .ir-unchanged { color: #70deb1; }
+.ir-shared-impact { margin-top: 14px; font-size: 13px; }
+@container (max-width: 410px) {
+	.ir-shared th, .ir-shared td { padding: 10px 4px; font-size: 13px; }
+	.ir-shared th:first-child { width: 46%; }
+}
 .ir-removal-list { max-height: 35vh; overflow-y: auto; overflow-wrap: anywhere; padding-left: 20px; margin: 0; }
 .ir-other-icon { display: flex; gap: 10px; align-items: center; }
 .ir-other-list { max-height: 55vh; overflow-y: auto; margin-top: 10px; }

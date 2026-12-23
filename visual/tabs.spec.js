@@ -1,5 +1,5 @@
 import {test, expect} from "@playwright/test";
-import {openDashboard, openTemplates} from "./helpers.js";
+import {editEvent, previewAll, openDashboard, openTemplates} from "./helpers.js";
 
 test("a template draft survives a trip to Emojis and back and stays in the review", async ({page}) => {
 	await openDashboard(page);
@@ -57,7 +57,7 @@ for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 844});
 		await openDashboard(page);
 		await openTemplates(page);
-		const chat = page.getByLabel("Player chat template", {exact: true});
+		const chat = await editEvent(page, "Player chat");
 		await chat.fill("{user}");
 		const bar = page.getByRole("region", {name: "Unsaved changes"});
 		await expect(bar).toContainText("Invalid player chat template");
@@ -101,6 +101,7 @@ test("Settings warns about a saved template that Discord cannot use", async ({pa
 	await expect(page.getByRole("region", {name: "Unsaved changes"})).toHaveCount(0);
 	await warning.getByRole("button", {name: "Open Templates"}).click();
 	await expect(page.getByRole("tab", {name: "Templates"})).toBeFocused();
+	await expect(page).toHaveURL(/event=CHAT/);
 	await page.getByLabel("Player chat template", {exact: true}).fill("{user}: {content}");
 	await page.getByRole("tab", {name: "Settings"}).click();
 	await expect(page.getByRole("alert")).toHaveCount(0);
@@ -167,10 +168,12 @@ test("Templates is read only without controller write access and absent without 
 	await expect(page.locator("header")).toContainText("Read only");
 	const panel = page.getByRole("tabpanel", {name: "Templates"});
 	await expect(panel.getByLabel("Message template", {exact: true})).toBeDisabled();
+	await previewAll(page);
+	await expect(panel.getByRole("button", {name: "{content}", exact: true})).toBeDisabled();
+	await editEvent(page, "Player chat");
 	await expect(panel.getByLabel("Player chat template", {exact: true})).toBeDisabled();
 	await expect(panel.getByRole("radio", {name: "Map preview"})).toBeDisabled();
-	await expect(panel.getByRole("button", {name: "{content}", exact: true})).toBeDisabled();
-	await expect(panel.getByRole("button", {name: /Send test|Reset template|Use message template/})).toHaveCount(0);
+	await expect(panel.getByRole("button", {name: /Send test|Reset layout|Restore default/})).toHaveCount(0);
 	await expect(panel.getByRole("table", {name: "Discord preview"})).toContainText("Copper is running low");
 
 	await page.goto("/?outage=no-controller&tab=templates");

@@ -26,10 +26,10 @@ import {secondsOf, type InstanceDetails} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, PLAYER_CHAT,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES,
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
-import {TEMPLATES} from "./lib/templates.js";
+import {mapTemplates, TEMPLATES} from "./lib/templates.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
@@ -120,10 +120,9 @@ export default async function(context: ControllerPluginContext) {
 				both: mapNotices(item => controller.config.get(item.bothField)),
 			} : null,
 			template: controller.config.get(TEMPLATE),
-			playerChat: controller.config.get(PLAYER_CHAT),
+			templates: mapTemplates(item => controller.config.get(item.field)),
 			invite: controller.config.get(INVITE),
 			notices: mapNotices(item => controller.config.get(item.field)),
-			noticeTemplates: mapNotices(item => controller.config.get(item.templateField)),
 		}),
 		instances: () => {
 			const instances: InstanceView[] = [];

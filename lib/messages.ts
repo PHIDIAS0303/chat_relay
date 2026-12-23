@@ -1,5 +1,6 @@
 import type * as lib from "@clusterio/lib";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
+import {EVENT_PLACEHOLDERS, type TemplateKind} from "./templates.js";
 import {CHAT_PREFIX} from "./outbound.js";
 import {TIMESTAMP_STYLES, discordTimestamp, escapeMarkup, type TimestampStyle} from "./markup.js";
 
@@ -36,7 +37,7 @@ const STYLE = `(?::[${STYLES}])?`;
 export const CLOCK_PREFIX = new RegExp(String.raw`^\{(?:datetime|utctime|utc)${STYLE}\} - `);
 export const BOTH_PREFIX = new RegExp(String.raw`^\{(?:utctime|utc)${STYLE}\} UTC - \{datetime${STYLE}\}\n`);
 // `{datetime:t}` names one of Discord's styles. With anything else after the colon it is not a placeholder.
-const NAMES = ["instance_name", "host_name", "user", "content", ...INSTANCE_FIELDS].join("|");
+const NAMES = ["instance_name", "host_name", ...EVENT_PLACEHOLDERS, "content", ...INSTANCE_FIELDS].join("|");
 export const PLACEHOLDER = new RegExp(
 	String.raw`\{(?:(${NAMES})|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
 	"g",
@@ -145,12 +146,22 @@ export class MessageTemplate {
 			validateTemplateOverride(options.playerChat).effective, options.instance, problem);
 	}
 
+	/** Only player chat needs to retain the shared format when the sender is missing. */
+	static forEvent(
+		kind: TemplateKind, shared: unknown, override: unknown,
+		options: {hostName?: string, instance?: InstanceDetails},
+	) {
+		return kind === "CHAT"
+			? MessageTemplate.parse(shared, {...options, playerChat: override})
+			: MessageTemplate.parse(noticeTemplate(shared, override), options);
+	}
+
 	/** The instance already escaped the body. Split only after item and GPS processing. */
 	renderChat(instanceName: string, line: string, seconds: number) {
 		const sender = this.playerChat && CHAT_PREFIX.exec(line);
 		if (!sender) { return this.render(instanceName, line, seconds); }
 		const content = this.playerChat.includes("{user}") ? line.slice(sender[0].length) : line;
-		return this.interpolate(this.playerChat, instanceName, content, seconds, escapeMarkup(sender[1]));
+		return this.interpolate(this.playerChat, instanceName, content, seconds, {user: sender[1]});
 	}
 
 	/**
@@ -162,7 +173,8 @@ export class MessageTemplate {
 	}
 
 	private interpolate(
-		template: string, instanceName: string, content: string, seconds: number, user?: string, host = this.hostName,
+		template: string, instanceName: string, content: string, seconds: number,
+		values?: Readonly<Record<string, string>>, host = this.hostName,
 		instance: InstanceDetails | null | undefined = this.instance,
 	) {
 		// One pass with a replacer function: a `$&` typed by a player is not a pattern, and a
@@ -173,7 +185,9 @@ export class MessageTemplate {
 			if (name === "content") { return content; }
 			if (name === "instance_name") { return instanceName; }
 			if (name === "host_name") { return escapeMarkup(host || "Unassigned"); }
-			if (name === "user") { return user ?? match; }
+			if (EVENT_PLACEHOLDERS.has(name)) {
+				return values && Object.hasOwn(values, name) ? escapeMarkup(values[name]) : match;
+			}
 			if (name) { return escapeMarkup(detail(name, instance ?? undefined)?.trim() || "Unknown"); }
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);
 		});

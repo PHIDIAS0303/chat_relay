@@ -1,4 +1,5 @@
 import {useSyncExternalStore} from "react";
+import {templateForField} from "../lib/templates.js";
 import {validateTemplate} from "../lib/messages.js";
 import {changedChoices, choices, describeChoice, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {NOTICES, type BotStatus} from "../index.js";
@@ -8,7 +9,7 @@ import {saveable} from "../lib/lookups.js";
 import {
 	DEFAULT_SERVER, TO_GAME, TO_DISCORD,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
-	GAME_PREFIX, NOTICE_TEMPLATES, PING_COORDINATES, PLAYER_CHAT, TEMPLATE, TOKEN,
+	GAME_PREFIX, PING_COORDINATES, TEMPLATE, TOKEN,
 	describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
 } from "../lib/settings.js";
 import {NoticeDelivery} from "./NoticeDelivery.js";
@@ -45,7 +46,8 @@ function reviewLabel(field: string) {
 	if (field === GAME_PREFIX) { return "In-game prefix"; }
 	if (field === PING_COORDINATES) { return "Ping coordinates"; }
 	if (field === TEMPLATE) { return "Message template"; }
-	if (field === PLAYER_CHAT) { return "Player chat template"; }
+	const template = templateForField(field);
+	if (template) { return `${template.label} template`; }
 	if (field === SEPARATE_MAINTENANCE) { return "Separate maintenance channel"; }
 	if (field === DEFAULT_SERVER) { return "Default Discord server"; }
 	if (field === TO_GAME) { return "Discord to Factorio"; }
@@ -54,8 +56,6 @@ function reviewLabel(field: string) {
 	if (field === DEFAULT_MAINTENANCE || field === INSTANCE_MAINTENANCE) { return "Maintenance channel"; }
 	for (const item of Object.values(NOTICES)) {
 		if (item.field === field) { return item.label; }
-		if (item.templateField === field) { return `${item.label} template`; }
-
 	}
 	return field;
 }
@@ -67,7 +67,7 @@ function reviewValue(field: string, value: Value, {channels, servers}: Lookups) 
 			return list.result.servers.find(server => server.id === value)?.name ?? String(value);
 		}
 	}
-	if ((field === PLAYER_CHAT || NOTICE_TEMPLATES.includes(field)) && !value) { return "Use message template"; }
+	if (templateForField(field) && !value) { return "Use message template"; }
 	if (isChannelField(field) && value) {
 		const lookup = channels.get(String(value));
 		const place = lookup?.state === "answered" && lookup.result.place;

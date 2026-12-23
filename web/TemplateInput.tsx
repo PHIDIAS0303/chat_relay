@@ -1,25 +1,25 @@
 import {useState} from "react";
 import {BoldOutlined, ItalicOutlined, UndoOutlined} from "@ant-design/icons";
 import {Button, Flex, Input, Radio, Select, Typography} from "antd";
-import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, NOTICES, type NoticeKind} from "../index.js";
+import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
 import {PING_LABELS, PING_MODES, type PingMode} from "../lib/pings.js";
 import {validateTemplateOverride} from "../lib/messages.js";
 import {previewEvents} from "../lib/samples.js";
-import {CHAT_FIELDS, FIELDS, styleContent} from "../lib/templateEditor.js";
+import {TEMPLATES, type TemplateKind} from "../lib/templates.js";
+import {styleContent} from "../lib/templateEditor.js";
 import {ExtendedPreview} from "./ExtendedPreview.js";
 import type {PreviewProps} from "./TestDialog.js";
 import {TimestampGuide} from "./TimestampGuide.js";
 import {useTemplateEditor} from "./useTemplateEditor.js";
 
 const {Text} = Typography;
-type EventKind = NoticeKind | "CHAT";
-const labelOf = (kind: EventKind) => (kind === "CHAT" ? "Player chat" : NOTICES[kind].label);
+const labelOf = (kind: TemplateKind) => TEMPLATES[kind].label;
 
 export interface TemplateFieldProps {
 	/** The id of the text field, for its label. */
 	id?: string;
 	value: string;
-	onOverride: (kind: EventKind, value: string) => void;
+	onOverride: (kind: TemplateKind, value: string) => void;
 	onChange: (value: string) => void;
 	disabled?: boolean;
 	preview: PreviewProps;
@@ -31,7 +31,7 @@ export function TemplateField({
 	id, value: shared, onChange, disabled, preview, onPingChange, onOverride,
 }: TemplateFieldProps) {
 	const editor = useTemplateEditor(shared, onChange);
-	const [event, setEvent] = useState<EventKind>("CHAT");
+	const [event, setEvent] = useState<TemplateKind>("CHAT");
 	const {templates} = preview;
 	const invalid = previewEvents.find(({value}) => validateTemplateOverride(templates[value]).problem);
 	const {text, problem, clocks, repeated, unknown, hint} = editor;
@@ -68,7 +68,7 @@ export function TemplateField({
 		<ExtendedPreview {...preview} template={editor.effective} event={event} invalid={Boolean(problem || invalid)}>
 			<Flex align="center" wrap gap={6} className="cr-muted">
 				{disabled ? "Placeholders" : "Insert"}
-				{FIELDS.map(word => <Button size="small" key={word} disabled={disabled}
+				{editor.fields.map(word => <Button size="small" key={word} disabled={disabled}
 					onClick={() => editor.insert(word)}
 				>{word}</Button>)}
 				{!disabled && <Button size="small" className="cr-reset" icon={<UndoOutlined />}
@@ -109,15 +109,15 @@ export function TemplateField({
 }
 
 function EventTemplate({event, value, shared, onChange, disabled}: {
-	event: EventKind; value: string | null; shared: string; onChange: (value: string) => void; disabled?: boolean;
+	event: TemplateKind; value: string | null; shared: string; onChange: (value: string) => void; disabled?: boolean;
 }) {
 	const player = event === "CHAT";
 	const label = labelOf(event);
-	const editor = useTemplateEditor(value ?? "", onChange, player);
+	const editor = useTemplateEditor(value ?? "", onChange, event);
 	const {text, problem, repeated, unknown, hint} = editor;
 	return <>
 		<Flex align="center" wrap gap={6}>
-			{(player ? CHAT_FIELDS : FIELDS).map(word => <Button size="small" key={word} disabled={disabled}
+			{editor.fields.map(word => <Button size="small" key={word} disabled={disabled}
 				aria-label={`Insert ${word} in ${label.toLowerCase()}`} onClick={() => editor.insert(word)}
 			>{word}</Button>)}
 			{!player && <Flex gap={6}>

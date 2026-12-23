@@ -1,5 +1,6 @@
 import {DEFAULT_PING_MODE, parsePingMode, PING_LABELS} from "./pings.js";
 import {validateTemplateOverride, validateTemplate} from "./messages.js";
+import {TEMPLATES, templateForField} from "./templates.js";
 import {validateGamePrefix} from "./gameChat.js";
 import {DEFAULT_GAME_PREFIX, NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
@@ -22,7 +23,7 @@ export const INSTANCE_MAINTENANCE = "chat_relay.maintenance_channel_id";
 export const INVITE = "chat_relay.discord_invite";
 export const GAME_PREFIX = "chat_relay.in_game_prefix";
 export const PING_COORDINATES = "chat_relay.ping_coordinates";
-export const PLAYER_CHAT = "chat_relay.player_chat_template";
+export const PLAYER_CHAT = TEMPLATES.CHAT.field;
 export const TEMPLATE = "chat_relay.message_template";
 export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;
 
@@ -30,13 +31,14 @@ export const NOTICE_FIELDS: readonly string[] = Object.values(NOTICES).flatMap(i
 	item.field, item.maintenanceField, item.bothField,
 ]);
 
-export const NOTICE_TEMPLATES: readonly string[] = Object.values(NOTICES).map(item => item.templateField);
+// Preserve the export order. Player chat predates the other overrides.
+const otherTemplates = Object.values(TEMPLATES).map(item => item.field).filter(field => field !== PLAYER_CHAT);
 
 // The token is not among them: the controller never sends it out.
 export const CONTROLLER_FIELDS: readonly string[] = [
 	DEFAULT_SERVER, TO_GAME, TO_DISCORD, DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PLAYER_CHAT, PING_COORDINATES,
 	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
-	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS, ...NOTICE_TEMPLATES,
+	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS, ...otherTemplates,
 ];
 export const INSTANCE_FIELDS: readonly string[] = [INSTANCE_CHANNEL, INSTANCE_MAINTENANCE];
 
@@ -128,7 +130,7 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 /** Shared by dashboard writes, CLI edits and seed transfers. */
 export function messageSetting(field: string, value: unknown) {
 	if (field === TEMPLATE) { return validateTemplate(value); }
-	if (field === PLAYER_CHAT || NOTICE_TEMPLATES.includes(field)) { return validateTemplateOverride(value); }
+	if (templateForField(field)) { return validateTemplateOverride(value); }
 	if (field === GAME_PREFIX) { return validateGamePrefix(value); }
 	return undefined;
 }

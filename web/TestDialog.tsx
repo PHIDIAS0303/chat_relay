@@ -6,6 +6,7 @@ import {
 	TestNotificationRequest, type TestKind, type ChannelPlace, type ImageExport, type PluginNotice,
 } from "../index.js";
 import {noticeTemplate} from "../lib/messages.js";
+import type {TemplateKind} from "../lib/templates.js";
 import type {PingMode} from "../lib/pings.js";
 import {sameServer} from "../lib/channels.js";
 import {sampleRoute, testEvents, usesMaintenance} from "../lib/samples.js";
@@ -16,7 +17,7 @@ import type {RelaySettings} from "./useRelaySettings.js";
 import type {Row} from "./useChannelRouting.js";
 
 export interface PreviewProps {
-	templates: Record<TestKind | "CHAT", string | null>;
+	templates: Record<TemplateKind, string | null>;
 	events: PluginNotice[];
 	pingMode: PingMode;
 	images?: ImageExport | null;
@@ -28,7 +29,7 @@ export interface PreviewProps {
 }
 
 export interface TestProps extends PreviewProps {
-	event: TestKind | "CHAT";
+	event: TemplateKind;
 	template: string;
 	invalid: boolean;
 }
@@ -55,7 +56,9 @@ function TestForm(props: TestProps & {close: () => void}) {
 	const control = useContext(ControlContext);
 	const {channels} = useLookups();
 	const [sending, setSending] = useState(false);
-	const [kind, setKind] = useState<TestKind>(props.event === "CHAT" ? "INSTANCE" : props.event);
+	const [kind, setKind] = useState<TestKind>(() => (
+		testEvents.find(item => item.value === props.event)?.value ?? "INSTANCE"
+	));
 	const [key, setKey] = useState(() => rows.find(row => row.owner !== null)?.key ?? rows[0]?.key);
 	const selected = rows.find(row => (kind === "HOST" ? row.owner === null : row.key === key));
 	const owner = selected?.owner ?? null;

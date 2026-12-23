@@ -3,7 +3,7 @@ import {
 	describeAccess, MAX_MESSAGE_LENGTH, type ApplicationEmoji, type BotLogger, type ChannelAccess,
 	type DiscordMessage, type SendOutcome,
 } from "./discord/index.js";
-import {NOTICE_KINDS, NOTICES, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
+import {NOTICE_KINDS, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
 import type {MapLoader} from "./lib/atlas.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
@@ -11,8 +11,9 @@ import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagno
 import {parseInviteSetting} from "./lib/invites.js";
 import {emojiText, formatItems, hasIconLink, type EmojiLookup, type ItemAssets} from "./lib/items.js";
 import type {IconCategory} from "./lib/iconReport.js";
-import {MessageTemplate, noticeTemplate, validateTemplateOverride, type HostEvent} from "./lib/messages.js";
+import {MessageTemplate, validateTemplateOverride, type HostEvent} from "./lib/messages.js";
 import {formatPings, type PingMode} from "./lib/pings.js";
+import {TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "./lib/templates.js";
 import {RetrySchedule} from "./lib/retry.js";
 import {Serial} from "./lib/serial.js";
 import {withIcons, type PluginMessage} from "./lib/pluginEvents.js";
@@ -69,8 +70,7 @@ export interface RelayConfig {
 		readonly both?: Partial<Record<NoticeKind, boolean>>;
 	} | null;
 	readonly template: unknown;
-	readonly playerChat?: unknown;
-	readonly noticeTemplates?: Partial<Record<NoticeKind, string | null>>;
+	readonly templates?: Partial<Record<TemplateKind, string | null>>;
 	readonly invite: unknown;
 	readonly notices: Readonly<Record<NoticeKind, boolean>>;
 }
@@ -208,16 +208,10 @@ export class Relay {
 			});
 		}
 
-		if (validateTemplateOverride(config.playerChat).problem) {
-			problems.push({
-				level: "warn", text: "Invalid chat_relay.player_chat_template. Using the message template.",
-			});
-		}
-
-		for (const kind of NOTICE_KINDS) {
-			if (validateTemplateOverride(config.noticeTemplates?.[kind]).problem) {
+		for (const kind of TEMPLATE_KINDS) {
+			if (validateTemplateOverride(config.templates?.[kind]).problem) {
 				problems.push({
-					level: "warn", text: `Invalid ${NOTICES[kind].templateField}. Using the message template.`,
+					level: "warn", text: `Invalid ${TEMPLATES[kind].field}. Using the message template.`,
 				});
 			}
 		}
@@ -382,13 +376,12 @@ export class Relay {
 
 	private render(event: LiveEvent, config: RelayConfig, channel?: ChannelId, names?: ItemAssets["names"]) {
 		const {template, pingMode} = config;
-		const source = event.kind === "CHAT" || event.kind === "PLUGIN"
-			? template : noticeTemplate(template, config.noticeTemplates?.[event.kind]);
-		const format = MessageTemplate.parse(source, {
+		const context = {
 			instance: event.kind === "HOST" ? undefined : event.instance.details,
 			hostName: event.kind === "HOST" ? event.hostName : event.instance.hostName,
-			playerChat: event.kind === "CHAT" ? config.playerChat : undefined,
-		});
+		};
+		const format = event.kind === "PLUGIN" ? MessageTemplate.parse(template, context)
+			: MessageTemplate.forEvent(event.kind, template, config.templates?.[event.kind], context);
 		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
 		switch (event.kind) {
 			case "PLUGIN": {

@@ -315,8 +315,10 @@ describe("Relay: game to Discord", () => {
 			version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus",
 		}};
 		const {relay, bot} = setup([game], {
-			template: "{instance_modpack} {content}", playerChat: "{user}@{instance_port} {content}",
-			noticeTemplates: {INSTANCE: "{instance_version} {instance_whitelist} {content}"},
+			template: "{instance_modpack} {content}",
+			templates: {
+				CHAT: "{user}@{instance_port} {content}", INSTANCE: "{instance_version} {instance_whitelist} {content}",
+			},
 		});
 		await relay.chat(game, 100, "1 rocket launched", "ROCKET");
 		await relay.chat(game, 100, "**`Ada`**: hello");
@@ -337,7 +339,7 @@ describe("Relay: game to Discord", () => {
 	it.each(["CHAT", "SHOUT"])("formats %s independently and keeps item and GPS rendering", async action => {
 		const game = {...instance(1, "One"), hostName: "East_1"};
 		const {relay, bot, cluster} = setup([game], {
-			template: "[{host_name}] {content}", playerChat: "**{user}** on {host_name} > {content}",
+			template: "[{host_name}] {content}", templates: {CHAT: "**{user}** on {host_name} > {content}"},
 		});
 		cluster.emoji = (_, category) => (category === "item" ? {name: "gear", id: DEFAULT} : undefined);
 		const line = actionLine(action, "A*da: {user}: [item=gear] [gps=1,2,nauvis]", new Set())!;
@@ -662,8 +664,9 @@ describe("Relay: maintenance routing", () => {
 
 	it("isolates notice formats, leaving routes, disabled events, player chat and attachments intact", async () => {
 		const {relay, bot, world} = setup([game], {
-			maintenance, template: "Shared {content}", playerChat: "{user} says {content}",
-			noticeTemplates: {
+			maintenance, template: "Shared {content}",
+			templates: {
+				CHAT: "{user} says {content}",
 				JOIN: "**{content}**", LEAVE: "_{content}_", INSTANCE: "Status {content}",
 				HOST: "{host_name} | {content}", RESEARCH: "[{instance_name}] **{content}**",
 				AUTOSAVE: "Save {content}", KICK: "invalid",
@@ -691,7 +694,7 @@ describe("Relay: maintenance routing", () => {
 		const card = {researchIcon: "png"};
 		await relay.chat(game, 100, "Logistics", "RESEARCH", card);
 		expect(send).toHaveBeenLastCalledWith(DEFAULT, "[Nauvis] **Logistics**", card, undefined);
-		world.config = {...world.config, noticeTemplates: {RESEARCH: null}};
+		world.config = {...world.config, templates: {RESEARCH: null}};
 		await relay.chat(game, 100, "Logistics", "RESEARCH", card);
 		expect(send).toHaveBeenLastCalledWith(DEFAULT, "Shared Logistics", card, undefined);
 	});
@@ -1346,8 +1349,21 @@ describe("Relay: what is wrong with the settings", () => {
 		expect(warnings.filter(text => text.includes("chat_relay.discord_invite"))).toHaveLength(1);
 	});
 
+	it("reports invalid overrides in player chat then notice order without exposing the drafts", async () => {
+		const {relay, logged} = setup(undefined, {
+			templates: {CHAT: "invalid", HOST: "invalid", JOIN: "invalid"},
+		});
+		await relay.start();
+		relay.settingsChanged();
+		expect(logged("warn").filter(text => text.includes("template"))).toEqual([
+			"[Chat Relay] Invalid chat_relay.player_chat_template. Using the message template.",
+			"[Chat Relay] Invalid chat_relay.template_player_joins. Using the message template.",
+			"[Chat Relay] Invalid chat_relay.template_host_connections. Using the message template.",
+		]);
+	});
+
 	it("identifies an invalid notification template once without logging its contents", async () => {
-		const {relay, logged} = setup(undefined, {noticeTemplates: {JOIN: "private draft", HOST: null}});
+		const {relay, logged} = setup(undefined, {templates: {JOIN: "private draft", HOST: null}});
 		await relay.start();
 		relay.settingsChanged();
 		const warnings = logged("warn").filter(text => text.includes("chat_relay.template_"));

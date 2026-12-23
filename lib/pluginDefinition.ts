@@ -47,6 +47,9 @@ export function plain(value: string) {
 /** Unlike `plain`, this allows a slash between words or before a number, as in `AC/DC` and `5 /10`. */
 const LINK_OR_PATH = /\w:\/|www\.|discord\.gg|discord(?:app)?\.com\/invite|\\|(?:^|[^\p{L}\p{M}\p{N}%+])\/[^\s\d]/iu;
 
+// How the game marks coloured and styled text. Its closing tag would look like a path.
+const STYLE_TAG = /\[\/?(?:color|font)(?:=[^\]]*)?\]/gi;
+
 /** Shorten text without leaving half of an emoji. */
 const cut = (text: string, length: number) => text.slice(0, length).replace(/[\uD800-\uDBFF]$/, "");
 
@@ -57,7 +60,8 @@ function display(value: unknown): string | null {
 	if (typeof value !== "number" && typeof value !== "string") { return null; }
 	const raw = typeof value === "number" ? formatCount.format(value) : cut(value, MAX_READ);
 	// Drop invisible characters, except the one that joins emojis.
-	const text = raw.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "").trim();
+	const visible = raw.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "");
+	const text = visible.replace(STYLE_TAG, "").trim();
 	if (LINK_OR_PATH.test(text)) { return null; }
 	if (text.length <= LIMITS.value) { return text; }
 	return `${cut(text, LIMITS.value - 1)}…`;

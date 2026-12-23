@@ -104,6 +104,7 @@ can also use `{content}`, which stands for your default wording.
   `NaN` and `Infinity`, for example after dividing by zero, become a blank.
 - Text over 100 characters is shortened. Links and full file paths become a blank. `5/10` and `AC/DC` are fine,
   so a relative path such as `saves/a.zip` is not caught. Do not send one.
+- Colour and font codes of the game, such as `[color=red]`, are left out.
 - Chat Relay shows your text as it is. Send a readable name such as "Iron plate" rather than `iron-plate`.
 
 ### Offer a variable to every template

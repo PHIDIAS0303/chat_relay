@@ -151,6 +151,14 @@ describe("The chatRelay definition", () => {
 		expect(sent).toEqual([`[Nauvis] ${"x".repeat(99)}…`]);
 	});
 
+	it("shows coloured game text without its colour codes", async () => {
+		const {send, sent} = await load(event({template: "{player}"}));
+		await send({...session, player: "[color=red]Modded[/color] [font=default-bold]Ada[/font] [item=iron-plate]"});
+		await send({...session, player: "[color=red]https:/[/color]/x.y"});
+		await send({...session, player: "https:[color=red]//x.y"});
+		expect(sent).toEqual(["[Nauvis] Modded Ada \\[item=iron-plate\\]", "[Nauvis] ", "[Nauvis] "]);
+	});
+
 	it("never shows a link or a full path", async () => {
 		for (const player of [
 			"C:/Users/a", "file:/etc/passwd", "(/home/x)", "path=/srv/x", "'/srv/x'", "see /srv/x", "~/x",

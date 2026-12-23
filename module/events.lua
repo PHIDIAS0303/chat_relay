@@ -46,7 +46,9 @@ events[e.on_player_left_game] = function(event)
 		}
 		for k, v in pairs(t) do
 			local inv = player.get_inventory(v)
-			o[k] = (inv and inv.get_contents()) or {}
+			o[k] = inv
+			and inv.get_contents()
+			or {}
 		end
 		local c = player.cursor_stack
 		if c and c.valid_for_read then

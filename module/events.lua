@@ -54,16 +54,42 @@ events[e.on_pre_player_died] = function(event)
 	api.send_json("chat_relay", data)
 end
 
-local milestones = {[1]=true, [2]=true, [5]=true, [10]=true, [20]=true, [50]=true, [100]=true, [200]=true}
+-- The highest 1, 2 or 5 times a power of ten that a launch count has reached.
+local function rocket_milestone(count)
+	if count < 1 then return 0 end
+	local scale = 1
+	while scale * 10 <= count do scale = scale * 10 end
+	if count >= 5 * scale then return 5 * scale end
+	if count >= 2 * scale then return 2 * scale end
+	return scale
+end
+
 if e.on_cargo_pod_finished_ascending then
 	events[e.on_cargo_pod_finished_ascending] = function(event)
 		if not event.launched_by_rocket or not event.cargo_pod.valid then return end
 		local force = event.cargo_pod.force
 		if not force then return end
 		local count = force.rockets_launched
-		if milestones[count] or (count > 0 and count % 500 == 0) then
-			api.send_json("chat_relay", {kind = "ROCKET", count = count})
+		local milestone = rocket_milestone(count)
+
+		-- Overlapping launches can move the total past a milestone before a pod reports it.
+		-- Remember the highest one, so that it is announced late rather than never, and only
+		-- once even if pods report the same total or a script resets the counter.
+		storage.chat_relay_rocket_milestones = storage.chat_relay_rocket_milestones or {}
+		local reached = storage.chat_relay_rocket_milestones
+		local previous = reached[force.index]
+		if previous and milestone <= previous then return end
+		reached[force.index] = milestone
+		-- A save without history may have passed its latest milestone long ago.
+		if milestone > 0 and (previous or count == milestone) then
+			api.send_json("chat_relay", {kind = "ROCKET", count = milestone})
 		end
+	end
+
+	-- Factorio can reuse a removed force's index.
+	events[e.on_forces_merged] = function(event)
+		local reached = storage.chat_relay_rocket_milestones
+		if reached then reached[event.source_index] = nil end
 	end
 end
 

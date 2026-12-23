@@ -1041,7 +1041,9 @@ export const NOTICES = {
 	DEATH: notice("player_deaths", "Player deaths", "Show who died and the cause when known. Requires save patching."),
 	ACHIEVEMENT: notice("achievements", "Achievements",
 		"Show achievement unlocks reported by Factorio. Requires save patching and an eligible save."),
-	ROCKET: notice("rocket_launched", "Rocket launched", "Post rocket launch milestones. Requires save patching."),
+	ROCKET: notice("rocket_launched", "Rocket launched",
+		"Announce each milestone once per force at 1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000 launches " +
+		"and so on. The 1, 2, 5 pattern repeats at each power of ten. Requires save patching."),
 	RESEARCH: notice("research_finished", "Research Complete",
 		"Announce completed research with its technology icon when available. Requires save patching."),
 } as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;

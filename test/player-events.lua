@@ -9,7 +9,7 @@ package.preload["modules/clusterio/api"] = function()
 end
 local e = {
 	on_pre_player_died = 1, on_achievement_gained = 2, on_player_joined_game = 3,
-	on_player_left_game = 4, on_cargo_pod_finished_ascending = 5, on_research_finished = 6,
+	on_player_left_game = 4, on_cargo_pod_finished_ascending = 5, on_research_finished = 6, on_forces_merged = 7,
 }
 local reason = {quit = 0, afk = 1, kicked = 2, kicked_and_deleted = 3}
 defines = {events = e, disconnect_reason = reason}
@@ -57,13 +57,50 @@ check(e.on_player_left_game, {player_index = 1, reason = 99},
 check(e.on_player_left_game, {player_index = 1, reason = reason.kicked})
 check(e.on_player_left_game, {player_index = 1, reason = reason.kicked_and_deleted})
 
-local function launch(count, expected)
+storage = {}
+-- `milestone` is the announced count, or nil when the launch must stay silent.
+local function launch(count, milestone, index)
 	check(e.on_cargo_pod_finished_ascending, {
-		launched_by_rocket = true, cargo_pod = {valid = true, force = {rockets_launched = count}},
-	}, expected and {kind = "ROCKET", count = count})
+		launched_by_rocket = true, cargo_pod = {valid = true, force = {index = index or 1, rockets_launched = count}},
+	}, milestone and {kind = "ROCKET", count = milestone})
 end
-for _, n in ipairs({1, 2, 5, 10, 20, 50, 100, 200, 500, 1000}) do launch(n, true) end
-for _, n in ipairs({0, 3, 201, 499, 501}) do launch(n, false) end
+launch(0)
+for _, n in ipairs({1, 2, 5, 10, 20, 50, 100, 200, 500, 1000}) do
+	launch(n, n)
+	launch(n) -- another pod reports the same total
+end
+launch(1500)
+local skipped = {[1000000] = 500000, [2000000000] = 1000000000} -- passed since the previous launch below
+for _, n in ipairs({2000, 5000, 10000, 20000, 50000, 1000000, 2000000000}) do
+	launch(n - 1, skipped[n])
+	launch(n, n)
+	launch(n + 1)
+end
+launch(2500000000)
+
+-- Overlapping launches skip the exact total. Announce the milestone late, and only once.
+launch(999, nil, 3)
+launch(1001, 1000, 3)
+launch(1001, nil, 3)
+launch(1999, nil, 3)
+launch(2002, 2000, 3)
+launch(10001, 10000, 3) -- several at once announce only the highest
+
+-- An existing save must not announce a milestone it passed before this history existed.
+launch(1234, nil, 4)
+launch(1999, nil, 4)
+launch(2001, 2000, 4)
+
+launch(2000, 2000, 2)
+events = dofile(module_path).events -- the same save after a reload
+launch(2000, nil, 2)
+launch(2000000000)
+launch(5000, 5000, 2)
+launch(2000, nil, 2) -- a script reset the force's launch counter
+check(e.on_forces_merged, {source_index = 2})
+launch(5000, 5000, 2) -- a new force can reuse the deleted force's index
+launch(2000000000) -- the other force keeps its history
+check(e.on_cargo_pod_finished_ascending, {launched_by_rocket = true, cargo_pod = {valid = false}})
 check(e.on_cargo_pod_finished_ascending, {launched_by_rocket = false})
 
 check(e.on_research_finished, {by_script = true})

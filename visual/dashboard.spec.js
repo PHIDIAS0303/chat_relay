@@ -149,6 +149,15 @@ for (const [route, label, side, blocked] of [
 	});
 }
 
+test("rocket info explains the per-force launch milestones and save requirement", async ({page}) => {
+	await openDashboard(page);
+	await page.getByRole("button", {name: "About Rocket launched"}).focus();
+	const tip = page.getByRole("tooltip");
+	await expect(tip).toContainText("1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000");
+	await expect(tip).toContainText("per force");
+	await expect(tip).toContainText("Requires save patching.");
+});
+
 test("turning originally disabled alerts on and off clears any transient destination", async ({page}) => {
 	await openDashboard(page, "provider");
 	for (const label of ["Autosaves", "Surface export finished"]) {
@@ -477,6 +486,8 @@ test("choose a new default server and maintenance thread with no regular channel
 	const server = page.getByRole("combobox", {name: "Discord server for Default"});
 	await server.press("ArrowDown");
 	await page.locator(".ant-select-dropdown").getByText("Solar", {exact: true}).click();
+	// Flush rc-select's deferred focus return before moving to the next picker.
+	await page.clock.runFor(1);
 	await page.getByRole("combobox", {name: "Maintenance channel for Default"}).press("ArrowDown");
 	await page.getByText("Build notes", {exact: true}).click();
 	await page.getByRole("button", {name: "Save changes"}).click();

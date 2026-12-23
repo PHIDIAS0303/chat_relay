@@ -15,6 +15,10 @@ for _, v in pairs({'data_check', 'rocket_milestones'}) do
 	end
 end
 
+if storage.chat_relay_rocket_milestones then
+	storage.chat_relay.rocket_milestones = table.deepcopy(storage.chat_relay_rocket_milestones)
+end
+
 -- Only send data. The host validates it and formats Discord messages and previews.
 local departure = {
 	dropped = "was dropped from the game",
@@ -54,10 +58,10 @@ events[e.on_player_left_game] = function(event)
 	if player then
 		local build_score
 		if ExpPlayerStatistics and storage.chat_relay.data_check[player] then
-			build_score = storage.chat_relay.data_check[player].MachinesBuilt -
-			storage.chat_relay.data_check[player].MachinesRemoved +
-			ExpPlayerStatistics.get(player, "MachinesBuilt") -
-			ExpPlayerStatistics.get(player, "MachinesRemoved")
+			build_score = ExpPlayerStatistics.get(player, "MachinesBuilt") -
+			ExpPlayerStatistics.get(player, "MachinesRemoved") -
+			storage.chat_relay.data_check[player].MachinesBuilt +
+			storage.chat_relay.data_check[player].MachinesRemoved
 			storage.chat_relay.data_check[player] = nil
 		end
 		local o = {

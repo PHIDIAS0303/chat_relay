@@ -276,3 +276,16 @@ it("announces without artwork when the asset service hangs, and uses it once it 
 	expect(problems()).toEqual([]);
 	await stop();
 });
+
+it.each(["RESEARCH", "ACHIEVEMENT"] as const)("sends a %s test when the asset service hangs", async kind => {
+	const {provider: assets, open} = publishing();
+	open.mockImplementation(() => new Promise(() => {}));
+	vi.spyOn(AssetLibrary, "connect").mockResolvedValue(assets);
+	const {send, request, stop} = await start();
+	const pending = request(TestNotificationRequest,
+		new TestNotificationRequest(kind, null, CHANNEL, null, GUILD, "{content}"));
+	await vi.advanceTimersByTimeAsync(5_000);
+	expect(send).toHaveBeenCalledOnce();
+	await pending;
+	await stop();
+});

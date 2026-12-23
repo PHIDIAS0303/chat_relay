@@ -93,7 +93,8 @@ both releases, but Chat Relay 2.2 and earlier cannot read images from v0.5.0.
    **Chat Relay → Emojis**, choose **Refresh** and check the pack and its inventory.
 
 If you used v0.4.0, `graphics.host_id`, `graphics.data_directory`, `graphics.executable` and
-`graphics.cache_directory` no longer do anything. The service replaces the build host, so remove the plugin there.
+`graphics.cache_directory` no longer do anything. The service replaces the build host. Remove the plugin there, unless
+that machine also runs the controller or `clusterioctl`.
 
 If the service stops, chat and notifications continue without new images. An announcement waits up
 to five seconds for its artwork. Images return when the service does. In **Emojis**, choose

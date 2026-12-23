@@ -115,6 +115,7 @@ if e.on_cargo_pod_finished_ascending then
 	end
 
 	-- Factorio can reuse a removed force's index.
+	--- @param event EventData.on_forces_merged
 	events[e.on_forces_merged] = function(event)
 		local reached = storage.chat_relay.rocket_milestones
 		if reached then reached[event.source_index] = nil end

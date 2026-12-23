@@ -17,7 +17,8 @@ type Settings = Record<string, unknown>;
 
 /** The real configs, so a renamed field or a rejected value fails here as it would in Clusterio. */
 function configure<T extends ControllerConfig | InstanceConfig>(config: T, settings: Settings) {
-	for (const [field, value] of Object.entries(settings)) { config.set(field as never, value as never); }
+	const fields: ControllerConfig = config as ControllerConfig;
+	for (const [field, value] of Object.entries(settings)) { fields.set(field as never, value as never); }
 	return config;
 }
 

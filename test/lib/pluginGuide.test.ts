@@ -1,0 +1,96 @@
+import {readFile} from "node:fs/promises";
+import {beforeAll, describe, expect, it} from "vitest";
+import type {ChatRelay, Instance, Send} from "../../lib/pluginApi.js";
+import {load} from "../pluginHost.js";
+
+/* Every piece of code in docs/plugin-notifications.md, run as it is written there. */
+
+const session = {player: "Ada", built: 1250, removed: 50};
+const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Instance;
+let blocks: string[];
+beforeAll(async () => {
+	const guide = await readFile(new URL("../../docs/plugin-notifications.md", import.meta.url), "utf8");
+	blocks = [...guide.matchAll(/```js\r?\n([^]*?)```/g)].map(match => match[1]);
+});
+
+/** `around` stands for the author's own code. `CODE` in it is the block. */
+async function use(start: string, around: string) {
+	const url = (text: string) => `data:text/javascript,${encodeURIComponent(text)}`;
+	const code = blocks.find(block => block.trimStart().startsWith(start));
+	if (!code) { throw new Error(`The guide has no example that starts with ${start}`); }
+	return import(/* @vite-ignore */ url(around.replace("CODE", () => code)));
+}
+const settled = () => new Promise(resolve => setImmediate(resolve));
+
+describe("The code in the guide", () => {
+	it("is all covered here", () => {
+		expect(blocks.map(block => block.trimStart().split("\n")[0].trim())).toEqual([
+			"// controller.js", "session_ended: {", 'defaults: {enabled: true, channel: "maintenance"},',
+			"chatRelay: {", "return {", "// Add this declaration to `events`.",
+		]);
+	});
+
+	it("saves first, works without Chat Relay and is delivered with it", async () => {
+		const {work, default: start} = await use("// controller.js", `const SessionEnded = {}; export const work = [];
+			const saveSession = async () => { work.push(1); }; CODE`);
+		let end!: (data: typeof session, src: {id: number}) => Promise<void>;
+		const instances = new Map([[1, source]]);
+		const api = await start({
+			controller: {instances, handle: (_: unknown, handler: typeof end) => { end = handler; }},
+		});
+		await end(session, {id: 1});
+		expect(work).toHaveLength(1);
+		const {rows, sent, warnings} = await load(() => api, {}, instances);
+		expect(rows).toHaveLength(1);
+		await end(session, {id: 1});
+		await end(session, {id: 2});
+		await settled();
+		expect(work).toHaveLength(3);
+		expect(sent).toEqual(["[Nauvis] Ada built 1,250 and removed 50 (score 1,200)"]);
+		expect(warnings()).toEqual([]);
+	});
+
+	it("announces an event with two lines, and can start it switched on", async () => {
+		const {events, send} = await use("session_ended: {", `let announce;
+			export const send = (...args) => announce(...args); export const events = {CODE};`);
+		const {options} = await use("defaults:", "export const options = {CODE};");
+		Object.assign(events.session_ended, options);
+		const {rows, sent} = await load(() => ({chatRelay: {events}}), {}, new Map([[1, source]]));
+		expect(rows[0].initial).toEqual({enabled: true, maintenance: true});
+		(send as Send)(source, session);
+		await settled();
+		expect(sent).toEqual(["[Nauvis] Ada built 1,250 and removed 50"]);
+	});
+
+	it("offers a variable with the author's own fallback", async () => {
+		const {api} = await use("chatRelay: {", "export const api = {CODE};");
+		const {display_name: read} = (api.chatRelay as ChatRelay).variables!;
+		const server = (config: Record<string, string>) => (
+			{config: {get: (field: string) => config[field]}} as unknown as Instance
+		);
+		expect(read(server({"server_list.display_name": "Main", "instance.name": "a"}))).toBe("Main");
+		expect(read(server({"server_list.display_name": "", "instance.name": "a"}))).toBe("a");
+	});
+
+	it("supports older versions through one shared function", async () => {
+		const {start, send} = await use("return {", `let announce; export const send = (...args) => announce(...args);
+			export const start = () => { CODE };`);
+		const {sent} = await load(() => ({chatRelayV1: start().chatRelayV1}), {}, new Map([[1, source]]));
+		send(source, session);
+		await settled();
+		expect(sent).toEqual(["[Nauvis] Ada built 1250"]);
+	});
+
+	it("sends an icon with the first form", async () => {
+		const {event, calls} = await use("// Add this", `export const calls = []; export let event;
+			const instance = {}; const emit = async (...args) => { calls.push(args); };
+			CODE; event = cargoEvent;`);
+		const chatRelayV1 = {events: [event], subscribe: () => () => {}};
+		const {rows, warnings} = await load(() => ({chatRelayV1}));
+		expect(rows[0].sample).toBe("Exported Iron plate (Rare)");
+		expect(warnings()).toEqual([]);
+		expect(calls[0].slice(1)).toEqual(["cargo_summary", {item: "Iron plate", tier: "Rare"}, {
+			item: {category: "item", id: "iron-plate"}, tier: {category: "quality", id: "rare"},
+		}]);
+	});
+});

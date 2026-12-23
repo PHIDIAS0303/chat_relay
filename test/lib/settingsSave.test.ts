@@ -179,8 +179,8 @@ describe("mergeNotices", () => {
 		expect(mergeNotices(base, {}, {"c.three": on})).toBe(JSON.stringify({"c.three": on}));
 	});
 
-	it("drops an event that was turned off", () => {
-		expect(mergeNotices(base, {"a.one": on}, {"a.one": off})).toBe("{}");
+	it("remembers that an event was turned off", () => {
+		expect(mergeNotices(base, {"a.one": on}, {"a.one": off})).toBe(JSON.stringify({"a.one": off}));
 	});
 
 	it("stops when both changed the same event, even to the same choice", () => {

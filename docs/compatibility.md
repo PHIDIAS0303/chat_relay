@@ -37,3 +37,12 @@ Some code looks similar but still serves current versions. Keep it:
   validating it.
 
 When you add compatibility code, add a row and a comment that points here.
+
+## The plugin interface
+
+`lib/pluginApi.ts` is what other plugins rely on. `test/compat` has a frozen plugin for each form and the frozen types.
+At the first release with `chatRelay`, those files must match what ships. After that:
+
+- Add only optional settings. Never rename one, remove one or change its meaning.
+- A breaking change needs a new name beside the old one. The old name stays until a major version.
+- If a test in `test/compat.test.ts` fails, change the relay and not the test.

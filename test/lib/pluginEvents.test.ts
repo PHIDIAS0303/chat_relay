@@ -81,8 +81,10 @@ describe("Controller plugin notifications v1", () => {
 			config.stageProp(PLUGIN_NOTIFICATIONS, field, value, "control");
 		}
 		config.commitStaging();
-		delete next["former.event_1"];
-		expect(choices(config.get(PLUGIN_NOTIFICATIONS))).toEqual(next);
+		const off = {enabled: false, maintenance: false};
+		expect(choices(config.get(PLUGIN_NOTIFICATIONS))).toEqual({
+			...next, "former.event_0": off, "former.event_1": off,
+		});
 	});
 
 	it("discovers a provider, previews locally, validates identity and revokes on removal or shutdown", async () => {

@@ -2,14 +2,16 @@ import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controlle
 import {Type, type Static} from "@sinclair/typebox";
 import {Check as matches} from "@sinclair/typebox/value";
 import {decodeOverride} from "./templateMode.js";
-import type {PluginNotice, PluginTemplateNotice} from "./notices.js";
+import type {PluginNotice, PluginTemplateNotice, SharedVariable} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
 import {emojiText, type EmojiLookup} from "./items.js";
 import {
 	fitsEvent, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
 } from "./pluginTemplates.js";
-import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
-import {eventMessage, plain, pluginEvents, readVariables, type PluginEvent} from "./pluginDefinition.js";
+import {initialChoices, MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
+import {
+	eventMessage, LIMITS, plain, pluginEvents, pluginVariables, readVariables, type PluginEvent,
+} from "./pluginDefinition.js";
 import type {EventMessage} from "./messages.js";
 
 const MAX_CONTENT = 512;
@@ -47,6 +49,7 @@ interface Offer {
 }
 interface Offers {
 	events: ReadonlyMap<string, Offer>;
+	variables: ReturnType<typeof pluginVariables>;
 	/** Start listening. A returned function stops it. */
 	start: (emit: Emit) => unknown;
 }
@@ -132,6 +135,7 @@ export function withIcons(message: Extract<PluginMessage, {icons: unknown}>, loo
 function firstForm(owner: string, provider: Provider): Offers {
 	return {
 		events: definitions(owner, provider.events),
+		variables: new Map(),
 		start(emit) {
 			const stop = provider.subscribe(emit);
 			if (typeof stop === "function") { return stop; }
@@ -148,7 +152,7 @@ function currentForm(owner: string, raw: unknown, report: (problem: string) => v
 		schema: pluginSchema(event.examples),
 		preview: () => ({
 			owner, key: `${owner}.${name}`, label: event.label, description: event.description,
-			sample: event.sample, fields: event.examples,
+			sample: event.sample, fields: event.examples, ...event.initial && {initial: event.initial},
 		}),
 		message: (data, override) => eventMessage(event, readVariables(event, data, variable => (
 			report(`${name} has no usable value for {${variable}}, so it was left blank`)
@@ -156,6 +160,7 @@ function currentForm(owner: string, raw: unknown, report: (problem: string) => v
 	});
 	return {
 		events: new Map([...events].map(([name, event]) => [name, offer(name, event)])),
+		variables: raw && typeof raw === "object" ? pluginVariables(owner, raw, report) : new Map(),
 		start(emit) {
 			const stops: unknown[] = [];
 			for (const [name, {trigger}] of events) {
@@ -201,8 +206,8 @@ export function discoverNotices(
 	getTemplates: () => PluginTemplates = () => ({}), isOn: (key: string) => boolean = () => true,
 ) {
 	const {controller, plugins, logger} = context;
-	const groups = new Map<string, {active: () => boolean; events: Offer[]}>();
-	const limit = new TokenBuckets(5, 1, () => {});
+	const groups = new Map<string, {active: () => boolean; events: Offer[]; variables: Offers["variables"]}>();
+	const limit = new TokenBuckets(LIMITS.burst, LIMITS.perSecond, () => {});
 	const warn = (owner: string) => logger.warn(`[Chat Relay] Cannot use notifications from ${owner}.`);
 	const reported = new Set<string>();
 	// A busy event can repeat the same mistake. Its author needs to read it once.
@@ -224,9 +229,11 @@ export function discoverNotices(
 			const offered = api?.chatRelay;
 			let offers = offered === undefined ? undefined
 				: currentForm(owner, offered, problem => report(owner, problem));
-			if (!offers?.events.size && api?.chatRelayV1) { offers = firstForm(owner, api.chatRelayV1); }
-			if (!offers?.events.size) { return; }
-			const {events, start} = offers;
+			if (!offers?.events.size && api?.chatRelayV1) {
+				offers = {...firstForm(owner, api.chatRelayV1), ...offers && {variables: offers.variables}};
+			}
+			if (!offers || !(offers.events.size || offers.variables.size)) { return; }
+			const {events, variables, start} = offers;
 			if (groups.has(owner) || events.size + total > MAX_PLUGIN_NOTICES) {
 				throw new Error("Invalid provider or capacity");
 			}
@@ -249,7 +256,7 @@ export function discoverNotices(
 				} catch { warn(owner); }
 			});
 			total += events.size;
-			groups.set(owner, {active, events: [...events.values()]});
+			groups.set(owner, {active, events: [...events.values()], variables});
 			signal.addEventListener("abort", () => {
 				try { void Promise.resolve((stop as () => unknown)()).catch(() => warn(owner)); } catch { warn(owner); }
 			}, {once: true});
@@ -261,6 +268,26 @@ export function discoverNotices(
 			.flatMap(group => group.events.map(event => event.preview()))
 			.sort((a, b) => a.key.localeCompare(b.key));
 	};
-	const list = async (): Promise<PluginNotice[]> => (await templates()).map(({fields: _fields, ...notice}) => notice);
-	return Object.assign(list, {templates});
+	// The response of 2.2.0 is closed, so its rows have only what a dashboard of that version knows.
+	const list = async (): Promise<PluginNotice[]> => (await templates()).map((
+		{fields: _fields, initial: _initial, ...notice},
+	) => notice);
+	const offers = async () => {
+		const events = await templates();
+		const variables: SharedVariable[] = [...groups].filter(([, group]) => group.active())
+			.flatMap(([owner, group]) => [...group.variables.keys()].map(name => (
+				{name: `${owner}.${name}`, example: name.replaceAll("_", " ")}
+			))).sort((a, b) => a.name.localeCompare(b.name)).slice(0, MAX_PLUGIN_NOTICES);
+		return {events, variables};
+	};
+	/** What the authors chose, for events that no admin has decided about. */
+	const defaults = () => initialChoices([...groups.values()].filter(group => group.active())
+		.flatMap(group => group.events.map(event => event.preview())));
+	/** The value of `{owner.name}` for one server. */
+	const shared = (name: string, instance: Source) => {
+		const [owner, variable] = name.split(".");
+		const group = groups.get(owner);
+		return group?.active() ? group.variables.get(variable)?.(instance) : undefined;
+	};
+	return Object.assign(list, {ready, templates, offers, defaults, shared});
 }

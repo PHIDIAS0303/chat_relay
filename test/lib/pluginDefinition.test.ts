@@ -1,17 +1,12 @@
 import {readFile} from "node:fs/promises";
-import type {ControllerPluginContext} from "@clusterio/controller";
 import {describe, expect, it, vi} from "vitest";
-import {Check as matches} from "@sinclair/typebox/value";
 import {analyzeTemplate, insertPlaceholder} from "../../lib/templateEditor.js";
 import {BASE_VARIABLES} from "../../lib/baseVariables.js";
 import {MessageTemplate} from "../../lib/messages.js";
-import type {Send} from "../../lib/pluginDefinition.js";
-import {discoverNotices} from "../../lib/pluginEvents.js";
-import {PluginNoticesRequest, PluginTemplatesRequest} from "../../lib/notices.js";
-import {pluginSchema, validatePluginTemplate, type PluginTemplates} from "../../lib/pluginTemplates.js";
+import type {Send} from "../../lib/pluginApi.js";
+import {pluginSchema, validatePluginTemplate} from "../../lib/pluginTemplates.js";
 import {encodeOverride} from "../../lib/templateMode.js";
-import {Relay, type Cluster, type RelayBot} from "../../relay.js";
-import {mockLogger} from "../logger.js";
+import {load} from "../pluginHost.js";
 
 const session = {player: "Ada", built: 1250, removed: 50};
 type Session = typeof session;
@@ -26,49 +21,6 @@ function ended(send: {current?: Send}) {
 			score: (s: Session) => s.built - s.removed,
 		},
 	};
-}
-
-async function load(
-	api: (send: {current?: Send}) => unknown, overrides: PluginTemplates = {}, instances?: Map<number, unknown>,
-	isOn?: (key: string) => boolean,
-) {
-	const sent: string[] = [];
-	const ref: {current?: Send} = {};
-	const plugin = {name: "demo", controllerEntrypoint: "controller"};
-	const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Parameters<Send>[0];
-	const instance = {id: 1, running: true, name: "Nauvis", channel: null, details: {version: "2.1.0"}};
-	const logger = mockLogger();
-	const warn = vi.spyOn(logger, "warn");
-	const bot = {send: async (_: string, line: string) => { sent.push(line); return {sent: 1}; }};
-	const on = {enabled: true, maintenance: false};
-	const cluster = {
-		config: () => ({
-			template: "[{instance_name}] {content}", defaultChannel: "111111111111111111",
-			pluginNotices: {"demo.session_ended": on, "demo.other": on},
-		}),
-		instances: () => [instance],
-	};
-	const relay = new Relay(bot as unknown as RelayBot, cluster as unknown as Cluster, logger);
-	const stop = new AbortController();
-	const context = {
-		controller: {
-			config: {get: () => true}, pluginInfos: [plugin], loadedPlugins: new Set([plugin]),
-			instances: instances ?? new Map([[1, source]]),
-		},
-		plugins: {checkEnabled: () => true, waitFor: async () => api(ref)}, logger,
-	} as unknown as ControllerPluginContext;
-	const list = discoverNotices(context, (_source, key, message, active) => (
-		relay.pluginNotice(instance, key, message, active)
-	), stop.signal, () => overrides, isOn);
-	const rows = await list.templates();
-	// Clusterio refuses the whole list when one row is over a limit.
-	expect(matches(PluginTemplatesRequest.Response.jsonSchema, rows)).toBe(true);
-	expect(matches(PluginNoticesRequest.Response.jsonSchema, await list())).toBe(true);
-	const send = async (data?: unknown) => {
-		expect(ref.current?.(source, data)).toBeUndefined();
-		await new Promise(resolve => setImmediate(resolve));
-	};
-	return {rows, sent, send, stop, warnings: () => warn.mock.calls.map(call => String(call[0]))};
 }
 
 const event = (extra: object = {}) => (ref: {current?: Send}) => (
@@ -377,31 +329,5 @@ describe("Variable names in the editor", () => {
 		}
 		expect(insertPlaceholder("Got {plugin.instance_name}", "{instance_name}", 0, 0).next)
 			.toBe("{instance_name} Got {plugin.instance_name}");
-	});
-});
-
-describe("The example in the guide", () => {
-	it("saves first, works without Chat Relay and is delivered with it", async () => {
-		const guide = await readFile(new URL("../../docs/plugin-notifications.md", import.meta.url), "utf8");
-		const code = /```js\r?\n(\/\/ controller\.js[\s\S]*?)```/.exec(guide)![1];
-		const stand = "const SessionEnded = {}; export const work = [];" +
-			"const saveSession = async () => { work.push(1); };";
-		const {work, default: start} = await import(
-			/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(stand + code)}`
-		);
-		let end!: (data: Session, src: {id: number}) => Promise<void>;
-		const instances = new Map<number, unknown>([[1, {id: 1, status: "running", config: {get: () => false}}]]);
-		const controller = {instances, handle: (_: unknown, handler: typeof end) => { end = handler; }};
-		const api = await start({controller});
-		await end(session, {id: 1});
-		expect(work).toHaveLength(1);
-		const {rows, sent, warnings} = await load(() => api, {}, instances);
-		expect(rows).toHaveLength(1);
-		await end(session, {id: 1});
-		await end(session, {id: 2});
-		await new Promise(resolve => setImmediate(resolve));
-		expect(work).toHaveLength(3);
-		expect(sent).toEqual(["[Nauvis] Ada built 1,250 and removed 50 (score 1,200)"]);
-		expect(warnings()).toEqual([]);
 	});
 });

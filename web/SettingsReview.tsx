@@ -3,8 +3,10 @@ import {Button} from "antd";
 import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
 import {templateForField} from "../lib/templates.js";
 import {validateTemplate} from "../lib/messages.js";
-import {changedChoices, choices, describeChoice, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
-import {NOTICES, type BotStatus} from "../index.js";
+import {
+	changedChoices, choices, describeChoice, initialChoices, PLUGIN_NOTIFICATIONS, withDefaults,
+} from "../lib/pluginSettings.js";
+import {NOTICES, type BotStatus, type PluginTemplateNotice} from "../index.js";
 import {parseChannelSetting} from "../lib/channels.js";
 import {parseInviteSetting} from "../lib/invites.js";
 import {saveable} from "../lib/lookups.js";
@@ -91,6 +93,7 @@ function reviewValue(field: string, value: Value, {channels, servers}: Lookups) 
 
 interface SettingsReviewProps extends Pick<SaveOptions, "onTokenStored" | "onAllStored"> {
 	settings: RelaySettings;
+	events: PluginTemplateNotice[];
 	rows: readonly ChannelRow[];
 	lookups: Lookups;
 	bot: BotStatus | null;
@@ -204,10 +207,12 @@ export function SettingsReview(props: SettingsReviewProps) {
 					}));
 			}
 			if (edit.field !== PLUGIN_NOTIFICATIONS) { return [reviewChange(edit, props)]; }
-			const before = choices(settings.savedOf(null, edit.field));
-			return Object.entries(changedChoices(before, edit.value)).map(([key, value]) => ({
+			const saved = choices(settings.savedOf(null, edit.field));
+			const wasSeparate = settings.savedOf(null, SEPARATE_MAINTENANCE) === true;
+			const before = withDefaults(saved, initialChoices(props.events), wasSeparate);
+			return Object.entries(changedChoices(saved, edit.value)).map(([key, value]) => ({
 				key, group: "Plugin notifications", label: key,
-				before: describeChoice(before[key], settings.savedOf(null, SEPARATE_MAINTENANCE) === true),
+				before: describeChoice(before[key], wasSeparate),
 				after: describeChoice(value, separate),
 				detail: <NoticeDelivery label={key} host={false} separate={separate}
 					targets={targets} choice={value} />,

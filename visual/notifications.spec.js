@@ -502,3 +502,32 @@ test("every event and destination has its own reviewed change", async ({page}) =
 	await page.getByText("Revert").click();
 	await expect(page.locator(".change-review")).toHaveCount(0);
 });
+
+test("a plugin's default turns its event on until an admin turns it off", async ({page}) => {
+	for (const width of [1040, 390]) {
+		await page.setViewportSize({width, height: 900});
+		await openDashboard(page, "provider-defaults");
+		const joined = routeButton(page, "Joined", "Regular");
+		const griefing = page.locator(".cr-notice", {hasText: "Griefing found"});
+		await expect(joined).toHaveAttribute("aria-pressed", "true");
+		await expect(routeButton(page, "Griefing found", "Maintenance")).toHaveAttribute("aria-pressed", "true");
+		// Without its own channel, a message for moderators would go to regular chat.
+		await page.getByText("Single channel", {exact: true}).click();
+		await expect(griefing).toContainText("For moderators. Starts once maintenance has its own channel.");
+		await page.getByRole("button", {name: "Revert"}).click();
+		await expect(griefing).not.toContainText("For moderators");
+
+		// Back to the default is no change at all.
+		await joined.click();
+		await joined.click();
+		await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+		await joined.click();
+		await page.getByRole("button", {name: "Apply"}).click();
+		const row = page.getByRole("dialog").getByRole("row", {name: /Plugin notifications guard\.joined/});
+		await expect(row).toContainText("Chat");
+		await expect(row).toContainText("Off");
+		await page.getByText("Confirm save").click();
+		await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.plugin_notifications"]))
+			.toEqual({"guard.joined": {enabled: false, maintenance: false}});
+	}
+});

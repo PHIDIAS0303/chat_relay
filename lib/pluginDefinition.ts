@@ -1,22 +1,21 @@
-import type {InstanceRecord} from "@clusterio/controller";
 import {BASE_VARIABLES, isBaseVariable} from "./baseVariables.js";
 import {MessageTemplate, WHOLE_PLACEHOLDER, type EventMessage} from "./messages.js";
 import {MAX_TEMPLATE_LENGTH} from "./notices.js";
 import {formatCount} from "./outbound.js";
+import type {ChatRelay, EventDefaults, EventDefinition, Instance, Send} from "./pluginApi.js";
 import {pluginValues} from "./pluginTemplates.js";
-import {validName} from "./pluginSettings.js";
+import {validName, type Choices} from "./pluginSettings.js";
 
-/* What another plugin offers as `chatRelay`. See docs/plugin-notifications.md. */
+/* Checks what another plugin offers as `chatRelay`. Its shape is in pluginApi.ts. */
 
-const MAX_EVENTS = 32;
-const MAX_VARIABLES = 8;
-const MAX_VALUE = 100;
+/** The guide's table of limits is generated from these. */
+export const LIMITS = {
+	events: 32, variables: 8, shared: 16, value: 100, template: MAX_TEMPLATE_LENGTH, label: 64, description: 200,
+	burst: 5, perSecond: 1,
+} as const;
 // More than enough to fill a value after invisible characters are dropped.
 const MAX_READ = 1000;
 const MAX_EXAMPLE = 512;
-
-/** A plugin calls this when its event happens. It never throws, and does nothing when Chat Relay is not listening. */
-export type Send = (instance: Readonly<InstanceRecord>, data?: unknown) => void;
 
 export interface PluginEvent {
 	trigger: (send: Send) => unknown;
@@ -28,6 +27,8 @@ export interface PluginEvent {
 	examples: Readonly<Record<string, string>>;
 	/** The default sentence with the examples. */
 	sample: string;
+	/** The author's choice, or nothing when the event starts off. */
+	initial?: Choices[string];
 }
 
 /** The message is ours, so it is safe to log. What the other plugin throws is not. */
@@ -58,8 +59,8 @@ function display(value: unknown): string | null {
 	// Drop invisible characters, except the one that joins emojis.
 	const text = raw.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "").trim();
 	if (LINK_OR_PATH.test(text)) { return null; }
-	if (text.length <= MAX_VALUE) { return text; }
-	return `${cut(text, MAX_VALUE - 1)}…`;
+	if (text.length <= LIMITS.value) { return text; }
+	return `${cut(text, LIMITS.value - 1)}…`;
 }
 
 /** An async function returns too late to be used. Without this, its failure would stop the controller. */
@@ -83,12 +84,12 @@ export function readVariables(
 /** The names a template uses beside the base variables. */
 function templateNames(template: unknown) {
 	if (typeof template !== "string" || !template.trim()) { throw new DefinitionError("needs a template"); }
-	if (template.length > MAX_TEMPLATE_LENGTH) {
-		throw new DefinitionError(`has a template over ${MAX_TEMPLATE_LENGTH} characters`);
+	if (template.length > LIMITS.template) {
+		throw new DefinitionError(`has a template over ${LIMITS.template} characters`);
 	}
 	const words = [...template.matchAll(/\{([^{}]*)\}/g)];
-	if (words.length > MAX_VARIABLES) {
-		throw new DefinitionError(`uses more than ${MAX_VARIABLES} variables in its template`);
+	if (words.length > LIMITS.variables) {
+		throw new DefinitionError(`uses more than ${LIMITS.variables} variables in its template`);
 	}
 	return words.flatMap(([word, name]) => {
 		if (WHOLE_PLACEHOLDER.exec(word)?.[2] || (name !== "content" && BASE_VARIABLES.has(name))) { return []; }
@@ -120,8 +121,8 @@ function readers(raw: unknown = {}, names: string[]): PluginEvent["variables"] {
 		if (typeof raw[name] !== "function") { throw new DefinitionError(`needs a function for {${name}}`); }
 	}
 	const variables = {...Object.fromEntries(names.map(name => [name, field(name)])), ...raw};
-	if (Object.keys(variables).length > MAX_VARIABLES) {
-		throw new DefinitionError(`has more than ${MAX_VARIABLES} variables`);
+	if (Object.keys(variables).length > LIMITS.variables) {
+		throw new DefinitionError(`has more than ${LIMITS.variables} variables`);
 	}
 	return variables as PluginEvent["variables"];
 }
@@ -134,17 +135,36 @@ function wording(raw: unknown, fallback: string, option: string, limit: number) 
 	return raw;
 }
 
-function define(name: string, raw: unknown): PluginEvent {
-	if (!isRecord(raw)) { throw new DefinitionError("must be an object"); }
+const CHANNELS: Record<NonNullable<EventDefaults["channel"]>, Omit<Choices[string], "enabled">> = {
+	chat: {maintenance: false}, maintenance: {maintenance: true}, both: {maintenance: true, both: true},
+};
+
+function defaultChoice(raw: unknown): Choices[string] | undefined {
+	if (raw === undefined) { return; }
+	if (!isRecord(raw)) { throw new DefinitionError("needs defaults as an object"); }
+	const {enabled = false, channel = "chat"} = raw;
+	if (typeof enabled !== "boolean") { throw new DefinitionError("needs defaults.enabled to be true or false"); }
+	if (typeof channel !== "string" || !Object.hasOwn(CHANNELS, channel)) {
+		throw new DefinitionError("needs defaults.channel to be chat, maintenance or both");
+	}
+	const choice = {enabled, ...CHANNELS[channel as keyof typeof CHANNELS]};
+	return choice.enabled || choice.maintenance ? choice : undefined;
+}
+
+function define(name: string, definition: unknown): PluginEvent {
+	if (!isRecord(definition)) { throw new DefinitionError("must be an object"); }
+	// Reading an option that is not in the public interface is a type error.
+	const raw = definition as Partial<Record<keyof EventDefinition, unknown>>;
 	if (typeof raw.trigger !== "function") { throw new DefinitionError("needs a trigger function"); }
 	const variables = readers(raw.variables, templateNames(raw.template));
 	const words = name.replaceAll("_", " ");
 	const event = {
 		// Keep `this` for a definition that is an object with methods.
-		trigger: (send: Send) => (raw as {trigger: PluginEvent["trigger"]}).trigger(send),
+		trigger: (send: Send) => (definition as unknown as PluginEvent).trigger(send),
 		template: raw.template as string, variables,
-		label: wording(raw.label, words[0].toUpperCase() + words.slice(1), "label", 64),
-		description: wording(raw.description, "", "description", 200),
+		label: wording(raw.label, words[0].toUpperCase() + words.slice(1), "label", LIMITS.label),
+		description: wording(raw.description, "", "description", LIMITS.description),
+		initial: defaultChoice(raw.defaults),
 	};
 	const examples = raw.example === undefined
 		? Object.fromEntries(Object.keys(variables).map(key => [key, key.replaceAll("_", " ")]))
@@ -166,8 +186,8 @@ export function pluginEvents(raw: unknown, invalid: (problem: string) => void): 
 		return events;
 	}
 	const entries = Object.entries(raw.events ?? {});
-	if (entries.length > MAX_EVENTS) {
-		invalid(`chatRelay has more than ${MAX_EVENTS} events`);
+	if (entries.length > LIMITS.events) {
+		invalid(`chatRelay has more than ${LIMITS.events} events`);
 		return events;
 	}
 	for (const [name, event] of entries) {
@@ -180,6 +200,35 @@ export function pluginEvents(raw: unknown, invalid: (problem: string) => void): 
 		}
 	}
 	return events;
+}
+
+type SharedVariables = ReadonlyMap<string, (instance: Instance) => string>;
+
+/** Facts about a server that every template can use. A mistake in one leaves the others working. */
+export function pluginVariables(
+	owner: string, raw: Partial<Record<keyof ChatRelay, unknown>>, invalid: (problem: string) => void,
+): SharedVariables {
+	const variables = new Map<string, (instance: Instance) => string>();
+	if (raw.variables === undefined) { return variables; }
+	if (!isRecord(raw.variables)) { invalid("chatRelay.variables must be an object"); return variables; }
+	// `{plugin.name}` is a field of the event itself.
+	if (owner === "plugin") { invalid("a plugin with this name cannot offer variables"); return variables; }
+	const entries = Object.entries(raw.variables);
+	if (entries.length > LIMITS.shared) {
+		invalid(`chatRelay offers more than ${LIMITS.shared} variables`);
+		return variables;
+	}
+	for (const [name, read] of entries) {
+		if (!validName(name)) {
+			invalid("a variable name is reserved or not lower_snake_case");
+		} else if (typeof read === "function") {
+			variables.set(name, instance => readVariables({variables: {[name]: read as (data: unknown) => unknown}},
+				instance, () => invalid(`the variable ${name} has no usable value, so it was left blank`))[name]);
+		} else {
+			invalid(`the variable ${name} needs a function`);
+		}
+	}
+	return variables;
 }
 
 export function eventMessage(

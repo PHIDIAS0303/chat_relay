@@ -3,7 +3,7 @@ import {Input, message} from "antd";
 import {MAX_TEMPLATE_LENGTH} from "../index.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {
-	analyzeTemplate, insertPlaceholder, normalizeBold, styleContent, type ClockMode,
+	analyzeTemplate, insertPlaceholder, normalizeBold, styleContent, styleText, type ClockMode,
 } from "../lib/templateEditor.js";
 
 export function useTemplateEditor(value: string, onChange: (next: string) => void, kind?: TemplateKind) {
@@ -61,9 +61,8 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 		// With only event variables, style the whole message unless the admin chose a range.
 		const from = start === end ? 0 : start;
 		const to = start === end ? text.length : end;
-		const selection = text.slice(from, to);
-		const styled = selection.startsWith(mark) && selection.endsWith(mark) && selection.length > mark.length * 2
-			? selection.slice(mark.length, -mark.length) : mark + selection + mark;
+		const joined = /\w/.test(text[from - 1] ?? "") || /\w/.test(text[to] ?? "");
+		const styled = styleText(text.slice(from, to), mark, joined);
 		apply(text.slice(0, from) + styled + text.slice(to), from + styled.length);
 	}
 

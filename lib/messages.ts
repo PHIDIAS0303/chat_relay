@@ -3,6 +3,7 @@ import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
 import type {EventValues} from "./chatMessages.js";
 import {requiredText} from "./notices.js";
 import {EVENT_PLACEHOLDERS, eventVariables, requiredVariables, TEMPLATES, type TemplateKind} from "./templates.js";
+import {pluginText, type PluginValue} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
 import {TIMESTAMP_STYLES, discordTimestamp, escapeMarkup, type TimestampStyle} from "./markup.js";
@@ -115,6 +116,15 @@ const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.sour
 function inCode(template: string, at: number) {
 	return template.slice(0, at).split("`").length % 2 === 0 && template.includes("`", at);
 }
+type Variables = Readonly<Record<string, string | PluginValue>>;
+
+function variableText(value: string | PluginValue, code: boolean) {
+	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, ""); }
+	if (typeof value === "string") { return escapeMarkup(value); }
+	const label = pluginText(value.label);
+	return value.icon ? `${value.icon} ${label}` : label;
+}
+
 function boldContent(content: string) {
 	// A body may emphasize more than the opening player name. Leave literal stars alone.
 	const unwrapped = content.replace(/\\.|`[^`]*`|\*\*/g, mark => (mark === "**" ? "" : mark));
@@ -146,7 +156,7 @@ export class MessageTemplate {
 		private readonly playerChat: string,
 		private readonly instance?: InstanceDetails,
 		readonly problem?: string,
-		private readonly variables?: Readonly<Record<string, string>>,
+		private readonly variables?: Variables,
 		private readonly layout?: string,
 	) {}
 
@@ -177,10 +187,9 @@ export class MessageTemplate {
 			wrapped ? validateTemplate(shared).effective : undefined);
 	}
 
-	/** Plugin fields have already been escaped by the provider adapter, including any verified icon. */
 	static forPlugin(
 		shared: unknown, override: string | null,
-		options: {hostName?: string, instance?: InstanceDetails, values: Record<string, string>},
+		options: {hostName?: string, instance?: InstanceDetails, values: Variables},
 	) {
 		const {text, wrapped} = decodeOverride(override);
 		if (!text || text.length > MAX_TEMPLATE_LENGTH) { return MessageTemplate.parse(shared, options); }
@@ -242,10 +251,9 @@ export class MessageTemplate {
 			if (name === "content") { return content; }
 			if (name === "instance_name") { return instanceName; }
 			if (name === "host_name") { return escapeMarkup(host || "Unassigned"); }
-			if (name?.startsWith("plugin.")) { return values?.[name] ?? match; }
-			if (EVENT_PLACEHOLDERS.has(name)) {
+			if (name?.startsWith("plugin.") || EVENT_PLACEHOLDERS.has(name)) {
 				if (!values || !Object.hasOwn(values, name)) { return match; }
-				return inCode(template, at) ? values[name].replace(/`/g, "") : escapeMarkup(values[name]);
+				return variableText(values[name], inCode(template, at));
 			}
 			if (name) { return escapeMarkup(detail(name, instance ?? undefined)?.trim() || "Unknown"); }
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);

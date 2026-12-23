@@ -1,6 +1,7 @@
 import {PLUGIN_TEMPLATES, pluginTemplates} from "./pluginTemplates.js";
 import {DEFAULT_PING_MODE, parsePingMode, PING_LABELS} from "./pings.js";
 import {validateTemplateOverride, validateTemplate} from "./messages.js";
+import {decodeOverride} from "./templateMode.js";
 import {TEMPLATES, templateKind} from "./templates.js";
 import {validateGamePrefix} from "./gameChat.js";
 import {DEFAULT_GAME_PREFIX, NOTICES} from "../index.js";
@@ -73,9 +74,17 @@ export function batches(edits: Iterable<Edit>) {
 	return groups;
 }
 
+/** An event's own wording and whether the shared layout goes around it. */
+export function describeOverride(value: unknown) {
+	if (!value) { return "Default"; }
+	const {text, wrapped} = decodeOverride(String(value));
+	return `${wrapped ? "Shared layout" : "Full message"} · ${text}`;
+}
+
 /** Values for the review and controller log. Never include a credential or an invite. */
 export function describeValue(field: string, value: unknown): string {
-	if (field === PLUGIN_TEMPLATES || templateKind(field)) { return value ? "Custom template" : "Default"; }
+	if (field === PLUGIN_TEMPLATES) { return value ? "Custom templates" : "Default"; }
+	if (templateKind(field)) { return describeOverride(value); }
 	if (field === PLUGIN_NOTIFICATIONS) { return describeChoices(value); }
 	if (field === TOKEN || field === INVITE) { return value ? "Configured" : "Empty"; }
 	if (field === GAME_PREFIX) {

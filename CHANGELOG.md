@@ -4,7 +4,8 @@
 
 ### Changes
 
-- Edit individual messages on the Templates tab. New wording can use the shared layout or replace it. Existing custom messages keep their full format. Saved event placeholders such as `{user}` on joins now expand automatically. Older hosts fall back to the original message when required data is unavailable.
+- Edit each message on the Templates tab, including those from other plugins. New wording can use the shared layout or replace it. Existing custom messages keep their full format. Deaths, achievements, rockets and research gain `{cause}`, `{achievement}`, `{count}` and `{technology}`. Older hosts fall back to the original message when required data is unavailable.
+- An export that uses the new wording is version 2, which Chat Relay 2.2.1 and older cannot import. Version 1 exports still import.
 - Quick moves and reconnects combine into one announcement in channels that receive both events. Detection is on by default. Turn it off under Player joins and leaves for immediate, separate announcements.
 - Factorio artwork is an optional feature that needs the Asset Library service and its Clusterio plugin, and covers the controller's default mod pack. Chat, notifications, settings and unlinked emoji management work the same without it. Without them, you no longer see images that came from an ordinary Clusterio export or installed game files: achievement and research thumbnails and the Factorio icons in the Emojis tab, where you add, check and remove registered emojis. Instances using another mod pack also get announcements without thumbnails. #63
 - Emojis already added to Discord stay registered and keep appearing in chat without a catalog. Once you set one up, entries with different artwork show **Changed** and use text until you sync them. You can remove a **Changed** or **Unused** entry to reuse its emoji slot. #63

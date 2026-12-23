@@ -1,6 +1,5 @@
 import {useSyncExternalStore} from "react";
 import {Button} from "antd";
-import {decodeOverride} from "../lib/templateMode.js";
 import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
 import {templateForField} from "../lib/templates.js";
 import {validateTemplate} from "../lib/messages.js";
@@ -13,7 +12,7 @@ import {
 	DEFAULT_SERVER, TO_GAME, TO_DISCORD,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
 	GAME_PREFIX, PING_COORDINATES, TEMPLATE, TOKEN,
-	describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
+	describeOverride, describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
 } from "../lib/settings.js";
 import {NoticeDelivery} from "./NoticeDelivery.js";
 import {noticeTargets} from "./useNoticeRoutes.js";
@@ -74,12 +73,6 @@ export function reviewLabel(field: string) {
 	return field;
 }
 
-function wording(value?: string | null) {
-	if (!value) { return "Use message template"; }
-	const {text, wrapped} = decodeOverride(value);
-	return (wrapped ? "Shared layout · " : "Full message · ") + text;
-}
-
 function reviewValue(field: string, value: Value, {channels, servers}: Lookups) {
 	if (field === DEFAULT_SERVER && value) {
 		const list = servers.get(ALL_SERVERS);
@@ -87,7 +80,6 @@ function reviewValue(field: string, value: Value, {channels, servers}: Lookups) 
 			return list.result.servers.find(server => server.id === value)?.name ?? String(value);
 		}
 	}
-	if (templateForField(field)) { return wording(typeof value === "string" ? value : null); }
 	if (isChannelField(field) && value) {
 		const lookup = channels.get(String(value));
 		const place = lookup?.state === "answered" && lookup.result.place;
@@ -205,7 +197,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 					.filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
 					.map(key => ({
 						key: `template.${key}`, group: "Plugin templates", label: key,
-						before: wording(before[key]?.override), after: wording(after[key]?.override),
+						before: describeOverride(before[key]?.override), after: describeOverride(after[key]?.override),
 						detail: before[key] && after[key] && before[key].schema !== after[key].schema
 							? "Use this template with the plugin’s updated fields." : undefined,
 					}));

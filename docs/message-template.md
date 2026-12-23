@@ -99,7 +99,7 @@ With no text selected, the placeholder buttons insert a missing field with spaci
 Timestamp styles
 ------------------------
 
-The preview below the editor shows chat and every notification type with mock data. The examples use your draft template, including line breaks. The achievement card uses the game's **Getting on track** image when available. Open **Send test** to choose a real saved route for one notification.
+The preview below the editor shows the selected event with mock data. Select **Preview all events** to see player chat and every notification type. The examples use your draft, including line breaks. The achievement card uses the game's **Getting on track** image when available. Open **Send test** to choose a real saved route for one notification.
 
 [Desktop preview](images/web-preview-1040.png) · [Mobile preview](images/web-preview-390.png)
 

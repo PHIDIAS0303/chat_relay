@@ -158,16 +158,25 @@ function EditorWarnings({editor, current, problem}: {editor: Editor, current: Ed
 	</>;
 }
 
-function MessageEditor({current, props, editLayout, back, highlight, unused, content}: HighlightProps & {
-	current: EditorItem, props: TemplateFieldProps, editLayout: () => void, back?: () => void,
+/** Empty text has no stored layout choice. Keep it while an admin clears the message to type another. */
+function useLayoutChoice({text, wrapped}: {text: string, wrapped: boolean}) {
+	const [cleared, setCleared] = useState(true);
+	const keepChoice = (next: string, wrap: boolean) => setCleared(next ? true : wrap);
+	return {original: text, wrapped: text ? wrapped : cleared, keepChoice};
+}
+
+function MessageEditor({current, props, editLayout, back, focus, highlight, unused, content}: HighlightProps & {
+	current: EditorItem, props: TemplateFieldProps, editLayout: () => void, back?: () => void, focus: boolean,
 }) {
-	const {text: original, wrapped} = currentValue(current, props);
+	const {original, wrapped, keepChoice} = useLayoutChoice(currentValue(current, props));
 	const {id, label, plugin} = current;
 	const disabled = props.disabled || Boolean(plugin && props.state !== "ready");
 	const saved = props.preview.pluginOverrides?.[id];
 	const changed = plugin && saved && saved.schema !== pluginSchema(plugin.fields);
 	const update = (value: string, wrap = wrapped) => {
-		if (!disabled) { updateOverride(props, current, value, wrap); }
+		if (disabled) { return; }
+		keepChoice(value, wrap);
+		updateOverride(props, current, value, wrap);
 	};
 	const editor = useTemplateEditor(original, update, current.kind);
 	const {text, clocks} = editor;
@@ -177,7 +186,7 @@ function MessageEditor({current, props, editLayout, back, highlight, unused, con
 			<h3><TemplateIcon id={id} />{label}</h3>
 			{!props.disabled && <Button size="small" type="link" icon={<UndoOutlined />}
 				disabled={disabled || (id ? !text : text === DEFAULT_TEMPLATE)}
-				onClick={() => update(id ? "" : DEFAULT_TEMPLATE)}>
+				onClick={() => update(id ? "" : DEFAULT_TEMPLATE, true)}>
 				{id ? "Restore default" : "Reset layout"}
 			</Button>}
 		</div>
@@ -205,7 +214,7 @@ function MessageEditor({current, props, editLayout, back, highlight, unused, con
 				<label htmlFor="cr-template">{id ? "Message" : "Message template"}</label>
 				<TextTools editor={editor} disabled={disabled} />
 			</div>
-			<Input.TextArea rows={3} spellCheck={false} ref={editor.input} id="cr-template"
+			<Input.TextArea rows={3} spellCheck={false} autoFocus={focus} ref={editor.input} id="cr-template"
 				aria-label={id ? `${label} template` : "Message template"}
 				value={text} placeholder={id ? "Use the default message" : DEFAULT_TEMPLATE}
 				maxLength={MAX_TEMPLATE_LENGTH} disabled={disabled} aria-invalid={Boolean(problem)}
@@ -225,9 +234,28 @@ function MessageEditor({current, props, editLayout, back, highlight, unused, con
 	</section>;
 }
 
+/** A saved template stays when its plugin is gone. Its fields are unknown, so it can only be removed. */
+function MissingPlugin({current, props}: {current: EditorItem, props: TemplateFieldProps}) {
+	const {text} = currentValue(current, props);
+	const ready = props.state === "ready";
+	return <section className="cr-panel">
+		<h3>{current.label}</h3>
+		<p>{ready ? "This plugin event is no longer registered." : "Plugin details unavailable."}
+			{" "}{text ? "Your template is preserved." : "Its saved template is removed when you apply."}</p>
+		{text && <code>{text}</code>}
+		{text && ready && !props.disabled && <div>
+			<Button danger size="small" onClick={() => updateOverride(props, current, "", true)}>
+				Remove saved template
+			</Button>
+		</div>}
+	</section>;
+}
+
 export function TemplateField(props: TemplateFieldProps) {
 	const {event, preview, value, choose, state} = props;
 	const [back, setBack] = useState("");
+	// These buttons disappear with the editor they are in, so the next one takes the focus.
+	const [focus, setFocus] = useState(false);
 	const [hover, setHover] = useState<{id: string, key?: string}>();
 	const samples = {...preview, template: validateTemplate(value).effective};
 	const items = editorItems(props.settings, preview);
@@ -239,7 +267,7 @@ export function TemplateField(props: TemplateFieldProps) {
 	const line = previewLine(example, samples, !current.id, active);
 	const content = active === "content" && !line.marker
 		? previewLine(example, {...samples, pluginOverrides: {}, template: "{content}"}, true).text : undefined;
-	const pick = (key: string) => { setBack(""); choose(key); };
+	const pick = (key: string, focusField = false) => { setBack(""); setFocus(focusField); choose(key); };
 	return <div className="cr-template-grid">
 		<TemplatePicker items={items} current={current} choose={pick} />
 		<div className="cr-template-stack">
@@ -251,14 +279,9 @@ export function TemplateField(props: TemplateFieldProps) {
 			{available && <MessageEditor key={current.id} current={current} props={props}
 				unused={line.marker || line.attachment ? undefined : active} content={content}
 				highlight={key => setHover(key ? {id: current.id, key} : undefined)}
-				editLayout={() => { setBack(current.id); choose(""); }}
-				back={!current.id && back ? () => pick(back) : undefined} />}
-			{!available && <section className="cr-panel">
-				<h3>{current.label}</h3>
-				<p>{state === "ready" ? "This plugin event is no longer registered." : "Plugin details unavailable."}
-					{" "}Your template is preserved.</p>
-				<code>{currentValue(current, props).text}</code>
-			</section>}
+				focus={focus} editLayout={() => { setBack(current.id); setFocus(true); choose(""); }}
+				back={!current.id && back ? () => pick(back, true) : undefined} />}
+			{!available && <MissingPlugin current={current} props={props} />}
 			{available && <ExtendedPreview {...samples} current={current} bot={props.bot}
 				line={line} invalid={Boolean(invalid)} />}
 		</div>

@@ -1,6 +1,6 @@
 /** One line for the controller log about how the relay is set up. */
 export interface Diagnostic {
-	readonly level: "verbose" | "info" | "warn";
+	readonly level: "verbose" | "warn";
 	readonly text: string;
 }
 

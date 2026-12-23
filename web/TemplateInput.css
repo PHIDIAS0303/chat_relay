@@ -90,15 +90,6 @@
 	padding: 18px 15px;
 	gap: 12px;
 }
-.cr-preview.cr-notice-sample {
-	margin-top: 8px;
-	padding: 9px 12px;
-	overflow-wrap: anywhere;
-	max-height: 40vh;
-	overflow-y: auto;
-}
-.cr-notice-sample .cr-message { font-size: 14px; }
-.cr-notice-sample .cr-message + .cr-message { margin-top: 6px; }
 .cr-preview-card .cr-message mark {
 	color: #f4faff;
 	background: #23578a;
@@ -111,10 +102,16 @@
 	@keyframes cr-light { from { background: transparent; box-shadow: none; } }
 }
 .cr-preview-card .ant-avatar { background: linear-gradient(145deg, #ffb13e, #d44808); }
+.cr-map-preview {
+	display: block;
+	width: min(100%, 350px);
+	aspect-ratio: 1;
+	margin-top: 6px;
+	border-radius: 8px;
+}
 .cr-sender { display: flex; gap: 7px; align-items: center; font-size: 15px; font-weight: 600; }
 .cr-sender span { background: #5865f2; padding-inline: 4px; border-radius: 4px; font-size: 10px; }
-.cr-notice-templates, .cr-transfer-option { display: flex; gap: 9px; align-items: center; }
-.cr-notice-templates .ant-btn { font-size: 12px; height: auto; }
+.cr-transfer-option { display: flex; gap: 9px; align-items: center; }
 .cr-transfer-option { margin-top: 4px; color: #c5c9d1; font-size: 13px; }
 
 @container (max-width: 830px) {
@@ -129,10 +126,12 @@
 	.cr-template-stack .cr-preview-card { padding: 12px; gap: 8px; }
 	.cr-template-stack .cr-preview-card .cr-message { font-size: 15px; }
 }
+.cr-ping-options .cr-image-status { position: relative; }
+.cr-ping-options .cr-image-popup { left: -38px; right: auto; white-space: normal; }
+.cr-atlas-example small { color: #afb8c5; }
+.cr-notice-label > .anticon { color: var(--cr-blue); margin-right: 4px; }
+.cr-notice-label .ant-btn { flex-shrink: 0; }
+.cr-notice-events { display: flex; gap: 4px 12px; flex-wrap: wrap; }
 @container (max-width: 480px) {
-	.cr-ping-options .cr-clock .ant-radio-group { grid-template-columns: 1fr 1fr; }
-	.cr-ping-options .cr-clock label:nth-child(2) { border-radius: 0 6px 0 0; }
-	.cr-ping-options .cr-clock label:nth-child(3) { border-radius: 0 0 0 6px; }
-	.cr-ping-options .cr-clock label:first-child { border-radius: 6px 0 0; }
-	.cr-ping-options .cr-clock label:last-child { border-radius: 0 0 6px; }
+	.cr-ping-options .cr-clock .ant-radio-group { grid-template-columns: auto 1fr 1.3fr; }
 }

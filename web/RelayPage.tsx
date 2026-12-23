@@ -268,7 +268,7 @@ export default function RelayPage() {
 						/>
 					</section>
 					<Notifications settings={settings} separate={separate} canWriteController={canWriteController}
-						samples={{...preview, template: text(null, TEMPLATE)}}
+						events={events}
 						rows={channelRows} openTemplates={key => openTab("templates", key)} />
 				</>}
 			</div>
@@ -317,6 +317,7 @@ function Templates({settings, disabled, preview, event, choose, bot, state}: {
 	event: string, choose: (key: string) => void, state: ReturnType<typeof usePluginNotices>["state"],
 }) {
 	const {text, set} = settings;
+	const savedPings = settings.savedOf(null, PING_COORDINATES);
 	return <div className="cr-dashboard">
 		<TemplateField
 			event={event} choose={choose} bot={bot} settings={settings} state={state}
@@ -324,7 +325,8 @@ function Templates({settings, disabled, preview, event, choose, bot, state}: {
 			onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}
 			onChange={value => set(null, TEMPLATE, value || null)}
 			disabled={disabled}
-			onPingChange={value => set(null, PING_COORDINATES, value)}
+			onPingChange={value => set(null, PING_COORDINATES,
+				value === "coordinates" && savedPings === "map-preview" ? savedPings : value)}
 			preview={preview}
 		/>
 	</div>;

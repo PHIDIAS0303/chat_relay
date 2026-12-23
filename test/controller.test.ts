@@ -9,6 +9,7 @@ import {
 } from "../index.js";
 import type {IconPack} from "../lib/iconPack.js";
 import {IconSync} from "../lib/iconSync.js";
+import {AtlasClient} from "../lib/atlas.js";
 import {Relay} from "../relay.js";
 import {fromControl, fromInstance, modPack, startController, type InstanceSetup} from "./controller.js";
 
@@ -214,6 +215,23 @@ describe("Lines from an instance", () => {
 	const line = (message: string, extra: Partial<ChatEvent> = {}) => (
 		Object.assign(new ChatEvent("Payload name", NOW.toISOString(), message, "CHAT"), extra)
 	);
+
+	it.each(["coordinates", "map-preview", "as-typed", "off"])("checks Atlas for readable GPS (%s)", async mode => {
+		const lookup = vi.spyOn(AtlasClient.prototype, "forPing").mockReturnValue(undefined);
+		const {call, bot} = await setup({"chat_relay.ping_coordinates": mode});
+		const message = "Ada: here \\[gps=1,2,nauvis\\]";
+		await call(line(message), fromInstance(1));
+		expect(lookup).not.toHaveBeenCalled();
+		await call(line(message, {atlasWorld: "test-world"}), fromInstance(1));
+		if (mode === "coordinates" || mode === "map-preview") {
+			expect(lookup).toHaveBeenCalledExactlyOnceWith({
+				point: {x: 1, y: 2, surface: "nauvis"}, instanceId: 1, worldId: "test-world", sentAt: NOW.getTime(),
+			}, expect.any(Function));
+			expect(bot.send.mock.calls[1][1]).toContain("Nauvis (1, 2)");
+		} else {
+			expect(lookup).not.toHaveBeenCalled();
+		}
+	});
 
 	it("take the instance from the connection, and are dropped when it is unknown", async () => {
 		const {call, bot, logged} = await setup({"chat_relay.message_template": "[{instance_name}] {content}"});

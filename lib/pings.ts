@@ -4,8 +4,10 @@ import type {ChatKind} from "./chatMessages.js";
 export const PING_MODES = ["off", "as-typed", "coordinates", "map-preview"] as const;
 export type PingMode = typeof PING_MODES[number];
 export const PING_LABELS: Record<PingMode, string> = {
-	off: "Off", "as-typed": "As typed", coordinates: "Coordinates", "map-preview": "Map preview",
+	off: "Off", "as-typed": "As typed", coordinates: "Coordinates", "map-preview": "Coordinates",
 };
+// Older installations can keep the saved map-preview value until the next edit.
+export const showsCoordinates = (mode: PingMode) => mode === "coordinates" || mode === "map-preview";
 export const DEFAULT_PING_MODE = "coordinates";
 
 /** Development builds stored true for Coordinates and false for As typed. See docs/compatibility.md. */
@@ -51,7 +53,7 @@ function joinText(left: string, right: string) {
 	return `${before} ${after}`;
 }
 
-/** Suppressed lines have null content. Only Map preview exposes a point for the renderer. */
+/** Suppressed lines have null content. Readable coordinates expose the first point for an authorized Atlas share. */
 export function formatPings(
 	{kind, message}: {kind: ChatKind; message: string}, mode: PingMode,
 	locationIcon?: (surface: string) => string,
@@ -68,7 +70,7 @@ export function formatPings(
 		if (!location) { continue; }
 		parts.push(text.slice(end, match.index));
 		if (mode !== "off") {
-			if (mode === "map-preview") { point ??= location.point; }
+			point ??= location.point;
 			if (end > 0 && end === match.index) { parts.push(" "); }
 			const {surface} = location.point;
 			const icon = surface && locationIcon?.(surface);

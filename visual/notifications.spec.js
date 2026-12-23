@@ -64,8 +64,9 @@ for (const [route, label, side, blocked] of [
 
 test("rocket info explains the per-force launch milestones and save requirement", async ({page}) => {
 	await openDashboard(page);
-	await page.getByRole("button", {name: "About Rocket launched"}).focus();
-	const tip = page.getByRole("tooltip");
+	await expect(page.locator(".cr-notice .cr-info")).toHaveCount(0);
+	await page.getByRole("button", {name: "Edit Rocket launched template"}).click();
+	const tip = page.locator(".cr-template");
 	await expect(tip).toContainText("1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000");
 	await expect(tip).toContainText("per force");
 	await expect(tip).toContainText("Requires save patching.");

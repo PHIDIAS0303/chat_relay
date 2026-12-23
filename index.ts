@@ -207,7 +207,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 		"chat_relay.ping_coordinates": {
 			title: "Ping coordinates",
-			description: "Hide GPS tags, keep them, show coordinates or add an Atlas map in Discord.",
+			description: "Hide GPS tags, keep them or show coordinates with an automatic map when authorized.",
 			type: "string",
 			enum: [...PING_MODES],
 			initialValue: DEFAULT_PING_MODE,

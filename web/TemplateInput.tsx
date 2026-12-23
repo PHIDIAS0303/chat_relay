@@ -1,8 +1,9 @@
 import {useState} from "react";
-import {ArrowLeftOutlined, BoldOutlined, ItalicOutlined, UndoOutlined} from "@ant-design/icons";
+import {ArrowLeftOutlined, BoldOutlined, InfoCircleOutlined, ItalicOutlined, UndoOutlined} from "@ant-design/icons";
 import {Button, Flex, Input, Modal, Radio, Switch, Tooltip, Typography} from "antd";
-import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, type BotStatus} from "../index.js";
-import {PING_LABELS, PING_MODES, type PingMode} from "../lib/pings.js";
+import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, NOTICES, type BotStatus} from "../index.js";
+import {GuidePopup} from "./ImageExport.js";
+import {PING_LABELS, PING_MODES, showsCoordinates, type PingMode} from "../lib/pings.js";
 import {validateTemplate} from "../lib/messages.js";
 import {PLUGIN_TEMPLATES, pluginSchema, validatePluginTemplate} from "../lib/pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
@@ -113,21 +114,22 @@ function Variables({current, editor, disabled, unused, content, highlight}: High
 }
 
 function ChatPings({preview, onPingChange, disabled}: TemplateFieldProps) {
-	return <>
-		<div className="cr-clock">
-			<span className="cr-clock-label">Pings</span>
-			<Radio.Group aria-label="Ping coordinates" size="small" disabled={disabled}
-				value={preview.pingMode} onChange={e => onPingChange(e.target.value)}>
-				{PING_MODES.map(mode => <Radio.Button key={mode} value={mode}>
-					{PING_LABELS[mode]}
-				</Radio.Button>)}
-			</Radio.Group>
+	const mode = showsCoordinates(preview.pingMode) ? "coordinates" : preview.pingMode;
+	return <div className="cr-clock">
+		<div className="cr-clock-label">Pings
+			<GuidePopup className="cr-info" name="About enhanced pings" link="Enhanced pings with maps"
+				href="https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/atlas.md"
+				title="Atlas adds a map to the first authorized ping. Otherwise Discord shows coordinates only.">
+				<InfoCircleOutlined />
+			</GuidePopup>
 		</div>
-		{preview.pingMode === "map-preview" && <Text type="secondary">
-			Atlas adds a 64 × 64 map for the first ping. Without an authorized map or file permissions,
-			Discord shows coordinates only.
-		</Text>}
-	</>;
+		<Radio.Group aria-label="Ping coordinates" size="small" disabled={disabled}
+			value={mode} onChange={e => onPingChange(e.target.value)}>
+			{PING_MODES.filter(value => value !== "map-preview").map(value => (
+				<Radio.Button key={value} value={value}>{PING_LABELS[value]}</Radio.Button>
+			))}
+		</Radio.Group>
+	</div>;
 }
 
 function TextTools({editor, disabled}: {editor: Editor, disabled: boolean}) {
@@ -155,6 +157,16 @@ function EditorWarnings({editor, current, problem}: {editor: Editor, current: Ed
 		</Text>}
 		{missing.length > 0 && <Text type="warning">Unknown placeholders appear as typed: {missing.join(", ")}</Text>}
 		{hint && <Text role="status" type="secondary">{hint}</Text>}
+	</>;
+}
+
+function TemplateHelp({id}: {id: string}) {
+	return <>
+		{id === "ROCKET" && <span className="cr-muted">{NOTICES.ROCKET.description}</span>}
+		{!id && <span className="cr-muted">Changes apply to every event using this layout.</span>}
+		{id === "CHAT" && <span className="cr-muted">
+			Applies to chat and /shout. Use {"{user}"} to separate the sender from the chat text.
+		</span>}
 	</>;
 }
 
@@ -228,10 +240,7 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 		<EditorWarnings editor={editor} current={current} problem={problem} />
 		<Variables current={current} editor={editor} disabled={disabled}
 			unused={unused} content={content} highlight={highlight} />
-		{!id && <span className="cr-muted">Changes apply to every event using this layout.</span>}
-		{id === "CHAT" && <span className="cr-muted">
-			Applies to chat and /shout. Use {"{user}"} to separate the sender from the chat text.
-		</span>}
+		<TemplateHelp id={id} />
 		{!id && <div className="cr-modes"><TimestampGuide disabled={disabled} insert={editor.insert}
 			mode={clocks.custom ? null : clocks.mode} change={editor.changeClock} /></div>}
 		{id === "CHAT" && <div className="cr-modes cr-ping-options"><ChatPings {...props} /></div>}

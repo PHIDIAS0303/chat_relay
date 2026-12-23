@@ -65,6 +65,7 @@ if (outage === "badged") { config["chat_relay.show_quality_badges"] = false; }
 if (outage === "invalid-template") { config["chat_relay.player_chat_template"] = "{user}"; }
 if (outage === "game-only") { config[fields.TO_GAME] = false; }
 if (outage === "legacy-prefix") { config[fields.GAME_PREFIX] = "[Our Discord]"; }
+if (outage === "legacy-pings") { config[fields.PING_COORDINATES] = "map-preview"; }
 if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
 	config[NOTICES.JOIN.maintenanceField] = true;

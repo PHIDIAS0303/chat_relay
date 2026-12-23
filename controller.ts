@@ -21,7 +21,7 @@ import {watchIcons} from "./lib/iconWatcher.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
-import {formatPings} from "./lib/pings.js";
+import {formatPings, showsCoordinates} from "./lib/pings.js";
 import {stackOf} from "./lib/diagnostics.js";
 import {secondsOf, type InstanceDetails} from "./lib/messages.js";
 import {
@@ -309,8 +309,8 @@ export default async function(context: ControllerPluginContext) {
 				const researchIcon = await images.icon(currentPack, "technology", request.technology);
 				if (researchIcon) { card = {researchIcon}; }
 			}
-			const previewsEnabled = () => controller.config.get(PING_COORDINATES) === "map-preview";
-			const point = request.atlasWorld && previewsEnabled() && formatPings(request, "map-preview").point;
+			const previewsEnabled = () => showsCoordinates(controller.config.get(PING_COORDINATES));
+			const point = request.atlasWorld && previewsEnabled() && formatPings(request, "coordinates").point;
 			const map = point && request.atlasWorld ? atlas.forPing({
 				point, instanceId: src.id, worldId: request.atlasWorld, sentAt: Date.parse(request.datetime),
 			}, previewsEnabled) : undefined;

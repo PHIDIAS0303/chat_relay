@@ -17,7 +17,8 @@ export async function openDashboard(page, outage = "") {
 	await page.route("**/*", route => {
 		const url = new URL(route.request().url());
 		const file = url.pathname === "/" ? "/index.html" : url.pathname;
-		if (url.hostname !== "dashboard.test" || !/^\/(index\.html|assets\/[\w-]+\.(js|css))$/.test(file)) {
+		const sample = /^\/assets\/atlas-sample-[\w-]+\.jpg$/.test(file);
+		if (url.hostname !== "dashboard.test" || !(sample || /^\/(index\.html|assets\/[\w-]+\.(js|css))$/.test(file))) {
 			return route.abort();
 		}
 		return route.fulfill({path: fileURLToPath(new URL(`../dist/visual${file}`, import.meta.url))});

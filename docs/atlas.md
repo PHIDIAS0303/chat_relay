@@ -1,6 +1,6 @@
 # Optional Atlas map previews
 
-Choose **Templates → Pings → Map preview** or set `chat_relay.ping_coordinates` to `map-preview`. Coordinates remain the default. Off, As typed and Coordinates make no image requests. Editing the dashboard and sending sample notifications never contact Atlas.
+**Templates → Player chat → Pings → Coordinates** adds a map automatically for an authorized Atlas share. Without Atlas or attachment permission, Discord gets coordinates only. **Off** and **As typed** never request maps. The dashboard uses sample artwork. Sending a sample notification never contacts Atlas.
 
 A chat line or shout can contain several locations. Discord gets all the coordinates and at most one 512 × 512 JPEG, centered on the first valid ping, covering 64 × 64 game tiles. The image is a snapshot. It can reveal nearby builds, so authorize only an area everyone in the destination channel may see.
 
@@ -21,4 +21,4 @@ A chat line or shout can contain several locations. Discord gets all the coordin
 
 Only this route can request a map. The client waits up to two seconds including the attachment permission check. It allows two outstanding requests and a burst of two per channel, refilling one every two seconds. Missing data, a stale or denied request, or an unavailable service leaves the normal coordinates intact. A channel change or bot rotation during rendering cancels the old delivery. Switching to Off strips the coordinates and keeps the accompanying chat.
 
-Return to **Coordinates** to stop new requests. To revoke the share independently, stop the private service and rotate its secret. Already delivered Discord attachments remain visible.
+Choose **Off** or **As typed** to stop map requests. To keep formatted coordinates without maps, remove the controller’s `CHAT_RELAY_ATLAS_SHARE` setting and restart the controller. To revoke the share independently, stop the private service and rotate its secret. Already delivered Discord attachments remain visible.

@@ -172,7 +172,7 @@ test("Templates is read only without controller write access and absent without 
 	await expect(panel.getByRole("button", {name: "{content}", exact: true})).toBeDisabled();
 	await editEvent(page, "Player chat");
 	await expect(panel.getByLabel("Player chat template", {exact: true})).toBeDisabled();
-	await expect(panel.getByRole("radio", {name: "Map preview"})).toBeDisabled();
+	await expect(panel.getByRole("radio", {name: "Coordinates"})).toBeDisabled();
 	await expect(panel.getByRole("button", {name: /Send test|Reset layout|Restore default/})).toHaveCount(0);
 	await expect(panel.getByRole("table", {name: "Discord preview"})).toContainText("Copper is running low");
 

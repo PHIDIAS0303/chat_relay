@@ -1,21 +1,24 @@
 import {test, expect} from "@playwright/test";
 import {editEvent, openDashboard, openTemplates} from "./helpers.js";
 
-test("notification info previews unsaved game and plugin wording without delivery", async ({page}) => {
+test("notification pencils open previews of unsaved game and plugin wording without delivery", async ({page}) => {
 	await openDashboard(page, "provider");
 	await openTemplates(page);
 	await (await editEvent(page, "Player joins")).fill("Welcome **{user}**!");
 	await (await editEvent(page, "Surface export finished")).fill("Ready for download");
 	await page.getByRole("tab", {name: "Settings"}).click();
-	await page.getByRole("button", {name: "About Player joins and leaves"}).hover();
-	const tip = page.getByRole("tooltip");
-	await expect(tip).toContainText("Post arrivals and departures");
-	await expect(tip).toContainText("[Nauvis Hub] Welcome Ada!");
-	await expect(tip).toContainText("Ada left");
-	await page.getByRole("tab", {name: "Settings"}).hover();
-	await expect(tip).toBeHidden();
-	await page.getByRole("button", {name: "About Surface export finished"}).focus();
-	await expect(tip).toContainText("[Nauvis Hub] Ready for download");
+	for (const [label, text] of [
+		["Player joins", "Welcome Ada!"], ["Player leaves", "Ada left"],
+		["Surface export finished", "Ready for download"],
+	]) {
+		const button = page.getByRole("button", {name: `Edit ${label} template`});
+		await expect(button).toHaveText("");
+		await button.click();
+		await expect(page.locator(".cr-preview-card")).toContainText(text);
+		const icon = await page.locator(".cr-template h3 svg").getAttribute("data-icon");
+		await page.getByRole("tab", {name: "Settings"}).click();
+		await expect(button.locator("..").locator("svg").first()).toHaveAttribute("data-icon", icon);
+	}
 	expect(await page.evaluate(() => window.controllerWrites ?? window.testNotice)).toBeUndefined();
 });
 

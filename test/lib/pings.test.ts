@@ -35,7 +35,8 @@ describe("Factorio GPS in outbound Discord chat", () => {
 			point: {x: -2.5, y: 3, surface: "my_base"}, content: discordContent(line, "coordinates"),
 		});
 		expect(formatPings(chat("[gps=1,2]"), "map-preview").point?.surface).toBeNull();
-		for (const mode of PING_MODES.filter(value => value !== "map-preview")) {
+		expect(formatPings(line, "coordinates")).toEqual(formatPings(line, "map-preview"));
+		for (const mode of PING_MODES.filter(value => value === "off" || value === "as-typed")) {
 			expect(formatPings(line, mode).point).toBeUndefined();
 		}
 	});

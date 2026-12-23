@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   lua:
-    uses: ./.github/workflows/fmtk.yml
+    uses: ./.github/fmtk.yml
 
   # Pull requests and releases rely on this exact check name. Keep it on the supported
   # Clusterio release so that upstream changes cannot block them.

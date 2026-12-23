@@ -4,6 +4,10 @@ on:
   workflow_call:
   push:
     branches-ignore: [main]
+    paths:
+      - '**/*.lua'
+      - '.emmyrc.json'
+      - '.github/workflows/fmtk.yml'
 
 permissions:
   contents: read

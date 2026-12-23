@@ -34,6 +34,11 @@ export async function openDashboard(page, outage = "") {
 	}
 }
 
+/** Open the message template editor with its tools and preview. */
+export async function openTemplates(page) {
+	await page.getByText("Extended preview", {exact: true}).click();
+}
+
 export async function clearPicker(page, name) {
 	const picker = page.locator(".ant-select").filter({has: page.getByRole("combobox", {name, exact: true})});
 	await picker.hover();

@@ -1,4 +1,6 @@
 local api = require("modules/clusterio/api")
+---@diagnostic disable-next-line: unresolved-require
+local ExpPlayerStatistics = require("modules/exp_player_statistics")
 
 local events = {}
 local e = defines.events
@@ -35,10 +37,10 @@ events[e.on_player_joined_game] = function(event)
 	if player then
 		api.send_json("chat_relay", {kind = "JOIN", player = player.name, online = #game.connected_players})
 	end
-	if exp_player_statistics then
+	if ExpPlayerStatistics then
 		storage.chat_relay.data_check[player] = {
-			MachinesBuilt = exp_player_statistics.get(player, "MachinesBuilt"),
-			MachinesRemoved = exp_player_statistics.get(player, "MachinesRemoved"),
+			MachinesBuilt = ExpPlayerStatistics.get(player, "MachinesBuilt"),
+			MachinesRemoved = ExpPlayerStatistics.get(player, "MachinesRemoved"),
 		}
 	end
 end
@@ -51,11 +53,11 @@ events[e.on_player_left_game] = function(event)
 	local player = game.get_player(event.player_index)
 	if player then
 		local build_score
-		if exp_player_statistics and storage.chat_relay.data_check[player] then
+		if ExpPlayerStatistics and storage.chat_relay.data_check[player] then
 			build_score = storage.chat_relay.data_check[player].MachinesBuilt -
 			storage.chat_relay.data_check[player].MachinesRemoved +
-			exp_player_statistics.get(player, "MachinesBuilt") -
-			exp_player_statistics.get(player, "MachinesRemoved")
+			ExpPlayerStatistics.get(player, "MachinesBuilt") -
+			ExpPlayerStatistics.get(player, "MachinesRemoved")
 			storage.chat_relay.data_check[player] = nil
 		end
 		local o = {

@@ -73,8 +73,13 @@ const PAIRED: readonly (readonly [string, MarkupStyle])[] = [
 	["**", "bold"], ["__", "underline"], ["~~", "strike"], ["||", "spoiler"],
 ];
 
-function span(part: string): Markup {
-	if (part.startsWith("`")) { return {style: "code", text: part.slice(1, -1)}; }
+type Annotate = (text: string, start: number) => string;
+
+function span(part: string, annotate: Annotate | undefined, start: number): Markup {
+	if (part.startsWith("`")) {
+		const text = part.slice(1, -1);
+		return {style: "code", text: annotate ? annotate(text, start + 1) : text};
+	}
 
 	const timestamp = TIMESTAMP.exec(part);
 	if (timestamp) {
@@ -83,16 +88,16 @@ function span(part: string): Markup {
 	}
 
 	if (part.startsWith("***") && ITALIC_WITH_BOLD.test(part)) {
-		return {style: "italic", children: parseMarkup(part.slice(1, -1))};
+		return {style: "italic", children: parseMarkup(part.slice(1, -1), annotate, start + 1)};
 	}
 	for (const [mark, style] of PAIRED) {
-		if (part.startsWith(mark)) { return {style, children: parseMarkup(part.slice(2, -2))}; }
+		if (part.startsWith(mark)) { return {style, children: parseMarkup(part.slice(2, -2), annotate, start + 2)}; }
 	}
-	return {style: "italic", children: parseMarkup(part.slice(1, -1))};
+	return {style: "italic", children: parseMarkup(part.slice(1, -1), annotate, start + 1)};
 }
 
 /** Split a line into plain text and formatted spans. Spans nest, except inside code. */
-export function parseMarkup(text: string): Markup[] {
+export function parseMarkup(text: string, annotate?: Annotate, offset = 0): Markup[] {
 	const nodes: Markup[] = [];
 
 	// Mask escaped marks without changing offsets. Decode only plain text, never code or the outer template.
@@ -103,8 +108,14 @@ export function parseMarkup(text: string): Markup[] {
 		.replace(/(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])/g, ".");
 	masked.split(SPANS).forEach((piece, index) => {
 		const part = text.slice(start, start + piece.length);
+		// Keep preview boundaries out of the syntax match, even for adjacent formatted spans.
+		if (index % 2) {
+			nodes.push(span(part, annotate, offset + start));
+		} else {
+			const plain = annotate ? annotate(part, offset + start) : part;
+			if (plain) { nodes.push(plain.replace(ESCAPED_MARK, "$1")); }
+		}
 		start += piece.length;
-		if (part) { nodes.push(index % 2 === 1 ? span(part) : part.replace(ESCAPED_MARK, "$1")); }
 	});
 	return nodes;
 }

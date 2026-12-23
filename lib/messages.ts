@@ -1,7 +1,9 @@
 import type * as lib from "@clusterio/lib";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
 import type {EventValues} from "./chatMessages.js";
-import {EVENT_PLACEHOLDERS, eventVariables, requiredFields, TEMPLATES, type TemplateKind} from "./templates.js";
+import {requiredText} from "./notices.js";
+import {EVENT_PLACEHOLDERS, eventVariables, requiredVariables, TEMPLATES, type TemplateKind} from "./templates.js";
+import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
 import {TIMESTAMP_STYLES, discordTimestamp, escapeMarkup, type TimestampStyle} from "./markup.js";
 
@@ -38,7 +40,7 @@ export const BOTH_PREFIX = new RegExp(String.raw`^\{(?:utctime|utc)${STYLE}\} UT
 // `{datetime:t}` names one of Discord's styles. With anything else after the colon it is not a placeholder.
 const NAMES = ["instance_name", "host_name", ...EVENT_PLACEHOLDERS, "content", ...INSTANCE_FIELDS].join("|");
 export const PLACEHOLDER = new RegExp(
-	String.raw`\{(?:(${NAMES})|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
+	String.raw`\{(?:(${NAMES}|plugin\.[a-z][a-z0-9_]{0,63})|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
 	"g",
 );
 // Older saved templates can still render after the server clock was retired. See docs/compatibility.md.
@@ -85,25 +87,25 @@ export function isPlaceholder(word: string): boolean {
  * `kind` is for an event's own template. The shared template always needs `{content}`.
  */
 export function validateTemplate(raw: unknown, kind?: TemplateKind) {
-	const required = requiredFields(kind);
+	const own = requiredVariables(kind);
 	const text = typeof raw === "string" ? normalizeTemplate(raw) : "";
 	let problem: string | undefined;
 	if (raw !== null && raw !== undefined && typeof raw !== "string") {
 		problem = "The message template must be text.";
 	} else if (text.length > MAX_TEMPLATE_LENGTH) {
 		problem = `Templates are limited to ${MAX_TEMPLATE_LENGTH} characters.`;
-	} else if (text && !required.some(field => text.includes(field))) {
-		problem = required.length > 1
-			? `Include ${required.slice(0, -1).join(", ")} or ${required.at(-1)}.`
-			: "Include {content} in the message template.";
+	} else if (text && !["content", ...own].some(name => text.includes(`{${name}}`))) {
+		problem = `Include ${requiredText(own)}${own.length ? "" : " in the message template"}.`;
 	}
 	return {text, problem, effective: problem || !text ? DEFAULT_TEMPLATE : text};
 }
 
 /** An empty or invalid override inherits the shared template, including custom formatting. */
 export function validateTemplateOverride(raw: unknown, kind?: TemplateKind) {
-	const {text, problem} = validateTemplate(raw, kind);
-	return {text, problem, effective: problem ? "" : text};
+	const decoded = typeof raw === "string" ? decodeOverride(raw) : null;
+	const {text, problem} = validateTemplate(decoded?.text ?? raw, kind);
+	const wrapped = decoded?.wrapped ?? true;
+	return {text, wrapped, problem, effective: problem ? "" : encodeOverride(text, wrapped)};
 }
 
 // Action lines already start with a bold player, status or autosave label.
@@ -114,7 +116,8 @@ function inCode(template: string, at: number) {
 	return template.slice(0, at).split("`").length % 2 === 0 && template.includes("`", at);
 }
 function boldContent(content: string) {
-	const unwrapped = content.replace(/^\*\*(`[^`]*`|[^*]+?)\*\*/, "$1");
+	// A body may emphasize more than the opening player name. Leave literal stars alone.
+	const unwrapped = content.replace(/\\.|`[^`]*`|\*\*/g, mark => (mark === "**" ? "" : mark));
 	return `**${unwrapped}**`;
 }
 
@@ -144,6 +147,7 @@ export class MessageTemplate {
 		private readonly instance?: InstanceDetails,
 		readonly problem?: string,
 		private readonly variables?: Readonly<Record<string, string>>,
+		private readonly layout?: string,
 	) {}
 
 	static parse(raw: unknown, options: {hostName?: string, playerChat?: unknown, instance?: InstanceDetails} = {}) {
@@ -163,21 +167,49 @@ export class MessageTemplate {
 		// Only player chat needs to retain the shared format when the sender is missing.
 		if (kind === "CHAT") { return MessageTemplate.parse(shared, {...options, playerChat: override}); }
 
-		const {effective} = validateTemplateOverride(override, kind);
+		const {text, wrapped, problem} = validateTemplateOverride(override, kind);
 		const variables = eventVariables(kind, options.values);
 		const missing = TEMPLATES[kind].placeholders.some(name => (
-			effective.includes(`{${name}}`) && !Object.hasOwn(variables, name)
+			text.includes(`{${name}}`) && !Object.hasOwn(variables, name)
 		));
-		if (!effective || missing) { return MessageTemplate.parse(shared, options); }
-		return new MessageTemplate(effective, false, options.hostName, "", options.instance, undefined, variables);
+		if (!text || problem || missing) { return MessageTemplate.parse(shared, options); }
+		return new MessageTemplate(text, false, options.hostName, "", options.instance, undefined, variables,
+			wrapped ? validateTemplate(shared).effective : undefined);
+	}
+
+	/** Plugin fields have already been escaped by the provider adapter, including any verified icon. */
+	static forPlugin(
+		shared: unknown, override: string | null,
+		options: {hostName?: string, instance?: InstanceDetails, values: Record<string, string>},
+	) {
+		const {text, wrapped} = decodeOverride(override);
+		if (!text || text.length > MAX_TEMPLATE_LENGTH) { return MessageTemplate.parse(shared, options); }
+		return new MessageTemplate(text, false, options.hostName, "", options.instance, undefined, options.values,
+			wrapped ? validateTemplate(shared).effective : undefined);
+	}
+
+	/** Annotate only actual substitutions in a preview copy, after validation and before interpolation. */
+	markPreview(key: string, marker: string) {
+		const mark = (text: string) => text.replace(RENDER_PART, (part, name, clock) => {
+			const field = name ?? (clock === "utc" ? "utctime" : clock) ?? "content";
+			return field === key ? marker + part + marker : part;
+		});
+		const chat = decodeOverride(this.playerChat);
+		// The layout's content slot contains the entire event, not the original sentence inside it.
+		const layout = (text: string) => (key === "content" ? text : mark(text));
+		return new MessageTemplate(this.playerChat ? layout(this.text) : mark(this.text), this.isFallback,
+			this.hostName, encodeOverride(mark(chat.text), chat.wrapped), this.instance, this.problem,
+			this.variables, this.layout && layout(this.layout));
 	}
 
 	/** The instance already escaped the body. Split only after item and GPS processing. */
 	renderChat(instanceName: string, line: string, seconds: number) {
 		const sender = this.playerChat && CHAT_PREFIX.exec(line);
 		if (!sender) { return this.render(instanceName, line, seconds); }
-		const content = this.playerChat.includes("{user}") ? line.slice(sender[0].length) : line;
-		return this.interpolate(this.playerChat, instanceName, content, seconds, {user: sender[1]});
+		const {text, wrapped} = decodeOverride(this.playerChat);
+		const content = text.includes("{user}") ? line.slice(sender[0].length) : line;
+		const body = this.interpolate(text, instanceName, content, seconds, {user: sender[1]});
+		return wrapped ? this.render(instanceName, body, seconds) : body;
 	}
 
 	/**
@@ -185,7 +217,14 @@ export class MessageTemplate {
 	 * timestamp, which every reader sees in their own time zone and language.
 	 */
 	render(instanceName: string, content: string, seconds: number): string {
-		return this.interpolate(this.text, instanceName, content, seconds);
+		return this.compose(instanceName, content, seconds);
+	}
+
+	private compose(name: string, content: string, seconds: number, host = this.hostName,
+		instance: InstanceDetails | null | undefined = this.instance) {
+		const body = this.interpolate(this.text, name, content, seconds, this.variables, host, instance);
+		// Treat the result as an opaque value. The layout cannot read event-specific variables.
+		return this.layout ? this.interpolate(this.layout, name, body, seconds, {}, host, instance) : body;
 	}
 
 	private interpolate(
@@ -203,6 +242,7 @@ export class MessageTemplate {
 			if (name === "content") { return content; }
 			if (name === "instance_name") { return instanceName; }
 			if (name === "host_name") { return escapeMarkup(host || "Unassigned"); }
+			if (name?.startsWith("plugin.")) { return values?.[name] ?? match; }
 			if (EVENT_PLACEHOLDERS.has(name)) {
 				if (!values || !Object.hasOwn(values, name)) { return match; }
 				return inCode(template, at) ? values[name].replace(/`/g, "") : escapeMarkup(values[name]);
@@ -214,9 +254,11 @@ export class MessageTemplate {
 
 	/** Keep the source visible on shared channels even for a content-only template. */
 	private notice(kind: "HOST" | "INSTANCE", name: string, status: string, seconds: number) {
-		const named = this.text.includes("{instance_name}") || (kind === "HOST" && this.text.includes("{host_name}"));
+		const named = [this.text, this.layout].some(layer => (
+			layer?.includes("{instance_name}") || (kind === "HOST" && layer?.includes("{host_name}"))
+		));
 		const source = named ? kind : `${kind} ${name}`;
-		return this.interpolate(this.text, name, `**${source} ${status}**`, seconds, undefined,
+		return this.compose(name, `**${source} ${status}**`, seconds,
 			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance);
 	}
 

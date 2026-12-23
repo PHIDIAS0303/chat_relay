@@ -1,0 +1,84 @@
+import {escapeMarkup} from "./markup.js";
+import {MAX_TEMPLATE_LENGTH} from "./notices.js";
+import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
+import {decodeOverride, encodeOverride} from "./templateMode.js";
+
+export const PLUGIN_TEMPLATES = "chat_relay.plugin_templates";
+export type PluginTemplates = Record<string, {schema: string, override: string}>;
+type Fields = Record<string, string | number>;
+
+/** Keep example data out of the saved configuration. Only changes in field names or types break compatibility. */
+export function pluginSchema(fields: Fields) {
+	return Object.keys(fields).sort().map(name => `${name}:${typeof fields[name]}`).join(",");
+}
+
+function schemaFields(schema: string) {
+	const entries = schema ? schema.split(",") : [];
+	if (entries.length > 8) { throw new Error("Too many plugin template fields"); }
+	const result: Fields = {};
+	for (const field of entries) {
+		const [name, type] = field.split(":");
+		if (!validName(name)) { throw new Error("Invalid plugin field name"); }
+		result[name] = type === "number" ? 0 : "";
+	}
+	if (schema !== pluginSchema(result)) { throw new Error("Invalid plugin template schema"); }
+	return result;
+}
+
+export const pluginText = (value: string) => escapeMarkup(value).replaceAll("@", "@\u200b");
+
+/** The renderer receives already escaped text. Only the relay may add verified emoji markup. */
+export function pluginValues(fields: Fields): Record<string, string> {
+	return Object.fromEntries(Object.entries(fields).map(([key, value]) => [
+		`plugin.${key}`, pluginText(String(value)),
+	]));
+}
+
+export function validatePluginTemplate(text: string, fields: Fields): string | undefined {
+	if (!text) { return; }
+	if (text.length > MAX_TEMPLATE_LENGTH) { return `Templates are limited to ${MAX_TEMPLATE_LENGTH} characters.`; }
+	if (!text.trim()) { return "Enter a message or clear the field to restore the default."; }
+	const names = Object.keys(fields);
+	if (names.length && !text.includes("{content}") && !names.some(name => text.includes(`{plugin.${name}}`))) {
+		return "Include {content} or a variable from this plugin event.";
+	}
+}
+
+function parseRow(key: string, row: unknown, draft: boolean) {
+	const parts = key.split(".");
+	if (parts.length !== 2 || !parts.every(validName) || !row || typeof row !== "object"
+		|| Object.keys(row).length !== 2 || !("schema" in row) || typeof row.schema !== "string"
+		|| !("override" in row) || typeof row.override !== "string") {
+		throw new Error("Expected plugin.event with schema and override");
+	}
+	const {text, wrapped} = decodeOverride(row.override);
+	const fields = schemaFields(row.schema);
+	if (!draft) {
+		const problem = validatePluginTemplate(text, fields);
+		if (!text || problem) { throw new Error(problem ?? "Remove the entry to restore the default"); }
+	}
+	return {schema: row.schema, override: encodeOverride(text, wrapped)};
+}
+
+/** Retain overrides for absent providers. Validate writes without needing a running provider. */
+export function pluginTemplates(raw: unknown, draft = false): PluginTemplates {
+	if (raw === null || raw === undefined || raw === "") { return {}; }
+	if (typeof raw === "string") {
+		try { raw = JSON.parse(raw); } catch { throw new Error("Invalid plugin template JSON"); }
+	}
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) { throw new Error("Expected plugin templates"); }
+	const keys = Object.keys(raw).sort();
+	// A draft can exceed the limit if it retains an absent plugin's template. Keep the rows editable.
+	if (!draft && keys.length > MAX_PLUGIN_NOTICES) {
+		throw new Error(`Expected up to ${MAX_PLUGIN_NOTICES} plugin templates`);
+	}
+	const result: PluginTemplates = {};
+	for (const key of keys) {
+		result[key] = parseRow(key, (raw as Record<string, unknown>)[key], draft);
+	}
+	return result;
+}
+
+export function storedTemplates(raw: unknown, draft = false): PluginTemplates {
+	try { return pluginTemplates(raw, draft); } catch { return {}; }
+}

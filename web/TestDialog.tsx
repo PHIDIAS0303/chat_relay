@@ -3,7 +3,7 @@ import {ControlContext} from "@clusterio/web_ui";
 import {Button, Modal, Select, Typography, message} from "antd";
 import {SendOutlined} from "@ant-design/icons";
 import {
-	TestNotificationRequest, type TestKind, type ChannelPlace, type ImageExport, type PluginNotice,
+	LayeredTestRequest, type TestKind, type ChannelPlace, type ImageExport, type PluginTemplateNotice,
 } from "../index.js";
 import {validateTemplate, validateTemplateOverride} from "../lib/messages.js";
 import type {TemplateKind} from "../lib/templates.js";
@@ -18,7 +18,8 @@ import type {Row} from "./useChannelRouting.js";
 
 export interface PreviewProps {
 	templates: Record<TemplateKind, string | null>;
-	events: PluginNotice[];
+	events: PluginTemplateNotice[];
+	pluginOverrides?: import("../lib/pluginTemplates.js").PluginTemplates;
 	pingMode: PingMode;
 	images?: ImageExport | null;
 	rows: Row[];
@@ -30,6 +31,7 @@ export interface PreviewProps {
 
 export interface TestProps extends PreviewProps {
 	event: TemplateKind;
+	shared?: boolean;
 	template: string;
 	invalid: boolean;
 }
@@ -37,7 +39,7 @@ export interface TestProps extends PreviewProps {
 /** Only a deliberate test needs a real route. Opening the dialog never posts to Discord. */
 export function TestDialog(props: TestProps) {
 	const [open, setOpen] = useState(false);
-	if (!props.allowed) { return null; }
+	if (!props.allowed || (!props.shared && !testEvents.some(item => item.value === props.event))) { return null; }
 	const waiting = !props.connected || props.tokenChanged;
 	return <>
 		<Button icon={<SendOutlined />} disabled={props.invalid || waiting}
@@ -90,11 +92,13 @@ function TestForm(props: TestProps & {close: () => void}) {
 	const send = async () => {
 		if (blocked || !route || !place || sending) { return; }
 		setSending(true);
-		const own = validateTemplateOverride(props.templates[kind], kind).effective;
+		const own = validateTemplateOverride(props.shared ? null : props.templates[kind], kind);
+		const layout = validateTemplate(template).effective;
 		try {
-			await control.send(new TestNotificationRequest(
+			await control.send(new LayeredTestRequest(
 				kind, owner, route.chat, route.maintenance, place.guildId,
-				own || validateTemplate(template).effective, route.both, own ? true : undefined,
+				own.text || layout, route.both, own.text ? true : undefined,
+				own.text && own.wrapped ? layout : undefined,
 			));
 			close();
 			message.success(route.both
@@ -118,6 +122,7 @@ function TestForm(props: TestProps & {close: () => void}) {
 		cancelButtonProps={{disabled: sending}}
 		confirmLoading={sending}>
 		<div className="cr-dialog">
+			{props.shared && <span>Testing the shared layout with the original event message.</span>}
 			<div className="cr-field">
 				<label htmlFor="cr-test-event">Event</label>
 				<Select id="cr-test-event" value={kind} disabled={sending} onChange={setKind}

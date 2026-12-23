@@ -12,17 +12,17 @@ Message template
 | `{instance_whitelist}` | `Whitelist Only` when the whitelist is enabled or `Open` when disabled. Other access restrictions such as passwords still apply. |
 | `{instance_modpack}` | Name of the mod pack loaded at startup. Until the instance reports it, Chat Relay uses the configured pack or the controller default when the instance inherits it. |
 | `{host_name}` | Assigned host name, or `Unassigned` when unavailable. Host connection alerts use the host that connected or disconnected. |
-| `{user}` | The player, in the templates for player chat, joins, leaves and kicks. |
-| `{online}` | Players online after the event, in the templates for joins, leaves and kicks. |
+| `{user}` | The player, in player chat, joins, leaves, kicks, deaths and achievements. |
+| `{online}` | Players online after a join, leave or kick. |
 | `{datetime}` | When the line was said, as a Discord timestamp. Same as `{datetime:t}`. |
 | `{datetime:<style>}` | The same, in one of Discord's styles. |
 | `{utctime:T}` | UTC clock, including seconds. `{utc:T}` also works. |
 
-Include `{content}` before saving or sending a test. Clearing the field restores the default on save. If an older configuration contains a template without `{content}` or longer than 200 characters, the relay and CLI export use the default. Unknown placeholders appear as typed, including `{user}` and `{online}` in the shared template or for an event that does not offer them.
+Include `{content}` in the shared layout and player chat. Clearing the field restores the default on save. If an older configuration contains a template without `{content}` or longer than 200 characters, the relay and CLI export use the default. Unknown placeholders appear as typed, including `{user}` and `{online}` in the shared template or for an event that does not offer them.
 
 Use `**[{instance_name}]** {content}` to bold the instance name. Use `**{content}**` to bold the whole message.
 
-For example, choose **Templates → Event template → Instance status** and enter
+For example, choose **Templates → Instance status**, enter the following text and turn off **Use shared layout**
 
 ```text
 [{instance_name}] {content}
@@ -39,31 +39,45 @@ game is running takes effect on the next start.
 Player chat and /shout
 ----------------------
 
-In the **Templates** tab, choose **Player chat** in **Event template** and enter a template to format player messages separately from notifications. For example, `[{host_name}] **{user}** › {content}` shows **Ada** in bold before her message. The preview uses a sample host. The live relay reads the assigned host from Clusterio.
+In the **Templates** tab, choose **Player chat** and enter a template. Turn off **Use shared layout** to write the entire message yourself. For example, `[{host_name}] **{user}** › {content}` shows **Ada** in bold before her message. The preview uses a sample host. The live relay reads the assigned host from Clusterio.
 
 When the override includes `{user}`, `{content}` contains only the message body. Without `{user}`, it includes the usual formatted sender and message. Item icons and GPS settings work in both cases. The override has the same 200-character limit and requires `{content}`.
 
-Choose **Use message template** and save to clear the override. An empty or invalid stored override and older chat lines without a recognized sender use the shared template. Built-in notifications can use their own event templates.
+Choose **Restore default** and save to clear the override. An empty or invalid stored override and older chat lines without a recognized sender use the shared template. Built-in notifications can use their own event templates.
 
 Individual notifications
 ------------------------
 
-In the **Templates** tab, open **Event template** and choose a built-in event. The selected example moves to the top of the preview. The **Custom** label means that event has its own format. **Player joins** and **Player leaves** can look different even when they share an on/off switch.
+Choose an event in **Templates**. Search by name or variable, or use the shortcut in **Settings → Notifications**. The preview updates as you type. **Preview all events** compares the result across the cluster. Editing wording leaves the notification switches and routes alone.
 
-For example, set **Research Complete** to `[{instance_name}] **{content}**` to emphasize the announcement. The bold and italic buttons style `{content}`. Starting with an empty field copies the current shared template before applying the style. To include a time, type a timestamp placeholder in the event template.
+| Message field | Use shared layout | Result with the standard layout |
+| --- | --- | --- |
+| Empty | On, inactive | [Dev One] Ada joined the game · 5 online |
+| `Welcome {user}!` | On | [Dev One] Welcome Ada! |
+| `Welcome {user}!` | Off | Welcome Ada! |
 
-**Player joins**, **Player leaves** and **Player kicks** also offer `{user}` and `{online}`. These templates may leave out `{content}` when they use at least one of the two. For example, `Welcome **{user}**! {online} online` posts `Welcome Ada! 5 online` with the name in bold. A leave or kick reason is part of `{content}`. If a host runs an older version of Chat Relay that does not report these values, a template that uses them gives way to the shared template for that event. Update the controller and hosts together.
+New edits start with the switch on. An existing custom message keeps its full wording. **Restore default** clears both the text and its layout preference. **Edit layout** changes the prefix and clock for every inherited or wrapped message. **Back to event** returns to the previous draft. Use **Apply** to review changes from both Settings and Templates.
 
-Every other override requires `{content}`. Each accepts up to 200 characters. Clearing it with **Use message template** restores inheritance. Review and save to apply your edits. Changing the format leaves the notification switch, artwork and channel routing alone. **Send test** uses the chosen event's draft format and its saved route, even if the notification is disabled.
+Each layer accepts up to 200 characters. Use `{content}` for the original sentence, including any leave or kick reason. A built-in event can omit it if the template uses at least one variable from its row below. Player chat always needs `{content}`. If a required value is missing, such as the cause of an unexplained death or a count from an older host, Chat Relay uses the shared layout with the original sentence.
 
-Plugin notifications such as Surface Export still use the shared template.
+| Event | Additional variables |
+| --- | --- |
+| Joins, leaves, kicks | `{user}`, `{online}` |
+| Player deaths | `{user}`, `{cause}` |
+| Achievements | `{user}`, `{achievement}` |
+| Rocket launched | `{count}` |
+| Research Complete | `{technology}`, with the level when it has several |
+
+Plugin templates can use fields declared by the provider, such as `{plugin.item}`. A plugin event without fields can use fixed text. See [Plugin notifications](plugin-notifications.md).
+
+**Send test** uses saved routes and your current draft, even when the alert is disabled. From **Shared layout**, the test uses the original event message. From an event, the test uses its active formatting. Chat and plugin events are preview-only.
 
 Editing templates
 ------------------------
 
 Press Enter to put part of a message on a new line. Internal line breaks and blank lines stay together in one Discord message, up to the normal message size limit. The editor accepts up to 200 characters.
 
-Open **Chat Relay → Templates** to insert placeholders, adjust time and pings or use **Reset template** to restore the default in the draft. Switching tabs keeps your edits. Review and save to apply them.
+Open **Chat Relay → Templates** to insert placeholders, adjust time and pings or use **Reset layout** to restore the default in the draft. Switching tabs keeps your edits. Review and save to apply them.
 
 With no text selected, the placeholder buttons insert a missing field with spacing or move the cursor to the existing field. Selecting text replaces it. You can still type repeated fields deliberately. The editor warns when a value will appear more than once.
 

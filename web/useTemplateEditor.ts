@@ -1,8 +1,10 @@
 import {useLayoutEffect, useRef, useState, type ComponentRef} from "react";
 import {Input, message} from "antd";
-import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
+import {MAX_TEMPLATE_LENGTH} from "../index.js";
 import type {TemplateKind} from "../lib/templates.js";
-import {analyzeTemplate, insertPlaceholder, normalizeBold, type ClockMode} from "../lib/templateEditor.js";
+import {
+	analyzeTemplate, insertPlaceholder, normalizeBold, styleContent, type ClockMode,
+} from "../lib/templateEditor.js";
 
 export function useTemplateEditor(value: string, onChange: (next: string) => void, kind?: TemplateKind) {
 	const analysis = analyzeTemplate(value, kind);
@@ -48,11 +50,27 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 		}
 	};
 
+	function emphasize(mark: "**" | "_") {
+		const field = input.current?.resizableTextArea?.textArea;
+		if (!field) { return; }
+		const {selectionStart: start, selectionEnd: end} = field;
+		if (start === end && (!text || text.includes("{content}"))) {
+			apply(styleContent(text || "{content}", mark));
+			return;
+		}
+		// With only event variables, style the whole message unless the admin chose a range.
+		const from = start === end ? 0 : start;
+		const to = start === end ? text.length : end;
+		const selection = text.slice(from, to);
+		const styled = selection.startsWith(mark) && selection.endsWith(mark) && selection.length > mark.length * 2
+			? selection.slice(mark.length, -mark.length) : mark + selection + mark;
+		apply(text.slice(0, from) + styled + text.slice(to), from + styled.length);
+	}
+
 	return {
-		...analysis, input, hint, insert,
+		emphasize, ...analysis, input, hint, insert,
 		clearHint: () => setHint(""),
 		typeText: (next: string) => apply(normalizeBold(next)),
 		changeClock: (mode: ClockMode) => apply(clocks.change(mode)),
-		reset: () => apply(DEFAULT_TEMPLATE),
 	};
 }

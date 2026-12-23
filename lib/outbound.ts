@@ -1,6 +1,6 @@
 import type {Achievement, ChatKind, EventValues} from "./chatMessages.js";
 import {escapeMarkup} from "./markup.js";
-const formatCount = new Intl.NumberFormat("en-US");
+export const formatCount = new Intl.NumberFormat("en-US");
 
 export interface OutboundLine {
 	kind: ChatKind;
@@ -31,27 +31,39 @@ function nameSpan(name: string): string {
 }
 
 export function deathLine(player: string, cause?: string, killer?: string): OutboundLine {
-	const entity = escapeMarkup((cause ?? "").replace(/[-_\r\n]+/g, " ").trim());
+	const entity = (cause ?? "").replace(/[-_\r\n]+/g, " ").trim();
 	const article = /^[aeiou]/i.test(entity) ? "an" : "a";
-	const by = killer ? playerCode(killer) : entity && `${article} ${entity}`;
-	const message = by ? `was killed by ${by}.` : "died.";
-	return {kind: "DEATH", message: `${nameSpan(player)} ${message} 💀`};
+	const by = killer ? playerName(killer) : entity && `${article} ${entity}`;
+	const message = by ? `was killed by ${killer ? playerCode(killer) : escapeMarkup(by)}.` : "died.";
+	return {
+		kind: "DEATH", values: {player: playerName(player), ...by && {cause: by}},
+		message: `${nameSpan(player)} ${message} 💀`,
+	};
 }
 
 export function achievementLine(player: string, achievement: Achievement): OutboundLine {
-	return {kind: "ACHIEVEMENT", message: `${nameSpan(player)} unlocked an achievement! 🏆`, achievement};
+	return {
+		kind: "ACHIEVEMENT", message: `${nameSpan(player)} unlocked an achievement! 🏆`,
+		achievement, values: {player: playerName(player), achievement: achievement.title},
+	};
 }
 
 export function rocketLine(count: number): OutboundLine {
-	return {kind: "ROCKET", message: `${formatCount.format(count)} ${count === 1 ? "rocket" : "rockets"} launched`};
+	return {
+		kind: "ROCKET", values: {count},
+		message: `${formatCount.format(count)} ${count === 1 ? "rocket" : "rockets"} launched`,
+	};
 }
 
 export function researchLine(technology: string, level?: number): OutboundLine {
 	// Prototype names are stable strings. LocalisedString values can be Lua tables.
 	const base = level === undefined ? technology : technology.replace(/-\d+$/, "");
-	const name = escapeMarkup(base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase()));
-	const suffix = level === undefined ? "" : ` at level ${formatCount.format(level)}`;
-	return {kind: "RESEARCH", technology, message: `${name}${suffix} has been researched`};
+	const name = base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase());
+	const number = level === undefined ? "" : formatCount.format(level);
+	return {
+		kind: "RESEARCH", technology, values: {technology: number ? `${name} ${number}` : name},
+		message: `${escapeMarkup(name)}${number && ` at level ${number}`} has been researched`,
+	};
 }
 
 export function presenceLine(

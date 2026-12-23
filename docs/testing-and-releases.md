@@ -114,6 +114,8 @@ test check per-channel delivery, gateway recovery and the autosave filename with
 RCON sends GPS tags through chat and `/shout` on patched and unpatched saves. The test checks
 the resulting Discord messages, the legacy **As typed** migration and original tags. With **Off**,
 it checks that a ping alone sends nothing and that a mixed message keeps its text.
+A powered lab finishes a technology and a silo launches a rocket on the patched save, to check their
+event templates. Joins, deaths and achievements need a connected player, so unit tests cover those.
 
 On first use the [cache helper](../ci/game/test.mjs) downloads its pinned headless Factorio version from factorio.com into a named
 Docker volume. Repeated runs on the same Docker engine reuse that installation read-only. To use an

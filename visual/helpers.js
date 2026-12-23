@@ -7,7 +7,7 @@ export const labels = [
 	"Instance status", "Host connections", "Autosaves", "Player joins", "Player leaves", "Player kicks",
 	"Player deaths", "Achievements", "Rocket launched", "Research Complete",
 ];
-export const previewCount = labels.length + 1; // Chat also has a preview.
+export const previewCount = labels.length + 1; // Chat has no routing row.
 
 export const routingTable = page => page.getByRole("table", {name: "Channel routing"});
 
@@ -38,6 +38,23 @@ export async function openDashboard(page, outage = "") {
 export async function openTemplates(page) {
 	await page.getByRole("tab", {name: "Templates"}).click();
 	await expect(page.getByRole("tabpanel", {name: "Templates"})).toBeVisible();
+}
+
+export async function previewAll(page) {
+	await page.getByRole("button", {name: "Preview all events"}).click();
+}
+
+export async function editEvent(page, label) {
+	const compact = page.getByRole("combobox", {name: "Choose a template"});
+	if (await compact.isVisible()) {
+		const name = await compact.locator("option").evaluateAll((options, title) => (
+			options.find(option => option.text.startsWith(title)).value
+		), label);
+		await compact.selectOption(name);
+	} else {
+		await page.getByRole("complementary").getByRole("button", {name: label, exact: true}).click();
+	}
+	return page.getByLabel(`${label} template`, {exact: true});
 }
 
 export async function clearPicker(page, name) {

@@ -57,8 +57,9 @@ export function analyzeTemplate(raw: string, kind?: TemplateKind) {
 	const extra = kind ? TEMPLATES[kind].placeholders : [];
 	const fields = [...extra.map(name => `{${name}}`), ...FIELDS];
 	const repeated = fields.filter(word => text.indexOf(word) !== text.lastIndexOf(word));
-	const unknown = [...new Set(text.match(/\{\w*(?::[^{}]*)?\}/g) ?? [])].filter(word => (
-		!isPlaceholder(word) || (EVENT_PLACEHOLDERS.has(word.slice(1, -1)) && !fields.includes(word))
+	const unknown = [...new Set(text.match(/\{[\w.]*(?::[^{}]*)?\}/g) ?? [])].filter(word => (
+		word.startsWith("{plugin.") || !isPlaceholder(word)
+		|| (EVENT_PLACEHOLDERS.has(word.slice(1, -1)) && !fields.includes(word))
 	));
 	return {...validation, fields, repeated, unknown, clocks: templateClocks(text)};
 }

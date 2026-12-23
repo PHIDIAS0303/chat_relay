@@ -161,6 +161,9 @@ describe("patched player events", () => {
 			["RESEARCH", "Automation 2 has been researched"],
 			["RESEARCH", "Mining productivity at level 6 has been researched"],
 		]);
+		expect(sendTo.mock.calls.map(([, e]) => e.values)).toEqual([
+			{count: 1}, {count: 500}, {technology: "Automation 2"}, {technology: "Mining productivity 6"},
+		]);
 		const event = ChatEvent.fromJSON(JSON.parse(JSON.stringify(sendTo.mock.calls[3][1])));
 		expect(event.technology).toBe("mining-productivity-4");
 	});
@@ -174,6 +177,9 @@ describe("patched player events", () => {
 		await playerEvent(death);
 		expect(sendTo.mock.calls.map(([, event]) => event.message)).toEqual([
 			"**`Ada`** was killed by a big biter. 💀", "**`Ada`** was killed by `Bob`. 💀", "**`Ada`** died. 💀",
+		]);
+		expect(sendTo.mock.calls.map(([, event]) => event.values)).toEqual([
+			{player: "Ada", cause: "a big biter"}, {player: "Ada", cause: "Bob"}, {player: "Ada"},
 		]);
 	});
 

@@ -7,8 +7,8 @@ import {exportSettings} from "../../lib/transfer.js";
 describe("built-in event templates", () => {
 	it("keeps the registered fields and the order of exported overrides", () => {
 		const fields = Object.keys(plugin.controllerConfigFields!);
-		expect(fields).toHaveLength(53);
-		expect(fields.filter(key => key.includes("template"))).toHaveLength(12);
+		expect(fields).toHaveLength(54);
+		expect(fields.filter(key => key.includes("template"))).toHaveLength(13);
 		const keys = Object.keys(exportSettings(null, {}));
 		expect(keys).toHaveLength(52);
 		expect(keys.slice(6, 9)).toEqual(["message_template", "player_chat_template", "ping_coordinates"]);

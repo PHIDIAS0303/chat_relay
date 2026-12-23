@@ -1,61 +1,79 @@
-import type {PropsWithChildren} from "react";
-import {MessageTemplate} from "../lib/messages.js";
-import {exampleMessage, previewEvents, sampleAchievement, sampleInstance, sampleValues} from "../lib/samples.js";
+import {useState} from "react";
+import {RobotOutlined} from "@ant-design/icons";
+import {Avatar, Button} from "antd";
+import {botAvatarUrl, type BotStatus} from "../index.js";
+import {previewEvents, sampleAchievement} from "../lib/samples.js";
+import type {TemplateKind} from "../lib/templates.js";
 import {DiscordLine} from "./DiscordLine.js";
-import {TestDialog, type TestProps} from "./TestDialog.js";
+import {PreviewMessage, previewLine, type PreviewLine} from "./PreviewMessage.js";
+import type {EditorItem} from "./TemplatePicker.js";
+import {TestDialog, type PreviewProps} from "./TestDialog.js";
 
-function AchievementPreview({icon}: {icon?: string}) {
+function AchievementPreview({icon, light}: {icon?: string, light?: boolean}) {
 	return <div className="cr-achievement">
-		<div><strong>{sampleAchievement.title}</strong>{sampleAchievement.description}</div>
+		<div>
+			<strong>{light ? <mark>{sampleAchievement.title}</mark> : sampleAchievement.title}</strong>
+			{sampleAchievement.description}
+		</div>
 		{icon ? <img src={`data:image/png;base64,${icon}`} width={54} height={54} alt="" /> : null}
 	</div>;
 }
 
-function PreviewTable({template, templates, pingMode, images, events, event: current}: TestProps) {
-	const options = {hostName: "Example host", instance: sampleInstance};
-	const format = MessageTemplate.parse(template, options);
-	const now = Math.floor(Date.now() / 1000);
-	// Keep the selected sample visible just below its editor, including on a narrow screen.
-	const rows = [...previewEvents].sort((a, b) => Number(b.value === current) - Number(a.value === current));
-	const sample = (kind: typeof previewEvents[number]["value"]) => {
-		const selected = MessageTemplate.forEvent(kind, template, templates[kind], {
-			...options, values: sampleValues(kind),
-		});
-		return exampleMessage(kind, undefined, selected, now, pingMode);
-	};
-	return <div className="cr-preview">
-		<table aria-label="Discord preview">
-			<thead><tr><th scope="col">Event</th><th scope="col">Discord message</th></tr></thead>
-			<tbody>{rows.map(({value, label}) => <tr key={value}
-				className={current !== "CHAT" && current === value ? "cr-current-event" : undefined}>
-				<th scope="row">{label}</th>
-				<td className="cr-message">
-					<DiscordLine text={sample(value)} />
-					{value === "ACHIEVEMENT" && images !== undefined
-						&& <AchievementPreview icon={images?.achievementIcon} />}
-					{value === "RESEARCH" && images?.researchIcon
-						&& <div className="cr-research">
-							<img src={`data:image/png;base64,${images.researchIcon}`} width={24} height={24} alt="" />
-							{label}
-						</div>}
-				</td>
-			</tr>)}
-			{events.map(event => <tr key={event.key}>
-				<th scope="row">{event.label}<div className="cr-muted">{event.owner}</div></th>
-				<td className="cr-message"><DiscordLine text={format.render("Nauvis Hub", event.sample, now)} /></td>
-			</tr>)}</tbody>
-		</table>
-	</div>;
+interface Preview extends PreviewProps {
+	current: EditorItem;
+	line: PreviewLine;
+	template: string;
+	invalid: boolean;
+	bot: BotStatus | null;
 }
 
-/** The editing tools, then every event as the draft would post it. */
-export function ExtendedPreview({children, ...props}: PropsWithChildren<TestProps>) {
-	return <div className="cr-extended">
-		{children}
-		<div className="cr-between cr-preview-heading">
-			<h4>Preview</h4>
-			<TestDialog {...props} />
+export function ExtendedPreview(props: Preview) {
+	const {images, events, current, bot, line} = props;
+	const [compare, setCompare] = useState(false);
+	function sample(kind: TemplateKind, message = previewLine(kind, props)) {
+		return <>
+			<DiscordLine {...message} />
+			{kind === "ACHIEVEMENT" && images !== undefined
+				&& <AchievementPreview icon={images?.achievementIcon} light={message.attachment} />}
+			{kind === "RESEARCH" && images?.researchIcon && <div className="cr-research">
+				<img src={`data:image/png;base64,${images.researchIcon}`} width={24} height={24} alt="" />
+				Research Complete
+			</div>}
+		</>;
+	}
+	const shared = !current.id;
+	return <section className="cr-panel cr-extended">
+		<div className="cr-between">
+			<h3>Discord preview</h3><span className="cr-muted">Sample data</span>
 		</div>
-		<PreviewTable {...props} />
-	</div>;
+		<div className="cr-preview cr-preview-card">
+			<Avatar size={40} src={bot && botAvatarUrl(bot)} icon={<RobotOutlined />} alt="" />
+			<div>
+				<div className="cr-sender">{bot?.name || "Chat Relay"} <span>APP</span></div>
+				<div className="cr-message" aria-live="polite">
+					{current.plugin ? <DiscordLine {...line} /> : sample(current.kind ?? "JOIN", line)}
+				</div>
+			</div>
+		</div>
+		<div className="cr-between">
+			<Button type="link" className="cr-inline-link" aria-expanded={compare} onClick={() => setCompare(!compare)}>
+				{compare ? "Hide all events" : "Preview all events"}
+			</Button>
+			{!current.plugin && <TestDialog {...props} event={current.kind ?? "JOIN"} shared={shared} />}
+		</div>
+		{compare && <div className="cr-preview">
+			<table aria-label="Discord preview">
+				<thead><tr><th scope="col">Event</th><th scope="col">Discord message</th></tr></thead>
+				<tbody>{previewEvents.map(({value, label}) => <tr key={value}
+					className={current.id === value ? "cr-current-event" : undefined}>
+					<th scope="row">{label}</th>
+					<td className="cr-message">{sample(value)}</td>
+				</tr>)}
+				{events.map(event => <tr key={event.key}>
+					<th scope="row">{event.label}<div className="cr-muted">{event.owner}</div></th>
+					<td className="cr-message"><PreviewMessage event={event} samples={props} /></td>
+				</tr>)}</tbody>
+			</table>
+		</div>}
+	</section>;
 }

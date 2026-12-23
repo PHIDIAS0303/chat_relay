@@ -1,3 +1,4 @@
+import {encodeOverride} from "./templateMode.js";
 import {ValidationError} from "@clusterio/lib";
 import {MAX_MESSAGE_LENGTH, type DiscordBot} from "../discord/bot.js";
 import type {NotificationCard, TestNotificationRequest, TestKind} from "../index.js";
@@ -45,7 +46,11 @@ export async function sendTestNotification(
 	const targets = testTargets(request);
 	const {problem} = validateTemplate(template, custom ? kind : undefined);
 	if (problem) { throw new ValidationError(problem); }
-	const format = MessageTemplate.forEvent(kind, template, custom ? template : null, {
+	if (request.layout !== undefined && (!custom || !request.layout || validateTemplate(request.layout).problem)) {
+		throw new ValidationError("Invalid shared layout for this test.");
+	}
+	const own = custom ? encodeOverride(template, request.layout !== undefined) : null;
+	const format = MessageTemplate.forEvent(kind, request.layout ?? template, own, {
 		hostName, instance, values: sampleValues(kind),
 	});
 	const verifyRoute = () => {

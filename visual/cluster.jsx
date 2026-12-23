@@ -6,10 +6,11 @@ import {
 	RemoveServerIconRequest, PlanIconSyncRequest,
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
-	PluginNoticesRequest, TestNotificationRequest,
+	PluginNoticesRequest, PluginTemplatesRequest, TestNotificationRequest,
 	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
+import {TemplateSaveRequest} from "../lib/templateSave";
 import * as fields from "../lib/settings";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
@@ -113,10 +114,11 @@ let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
 const revision = `graphics:${fixture.fingerprint}`;
 function previewResponse(request) {
-	if (request instanceof PluginNoticesRequest) {
+	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest) {
 		return outage?.startsWith("provider") ? [{
 			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
-			description: "Announce completed exports.", sample: "Surface export finished for Nauvis\\_7 \\*ok\\*",
+			fields: {}, description: "Announce completed exports.",
+			sample: "Surface export finished for Nauvis\\_7 \\*ok\\*",
 		}] : [];
 	}
 	if (request instanceof ImageExportRequest) { return imageExport(); }
@@ -402,6 +404,24 @@ export const ControlContext = createContext({
 			window.setTimeout(pendingStatus, 100, bot);
 			bot = new BotStatus("connected", "ReplacementBot", true, "100000000000000005");
 			return undefined;
+		}
+		if (request instanceof TemplateSaveRequest) {
+			window.controllerWrites = request.fields;
+			Object.assign(config, request.fields);
+			const pluginField = "chat_relay.plugin_templates";
+			if (outage === "provider-delayed-merge" && !window.finishTemplateSave) {
+				const merged = JSON.stringify({
+					...JSON.parse(request.fields[pluginField]),
+					"another_plugin.ready": {schema: "", override: "Another admin's wording"},
+				});
+				return new Promise(resolve => {
+					window.finishTemplateSave = () => {
+						config[pluginField] = merged;
+						resolve(merged);
+					};
+				});
+			}
+			return request.fields[pluginField] || null;
 		}
 		if (request instanceof ControllerConfigSetRequest) {
 			window.controllerWrites = request.fields;

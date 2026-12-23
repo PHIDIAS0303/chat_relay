@@ -884,6 +884,24 @@ describe("Relay: notices", () => {
 		expect(config).toHaveBeenCalledTimes(4);
 	});
 
+	it.each(["HOST", "INSTANCE"])("keeps one %s timestamp across a slow first send", async kind => {
+		const {relay, bot} = setup(undefined, {
+			maintenance: {defaultChannel: OTHER, selected: mapNotices(() => true), both: {HOST: true, INSTANCE: true}},
+			template: "{datetime} {content}",
+		});
+		bot.servers.set(DEFAULT, "guild");
+		bot.servers.set(OTHER, "guild");
+		if (kind === "HOST") {
+			relay.hostEvent("Host A", "close");
+		} else {
+			relay.instanceStatusChanged(instance(1, "Nauvis"), "stopping", "stopped");
+		}
+		vi.setSystemTime(Date.now() + 5000);
+		await settle();
+		expect(bot.sent).toHaveLength(2);
+		expect(bot.sent[1].message).toBe(bot.sent[0].message);
+	});
+
 	it("uses the event time, host or instance name and message template on live notices", async () => {
 		vi.setSystemTime(new Date("2026-12-13T20:11:20Z"));
 		const {bot, relay} = setup(undefined, {template: "{utctime:T} - **{instance_name}** · {content} {datetime:R}"});
@@ -1362,8 +1380,8 @@ describe("Relay: what is wrong with the settings", () => {
 		]);
 	});
 
-	it("accepts a join template that has only the player, and no other event's", async () => {
-		const {relay, logged} = setup(undefined, {templates: {JOIN: "Welcome {user}!", DEATH: "{user} died"}});
+	it("accepts a join template with only the player and rejects a foreign variable on death", async () => {
+		const {relay, logged} = setup(undefined, {templates: {JOIN: "Welcome {user}!", DEATH: "{online} died"}});
 		await relay.start();
 		expect(logged("warn").filter(text => text.includes("template"))).toEqual([
 			"[Chat Relay] Invalid chat_relay.template_player_deaths. Using the message template.",

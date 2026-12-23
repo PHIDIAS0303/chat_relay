@@ -130,6 +130,11 @@ export class ActiveModPackEvent {
 export interface EventValues {
 	player?: string;
 	online?: number;
+	cause?: string;
+	achievement?: string;
+	count?: number;
+	/** With its level when it has several, such as `Mining productivity 6`. */
+	technology?: string;
 }
 
 export class ChatEvent {
@@ -162,6 +167,10 @@ export class ChatEvent {
 		"values": Type.Optional(Type.Object({
 			"player": Type.Optional(Type.String()),
 			"online": Type.Optional(Type.Number()),
+			"cause": Type.Optional(Type.String()),
+			"achievement": Type.Optional(Type.String()),
+			"technology": Type.Optional(Type.String()),
+			"count": Type.Optional(Type.Number()),
 		})),
 	});
 

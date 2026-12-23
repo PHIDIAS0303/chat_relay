@@ -39,6 +39,8 @@ return {chatRelayV1};
 Pass the current instance record from the controller's instance manager after
 checking the export's originating connection and assignment. Never forward
 an arbitrary instance ID, download URL, file path, player data or credential.
+The dashboard uses the provider's declared examples. It never receives a live payload to preview. A saved override remains available when its provider returns. Changing field names or types restores the provider's original message until an admin reviews the new fields. The provider API remains `chatRelayV1`.
+
 With the default template the example reads
 `[Dev One] Surface export finished`.
 
@@ -93,7 +95,7 @@ current base-icon policy. No quality artwork is provisioned.
 
 1. Load both controller plugins and open **Chat Relay → Settings → Notifications**.
    Find **Surface export finished** under **surface_export**. New events start off.
-2. Open the **Templates** tab to see the sample with the draft message template.
+2. Open **Templates** and select the plugin event to edit and preview its message. Use `{content}` for the original text or insert one of the declared fields, such as `{plugin.item}`. Events with no fields can use fixed wording. The shared layout switch works like it does for built-in notifications. There is no live test button for plugin events.
    Viewing the sample does not contact Discord or emit an event.
 3. Return to **Settings** and enable the event. With separate routing, choose **Regular**, **Maintenance**
    or **Both**. Review and save. Off and invalid assignments suppress delivery.

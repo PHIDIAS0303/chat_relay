@@ -306,6 +306,16 @@ test("notification labels follow draft channels and optional blanks stay neutral
 	await expect(empty).toHaveAttribute("aria-pressed", "true");
 	await expect(bothButton(page, status)).toBeEnabled();
 	await expect(page.getByText("No channel set", {exact: true})).toHaveCount(0);
+	// Only an alert that uses the empty side turns grey. One with a working channel keeps its color.
+	const outline = label => page.getByRole("group", {name: label, exact: true})
+		.evaluate(el => getComputedStyle(el, "::after").borderColor);
+	const arrow = label => bothButton(page, label);
+	expect(await outline("Player deaths")).toBe("rgb(71, 157, 255)");
+	await expect(arrow("Player deaths")).toHaveCSS("color", "rgb(139, 184, 234)");
+	expect(await outline(status)).toBe("rgb(133, 140, 151)");
+	await expect(arrow(status)).toHaveCSS("color", "rgb(161, 166, 173)");
+	await arrow("Player deaths").click();
+	expect(await outline("Player deaths")).toBe("rgb(133, 140, 151)");
 	await page.getByText("Revert").click();
 	await expect(routeButton(page, status, "Maintenance")).toHaveText("#operations");
 	await expect(routeButton(page, status, "Maintenance")).toHaveAttribute("aria-pressed", "true");

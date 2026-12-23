@@ -307,7 +307,8 @@
 .cr-pair button:enabled:hover { background: #20324a; color: #c8e3ff; }
 .cr-pair button:focus-visible { outline: 2px solid #b1d5ff; outline-offset: 3px; z-index: 2; }
 .cr-pair button:disabled { cursor: not-allowed; opacity: .65; }
-.cr-pair button[data-empty][aria-pressed], .cr-pair:has([data-empty]) button.cr-center {
+.cr-pair button[data-empty][aria-pressed],
+.cr-pair:has([data-empty]:not([aria-pressed=false])) button.cr-center {
 	color: #a1a6ad;
 	background: #191a1c;
 	border-color: #383a40;
@@ -338,7 +339,7 @@
 	content: ""; grid-column: 2 / 4; border-radius: 0 8px 8px 0; border-color: var(--cr-yellow);
 }
 .cr-pair[data-selected=both]::after { content: ""; border-color: var(--cr-green); }
-.cr-pair:has([data-empty])::after { border-color: #858c97; }
+.cr-pair:has([data-empty]:not([aria-pressed=false]))::after { border-color: #858c97; }
 .cr-chat-direction .cr-pair { width: var(--buttons); }
 .cr-center path {
 	transform-origin: center;

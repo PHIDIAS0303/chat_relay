@@ -11,6 +11,8 @@ import {validName} from "./pluginSettings.js";
 const MAX_EVENTS = 32;
 const MAX_VARIABLES = 8;
 const MAX_VALUE = 100;
+// More than enough to fill a value after invisible characters are dropped.
+const MAX_READ = 1000;
 const MAX_EXAMPLE = 512;
 
 /** A plugin calls this when its event happens. It never throws, and does nothing when Chat Relay is not listening. */
@@ -24,6 +26,8 @@ export interface PluginEvent {
 	description: string;
 	/** Shown in the dashboard. */
 	examples: Readonly<Record<string, string>>;
+	/** The default sentence with the examples. */
+	sample: string;
 }
 
 /** The message is ours, so it is safe to log. What the other plugin throws is not. */
@@ -39,15 +43,15 @@ export function plain(value: string) {
 		&& !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\\/]|\w+:\/|www\.|discord\.gg/iu.test(value);
 }
 
-/** Unlike `plain`, this allows a slash between words, as in `5/10`. */
-const LINK_OR_PATH = /\w+:\/\/|www\.|discord\.gg|\\|(?:^|\s)[.~]*\/\S/i;
+/** Unlike `plain`, this allows a slash between words or before a number, as in `AC/DC` and `5 /10`. */
+const LINK_OR_PATH = /\w:\/|www\.|discord\.gg|discord(?:app)?\.com\/invite|\\|(?:^|[^\p{L}\p{N}])\/[^\s\d]/iu;
 
 /** A value as people read it. Null when it cannot be shown. */
 function display(value: unknown): string | null {
 	if (value === undefined || value === null) { return ""; }
 	if (typeof value === "number" && !Number.isFinite(value)) { return null; }
 	if (typeof value !== "number" && typeof value !== "string") { return null; }
-	const raw = typeof value === "number" ? formatCount.format(value) : value;
+	const raw = typeof value === "number" ? formatCount.format(value) : value.slice(0, MAX_READ);
 	// Drop invisible characters, except the one that joins emojis.
 	const text = raw.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "").trim();
 	if (LINK_OR_PATH.test(text)) { return null; }
@@ -58,7 +62,7 @@ function display(value: unknown): string | null {
 
 /** An async function returns too late to be used. Without this, its failure would stop the controller. */
 function settled(value: unknown) {
-	if (value instanceof Promise) { value.catch(() => {}); }
+	if (value && typeof (value as {then?: unknown}).then === "function") { Promise.resolve(value).catch(() => {}); }
 	return value;
 }
 
@@ -86,7 +90,7 @@ function templateNames(template: unknown) {
 	}
 	return words.flatMap(([word, name]) => {
 		if (WHOLE_PLACEHOLDER.exec(word)?.[2] || (name !== "content" && BASE_VARIABLES.has(name))) { return []; }
-		if (name === "content" || !validName(name)) {
+		if (isBaseVariable(name) || !validName(name)) {
 			throw new DefinitionError(`uses ${word} in its template, which cannot be a variable`);
 		}
 		return [name];
@@ -145,10 +149,11 @@ function define(name: string, raw: unknown): PluginEvent {
 		: readVariables(event, raw.example, key => {
 			throw new DefinitionError(`cannot work out {${key}} from its example`);
 		});
-	if (exampleText({...event, examples}).length > MAX_EXAMPLE) {
+	const sample = exampleText(event, examples);
+	if (sample.length > MAX_EXAMPLE) {
 		throw new DefinitionError("has an example that is too long for the dashboard");
 	}
-	return {...event, examples};
+	return {...event, examples, sample};
 }
 
 /** Check one plugin's definition. A mistake in one event leaves its other events working. */
@@ -175,13 +180,14 @@ export function pluginEvents(raw: unknown, invalid: (problem: string) => void): 
 	return events;
 }
 
-export function eventMessage(event: PluginEvent, values: Record<string, string>, override?: string): EventMessage {
+export function eventMessage(
+	event: Pick<PluginEvent, "template">, values: Record<string, string>, override?: string,
+): EventMessage {
 	return {template: event.template, override, values: pluginValues(values)};
 }
 
-/** The default sentence with the examples, for the dashboard. */
-export function exampleText(event: PluginEvent) {
-	return MessageTemplate.renderEvent("{content}", eventMessage(event, event.examples), {
+function exampleText(event: Pick<PluginEvent, "template">, examples: Record<string, string>) {
+	return MessageTemplate.renderEvent("{content}", eventMessage(event, examples), {
 		instanceName: BASE_VARIABLES.get("instance_name")!.example,
 		hostName: BASE_VARIABLES.get("host_name")!.example,
 		instance: {version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus"},

@@ -6,10 +6,10 @@ import type {PluginNotice, PluginTemplateNotice} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
 import {emojiText, type EmojiLookup} from "./items.js";
 import {
-	fitsSchema, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
+	fitsEvent, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
 } from "./pluginTemplates.js";
 import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
-import {eventMessage, exampleText, plain, pluginEvents, readVariables, type PluginEvent} from "./pluginDefinition.js";
+import {eventMessage, plain, pluginEvents, readVariables, type PluginEvent} from "./pluginDefinition.js";
 import type {EventMessage} from "./messages.js";
 
 const MAX_CONTENT = 512;
@@ -148,7 +148,7 @@ function currentForm(owner: string, raw: unknown, report: (problem: string) => v
 		schema: pluginSchema(event.examples),
 		preview: () => ({
 			owner, key: `${owner}.${name}`, label: event.label, description: event.description,
-			sample: exampleText(event), fields: event.examples,
+			sample: event.sample, fields: event.examples,
 		}),
 		message: (data, override) => eventMessage(event, readVariables(event, data, variable => (
 			report(`${name} has no usable value for {${variable}}, so it was left blank`)
@@ -243,7 +243,7 @@ export function discoverNotices(
 					if (!event || !instance || !current() || !isOn(key) || !limit.take(owner)) { return; }
 					const saved = getTemplates()[key];
 					const message = event.message(
-						payload, saved && fitsSchema(saved.schema, event.schema) ? saved.override : undefined, icons,
+						payload, saved && fitsEvent(saved, event.schema) ? saved.override : undefined, icons,
 					);
 					if (message) { await deliver(instance, key, message, current); }
 				} catch { warn(owner); }

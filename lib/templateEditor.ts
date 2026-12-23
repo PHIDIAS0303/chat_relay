@@ -1,4 +1,4 @@
-import {BASE_FIELDS} from "./baseVariables.js";
+import {BASE_FIELDS, isBaseVariable} from "./baseVariables.js";
 import {EVENT_PLACEHOLDERS, TEMPLATES, type TemplateKind} from "./templates.js";
 import {DEFAULT_TEMPLATE} from "../index.js";
 import {
@@ -74,7 +74,8 @@ export function insertPlaceholder(text: string, word: string, start: number, end
 	if (clock) { return templateClocks(text).insert(word, clock); }
 
 	// A repeated click goes to the existing field without overwriting any formatting around it.
-	for (const spelling of [word, word.replace("{", "{plugin.")]) {
+	const spellings = isBaseVariable(word.slice(1, -1)) ? [word] : [word, word.replace("{", "{plugin.")];
+	for (const spelling of spellings) {
 		const existing = text.indexOf(spelling);
 		if (existing >= 0) { return {next: text, caret: existing + spelling.length}; }
 	}

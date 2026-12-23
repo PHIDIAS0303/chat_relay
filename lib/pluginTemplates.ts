@@ -13,15 +13,6 @@ export function pluginSchema(fields: Fields) {
 	return Object.keys(fields).sort().map(name => `${name}:${typeof fields[name]}`).join(",");
 }
 
-/**
- * Whether saved wording still fits the event. A number that became text still does, because a plugin that
- * moves from `chatRelayV1` to `chatRelay` keeps its names and lets Chat Relay write every value as text.
- */
-export function fitsSchema(saved: string, current: string) {
-	const names = (schema: string) => schema.replace(/:\w+/g, "");
-	return saved === current || (!current.includes(":number") && names(saved) === names(current));
-}
-
 function schemaFields(schema: string) {
 	const entries = schema ? schema.split(",") : [];
 	if (entries.length > 8) { throw new Error("Too many plugin template fields"); }
@@ -69,6 +60,21 @@ export function validatePluginTemplate(text: string, fields: Fields): string | u
 	if (names.length && !own.includes("{content}") && !names.some(name => own.includes(`{plugin.${name}}`))) {
 		return "Include {content} or a variable from this plugin event.";
 	}
+}
+
+/**
+ * Whether saved wording still fits the event. A plugin that moves to `chatRelay` can add or drop variables,
+ * and its numbers become text. The wording stays while every variable in it still exists.
+ */
+export function fitsEvent({schema, override}: PluginTemplates[string], current: string) {
+	if (schema === current) { return true; }
+	if (current.includes(":number")) { return false; }
+	const {text} = decodeOverride(override);
+	const before = pluginValues(schemaFields(schema));
+	const now = pluginValues(schemaFields(current));
+	const used = ownVariables(text, before);
+	return !Object.keys(before).some(key => used.includes(`{${key}}`) && !Object.hasOwn(now, key))
+		&& !validatePluginTemplate(text, schemaFields(current));
 }
 
 function parseRow(key: string, row: unknown, draft: boolean) {

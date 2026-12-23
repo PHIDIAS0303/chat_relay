@@ -77,7 +77,8 @@ can also use `{content}`, which stands for your default wording.
 - A function returns text or a number right away. An `async` function gives a blank.
 - Numbers get separators and up to three decimals: `1250` becomes `1,250`. Round them yourself if you want fewer.
   `NaN` and `Infinity`, for example after dividing by zero, become a blank.
-- Text over 100 characters is shortened. Links and file paths become a blank. `5/10` and `AC/DC` are fine.
+- Text over 100 characters is shortened. Links and full file paths become a blank. `5/10` and `AC/DC` are fine,
+  so a relative path such as `saves/a.zip` is not caught. Do not send one.
 - Chat Relay shows your text as it is. Send a readable name such as "Iron plate" rather than `iron-plate`.
 
 ### Limits
@@ -199,14 +200,16 @@ to preserve other providers. Omitting the field leaves it unchanged.
 
 To send an event to both channels in this file, set `maintenance` and `both` to true.
 
-A saved template stays available when its provider returns. Changing the variable names restores the provider's
-default message until an admin reviews it.
+A saved template stays available when its provider returns. It is used
+while every variable in it still exists. If you drop one, Chat Relay sends your default message until an admin reviews
+the template. A variable exists when it is in your default template or in `variables`, so list the ones that admins may
+use even if your own wording does not.
 
 ## Support older versions
 
 Chat Relay 2.2.x reads only the first form, `chatRelayV1`. Later versions prefer `chatRelay` and use the first form
 when it is missing or has no usable event. To support both, return both. They can share `announce`, and an admin's
-saved wording survives the change when the variables keep their names. The first form is also the only one with icons.
+saved wording survives the change while the variables in it keep their names. The first form is also the only one with icons.
 
 ```js
 return {

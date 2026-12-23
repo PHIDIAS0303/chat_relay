@@ -6,7 +6,7 @@ import {PING_LABELS, PING_MODES, type PingMode} from "../lib/pings.js";
 import {BASE_VARIABLES} from "../lib/baseVariables.js";
 import {validateTemplate} from "../lib/messages.js";
 import {
-	fitsSchema, ownVariables, PLUGIN_TEMPLATES, pluginSchema, pluginValues, validatePluginTemplate, variableName,
+	fitsEvent, ownVariables, PLUGIN_TEMPLATES, pluginSchema, pluginValues, validatePluginTemplate, variableName,
 } from "../lib/pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
 import type {TemplateKind} from "../lib/templates.js";
@@ -176,7 +176,7 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 	const {id, label, plugin} = current;
 	const disabled = props.disabled || Boolean(plugin && props.state !== "ready");
 	const saved = props.preview.pluginOverrides?.[id];
-	const changed = plugin && saved && !fitsSchema(saved.schema, pluginSchema(plugin.fields));
+	const changed = plugin && saved && !fitsEvent(saved, pluginSchema(plugin.fields));
 	const update = (value: string, wrap = wrapped) => {
 		if (disabled) { return; }
 		keepChoice(value, wrap);

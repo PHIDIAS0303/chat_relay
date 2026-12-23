@@ -185,6 +185,47 @@ describe("The chatRelay definition", () => {
 		expect(sent).toEqual([...kept, `${"x".repeat(98)}…`].map(text => `[Nauvis] ${text}`));
 	});
 
+	it("handles a huge value at once", async () => {
+		const {send, sent} = await load(event({template: "{player}"}));
+		const before = performance.now();
+		await send({...session, player: "x".repeat(1_000_000)});
+		expect(performance.now() - before).toBeLessThan(500);
+		expect(sent).toEqual([`[Nauvis] ${"x".repeat(99)}…`]);
+	});
+
+	it("never shows a link or a full path", async () => {
+		for (const player of [
+			"C:/Users/a", "file:/etc/passwd", "(/home/x)", "path=/srv/x", "'/srv/x'", "see /srv/x", "~/x",
+			"../x", "//srv/x",
+			"C:\\x", "HTTPS://x.y", "https\u200b://x.y", "discord.gg/abc", "discord.com/invite/abc", "www.x.y",
+		]) {
+			const {send, sent} = await load(event({template: "{player}"}));
+			await send({...session, player});
+			expect([player, sent[0]]).toEqual([player, "[Nauvis] "]);
+		}
+	});
+
+	it("keeps an admin's wording while every variable in it still exists", async () => {
+		const schema = pluginSchema({player: "", old: 1});
+		const saved = (override: string) => ({"demo.session_ended": {schema, override}});
+		for (const [override, result] of [
+			["{player}!", "Ada!"], ["{plugin.player}?", "Ada?"], ["{old} {player}", "[Nauvis] Ada built 1,250"],
+			["Fixed", "[Nauvis] Ada built 1,250"], ["Now: {content}", "Now: Ada built 1,250"],
+		]) {
+			const {send, sent} = await load(event({template: "{player} built {built}"}), saved(override));
+			await send(session);
+			expect(sent).toEqual([result]);
+		}
+	});
+
+	it("contains a promise of another library that fails", async () => {
+		const then = vi.fn((_: unknown, reject: (reason: Error) => void) => reject(new Error("private")));
+		const {send, sent} = await load(event({template: "{player} left", variables: {player: () => ({then})}}));
+		await send(session);
+		expect(then).toHaveBeenCalledOnce();
+		expect(sent).toEqual(["[Nauvis]  left"]);
+	});
+
 	it("keeps an admin's wording when a plugin moves its number fields from the first form", async () => {
 		const saved = {"demo.session_ended": {
 			schema: pluginSchema({player: "Ada", built: 30, score: 5}), override: "{plugin.player}: {plugin.built}",
@@ -243,6 +284,7 @@ describe("The chatRelay definition", () => {
 			[{trigger: undefined}, "needs a trigger function"],
 			[{template: ""}, "needs a template"],
 			[{template: "{Player} left"}, "uses {Player} in its template"],
+			[{template: "at {servertime}"}, "uses {servertime} in its template"],
 			[{template: "{plyer} left", example: session}, "cannot work out {plyer} from its example"],
 			[{template: "{content}"}, "uses {content} in its template"],
 			[{template: "x".repeat(201)}, "over 200 characters"],
@@ -327,6 +369,8 @@ describe("Variable names in the editor", () => {
 		for (const text of ["Got {plugin.item}", "Got {item}"]) {
 			expect(insertPlaceholder(text, "{item}", 0, 0)).toEqual({next: text, caret: text.length});
 		}
+		expect(insertPlaceholder("Got {plugin.instance_name}", "{instance_name}", 0, 0).next)
+			.toBe("{instance_name} Got {plugin.instance_name}");
 	});
 });
 

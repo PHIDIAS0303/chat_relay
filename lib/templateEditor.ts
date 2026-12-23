@@ -1,10 +1,10 @@
+import {EVENT_PLACEHOLDERS, TEMPLATES, type TemplateKind} from "./templates.js";
 import {DEFAULT_TEMPLATE} from "../index.js";
 import {
 	BOTH_PREFIX, CLOCK_PREFIX, INSTANCE_FIELDS, isPlaceholder, PLACEHOLDER, validateTemplate, WHOLE_PLACEHOLDER,
 } from "./messages.js";
 
 export const FIELDS = ["{content}", "{instance_name}", "{host_name}", ...INSTANCE_FIELDS.map(name => `{${name}}`)];
-export const CHAT_FIELDS = ["{user}", ...FIELDS];
 
 export type ClockMode = "off" | "datetime" | "utctime";
 
@@ -51,14 +51,16 @@ export function templateClocks(text: string) {
 	return {mode, custom, change, insert};
 }
 
-export function analyzeTemplate(raw: string, playerChat = false) {
+export function analyzeTemplate(raw: string, kind?: TemplateKind) {
 	const validation = validateTemplate(raw);
 	const {text} = validation;
-	const repeated = (playerChat ? CHAT_FIELDS : FIELDS).filter(word => text.indexOf(word) !== text.lastIndexOf(word));
+	const extra = kind ? TEMPLATES[kind].placeholders : [];
+	const fields = [...extra.map(name => `{${name}}`), ...FIELDS];
+	const repeated = fields.filter(word => text.indexOf(word) !== text.lastIndexOf(word));
 	const unknown = [...new Set(text.match(/\{\w*(?::[^{}]*)?\}/g) ?? [])].filter(word => (
-		!isPlaceholder(word) || (!playerChat && word === "{user}")
+		!isPlaceholder(word) || (EVENT_PLACEHOLDERS.has(word.slice(1, -1)) && !fields.includes(word))
 	));
-	return {...validation, repeated, unknown, clocks: templateClocks(text)};
+	return {...validation, fields, repeated, unknown, clocks: templateClocks(text)};
 }
 
 /** A selected range is intentional. Otherwise, guard against duplicate fields and broken placeholders. */

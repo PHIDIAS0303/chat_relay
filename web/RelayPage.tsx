@@ -5,7 +5,7 @@ import {Button, Space, Spin, Tabs, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
-	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, mapNotices, NOTICES, PluginNoticesRequest,
+	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, PluginNoticesRequest,
 	SERVER_EMOJI_PERMISSION, type PluginNotice,
 } from "../index.js";
 import {DirectionButtons} from "./DirectionButtons.js";
@@ -14,8 +14,9 @@ import {EmojiTab} from "./EmojiTab.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, PING_COORDINATES, PLAYER_CHAT, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, PING_COORDINATES, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
+import {mapTemplates, TEMPLATES} from "../lib/templates.js";
 import {isDiscordId} from "../lib/channels.js";
 import {useLookup} from "./SelectById.js";
 import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
@@ -174,7 +175,7 @@ export default function RelayPage() {
 	const shown = settings.loaded && !controllerUnread;
 
 	const preview = {
-		templates: {CHAT: text(null, PLAYER_CHAT), ...mapNotices(item => text(null, item.templateField))},
+		templates: mapTemplates(item => text(null, item.field)),
 		events,
 		images, pingMode: parsePingMode(settings.get(null, PING_COORDINATES)) ?? DEFAULT_PING_MODE,
 		rows: rows.filter(row => !row.unread),
@@ -237,8 +238,7 @@ export default function RelayPage() {
 						<TemplateField
 							id="cr-template"
 							value={text(null, TEMPLATE) ?? ""}
-							onOverride={(kind, value) => set(null,
-								kind === "CHAT" ? PLAYER_CHAT : NOTICES[kind].templateField, value || null)}
+							onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}
 							onChange={value => set(null, TEMPLATE, value === "" ? null : value)}
 							disabled={!canWriteController}
 							onPingChange={value => set(null, PING_COORDINATES, value)}

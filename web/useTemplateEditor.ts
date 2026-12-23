@@ -1,10 +1,11 @@
 import {useLayoutEffect, useRef, useState, type ComponentRef} from "react";
 import {Input, message} from "antd";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
-import {analyzeTemplate, CHAT_FIELDS, insertPlaceholder, normalizeBold, type ClockMode} from "../lib/templateEditor.js";
+import type {TemplateKind} from "../lib/templates.js";
+import {analyzeTemplate, insertPlaceholder, normalizeBold, type ClockMode} from "../lib/templateEditor.js";
 
-export function useTemplateEditor(value: string, onChange: (next: string) => void, playerChat = false) {
-	const analysis = analyzeTemplate(value, playerChat);
+export function useTemplateEditor(value: string, onChange: (next: string) => void, kind?: TemplateKind) {
+	const analysis = analyzeTemplate(value, kind);
 	const {text, clocks} = analysis;
 	const input = useRef<ComponentRef<typeof Input.TextArea>>(null);
 	const pendingCaret = useRef<number | null>(null);
@@ -42,7 +43,7 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 		}
 		field.focus();
 		field.setSelectionRange(caret, caret);
-		if (CHAT_FIELDS.includes(word)) {
+		if (analysis.fields.includes(word)) {
 			message.info({content: `${word} is already in the template.`, key: "cr-field-present"});
 		}
 	};

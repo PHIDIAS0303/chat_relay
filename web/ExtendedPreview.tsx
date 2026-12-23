@@ -1,6 +1,6 @@
 import {useState, type PropsWithChildren} from "react";
 import {ClockCircleOutlined} from "@ant-design/icons";
-import {MessageTemplate, noticeTemplate} from "../lib/messages.js";
+import {MessageTemplate} from "../lib/messages.js";
 import {exampleMessage, previewEvents, sampleAchievement, sampleInstance} from "../lib/samples.js";
 import {DiscordLine} from "./DiscordLine.js";
 import {TestDialog, type TestProps} from "./TestDialog.js";
@@ -14,14 +14,12 @@ function AchievementPreview({icon}: {icon?: string}) {
 
 function PreviewTable({template, templates, pingMode, images, events, event: current}: TestProps) {
 	const options = {hostName: "Example host", instance: sampleInstance};
-	const format = MessageTemplate.parse(template, {...options, playerChat: templates.CHAT});
+	const format = MessageTemplate.parse(template, options);
 	const now = Math.floor(Date.now() / 1000);
 	// Keep the selected sample visible just below its editor, including on a narrow screen.
 	const rows = [...previewEvents].sort((a, b) => Number(b.value === current) - Number(a.value === current));
 	const sample = (kind: typeof previewEvents[number]["value"]) => {
-		const selected = kind === "CHAT" ? format : MessageTemplate.parse(
-			noticeTemplate(template, templates[kind]), options,
-		);
+		const selected = MessageTemplate.forEvent(kind, template, templates[kind], options);
 		return exampleMessage(kind, undefined, selected, now, pingMode);
 	};
 	return <div className="cr-preview">

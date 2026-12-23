@@ -1,4 +1,5 @@
 import {NOTICE_KINDS, NOTICES, type TestKind} from "../index.js";
+import {TEMPLATES, TEMPLATE_KINDS, type TemplateKind} from "./templates.js";
 import {SAMPLE_TECHNOLOGY_ID} from "./iconPack.js";
 import {ChannelDirectory, type InstanceView} from "./channels.js";
 import {DEFAULT_PING_MODE, discordContent, type PingMode} from "./pings.js";
@@ -6,7 +7,6 @@ import type {MessageTemplate} from "./messages.js";
 import {DEFAULT_SERVER, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
 import {achievementLine, actionLine, autosaveLine, deathLine, researchLine, rocketLine} from "./outbound.js";
 
-type ExampleKind = TestKind | "CHAT";
 type Example = {name: string} & (
 	| {message: string}
 	| {render: (format: MessageTemplate, name: string, seconds: number) => string | null}
@@ -17,7 +17,7 @@ export const sampleInstance = {version: "2.0.77", port: 34200, whitelist: true, 
 // Mock names are for the preview only. A test uses its selected instance and saved route.
 const samplePlayers = new Set(["Ada", "Bob", "Charlie"]);
 export const sampleAchievement = {title: "Getting on track", description: "Build a locomotive."};
-const examples: Record<ExampleKind, Example> = {
+const examples: Record<TemplateKind, Example> = {
 	CHAT: {name: "Nauvis Hub", message: "Ada: Copper is running low [gps=-23.5,18,nauvis]"},
 	JOIN: {name: "Nauvis Hub", message: "Ada joined the game"},
 	LEAVE: {name: "Fulgora", message: "Ada left the game"},
@@ -52,11 +52,13 @@ const examples: Record<ExampleKind, Example> = {
 	},
 };
 
-export const testEvents = NOTICE_KINDS.map(value => ({value, label: NOTICES[value].label}));
-export const previewEvents = [{value: "CHAT" as const, label: "Chat"}, ...testEvents];
+export const testEvents = NOTICE_KINDS.map(value => ({value, label: TEMPLATES[value].label}));
+export const previewEvents = TEMPLATE_KINDS.map(value => ({
+	value, label: value === "CHAT" ? "Chat" : TEMPLATES[value].label,
+}));
 
 export function exampleMessage(
-	kind: ExampleKind, instance: string | undefined, format: MessageTemplate, seconds: number,
+	kind: TemplateKind, instance: string | undefined, format: MessageTemplate, seconds: number,
 	pingMode: PingMode = DEFAULT_PING_MODE,
 ): string {
 	const sample = examples[kind];

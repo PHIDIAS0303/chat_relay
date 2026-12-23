@@ -26,6 +26,8 @@ export interface EditorItem {
 	group: string;
 	custom: boolean;
 	dirty: boolean;
+	/** Whether its message has an edit. Player chat is also dirty when only the pings changed. */
+	edited: boolean;
 	fields: readonly string[];
 	kind?: TemplateKind;
 	plugin?: PreviewProps["events"][number];
@@ -37,24 +39,27 @@ export function editorItems(settings: RelaySettings, preview: PreviewProps): Edi
 	const original = storedTemplates(settings.savedOf(null, PLUGIN_TEMPLATES));
 	const registered = new Map(preview.events.map(event => [event.key, event]));
 	const items: EditorItem[] = [{
-		id: "", label: "Shared layout", group: "", custom: false, dirty: changed(TEMPLATE), fields: [],
+		id: "", label: "Shared layout", group: "", custom: false, dirty: changed(TEMPLATE), edited: changed(TEMPLATE),
+		fields: [],
 	}];
 	for (const kind of TEMPLATE_KINDS) {
 		const item = TEMPLATES[kind];
 		items.push({
 			id: kind, kind, label: item.label, group: groups[categories[kind]?.[0] ?? 2],
 			fields: item.placeholders, custom: Boolean(preview.templates[kind]),
-			dirty: changed(item.field) || (kind === "CHAT" && changed(PING_COORDINATES)),
+			edited: changed(item.field), dirty: changed(item.field) || (kind === "CHAT" && changed(PING_COORDINATES)),
 		});
 	}
 	items.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));
 	const available = [...new Set([...registered.keys(), ...Object.keys(plugins), ...Object.keys(original)])];
 	for (const key of available.sort()) {
 		const plugin = registered.get(key);
+		const edited = plugins[key]?.override !== original[key]?.override
+			|| plugins[key]?.schema !== original[key]?.schema;
 		items.push({
 			id: key, plugin, label: plugin?.label ?? key, group: plugin?.owner.replaceAll("_", " ") ?? "Unavailable",
 			custom: Boolean(plugins[key]), fields: Object.keys(plugin?.fields ?? {}).map(name => `plugin.${name}`),
-			dirty: plugins[key]?.override !== original[key]?.override || plugins[key]?.schema !== original[key]?.schema,
+			dirty: edited, edited,
 		});
 	}
 	return items;

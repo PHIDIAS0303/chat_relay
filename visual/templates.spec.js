@@ -471,6 +471,19 @@ test("a saved full message stays full while it is retyped, until the change is r
 	await expect(toggle).toBeChecked();
 });
 
+test("a pending ping change does not keep the layout choice of a cleared chat message", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	const field = await editEvent(page, "Player chat");
+	const toggle = page.getByRole("switch", {name: "Use shared layout"});
+	await page.getByLabel("Ping coordinates", {exact: true}).getByText("Off", {exact: true}).click();
+	await expect(page.getByRole("button", {name: "Apply"})).toBeVisible();
+	await field.fill("{user}: {content}");
+	await toggle.click();
+	await field.fill("");
+	await expect(toggle).toBeChecked();
+});
+
 test("a template of a plugin that is gone can be removed on its own", async ({page}) => {
 	await openDashboard(page, "provider-delayed-merge");
 	await openTemplates(page);

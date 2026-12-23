@@ -1,4 +1,5 @@
 local api = require("modules/clusterio/api")
+---@diagnostic disable-next-line: unresolved-require
 local ExpPlayerStatistics = require("modules/exp_player_statistics")
 
 local events = {}
@@ -51,16 +52,36 @@ events[e.on_player_left_game] = function(event)
 	if reason == "kicked" or reason == "kicked_and_deleted" then return end
 	local player = game.get_player(event.player_index)
 	if player then
-		local maint_anti_grief_build_score
+		local build_score
 		if ExpPlayerStatistics and storage.chat_relay.data_check[player] then
-			maint_anti_grief_build_score = storage.chat_relay.data_check[player].MachinesBuilt -
+			build_score = storage.chat_relay.data_check[player].MachinesBuilt -
 			storage.chat_relay.data_check[player].MachinesRemoved +
 			ExpPlayerStatistics.get(player, "MachinesBuilt") -
 			ExpPlayerStatistics.get(player, "MachinesRemoved")
 		end
+		local o = {
+			['cursor'] = {}
+		}
+		local t = {
+			['main'] = defines.inventory.character_main,
+			['trash'] = defines.inventory.character_trash,
+			['gun'] = defines.inventory.character_guns,
+			['ammo'] = defines.inventory.character_ammo,
+			['armor'] = defines.inventory.character_armor
+		}
+		for k, v in pairs(t) do
+			local inv = player.get_inventory(v)
+			o[k] = (inv and inv.get_contents()) or {}
+		end
+		local c = player.cursor_stack
+		if c and c.valid_for_read then
+			o['cursor']['k'] = c.name
+			o['cursor']['v'] = c.count
+		end
 		api.send_json("chat_relay", {
 			kind = "LEAVE", player = player.name, online = #game.connected_players,
 			reason = departure[reason] or "left the game",
+			build_score = build_score, inventory = helpers.table_to_json(o),
 		})
 	end
 end

@@ -94,7 +94,53 @@ for (const width of [1040, 390]) {
 	});
 }
 
-test("an invalid prefix names its tab while a template is edited", async ({page}) => {
+test("Settings warns about a saved template that Discord cannot use", async ({page}) => {
+	await openDashboard(page, "invalid-template");
+	const warning = page.getByRole("alert");
+	await expect(warning).toContainText("The saved player chat template is invalid. Messages use the shared template.");
+	await expect(page.getByRole("region", {name: "Unsaved changes"})).toHaveCount(0);
+	await warning.getByRole("button", {name: "Open Templates"}).click();
+	await expect(page.getByRole("tab", {name: "Templates"})).toBeFocused();
+	await page.getByLabel("Player chat template", {exact: true}).fill("{user}: {content}");
+	await page.getByRole("tab", {name: "Settings"}).click();
+	await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("the bar names a problem on the open tab first", async ({page}) => {
+	await openDashboard(page);
+	const bar = page.getByRole("region", {name: "Unsaved changes"});
+	await page.getByRole("textbox", {name: "In-game prefix"}).fill("[gps=1,2]");
+	await openTemplates(page);
+	const template = page.getByLabel("Message template", {exact: true});
+	await template.fill("no content");
+	await expect(bar).toContainText("Invalid message template");
+	await expect(bar.getByRole("button")).toHaveText(["Revert", "Apply"]);
+	await page.getByRole("tab", {name: "Settings"}).click();
+	await expect(bar).toContainText("Invalid in-game prefix");
+	await expect(bar.getByRole("button")).toHaveText(["Revert", "Apply"]);
+	await openTemplates(page);
+	await template.fill("{content}");
+	await expect(bar).toContainText("Invalid in-game prefix");
+	await expect(bar.getByRole("button", {name: "Open Settings"})).toBeVisible();
+	await expect(bar.getByRole("button", {name: "Apply"})).toBeDisabled();
+});
+
+test("the bar says when Revert would drop edits on the other tab", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	await openDashboard(page);
+	const bar = page.getByRole("region", {name: "Unsaved changes"}).getByRole("status");
+	await page.getByRole("textbox", {name: "In-game prefix"}).fill("[Team]");
+	await expect(bar).toHaveText("You have unsaved changes");
+	await openTemplates(page);
+	await expect(bar).toHaveText("Unsaved changes in Settings");
+	await page.getByLabel("Message template", {exact: true}).fill("> {content}");
+	await expect(bar).toHaveText("Unsaved changes in Settings and Templates");
+	await page.getByRole("tab", {name: "Settings"}).click();
+	await expect(bar).toHaveText("Unsaved changes in Settings and Templates");
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("an invalid prefix names its tab from Templates", async ({page}) => {
 	await openDashboard(page);
 	await page.getByRole("textbox", {name: "In-game prefix"}).fill("[gps=1,2]");
 	const bar = page.getByRole("region", {name: "Unsaved changes"});

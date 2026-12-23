@@ -38,8 +38,11 @@ export interface TestProps extends PreviewProps {
 export function TestDialog(props: TestProps) {
 	const [open, setOpen] = useState(false);
 	if (!props.allowed) { return null; }
+	let reason: string | undefined;
+	if (!props.connected) { reason = "Connect the bot in Settings first."; }
+	if (props.tokenChanged) { reason = "Apply or revert the bot token in Settings first."; }
 	return <>
-		<Button icon={<SendOutlined />} disabled={props.invalid || !props.connected || props.tokenChanged}
+		<Button icon={<SendOutlined />} disabled={props.invalid || Boolean(reason)} title={reason}
 			onClick={() => setOpen(true)}>Send test…</Button>
 		{open && <TestForm {...props} close={() => setOpen(false)} />}
 	</>;

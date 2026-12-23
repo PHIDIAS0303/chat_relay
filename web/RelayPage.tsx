@@ -14,7 +14,8 @@ import {EmojiTab} from "./EmojiTab.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, PING_COORDINATES, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
+	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, SEPARATE_MAINTENANCE,
+	TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {mapTemplates, TEMPLATES} from "../lib/templates.js";
 import {isDiscordId} from "../lib/channels.js";
@@ -22,7 +23,7 @@ import {useLookup} from "./SelectById.js";
 import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
-import {SettingsReview} from "./SettingsReview.js";
+import {reviewLabel, SettingsReview} from "./SettingsReview.js";
 import {useDiscord} from "./useDiscord.js";
 import {InviteField} from "./InviteInput.js";
 import {GamePrefixField} from "./GamePrefixField.js";
@@ -226,6 +227,7 @@ export default function RelayPage() {
 	const dashboard = (
 		<LookupContext.Provider value={lookups}>
 			<div className="cr-dashboard">
+				<SavedTemplateWarning settings={settings} open={() => openTab("templates")} />
 				{showBot && <div className="cr-connections">
 					<BotRow {...botProps} />
 					{canReadController && <section className="cr-panel">
@@ -283,6 +285,19 @@ export default function RelayPage() {
 		]} /> : dashboard)}
 		{editing && review}
 	</PageLayout>;
+}
+
+/** The bar covers an edit. A template that was saved like this would otherwise only show on its own tab. */
+function SavedTemplateWarning({settings, open}: {settings: RelaySettings, open: () => void}) {
+	const field = [TEMPLATE, ...Object.values(TEMPLATES).map(item => item.field)].find(name => (
+		!settings.edits.has(keyOf(null, name)) && messageSetting(name, settings.text(null, name))?.problem
+	));
+	if (!field) { return null; }
+	return <Typography.Text type="warning" role="alert">
+		The saved {reviewLabel(field).toLowerCase()} is invalid. Messages use
+		the {field === TEMPLATE ? "default" : "shared"} template.{" "}
+		<Button type="link" size="small" className="cr-inline-link" onClick={open}>Open Templates</Button>
+	</Typography.Text>;
 }
 
 function Templates({settings: {text, set}, disabled, preview}: {

@@ -13,7 +13,7 @@ Overview
 ------------------------
 
 <p align="center">
-  <img src="./docs/images/web-dashboard.png" alt="Chat Relay dashboard showing Discord channel routing, message templates and notification settings">
+  <img src="./docs/images/web-dashboard.png" alt="Chat Relay dashboard showing the bot, Discord channel routing, player chat and notification settings">
 </p>
 
 Channels

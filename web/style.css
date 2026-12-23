@@ -9,7 +9,7 @@
 }
 
 /* Keep focused controls clear of both fixed bars. */
-.cr-settings-header ~ * :is(input, textarea, button, a, summary, [tabindex]) {
+.cr-settings-header ~ * :is(input, textarea, button, a, [tabindex]) {
 	scroll-margin-top: calc(var(--cr-navigation-height, 0px) + var(--cr-settings-height, 0px) + 8px);
 	scroll-margin-bottom: calc(var(--cr-bar-height, 0px) + 32px);
 }
@@ -28,6 +28,8 @@
 	--cr-yellow: #ffc45b;
 	--cr-green: #58d69a;
 }
+
+.cr-dashboard > [role="alert"] .ant-btn-link { color: var(--cr-blue); }
 
 .cr-connections {
 	display: grid;

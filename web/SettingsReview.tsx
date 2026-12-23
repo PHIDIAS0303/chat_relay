@@ -42,7 +42,14 @@ function isRefused(lookup: ReturnType<typeof lookupOf>): boolean {
 	return lookup.invalid || (lookup.key !== null && saveable(lookup.cache.get(lookup.key)) === "no");
 }
 
-function reviewLabel(field: string) {
+/** The tab that a controller or instance setting is edited on. */
+function tabOf(field: string): Tab {
+	return field === TEMPLATE || field === PING_COORDINATES || templateForField(field) ? "templates" : "settings";
+}
+
+const TAB_NAMES: Record<Tab, string> = {settings: "Settings", templates: "Templates", emojis: "Emojis"};
+
+export function reviewLabel(field: string) {
 	if (field === TOKEN) { return "Bot token"; }
 	if (field === INVITE) { return "Player invite"; }
 	if (field === GAME_PREFIX) { return "In-game prefix"; }
@@ -117,17 +124,24 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const edits = [...settings.edits.values()];
 	const incomplete = rows.filter(row => row.cells.selection.assignment === "incomplete");
 	const refused = edits.filter(edit => isRefused(lookupOf(edit, lookups)));
-	const invalid = edits.find(edit => messageSetting(edit.field, edit.value)?.problem);
-	let problem = invalid && `Invalid ${reviewLabel(invalid.field).toLowerCase()}`;
-	let problemTab: Tab = invalid && invalid.field !== GAME_PREFIX ? "templates" : "settings";
-	// The rest are about fields in Settings. The last problem found is the one shown.
-	const inSettings = (text: string) => { problem = text; problemTab = "settings"; };
-	if (refused.length) { inSettings(`Invalid settings (${refused.length})`); }
+	const problems: {tab: Tab, text: string}[] = [];
+	if (incomplete.length) { problems.push({tab: "settings", text: `Choose a channel (${incomplete.length})`}); }
 	if (settings.edits.has(keyOf(null, DEFAULT_CHANNEL)) && !settings.get(null, DEFAULT_CHANNEL)
 		&& settings.get(null, DEFAULT_MAINTENANCE) && !settings.get(null, DEFAULT_SERVER)) {
-		inSettings("Select a default server to keep maintenance routing, or clear the row.");
+		problems.push({
+			tab: "settings", text: "Select a default server to keep maintenance routing, or clear the row.",
+		});
 	}
-	if (incomplete.length) { inSettings(`Choose a channel (${incomplete.length})`); }
+	if (refused.length) { problems.push({tab: "settings", text: `Invalid settings (${refused.length})`}); }
+	for (const {field, value} of edits) {
+		if (messageSetting(field, value)?.problem) {
+			problems.push({tab: tabOf(field), text: `Invalid ${reviewLabel(field).toLowerCase()}`});
+		}
+	}
+	// Start with what can be corrected here. The link is for when only the other tab has a problem.
+	const problem = problems.find(item => item.tab === tab) ?? problems[0];
+	const edited = (["settings", "templates"] as const).filter(item => edits.some(edit => tabOf(edit.field) === item));
+	const elsewhere = edited.some(item => item !== tab);
 
 	const save = async () => {
 		if (problem) { return; }
@@ -183,9 +197,10 @@ export function SettingsReview(props: SettingsReviewProps) {
 					targets={targets} choice={value} />,
 			}));
 		})}
-		problem={problem}
-		problemLink={problemTab !== tab && <Button type="link" size="small" className="cr-inline-link"
-			onClick={() => openTab(problemTab)}>Open {problemTab === "settings" ? "Settings" : "Templates"}</Button>}
+		problem={problem?.text}
+		problemLink={problem && problem.tab !== tab && <Button type="link" size="small" className="cr-inline-link"
+			onClick={() => openTab(problem.tab)}>Open {TAB_NAMES[problem.tab]}</Button>}
+		where={elsewhere ? edited.map(item => TAB_NAMES[item]).join(" and ") : undefined}
 		saving={settings.saving}
 		onDiscard={onDiscard}
 		onSave={save}

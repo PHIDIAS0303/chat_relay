@@ -1,8 +1,8 @@
 import {useState} from "react";
 import {
 	CloudServerOutlined, DatabaseOutlined, ExperimentOutlined, ExportOutlined, LogoutOutlined,
-	MessageOutlined, MinusCircleOutlined, ReconciliationOutlined, RocketOutlined,
-	SaveOutlined, SearchOutlined, TrophyOutlined, UserAddOutlined, UserDeleteOutlined,
+	MessageOutlined, MinusCircleOutlined, ReconciliationOutlined, ReloadOutlined, RocketOutlined,
+	SaveOutlined, SearchOutlined, SwapOutlined, TrophyOutlined, UserAddOutlined, UserDeleteOutlined,
 } from "@ant-design/icons";
 import {Button, Input} from "antd";
 import {TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "../lib/templates.js";
@@ -14,7 +14,7 @@ import type {PreviewProps} from "./TestDialog.js";
 const groups = ["", "Players", "Game events", "Maintenance"];
 const categories: Record<string, [number, typeof MessageOutlined]> = {
 	CHAT: [1, MessageOutlined], JOIN: [1, UserAddOutlined], LEAVE: [1, UserDeleteOutlined],
-	KICK: [1, LogoutOutlined],
+	TRANSFER: [1, SwapOutlined], RECONNECT: [1, ReloadOutlined], KICK: [1, LogoutOutlined],
 	DEATH: [1, MinusCircleOutlined], ACHIEVEMENT: [2, TrophyOutlined], ROCKET: [2, RocketOutlined],
 	RESEARCH: [2, ExperimentOutlined], INSTANCE: [3, DatabaseOutlined], HOST: [3, CloudServerOutlined],
 	AUTOSAVE: [3, SaveOutlined],

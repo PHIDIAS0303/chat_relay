@@ -25,6 +25,7 @@ export const INVITE = "chat_relay.discord_invite";
 export const GAME_PREFIX = "chat_relay.in_game_prefix";
 export const PING_COORDINATES = "chat_relay.ping_coordinates";
 export const PLAYER_CHAT = TEMPLATES.CHAT.field;
+export const DETECT_TRANSFERS = "chat_relay.detect_transfers";
 export const TEMPLATE = "chat_relay.message_template";
 export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;
 
@@ -39,7 +40,7 @@ const otherTemplates = Object.values(TEMPLATES).map(item => item.field).filter(f
 export const CONTROLLER_FIELDS: readonly string[] = [
 	DEFAULT_SERVER, TO_GAME, TO_DISCORD, DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PLAYER_CHAT, PING_COORDINATES,
 	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
-	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS, ...otherTemplates, PLUGIN_TEMPLATES,
+	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS, ...otherTemplates, PLUGIN_TEMPLATES, DETECT_TRANSFERS,
 ];
 export const INSTANCE_FIELDS: readonly string[] = [INSTANCE_CHANNEL, INSTANCE_MAINTENANCE];
 
@@ -119,7 +120,9 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 		// Controllers through 2.1.0 lack these fields. See docs/compatibility.md.
 		if (field === GAME_PREFIX && fields[field] === undefined) { return [keyOf(owner, field), DEFAULT_GAME_PREFIX]; }
 		if (fields[field] === undefined) {
-			if (field === TO_GAME || field === TO_DISCORD) { return [keyOf(owner, field), true]; }
+			if (field === TO_GAME || field === TO_DISCORD || field === DETECT_TRANSFERS) {
+				return [keyOf(owner, field), true];
+			}
 			if (field.startsWith("chat_relay.both_")) { return [keyOf(owner, field), false]; }
 		}
 		const value = valueOf(fields[field]);

@@ -6,7 +6,8 @@ import {DEFAULT_PING_MODE, discordContent, type PingMode} from "./pings.js";
 import type {MessageTemplate} from "./messages.js";
 import {DEFAULT_SERVER, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
 import {
-	achievementLine, actionLine, autosaveLine, deathLine, researchLine, rocketLine, type OutboundLine,
+	achievementLine, actionLine, autosaveLine, deathLine, researchLine, rocketLine, transferLine,
+	type OutboundLine,
 } from "./outbound.js";
 
 type Example = {name: string} & (
@@ -21,6 +22,8 @@ export const sampleInstance = {version: "2.0.77", port: 34200, whitelist: true, 
 const samplePlayers = new Set(["Ada", "Bob", "Charlie"]);
 export const sampleAchievement = {title: "Getting on track", description: "Build a locomotive."};
 const examples: Record<TemplateKind, Example> = {
+	TRANSFER: {name: "Fulgora", line: name => transferLine("Ada", 3, name, "Nauvis Hub")},
+	RECONNECT: {name: "Fulgora", line: name => transferLine("Ada", 3, name)},
 	CHAT: {name: "Nauvis Hub", message: "Ada: Copper is running low [gps=-23.5,18,nauvis]"},
 	JOIN: {name: "Nauvis Hub", message: "Ada joined the game"},
 	LEAVE: {name: "Fulgora", message: "Ada left the game"},

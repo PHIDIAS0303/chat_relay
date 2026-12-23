@@ -11,7 +11,7 @@ local e = {
 	on_pre_player_died = 1, on_achievement_gained = 2, on_player_joined_game = 3,
 	on_player_left_game = 4, on_cargo_pod_finished_ascending = 5, on_research_finished = 6, on_forces_merged = 7,
 }
-local reason = {quit = 0, afk = 1, kicked = 2, kicked_and_deleted = 3}
+local reason = {quit = 0, afk = 1, kicked = 2, kicked_and_deleted = 3, switching_servers = 4}
 defines = {events = e, disconnect_reason = reason}
 local players = {{name = "Ada"}, {name = "Bob", valid = true}}
 game = {get_player = function(index) return players[index] end, connected_players = players}
@@ -51,7 +51,9 @@ end
 
 check(e.on_player_joined_game, {player_index = 1}, {kind = "JOIN", player = "Ada", online = 2})
 check(e.on_player_left_game, {player_index = 1, reason = reason.afk},
-	{kind = "LEAVE", player = "Ada", reason = "was afk", online = 2})
+	{kind = "LEAVE", player = "Ada", reason = "was afk", reasonCode = "afk", online = 2})
+check(e.on_player_left_game, {player_index = 1, reason = reason.switching_servers},
+	{kind = "LEAVE", player = "Ada", reason = "is switching servers", reasonCode = "switching_servers", online = 2})
 check(e.on_player_left_game, {player_index = 1, reason = 99},
 	{kind = "LEAVE", player = "Ada", reason = "left the game", online = 2})
 check(e.on_player_left_game, {player_index = 1, reason = reason.kicked})

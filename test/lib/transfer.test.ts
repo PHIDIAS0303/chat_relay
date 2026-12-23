@@ -114,8 +114,8 @@ describe("Chat Relay settings transfer", () => {
 		const settings = exportSettings(4, {[INSTANCE_CHANNEL]: "off"});
 		const seed = {version: 1, controller, instances: [{id: 4, name: "Dev One", settings}]};
 		const writes = batches(parseSeed(JSON.parse(JSON.stringify(seed)), instances));
-		// Plugin templates are omitted when there are none, so an older version can read the export.
-		expect(Object.keys(writes.get(null)!)).toHaveLength(CONTROLLER_FIELDS.length - 1);
+		// New options at their default are omitted from a legacy export.
+		expect(Object.keys(writes.get(null)!)).toHaveLength(CONTROLLER_FIELDS.length - 4);
 		expect(writes.get(null)![DEFAULT_CHANNEL]).toBe(id);
 		expect(writes.get(2)![INSTANCE_CHANNEL]).toBe("off");
 	});

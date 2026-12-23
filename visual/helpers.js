@@ -7,7 +7,7 @@ export const labels = [
 	"Instance status", "Host connections", "Autosaves", "Player joins", "Player leaves", "Player kicks",
 	"Player deaths", "Achievements", "Rocket launched", "Research Complete",
 ];
-export const previewCount = labels.length + 1; // Chat has no routing row.
+export const previewCount = labels.length + 3; // Chat, transfers and reconnects have no separate routing row.
 
 export const routingTable = page => page.getByRole("table", {name: "Channel routing"});
 

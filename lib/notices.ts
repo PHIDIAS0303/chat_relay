@@ -53,7 +53,8 @@ export type NoticeKind = Exclude<ChatKind, "CHAT"> | "INSTANCE" | "HOST";
 export type TestKind = NoticeKind;
 
 /** What an event's own template can use beside `{content}`. `lib/templates.ts` reads each from the event. */
-export type EventVariable = "user" | "online" | "count" | "cause" | "technology" | "achievement";
+export type EventVariable = "user" | "online" | "from_instance" | "to_instance" | "count" | "cause" | "technology"
+	| "achievement";
 
 /** `{content}, {user} or {online}`: the placeholders of which a template needs at least one. */
 export function requiredText(variables: readonly EventVariable[] = []) {

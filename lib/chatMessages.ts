@@ -130,12 +130,23 @@ export class ActiveModPackEvent {
 export interface EventValues {
 	player?: string;
 	online?: number;
+	fromInstance?: string;
+	toInstance?: string;
 	cause?: string;
 	achievement?: string;
 	count?: number;
 	/** With its level when it has several, such as `Mining productivity 6`. */
 	technology?: string;
 }
+
+// Keep the original actor separate from the display name and formatted Discord text.
+const ActorSchema = Type.Object({
+	id: Type.String({minLength: 1, maxLength: 64}),
+	name: Type.String({minLength: 1, maxLength: 200}),
+	delayed: Type.Boolean(),
+	reasonCode: Type.Optional(Type.String({maxLength: 64})),
+});
+export type Actor = Static<typeof ActorSchema>;
 
 export class ChatEvent {
 	declare ["constructor"]: typeof ChatEvent;
@@ -154,6 +165,7 @@ export class ChatEvent {
 		public technology?: string,
 		public atlasWorld?: string,
 		public values?: EventValues,
+		public actor?: Actor,
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -164,6 +176,7 @@ export class ChatEvent {
 		"achievement": Type.Optional(AchievementSchema),
 		"technology": Type.Optional(Type.String({minLength: 1, maxLength: 200})),
 		"atlasWorld": Type.Optional(Type.String({maxLength: 36})),
+		"actor": Type.Optional(ActorSchema),
 		"values": Type.Optional(Type.Object({
 			"player": Type.Optional(Type.String()),
 			"online": Type.Optional(Type.Number()),
@@ -177,7 +190,7 @@ export class ChatEvent {
 	static fromJSON(json: Static<typeof ChatEvent.jsonSchema>) {
 		return new this(
 			json.instance_name, json.datetime, json.message, json.kind,
-			json.achievement, json.technology, json.atlasWorld, json.values,
+			json.achievement, json.technology, json.atlasWorld, json.values, json.actor,
 		);
 	}
 }

@@ -4,6 +4,8 @@ import {
 	type DiscordMessage, type SendOutcome,
 } from "./discord/index.js";
 import {NOTICE_KINDS, type NotificationCard, type BotStatus, type ChatKind, type NoticeKind} from "./index.js";
+import type {Presence} from "./lib/transferBuffer.js";
+import {transferLine} from "./lib/outbound.js";
 import type {EventValues} from "./lib/chatMessages.js";
 import type {MapLoader} from "./lib/atlas.js";
 import {TokenBuckets} from "./lib/buckets.js";
@@ -75,6 +77,10 @@ export interface RelayConfig {
 	readonly invite: unknown;
 	readonly notices: Readonly<Record<NoticeKind, boolean>>;
 }
+
+// A maintenance route must still be associated with the same server as at receipt.
+type PresenceRoutes = Map<ChannelId, {chat: ChannelId | null, server?: string | null} | null>;
+type HeldPresence = Presence & {routes: PresenceRoutes, token?: string};
 
 type LiveEvent =
 	| {
@@ -333,6 +339,94 @@ export class Relay {
 		card?: NotificationCard, map?: MapLoader, values?: EventValues,
 	) {
 		return this.dispatch({kind, instance, message, seconds, card, map, values});
+	}
+
+	/** Follow-ups can wait behind this player's pending line. Never send them to a newly enabled route. */
+	captureRoute(instance: InstanceView, kind: ChatKind) {
+		const config = this.cluster.config();
+		const target = routeForKind(config, kind);
+		const directory = this.directory(config);
+		const chat = directory.destination(instance, false)?.chat;
+		const maintenance = directory.destination(instance, true)?.maintenance;
+		return () => {
+			const latest = this.cluster.config();
+			if (this.shuttingDown || !target || config.token !== latest.token
+				|| routeForKind(latest, kind) !== target) { return false; }
+			const live = this.cluster.instances().find(item => item.id === instance.id);
+			if (!live) { return false; }
+			const now = this.directory(latest);
+			if (chat !== now.destination(live, false)?.chat) { return false; }
+			if (target === "chat") { return Boolean(chat); }
+			return Boolean((chat || config.defaultServer === latest.defaultServer)
+				&& maintenance === now.destination(live, true)?.maintenance);
+		};
+	}
+
+	private presenceRoutes(kind: Presence["kind"], instance: InstanceView, config: RelayConfig) {
+		const routes: PresenceRoutes = new Map();
+		const target = routeForKind(config, kind);
+		if (!target) { return routes; }
+		const directory = this.directory(config);
+		const chat = directory.destination(instance, false)?.chat;
+		if (target !== "maintenance" && chat) { routes.set(chat, null); }
+		const maintenance = target !== "chat" && directory.destination(instance, true);
+		if (maintenance && maintenance.maintenance) {
+			routes.set(maintenance.maintenance, {chat: maintenance.chat, server: config.defaultServer});
+		}
+		return routes;
+	}
+
+	snapshotPresence(event: Presence): HeldPresence {
+		const config = this.cluster.config();
+		return {...event, routes: this.presenceRoutes(event.kind, event.instance, config), token: config.token};
+	}
+
+	private stillAuthorized(event: HeldPresence, channel: ChannelId) {
+		const config = this.cluster.config();
+		const before = event.routes.get(channel);
+		if (this.shuttingDown || before === undefined || config.token !== event.token) { return false; }
+		const live = this.cluster.instances().find(instance => instance.id === event.instance.id);
+		if (!live) { return false; }
+		const route = this.presenceRoutes(event.kind, live, config).get(channel);
+		if (route === null) { return before === null; }
+		return Boolean(route && before && route.chat === before.chat && (route.chat || route.server === before.server));
+	}
+
+	/** Only a channel authorized for both halves can learn that the player moved. */
+	async deliverPresence(first: HeldPresence, second?: HeldPresence) {
+		const events = second ? [first, second] : [first];
+		const channels = new Set(events.flatMap(event => [...event.routes.keys()]));
+		for (const channel of channels) {
+			const verified: HeldPresence[] = [];
+			for (const event of events) {
+				if (!this.stillAuthorized(event, channel)) { continue; }
+				const route = event.routes.get(channel);
+				if (!route || await this.verifyServers(route.chat, channel, route.server)) { verified.push(event); }
+			}
+			const allowed = verified.filter(event => this.stillAuthorized(event, channel));
+			const current = () => allowed.every(event => this.stillAuthorized(event, channel));
+			const [a, b] = allowed;
+			if (!a) { continue; }
+			const config = this.cluster.config();
+			if (b) {
+				const [leave, join] = a.kind === "LEAVE" ? [a, b] : [b, a];
+				const fromInstance = leave.instance.name;
+				const {name: toInstance, hostName, details: instance} = join.instance;
+				const reconnect = leave.instance.id === join.instance.id;
+				const kind = reconnect ? "RECONNECT" : "TRANSFER";
+				const {message, values} = transferLine(
+					join.values.player, join.values.online, toInstance, reconnect ? undefined : fromInstance,
+				);
+				const format = MessageTemplate.forEvent(kind, config.template, config.templates?.[kind], {
+					instance, hostName, values,
+				});
+				const text = format.render(toInstance, message, join.seconds);
+				await this.post(channel, toInstance, text, undefined, current);
+			} else {
+				const {message} = this.renderNotice(a, config, channel);
+				if (message) { await this.post(channel, a.instance.name, message, undefined, current); }
+			}
+		}
 	}
 
 	// ---------------------------------------------------------------- notices

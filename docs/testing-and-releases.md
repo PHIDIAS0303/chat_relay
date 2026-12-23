@@ -132,6 +132,28 @@ For a manual CI run, select **Actions → Two-host game test → Run workflow** 
 Hosted runners start with an empty cache. Ordinary PR jobs skip this download. Game binaries,
 saves and temporary credentials stay outside the package and workflow artifacts.
 
+### Player transfer and reconnect test
+
+Run `pnpm run test:game:client` locally with a licensed Linux x86-64 Factorio 2.1.25
+installation in an existing Docker volume. Set `CHAT_RELAY_CLIENT_VOLUME` to the
+volume with `bin/x64/factorio` and `data/` at its root. The headless cache above
+is separate. Both installations are mounted read-only. For example, in PowerShell
+
+```powershell
+$env:CHAT_RELAY_GAME_CACHE = "sx-rig-factorio-headless"
+$env:CHAT_RELAY_CLIENT_VOLUME = "factorio-client"
+pnpm run test:game:client
+```
+
+The test starts two disposable patched games sharing one test destination. A full
+client on a private virtual display joins Dev One, accepts a switch to Dev Two,
+connects again to Dev Two, then quits. Factorio reports both switches as
+`switching_servers`. The second connection exercises same-instance matching.
+The test checks the rosters and all four outgoing messages in order, including
+online counts, then watches for extra posts for another 31 seconds.
+The Discord stub captures delivery without credentials or network access.
+The regular `test:game` and hosted workflow require only the headless build.
+
 See [local operations](local.md) for deployment, verification and recovery.
 
 ## Rehearse a release

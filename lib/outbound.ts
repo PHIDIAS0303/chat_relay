@@ -30,6 +30,15 @@ function nameSpan(name: string): string {
 	return `**${playerCode(name)}**`;
 }
 
+/** Used by the live transfer and its preview. Instance names are text, never markup. */
+export function transferLine(player: string, online: number, to: string, from?: string) {
+	const action = from === undefined ? "reconnected" : `moved from ${escapeMarkup(from)}`;
+	return {
+		message: `${nameSpan(player)} ${action} to ${escapeMarkup(to)} · ${online} online`,
+		values: {player, online, toInstance: to, fromInstance: from},
+	};
+}
+
 export function deathLine(player: string, cause?: string, killer?: string): OutboundLine {
 	const entity = (cause ?? "").replace(/[-_\r\n]+/g, " ").trim();
 	const article = /^[aeiou]/i.test(entity) ? "an" : "a";
@@ -105,6 +114,18 @@ export function actionLine(action: string, message: string, playersOnline: Reado
 	}
 
 	return null;
+}
+
+/** Only attach an exact log identity. Ambiguous log lines keep ordinary delivery. */
+export function actionActor(action: string, message: string) {
+	const text = message.trim();
+	if (action === "CHAT" || action === "SHOUT") {
+		return /^([^:\s]+)(?: \(shout\))?:/.exec(text)?.[1];
+	}
+	if (action === "JOIN") { return /^(\S+) joined the game\b/.exec(text)?.[1]; }
+	if (action === "LEAVE") { return /^(\S+) left the game\b/.exec(text)?.[1]; }
+	if (action === "KICK") { return /^(\S+) was kicked\b/.exec(text)?.[1]; }
+	return undefined;
 }
 
 /** Older server events supply the basename. The newer instance hook includes .zip. See docs/compatibility.md. */

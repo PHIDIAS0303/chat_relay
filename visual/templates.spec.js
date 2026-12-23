@@ -377,6 +377,35 @@ for (const width of [1040, 390]) {
 	});
 }
 
+test("search finds transfer variables and allows styling a selection without sending", async ({page}) => {
+	await openDashboard(page);
+	const detection = page.getByRole("switch", {name: "Detect transfers and reconnects"});
+	await expect(detection).toBeChecked();
+	await detection.click();
+	await openTemplates(page);
+	await page.getByRole("searchbox", {name: "Search templates"}).fill("{from_instance}");
+	await page.getByRole("searchbox", {name: "Search templates"}).press("Enter");
+	await expect(page).toHaveURL(/event=TRANSFER/);
+	const field = page.getByLabel("Player transfer template", {exact: true});
+	await field.fill("{user}");
+	await field.press("Control+a");
+	await page.getByRole("button", {name: "Bold content"}).click();
+	await expect(field).toHaveValue("**{user}**");
+	await page.getByRole("button", {name: /Insert \{from_instance\}/}).click();
+	await page.getByRole("button", {name: /Insert \{to_instance\}/}).click();
+	await expect(page.locator(".cr-preview-card")).toContainText("Ada");
+	await expect(page.getByRole("button", {name: /Send test/})).toHaveCount(0);
+	await editEvent(page, "Player reconnect");
+	await expect(page.getByRole("button", {name: /Insert \{from_instance\}/})).toHaveCount(0);
+	await expect(page.getByRole("button", {name: /Send test/})).toHaveCount(0);
+	await page.goBack();
+	await expect(field).toHaveValue("**{user}**{from_instance} {to_instance}");
+	await page.getByRole("button", {name: "Revert"}).click();
+	await page.getByRole("tab", {name: "Settings"}).click();
+	await expect(detection).toBeChecked();
+	expect(await page.evaluate(() => window.testNotice ?? window.controllerWrites)).toBeUndefined();
+});
+
 test("a plugin with no fields can use fixed text and a switch-only edit", async ({page}) => {
 	await openDashboard(page, "provider");
 	await page.getByRole("button", {name: "Edit Surface export finished template"}).click();

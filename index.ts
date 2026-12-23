@@ -576,6 +576,29 @@ function legacyChatKind(message: string): ChatKind {
 	return "CHAT";
 }
 
+const MAX_PACK_LABEL = 200;
+export function packLabel(name?: string) {
+	const text = name?.trim();
+	if (!text || text.length <= MAX_PACK_LABEL) { return text; }
+	const chars = Array.from(text);
+	return chars.length <= MAX_PACK_LABEL ? text : `${chars.slice(0, MAX_PACK_LABEL - 1).join("")}…`;
+}
+
+/** Report the pack actually loaded by Factorio, which can differ from the next startup's configuration. */
+export class ActiveModPackEvent {
+	declare ["constructor"]: typeof ActiveModPackEvent;
+	static type = "event" as const;
+	static src = "instance" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = null;
+	constructor(public modPack: string) {}
+	static jsonSchema = Type.Object({modPack: Type.String({minLength: 1, maxLength: MAX_PACK_LABEL})});
+	static fromJSON(json: Static<typeof ActiveModPackEvent.jsonSchema>) {
+		return new this(json.modPack);
+	}
+}
+
 export class ChatEvent {
 	declare ["constructor"]: typeof ChatEvent;
 	static type = "event" as const;
@@ -1308,6 +1331,7 @@ export const plugin: lib.PluginDeclaration = {
 		ImageExportRequest,
 		AchievementPreviewRequest,
 		BotStatusRequest,
+		ActiveModPackEvent,
 		ChatEvent,
 		ChatFromDiscordEvent,
 		CheckChannelRequest,

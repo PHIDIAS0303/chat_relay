@@ -2369,6 +2369,29 @@ async function editEvent(page, label) {
 	return page.getByLabel(`${label} template`, {exact: true});
 }
 
+test("instance fields preview in shared, player and status templates without saving", async ({page}) => {
+	await openDashboard(page);
+	await page.getByText("Extended preview", {exact: true}).click();
+	const shared = page.getByLabel("Message template", {exact: true});
+	await shared.fill("{instance_version} {instance_port} {instance_whitelist} {instance_modpack} {content}");
+	const preview = page.getByRole("table", {name: "Discord preview"});
+	await expect(preview.getByRole("row", {name: /Instance status/}))
+		.toContainText("2.0.77 34200 Whitelist Only Vanilla Plus");
+	await expect(preview.getByRole("row", {name: /Host connections/}))
+		.toContainText("Unknown Unknown Unknown Unknown");
+	await expect(page.getByText(/Unknown placeholders appear/)).toHaveCount(0);
+	const player = await editEvent(page, "Player chat");
+	await player.fill("{user} {content}");
+	await player.press("Home");
+	await page.getByRole("button", {name: "Insert {instance_modpack} in player chat"}).click();
+	await expect(player).toHaveValue("{instance_modpack} {user} {content}");
+	await expect(preview.getByRole("row", {name: /^Chat /})).toContainText("Vanilla Plus Ada");
+	const status = await editEvent(page, "Instance status");
+	await status.fill("Join on {instance_port} {content}");
+	await expect(preview.getByRole("row", {name: /Instance status/})).toContainText("Join on 34200");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
 test("individual notice templates preview, test and review only the intended drafts", async ({page}) => {
 	await openDashboard(page, "provider");
 	await page.getByText("Extended preview", {exact: true}).click();

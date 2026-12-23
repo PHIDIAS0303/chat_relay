@@ -1,7 +1,8 @@
 import type {InstancePluginContext} from "@clusterio/host";
 import * as lib from "@clusterio/lib";
 import {
-	AchievementPreviewRequest, ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, sanitiseForFactorio,
+	AchievementPreviewRequest, ActiveModPackEvent, ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent,
+	packLabel, sanitiseForFactorio,
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {gameChatLine} from "./lib/gameChat.js";
@@ -108,8 +109,23 @@ export default async function(context: InstancePluginContext) {
 		return queue.flush();
 	};
 
+	// Clusterio invokes start after loading the pack and before announcing the running status.
+	let loadedPack: string | undefined;
+	const reportPack = () => {
+		if (!loadedPack || !host.connector.connected) { return; }
+		try {
+			instance.sendTo("controller", new ActiveModPackEvent(loadedPack));
+		} catch {
+			logger.verbose("[Chat Relay] Active pack unavailable to the controller. Using configured pack.");
+		}
+	};
+	instance.hooks.start.attach(plugin.name, async () => {
+		loadedPack = packLabel(instance.activeModPack?.name);
+		reportPack();
+	});
 	instance.hooks.controllerConnectionEvent.attach(plugin.name, async (event) => {
 		if (event === "connect" || event === "resume") {
+			if (instance.status === "running") { reportPack(); }
 			warnedPrintFail.clear();
 			await queue.flush();
 		}

@@ -1,4 +1,5 @@
 import type {Diagnostic} from "./diagnostics.js";
+import type {InstanceDetails} from "./messages.js";
 
 /** A Discord channel ID that passed `parseChannelSetting`. Nothing else produces one. */
 export type ChannelId = string & {readonly __channelId: true};
@@ -26,6 +27,7 @@ export interface InstanceView {
 	readonly name: string;
 	readonly running: boolean;
 	readonly hostName?: string;
+	readonly details?: InstanceDetails;
 	/** The instance's `chat_relay.channel_id`, as stored. */
 	readonly channel: unknown;
 	readonly maintenance?: unknown;

@@ -175,7 +175,7 @@ describe("listServers", () => {
 describe("describeAccess", () => {
 	it("says who uses a channel that works", () => {
 		expect(describeAccess(A, {label: "#chat in Guild", problems: []}, ["One", "Two"])).toEqual({
-			level: "info",
+			level: "verbose",
 			text: `Discord channel #chat in Guild (${A}): the bot can read and send. Used by One, Two.`,
 		});
 	});

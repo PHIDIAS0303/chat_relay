@@ -1,6 +1,18 @@
 local api = require("modules/clusterio/api")
-local e = defines.events
+local ExpPlayerStatistics = require("modules/exp_player_statistics")
+
 local events = {}
+local e = defines.events
+
+if not storage.chat_relay then
+	storage.chat_relay = {}
+end
+
+for _, v in pairs({'data_check', 'rocket_milestones'}) do
+	if not storage.chat_relay[v] then
+		storage.chat_relay[v] = {}
+	end
+end
 
 -- Only send data. The host validates it and formats Discord messages and previews.
 local departure = {
@@ -18,19 +30,34 @@ for name, reason in pairs(defines.disconnect_reason or {}) do
 	reason_names[reason] = name
 end
 
+--- @param event EventData.on_player_joined_game
 events[e.on_player_joined_game] = function(event)
 	local player = game.get_player(event.player_index)
 	if player then
 		api.send_json("chat_relay", {kind = "JOIN", player = player.name, online = #game.connected_players})
 	end
+	if ExpPlayerStatistics then
+		storage.chat_relay.data_check[player] = {
+			MachinesBuilt = ExpPlayerStatistics.get(player, "MachinesBuilt"),
+			MachinesRemoved = ExpPlayerStatistics.get(player, "MachinesRemoved"),
+		}
+	end
 end
 
+--- @param event EventData.on_player_left_game
 events[e.on_player_left_game] = function(event)
 	-- The host handles KICK from the log, which also includes the moderator's reason.
 	local reason = reason_names[event.reason]
 	if reason == "kicked" or reason == "kicked_and_deleted" then return end
 	local player = game.get_player(event.player_index)
 	if player then
+		local maint_anti_grief_build_score
+		if ExpPlayerStatistics and storage.chat_relay.data_check[player] then
+			maint_anti_grief_build_score = storage.chat_relay.data_check[player].MachinesBuilt -
+			storage.chat_relay.data_check[player].MachinesRemoved +
+			ExpPlayerStatistics.get(player, "MachinesBuilt") -
+			ExpPlayerStatistics.get(player, "MachinesRemoved")
+		end
 		api.send_json("chat_relay", {
 			kind = "LEAVE", player = player.name, online = #game.connected_players,
 			reason = departure[reason] or "left the game",
@@ -38,6 +65,7 @@ events[e.on_player_left_game] = function(event)
 	end
 end
 
+--- @param event EventData.on_pre_player_died
 events[e.on_pre_player_died] = function(event)
 	local player = game.get_player(event.player_index)
 	if not player then return end
@@ -65,6 +93,7 @@ local function rocket_milestone(count)
 end
 
 if e.on_cargo_pod_finished_ascending then
+	--- @param event EventData.on_cargo_pod_finished_ascending
 	events[e.on_cargo_pod_finished_ascending] = function(event)
 		if not event.launched_by_rocket or not event.cargo_pod.valid then return end
 		local force = event.cargo_pod.force
@@ -75,8 +104,7 @@ if e.on_cargo_pod_finished_ascending then
 		-- Overlapping launches can move the total past a milestone before a pod reports it.
 		-- Remember the highest one, so that it is announced late rather than never, and only
 		-- once even if pods report the same total or a script resets the counter.
-		storage.chat_relay_rocket_milestones = storage.chat_relay_rocket_milestones or {}
-		local reached = storage.chat_relay_rocket_milestones
+		local reached = storage.chat_relay.rocket_milestones
 		local previous = reached[force.index]
 		if previous and milestone <= previous then return end
 		reached[force.index] = milestone
@@ -88,11 +116,12 @@ if e.on_cargo_pod_finished_ascending then
 
 	-- Factorio can reuse a removed force's index.
 	events[e.on_forces_merged] = function(event)
-		local reached = storage.chat_relay_rocket_milestones
+		local reached = storage.chat_relay.rocket_milestones
 		if reached then reached[event.source_index] = nil end
 	end
 end
 
+--- @param event EventData.on_research_finished
 events[e.on_research_finished] = function(event)
 	if event.by_script then return end
 	local research = event.research
@@ -106,6 +135,7 @@ end
 
 -- Older Factorio versions lack some guarded events in this file. See docs/compatibility.md.
 if e.on_achievement_gained then
+	--- @param event EventData.on_achievement_gained
 	events[e.on_achievement_gained] = function(event)
 		local player = game.get_player(event.player_index)
 		if not player then return end

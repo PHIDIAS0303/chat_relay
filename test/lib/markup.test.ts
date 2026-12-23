@@ -67,3 +67,7 @@ describe("parseMarkup", () => {
 		expect(parseMarkup(text)).toEqual([text]);
 	});
 });
+
+it("keeps a style that spans two lines, as Discord does", () => {
+	expect(parseMarkup("**A\n3** left")).toEqual([{style: "bold", children: ["A\n3"]}, " left"]);
+});

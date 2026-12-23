@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {LayeredTestRequest, DEFAULT_TEMPLATE} from "../../index.js";
 import {MessageTemplate, validateTemplateOverride} from "../../lib/messages.js";
-import {TEMPLATE, wireOf} from "../../lib/settings.js";
+import {auditChange, TEMPLATE, wireOf} from "../../lib/settings.js";
 import {applyTemplateSave, templateRequest} from "../../lib/settingsSave.js";
 import {TEMPLATES} from "../../lib/templates.js";
 import {decodeOverride, encodeOverride} from "../../lib/templateMode.js";
@@ -82,6 +82,14 @@ describe("Use shared layout", () => {
 		expect(seedVersion(exportSettings(null, config.toJSON()))).toBe(1);
 		set(`body:${long}`);
 		expect(config.get(field)).toBe(value);
+	});
+
+	it("logs the wording and its layout choice, so a changed message can be traced", () => {
+		const change = (curr: string, prev: string | null) => (
+			JSON.parse(auditChange("Controller", field, curr, prev)!)
+		);
+		expect(change(wrapped, null)).toMatchObject({before: "Default", after: `Shared layout · ${body}`});
+		expect(change(body, wrapped)).toMatchObject({after: `Full message · ${body}`});
 	});
 
 	it("requires controller read and write access and rejects stale layout or text before any writes", () => {

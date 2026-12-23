@@ -102,6 +102,15 @@ describe("Plugin templates", () => {
 		]);
 	});
 
+	it("shows a plugin value as typed inside a code span, without its icon or an early end", () => {
+		const render = (text: string, label: string, icon?: string) => (
+			MessageTemplate.forPlugin("{content}", text, {values: {"plugin.item": {label, icon}}}).render("Hub", "", 0)
+		);
+		expect(render("`{plugin.item}` {plugin.item}", "iron_plate [v2]", "<:ore:2>"))
+			.toBe("`iron_plate [v2]` <:ore:2> iron\\_plate \\[v2\\]");
+		expect(render("`{plugin.item}`", "a`b *c*")).toBe("`ab *c*`");
+	});
+
 	it("keeps verified artwork inside wrapped original content", async () => {
 		const {send, sent} = await load({
 			[key]: {schema: pluginSchema(example), override: encodeOverride("Sent {content}", true)},

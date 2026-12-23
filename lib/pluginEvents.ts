@@ -5,7 +5,7 @@ import {decodeOverride} from "./templateMode.js";
 import type {PluginNotice, PluginTemplateNotice} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
 import {emojiText, type EmojiLookup} from "./items.js";
-import {pluginSchema, pluginText as escape, type PluginTemplates} from "./pluginTemplates.js";
+import {pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue} from "./pluginTemplates.js";
 import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
 
 const MAX_CONTENT = 512;
@@ -24,7 +24,7 @@ export interface PrototypeRef {
 type Icons = Readonly<Record<string, PrototypeRef>>;
 export type Emit = (instance: Source, name: string, payload: unknown, icons?: Icons) => Promise<void>;
 type InlineIcon = PrototypeRef & {offset: number};
-type Field = {label: string, ref?: PrototypeRef};
+type Field = {label: string, raw: string, ref?: PrototypeRef};
 type Custom = {override: string, template: string, fields: ReadonlyMap<string, Field>};
 export type PluginMessage = string | {
 	text: string;
@@ -70,7 +70,7 @@ function render(event: Definition, payload: unknown, hints?: Icons, override?: s
 			// A provider may compute its optional icon lazily. Keep the label if that fails.
 			try { ref = reference(hints, key); } catch { ref = undefined; }
 		}
-		fields.set(key, {label: escape(String(value)), ref});
+		fields.set(key, {label: escape(String(value)), raw: String(value), ref});
 	}
 	// Keep positions in escaped text. A literal label or provider-supplied tag cannot claim a slot.
 	const icons: InlineIcon[] = [];
@@ -91,14 +91,14 @@ function render(event: Definition, payload: unknown, hints?: Icons, override?: s
 
 /** Reuse the validated snapshots. A provider's hints can change after emit returns. */
 export function deliveryValues({fields, template}: Custom, lookup?: EmojiLookup) {
-	const values: Record<string, string> = {};
-	for (const [name, {label, ref}] of fields) {
+	const values: Record<string, PluginValue> = {};
+	for (const [name, {raw, ref}] of fields) {
 		if (!template.includes(`{plugin.${name}}`)) { continue; }
-		let icon = "";
+		let icon: string | undefined;
 		if (ref && lookup) {
 			try { icon = emojiText(lookup(ref.category, ref.id)); } catch { /* Keep the label. */ }
 		}
-		values[`plugin.${name}`] = icon ? `${icon} ${label}` : label;
+		values[`plugin.${name}`] = {label: raw, icon};
 	}
 	return values;
 }

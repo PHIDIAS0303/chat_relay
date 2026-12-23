@@ -3,7 +3,7 @@ import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../../index.js";
 import {MessageTemplate} from "../../lib/messages.js";
 import {parseMarkup} from "../../lib/markup.js";
 import {exampleMessage, testEvents} from "../../lib/samples.js";
-import {analyzeTemplate, insertPlaceholder, styleContent, templateClocks} from "../../lib/templateEditor.js";
+import {analyzeTemplate, insertPlaceholder, styleContent, styleText, templateClocks} from "../../lib/templateEditor.js";
 
 describe("Notification formatting", () => {
 	const details = "{instance_version} {instance_port} {instance_whitelist} {instance_modpack}";
@@ -141,5 +141,32 @@ describe("Template analysis", () => {
 		const text = "{utctime:T} UTC - {datetime:t}\n{content}";
 		expect(insertPlaceholder(text, "{utctime:R}", 0, 0).next)
 			.toBe("{utctime:T} UTC - {datetime:R}\n{content}");
+	});
+});
+
+describe("styling a message or a selection", () => {
+	it.each([
+		["Welcome {user}", "**", "**Welcome {user}**"],
+		["**{user}** joined as **{online}**", "**", "**{user} joined as {online}**"],
+		["Welcome **{user}**!", "**", "**Welcome {user}!**"],
+		["***a** b*", "**", "***a b***"],
+		["`**` {user}", "**", "**`**` {user}**"],
+		["\\*{user}\\*", "_", "_\\*{user}\\*_"],
+		["Welcome {user}", "_", "_Welcome {user}_"],
+		["_{user}_ and _{online}_", "_", "_{user} and {online}_"],
+		["__{user}__", "_", "*__{user}__*"],
+		["**{user}**", "_", "_**{user}**_"],
+		[" {user} ", "_", " _{user}_ "],
+		["{user}\n{online}", "**", "**{user}\n{online}**"],
+	] as const)("%j with %s becomes %j and comes back off as one span", (source, mark, styled) => {
+		expect(styleText(source, mark)).toBe(styled);
+		const plain = styleText(styled, mark);
+		expect(plain).not.toBe(styled);
+		expect(styleText(plain, mark)).toBe(styled);
+	});
+
+	it("uses stars beside a word and leaves blank text alone", () => {
+		expect(styleText("{user}", "_", true)).toBe("*{user}*");
+		expect(styleText("  ", "**")).toBe("  ");
 	});
 });

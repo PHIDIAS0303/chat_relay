@@ -357,12 +357,14 @@ for (const width of [1040, 390]) {
 		await toggle.click();
 		await expect(sample).toHaveText("Welcome Ada");
 		await expect(field).toHaveValue("Welcome {user}");
-		await page.getByRole("button", {name: "Edit layout"}).click();
+		await page.getByRole("button", {name: "Edit layout"}).press("Enter");
+		await expect(page.getByLabel("Message template", {exact: true})).toBeFocused();
 		await page.getByLabel("Message template", {exact: true}).fill("New layout | {content}");
 		await expect(sample).toContainText("New layout | Ada joined");
 		await previewAll(page);
 		await expect(page.getByRole("row", {name: /Player joins/})).not.toContainText("New layout");
-		await page.getByRole("button", {name: "Back to event"}).click();
+		await page.getByRole("button", {name: "Back to event"}).press("Enter");
+		await expect(field).toBeFocused();
 		await expect(toggle).not.toBeChecked();
 		await expect(sample).toHaveText("Welcome Ada");
 		await toggle.click();
@@ -376,6 +378,80 @@ for (const width of [1040, 390]) {
 		expect(await page.evaluate(() => window.testNotice ?? window.controllerWrites)).toBeUndefined();
 	});
 }
+
+test("search opens a template by its variable and a selection can be styled without sending", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	await page.getByRole("searchbox", {name: "Search templates"}).fill("{cause}");
+	await page.getByRole("searchbox", {name: "Search templates"}).press("Enter");
+	await expect(page).toHaveURL(/event=DEATH/);
+	const field = page.getByLabel("Player deaths template", {exact: true});
+	const bold = page.getByRole("button", {name: "Bold content"});
+	const italic = page.getByRole("button", {name: "Italicize content"});
+	await field.fill("{user} by {cause}");
+	await field.press("Control+a");
+	await bold.click();
+	await expect(field).toHaveValue("**{user} by {cause}**");
+	await field.fill("**{user}** died from **{cause}**");
+	await bold.click();
+	await expect(field).toHaveValue("**{user} died from {cause}**");
+	await expect(page.locator(".cr-preview-card strong")).toHaveText("Ada died from a big biter");
+	await field.fill("__{user}__");
+	await italic.click();
+	await expect(field).toHaveValue("*__{user}__*");
+	await editEvent(page, "Achievements");
+	await page.goBack();
+	await expect(field).toHaveValue("*__{user}__*");
+	await expect(page.locator(".cr-preview-card")).toContainText("Ada");
+	expect(await page.evaluate(() => window.testNotice ?? window.controllerWrites)).toBeUndefined();
+});
+
+test("a full message stays full when it is cleared and typed again", async ({page}) => {
+	await openDashboard(page);
+	await page.getByRole("button", {name: "Edit Player joins template"}).click();
+	const field = page.getByLabel("Player joins template", {exact: true});
+	const toggle = page.getByRole("switch", {name: "Use shared layout"});
+	await field.fill("[{instance_name}] {user} is here");
+	await toggle.click();
+	await field.press("Control+a");
+	await field.press("Delete");
+	await expect(field).toHaveValue("");
+	await expect(toggle).not.toBeChecked();
+	await field.pressSequentially("Hi {user}");
+	await expect(toggle).not.toBeChecked();
+	await expect(page.locator(".cr-preview-card .cr-message")).toHaveText("Hi Ada");
+	await page.getByRole("button", {name: "Restore default"}).click();
+	await expect(toggle).toBeChecked();
+	await field.fill("Hi {user}");
+	await expect(toggle).toBeChecked();
+	await toggle.click();
+	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(toggle).toBeChecked();
+});
+
+test("a template of a plugin that is gone can be removed on its own", async ({page}) => {
+	await openDashboard(page, "provider-delayed-merge");
+	await openTemplates(page);
+	const field = await editEvent(page, "Surface export finished");
+	await field.fill("Ready!");
+	await page.getByRole("button", {name: "Apply"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => typeof window.finishTemplateSave)).toBe("function");
+	await page.evaluate(() => window.finishTemplateSave());
+	await page.getByRole("button", {name: "another_plugin.ready"}).click();
+	await expect(page.getByText("Another admin's wording")).toBeVisible();
+	await page.getByRole("button", {name: "Remove saved template"}).click();
+	await expect(page.getByText(/is removed when you apply/)).toBeVisible();
+	await page.getByRole("button", {name: "Apply"}).click();
+	const review = page.getByRole("dialog");
+	await expect(review).toContainText("Another admin's wording");
+	await expect(review).not.toContainText("Ready!");
+	await page.getByText("Back to editing").click();
+	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(page.getByText("Another admin's wording")).toBeVisible();
+	await editEvent(page, "Surface export finished");
+	await expect(field).toHaveValue("Ready!");
+});
 
 test("a plugin with no fields can use fixed text and a switch-only edit", async ({page}) => {
 	await openDashboard(page, "provider");

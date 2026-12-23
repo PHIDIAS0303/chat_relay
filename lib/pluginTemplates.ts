@@ -27,11 +27,14 @@ function schemaFields(schema: string) {
 
 export const pluginText = (value: string) => escapeMarkup(value).replaceAll("@", "@\u200b");
 
-/** The renderer receives already escaped text. Only the relay may add verified emoji markup. */
-export function pluginValues(fields: Fields): Record<string, string> {
-	return Object.fromEntries(Object.entries(fields).map(([key, value]) => [
-		`plugin.${key}`, pluginText(String(value)),
-	]));
+/** The label as the provider sent it. The renderer escapes it. Only the relay may add verified emoji markup. */
+export interface PluginValue {
+	readonly label: string;
+	readonly icon?: string;
+}
+
+export function pluginValues(fields: Fields): Record<string, PluginValue> {
+	return Object.fromEntries(Object.entries(fields).map(([key, value]) => [`plugin.${key}`, {label: String(value)}]));
 }
 
 export function validatePluginTemplate(text: string, fields: Fields): string | undefined {

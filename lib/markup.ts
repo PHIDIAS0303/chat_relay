@@ -58,10 +58,10 @@ const MARKS = [
 	`<t:-?\\d{1,13}(?::[${TIMESTAMP_STYLES.join("")}])?>`,
 	ITALIC_WITH_BOLD.source,
 	// Four stars between adjacent bold spans close one and open the next. Three can close nested italics.
-	"\\*\\*.+?\\*\\*(?!\\*(?!\\*))",
-	"__.+?__",
-	"~~.+?~~",
-	"\\|\\|.+?\\|\\|",
+	"\\*\\*[^]+?\\*\\*(?!\\*(?!\\*))",
+	"__[^]+?__",
+	"~~[^]+?~~",
+	"\\|\\|[^]+?\\|\\|",
 	"\\*[^*\\s](?:[^*]*[^*\\s])?\\*",
 	"(?<![A-Za-z0-9_])_[^_\\s](?:[^_]*[^_\\s])?_(?![A-Za-z0-9_])",
 ];

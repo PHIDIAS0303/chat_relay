@@ -102,6 +102,33 @@ export function styleContent(text: string, mark: "**" | "_") {
 	});
 }
 
+// Escaped characters and code spans are matched so that the marks inside them stay as typed.
+const TEXT_MARK = /\\[^]|`[^`]*`|\*+|(?<!\w)_(?!_)|(?<!_)_(?!\w)/g;
+
+/** How much of a run of marks belongs to this style. `***` is both bold and italic. */
+function markLength(run: string, mark: "**" | "_") {
+	if (run === "_") { return mark === "_" ? 1 : 0; }
+	if (!run.startsWith("*")) { return 0; }
+	return mark === "_" ? run.length % 2 : run.length - run.length % 2;
+}
+
+/**
+ * Style text as one span, or take the style off when it already is one. The same style on a part of
+ * it is dropped, because Discord would close the new span there. `joined` is text next to a word.
+ */
+export function styleText(text: string, mark: "**" | "_", joined = false) {
+	const [, before, body, after] = /^(\s*)([^]*?)(\s*)$/.exec(text)!;
+	if (!body) { return text; }
+	const marks = [...body.matchAll(TEXT_MARK)].filter(([run]) => markLength(run, mark));
+	const [first, last] = marks;
+	const styled = marks.length === 2 && first.index === 0 && last.index + last[0].length === body.length
+		&& first[0][0] === last[0][0];
+	const bare = body.replace(TEXT_MARK, run => run.slice(markLength(run, mark)));
+	// Use stars where underscores would join a word or an existing underline.
+	const wrap = mark === "_" && (joined || /^_|_$/.test(bare)) ? "*" : mark;
+	return before + (styled ? bare : wrap + bare + wrap) + after;
+}
+
 /** Accept a bold placeholder pasted from Markdown with the first star of each pair escaped. */
 export function normalizeBold(text: string): string {
 	return text.replace(/\\\*\*(\{\w+(?::\w)?\})\\\*\*/g, (match, word: string) => (

@@ -153,7 +153,9 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	report.revision = revision ?? null;
 	report.usable = usable.length;
 	report.unique = new Set(usable.map(tile => tile.digest)).size;
-	if (usable.length !== tiles.length) { steps.push("Some artwork is unavailable. Check the Asset Library status for the default mod pack."); }
+	if (usable.length !== tiles.length) {
+		steps.push("Some artwork is unavailable. Check the Asset Library status for the default mod pack.");
+	}
 	const diff = data && remote ? compare(tiles, data, remote, inventory.remaining) : undefined;
 	const bindings = new Map(data?.bindings.filter(b => b.packId === pack.id && isCatalogIcon(b))
 		.map(b => [bindingKey(pack.id, b), b]));

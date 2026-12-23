@@ -35,6 +35,7 @@ export interface Group {
 	members: ReportRow[];
 	aliases: ReportRow[];
 }
+const byLabel = (a: Group, b: Group) => byName.compare(a.row.label, b.row.label);
 
 /** One slot per distinct image, even when its entries are listed apart. */
 export const imageOf = (row: ReportRow) => (row.imageGroup === undefined ? row.emojiId ?? keyOf(row)
@@ -68,8 +69,17 @@ export function catalog(rows: ReportRow[]) {
 			groups.set(key, group);
 		}
 	}
-	return [...groups.values()].sort((a, b) => byName.compare(a.row.label, b.row.label));
+	return [...groups.values()].sort(byLabel);
 }
+
+/**
+ * Also list objects that could use an emoji their image already has. Each is available to link under its own
+ * key, so selecting it never selects the linked object whose emoji could be removed.
+ */
+export const withUnlinked = (groups: Group[]) => groups.flatMap(group => {
+	const members = group.row.state === "unchanged" ? group.members.filter(addable) : [];
+	return members.length ? [group, {...group, row: members[0], members}] : [group];
+}).sort(byLabel);
 
 /** Adding an image links all its eligible entries, including those listed apart. */
 export const additionsOf = (groups: Group[]) => [...new Set(groups.flatMap(group => {

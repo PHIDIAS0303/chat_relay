@@ -341,6 +341,29 @@ test("a hidden linked item does not check its unlinked entity", async ({page}) =
 	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
 });
 
+test("an object whose image is already on Discord can be linked in a batch", async ({page}) => {
+	const tab = await openIcons(page, "partial-alias");
+	await tab.getByRole("button", {name: "Available to add", exact: true}).click();
+	const names = await tab.locator(".ir-list tbody th label").evaluateAll(all => all.map(label => label.title));
+	expect(names).toContain("placed-plate");
+	expect(names.indexOf("placed-plate")).toBeLessThan(names.indexOf("placed-pump"));
+	await tab.getByRole("searchbox").fill("plate");
+	await expect(tab.locator(".ir-list tbody tr")).toHaveCount(1);
+	await expect(tab.getByRole("button", {name: "Add emoji for Placed plate"})).toHaveText(/Link emoji/);
+	await allMatches(tab).check();
+	await expect(tab.getByRole("checkbox", {name: "Placed plate"})).toBeChecked();
+	await expect(tab.getByRole("button", {name: /^Remove/})).toHaveCount(0);
+
+	// The selection belongs to this object, never to the linked one that owns the emoji.
+	await tab.getByRole("button", {name: "All", exact: true}).click();
+	await expect(tab.getByRole("checkbox", {name: "Iron plate", exact: true})).not.toBeChecked();
+	await tab.getByRole("button", {name: /1 selected · 1 hidden/}).click();
+	await expect(tab.locator(".ir-list tbody tr")).toHaveCount(1);
+	await tab.locator(".ir-primary").click();
+	await expect.poll(() => page.evaluate(() => window.review)).toEqual([{category: "entity", id: "placed-plate"}]);
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
 test("partly linked artwork stays one row and links just the remaining alias", async ({page}) => {
 	const tab = await openIcons(page, "partial-alias");
 	await tab.getByRole("button", {name: "All", exact: true}).click();

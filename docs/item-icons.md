@@ -167,7 +167,8 @@ the first name. Choose **Shared** beside a row to see the entries using its
 artwork. Adding the row links all eligible aliases, even if you searched for
 just one. If the image already exists, **Link emoji** uses no additional slot.
 For a partly linked image, **Link remaining** connects the other objects to that emoji.
-When a filter shows only an unlinked object, it counts as a match but you cannot
+**Available to add** also lists these objects, so you can link several images in one batch.
+When a filter under **All** shows only an unlinked object, it counts as a match but you cannot
 select it for bulk removal. Use **Shared** to check the links.
 
 The built-in list excludes the prototype IDs `simple-entity-with-force`

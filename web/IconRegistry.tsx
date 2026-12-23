@@ -7,7 +7,7 @@ import {useNavigate} from "react-router-dom";
 import {Button, Modal, Tooltip} from "antd";
 import {
 	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
-	type Group, type View,
+	withUnlinked, type Group, type View,
 } from "./emojiCatalog.js";
 import {CheckCircleFilled, LinkOutlined, PlusOutlined} from "@ant-design/icons";
 import {
@@ -211,11 +211,14 @@ function showExternal({shared, view, other}: Props, only: boolean) {
 	return Boolean(other && !other.disabled && !only && !shared && view !== "available");
 }
 
-function selectionData(props: Props, groups: Group[], selected: Set<string>, editing: boolean, only: boolean) {
+function selectionData(
+	props: Props, groups: Group[], choices: Group[], selected: Set<string>, editing: boolean, only: boolean,
+) {
 	const {query, view, filter, shared, report, busy, sync} = props;
-	const picked = groups.filter(({row}) => selected.has(keyOf(row)));
+	const picked = choices.filter(({row}) => selected.has(keyOf(row)));
+	const listed = view === "available" ? choices : groups;
 	const search = normalized(query);
-	const filtered = only ? picked : groups.filter(group => matches(group, view, filter, search, shared));
+	const filtered = only ? picked : listed.filter(group => matches(group, view, filter, search, shared));
 	const visible = filtered.map(group => ({
 		group, display: only ? group.row : matchedRow(group, filter, search) ?? group.row,
 	}));
@@ -289,8 +292,9 @@ function Selection(props: Props) {
 	const {report, sync, remove, progress, name, busy, query, filter, shared, view,
 		other, keep} = props;
 	const groups = useMemo(() => catalog(report?.rows ?? []), [report]);
+	const choices = useMemo(() => withUnlinked(groups), [groups]);
 	const [selected, setSelected] = useState(() => new Set(
-		groups.filter(({row}) => selectable(row) && keep?.has(keyOf(row))).map(({row}) => keyOf(row))
+		choices.filter(({row}) => selectable(row) && keep?.has(keyOf(row))).map(({row}) => keyOf(row))
 	));
 	const [error, setError] = useState("");
 	const [editing, setEditing] = useState(false);
@@ -300,7 +304,7 @@ function Selection(props: Props) {
 	const [removing, setRemoving] = useState<ReportRow[]>();
 	if (removing && (!remove || removing.some(row => !report?.rows.includes(row)))) { setRemoving(undefined); }
 	const showOther = showExternal(props, only);
-	const data = selectionData(props, groups, selected, editing, only);
+	const data = selectionData(props, groups, choices, selected, editing, only);
 	const {visible, blocked, free, showCatalog} = data;
 	function choose(next: Set<string>) {
 		setSelected(next);

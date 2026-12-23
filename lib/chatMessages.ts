@@ -140,6 +140,7 @@ export interface EventValues {
 }
 
 // Keep the original actor separate from the display name and formatted Discord text.
+// Older hosts do not send it. See docs/compatibility.md.
 const ActorSchema = Type.Object({
 	id: Type.String({minLength: 1, maxLength: 64}),
 	name: Type.String({minLength: 1, maxLength: 200}),

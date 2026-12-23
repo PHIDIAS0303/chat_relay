@@ -21,6 +21,16 @@ export type Presence = {
 
 type Hold<T> = {event: T, deadline: number, timer: ReturnType<typeof setTimeout>};
 
+/** A join or leave that names its player and has a believable count. */
+function presenceOf(
+	instance: InstanceView, {kind, values, message}: ChatEvent, name: string, seconds: number,
+): Presence | undefined {
+	if ((kind !== "JOIN" && kind !== "LEAVE") || name !== values?.player) { return; }
+	const {online} = values;
+	if (online === undefined || !Number.isSafeInteger(online) || online < (kind === "JOIN" ? 1 : 0)) { return; }
+	return {instance, kind, seconds, message, values: {player: name, online}};
+}
+
 /**
  * Match before starting asynchronous work. Never block the host's queue for a possible move.
  * Only the sends themselves are serialized, separately for each exact player name.
@@ -49,12 +59,19 @@ export class TransferBuffer<T extends Presence> {
 	}
 
 	private send(name: string, action: () => Promise<void>) {
-		const prior = this.sending.get(name) ?? Promise.resolve();
-		const task = prior.then(action).catch(this.onError);
+		// Start at once if nothing is ahead, so a crash notice cannot overtake the event it releases.
+		const prior = this.sending.get(name);
+		const task = (prior ? prior.then(action) : action()).catch(this.onError);
 		this.sending.set(name, task);
 		return task.finally(() => {
 			if (this.sending.get(name) === task) { this.sending.delete(name); }
 		});
+	}
+
+	/** Wait behind this player's joins and leaves, but not behind the artwork or map of other events. */
+	private async follow(name: string, original: () => Promise<void>) {
+		await this.sending.get(name);
+		return original();
 	}
 
 	private take(name: string) {
@@ -84,22 +101,22 @@ export class TransferBuffer<T extends Presence> {
 		instance: InstanceView, request: ChatEvent, seconds: number, enabled: boolean, original: () => Promise<void>,
 	) {
 		if (this.stopped) { return; }
-		const {actor, kind, values, message} = request;
+		const {actor, kind} = request;
 		if (!actor) { return original(); }
 		const {name, delayed, reasonCode} = actor;
 		const now = performance.now();
 		if (this.duplicate(instance.id, actor, now)) { return; }
+		// Without detection an event is only ordered behind what was already held for the player.
+		if (!enabled && !this.pending.has(name) && !this.sending.has(name)) { return original(); }
 		const prior = this.take(name);
-		const presence = kind === "JOIN" || kind === "LEAVE";
-		const online = values?.online;
-		if (!presence || name !== values?.player || online === undefined
-			|| !Number.isSafeInteger(online) || online < (kind === "JOIN" ? 1 : 0)) {
+		const presence = presenceOf(instance, request, name, seconds);
+		if (!presence) {
 			if (prior) { void this.send(name, () => this.deliver(prior.event)); }
-			return this.send(name, original);
+			return this.follow(name, original);
 		}
 
 		// Even an immediately released event may wait behind a slow send for this player.
-		const event = this.snapshot({instance, kind, seconds, message, values: {player: name, online}});
+		const event = this.snapshot(presence);
 		if (!enabled || delayed || !instance.running || EXCLUDED.has(reasonCode ?? "")) {
 			if (prior) { void this.send(name, () => this.deliver(prior.event)); }
 			return this.send(name, () => this.deliver(event));

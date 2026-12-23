@@ -126,7 +126,8 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 		if (field === PING_COORDINATES) {
 			return [keyOf(owner, field), parsePingMode(fields[field]) ?? DEFAULT_PING_MODE];
 		}
-		// Controllers through 2.1.0 lack these fields. See docs/compatibility.md.
+		// Controllers through 2.1.0 lack these fields. Through 2.2.1 they lack the transfer switch.
+		// See docs/compatibility.md.
 		if (field === GAME_PREFIX && fields[field] === undefined) { return [keyOf(owner, field), DEFAULT_GAME_PREFIX]; }
 		if (fields[field] === undefined) {
 			if (field === TO_GAME || field === TO_DISCORD || field === DETECT_TRANSFERS) {

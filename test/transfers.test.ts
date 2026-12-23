@@ -150,7 +150,9 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		const {post, lines} = await setup(both, other);
 		await post(1, "LEAVE");
 		await post(2, "JOIN");
-		expect(lines()).toEqual([[chat, "LEAVE"], [maintenance, move], [other, "JOIN"]]);
+		await vi.advanceTimersByTimeAsync(0);
+		// Channels do not wait for each other.
+		expect(lines().sort()).toEqual([[chat, "LEAVE"], [other, "JOIN"], [maintenance, move]]);
 	});
 
 	it("rechecks both routes after the first post, before naming the other instance", async () => {
@@ -161,7 +163,8 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		});
 		await post(1, "LEAVE");
 		await post(2, "JOIN");
-		expect(lines()).toEqual([[chat, "LEAVE"], [maintenance, "JOIN"], [other, "JOIN"]]);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(lines().sort()).toEqual([[chat, "LEAVE"], [other, "JOIN"], [maintenance, "JOIN"]]);
 	});
 
 	it("does not share either name through a maintenance channel on another server", async () => {
@@ -240,5 +243,79 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(close).toHaveBeenCalledOnce();
 		expect(send.mock.calls[0][3]!()).toBe(false);
 		gate.resolve({sent: 1});
+	});
+
+	it.each([true, false])("lets a player's chat pass a slow earlier message (detection: %s)", async on => {
+		const {post, lines, send} = await setup({"chat_relay.detect_transfers": on});
+		send.mockReturnValueOnce(new Promise(() => {}));
+		void post(1, "CHAT");
+		void post(1, "DEATH");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(lines()).toEqual([[chat, "CHAT"], [chat, "DEATH"]]);
+		void post(1, "LEAVE");
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(lines().at(-1)).toEqual([chat, "LEAVE"]);
+	});
+
+	it("announces every player of a group that moves together", async () => {
+		const {post, lines} = await setup();
+		const names = ["Ada", "Bob", "Cy", "Di"];
+		await Promise.all(names.map(name => post(1, "LEAVE", {name, reasonCode: "switching_servers"})));
+		await Promise.all(names.map(name => post(2, "JOIN", {name})));
+		await vi.advanceTimersByTimeAsync(30000);
+		expect(lines()).toEqual(names.map(name => [chat, move.replace("Ada", name)]));
+	});
+
+	it.each([true, false])("says once why a maintenance channel gets no joins (detection: %s)", async on => {
+		const warned = (logger: {warn: unknown}) => vi.mocked(logger.warn as (text: string) => void).mock.calls
+			.filter(([text]) => text.includes("Skipping maintenance notices for Instance 1"));
+		const unset = await setup({...both, "chat_relay.default_maintenance_channel_id": null,
+			"chat_relay.both_player_joins": false, "chat_relay.detect_transfers": on});
+		for (const name of ["Ada", "Bob"]) { await unset.post(1, "JOIN", {name}); }
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(unset.lines()).toEqual([]);
+		expect(warned(unset.logger)).toHaveLength(1);
+
+		const wrong = await setup({...both, "chat_relay.detect_transfers": on});
+		vi.mocked(DiscordBot.prototype.inspector).mockReturnValue(async (id: string) => ({
+			label: "chat", problems: [], place: {
+				guildId: id === maintenance ? "elsewhere" : guild,
+				guildName: "Test", channelName: "chat", guildIcon: null,
+			},
+		}));
+		wrong.controller.config.set("chat_relay.default_server_id", guild);
+		wrong.controller.config.set("chat_relay.default_channel_id", other);
+		await wrong.post(1, "JOIN");
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(wrong.lines()).toEqual([[other, "JOIN"]]);
+		expect(warned(wrong.logger)).toHaveLength(1);
+	});
+
+	it("posts a held departure before the crash or lost host that released it", async () => {
+		const {post, lines, hooks, records} = await setup({
+			"chat_relay.notify_instance_status": true, "chat_relay.notify_host_connections": true,
+		});
+		await post(1, "LEAVE");
+		Object.assign(records[0], {status: "stopped"});
+		await hooks.instanceStatusChanged.invoke(records[0], "running");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(lines().map(([, text]) => text)).toEqual(["LEAVE", expect.stringContaining("STOPPED")]);
+	});
+
+	it("logs why a player's event could not be posted", async () => {
+		const {post, send, logger} = await setup();
+		send.mockRejectedValueOnce(new Error("very specific"));
+		await post(1, "LEAVE");
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(vi.mocked(logger.warn).mock.calls.flat().join()).toContain("very specific");
+	});
+
+	it("does not hold up one channel for a stuck send in another", async () => {
+		const {post, lines, send} = await setup({}, other);
+		send.mockReturnValueOnce(new Promise(() => {}));
+		await post(1, "LEAVE");
+		void post(2, "JOIN");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(lines()).toEqual([[chat, "LEAVE"], [other, "JOIN"]]);
 	});
 });

@@ -136,6 +136,30 @@ describe("transfer identity", () => {
 		expect(chat).toMatchObject({name: "Ada", delayed: false});
 	});
 
+	it("lets every event of one burst be matched, and none that waited out a broken connection", async () => {
+		const {sendTo, playerEvent, connector, connection} = await setup(true, true);
+		const names = ["Ada", "Bob", "Cy", "Di"];
+		const leave = () => Promise.all(names.map(player => playerEvent({kind: "LEAVE", player, online: 0,
+			reason: "is switching servers", reasonCode: "switching_servers"})));
+		const delayed = () => sendTo.mock.calls.splice(0).map(([, event]) => event.actor.delayed);
+		await leave();
+		expect(delayed()).toEqual([false, false, false, false]);
+		// The connection breaks while the first is sent. The others were queued when it still worked.
+		sendTo.mockImplementationOnce(() => { throw new Error("lost"); });
+		await leave();
+		expect(delayed()).toEqual([false]);
+		await connection("resume");
+		expect(delayed()).toEqual([true, true, true, true]);
+		sendTo.mockImplementationOnce(() => { connector.connected = false; });
+		await leave();
+		connector.connected = true;
+		sendTo.mockClear();
+		await connection("resume");
+		expect(delayed()).toEqual([true, true, true]);
+		await leave();
+		expect(delayed()).toEqual([false, false, false, false]);
+	});
+
 	it("uses precise identities for unpatched actions and leaves ambiguous lines alone", async () => {
 		const {sendTo, output} = await setup();
 		await output({type: "action", action: "JOIN", message: "Ada joined the game"});

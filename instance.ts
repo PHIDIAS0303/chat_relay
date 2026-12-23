@@ -77,16 +77,20 @@ export default async function(context: InstancePluginContext) {
 	const {instance, host, plugin, logger} = context;
 	// Save patching only changes on restart, even if the controller updates the setting mid-game.
 	const patched = instance.config.get("factorio.enable_save_patching");
+	// Lines that waited out a broken connection say nothing about when a player moved. Lines of one
+	// burst wait for each other too, but only for a moment.
+	let stalled = false;
 	const queue = new OutboundQueue<ChatMessage>(
 		QUEUE_LIMIT,
 		async line => {
-			const {datetime, message, kind, achievement, technology, atlasWorld, values, actor} = line;
+			const {datetime, message, kind, achievement, technology, atlasWorld, values} = line;
+			const actor = line.actor && {...line.actor, delayed: line.actor.delayed || stalled};
 			try {
 				await instance.sendTo("controller", new ChatEvent(
 					instance.name, datetime, message, kind, achievement, technology, atlasWorld, values, actor,
 				));
 			} catch (err) {
-				if (actor) { line.actor = {...actor, delayed: true}; }
+				stalled = true;
 				throw err;
 			}
 		},
@@ -107,6 +111,10 @@ export default async function(context: InstancePluginContext) {
 	// otherwise write one error per message. Re-armed on controller connect.
 	const warnedPrintFail = new Set<string>();
 
+	const flush = async () => {
+		await queue.flush();
+		stalled = queue.length > 0 && (stalled || !host.connector.connected);
+	};
 	const enqueue = (
 		line: OutboundLine | null, name?: string, reasonCode?: string, datetime = new Date().toISOString(),
 	) => {
@@ -118,12 +126,12 @@ export default async function(context: InstancePluginContext) {
 			const atlasWorld = typeof world === "string" && world.length <= 36 ? world : undefined;
 			const actor = name && name.length <= 200 ? {
 				id: randomUUID(), name, reasonCode,
-				delayed: !host.connector.connected || queue.length > 0 || instance.status !== "running",
+				delayed: !host.connector.connected || instance.status !== "running",
 			} : undefined;
 			queue.push({...line, datetime, atlasWorld, actor});
 		}
 		// Even an ignored action gives a previously failed send another chance.
-		return queue.flush();
+		return flush();
 	};
 
 	// Clusterio invokes start after loading the pack and before announcing the running status.
@@ -144,7 +152,7 @@ export default async function(context: InstancePluginContext) {
 		if (event === "connect" || event === "resume") {
 			if (instance.status === "running") { reportPack(); }
 			warnedPrintFail.clear();
-			await queue.flush();
+			await flush();
 		}
 	});
 

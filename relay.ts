@@ -392,41 +392,58 @@ export class Relay {
 		return Boolean(route && before && route.chat === before.chat && (route.chat || route.server === before.server));
 	}
 
-	/** Only a channel authorized for both halves can learn that the player moved. */
+	/** A stuck channel must not hold up the other one. */
 	async deliverPresence(first: HeldPresence, second?: HeldPresence) {
 		const events = second ? [first, second] : [first];
-		const channels = new Set(events.flatMap(event => [...event.routes.keys()]));
-		for (const channel of channels) {
-			const verified: HeldPresence[] = [];
-			for (const event of events) {
-				if (!this.stillAuthorized(event, channel)) { continue; }
-				const route = event.routes.get(channel);
-				if (!route || await this.verifyServers(route.chat, channel, route.server)) { verified.push(event); }
-			}
-			const allowed = verified.filter(event => this.stillAuthorized(event, channel));
-			const current = () => allowed.every(event => this.stillAuthorized(event, channel));
-			const [a, b] = allowed;
-			if (!a) { continue; }
-			const config = this.cluster.config();
-			if (b) {
-				const [leave, join] = a.kind === "LEAVE" ? [a, b] : [b, a];
-				const fromInstance = leave.instance.name;
-				const {name: toInstance, hostName, details: instance} = join.instance;
-				const reconnect = leave.instance.id === join.instance.id;
-				const kind = reconnect ? "RECONNECT" : "TRANSFER";
-				const {message, values} = transferLine(
-					join.values.player, join.values.online, toInstance, reconnect ? undefined : fromInstance,
-				);
-				const format = MessageTemplate.forEvent(kind, config.template, config.templates?.[kind], {
-					instance, hostName, values,
-				});
-				const text = format.render(toInstance, message, join.seconds);
-				await this.post(channel, toInstance, text, undefined, current);
-			} else {
-				const {message} = this.renderNotice(a, config, channel);
-				if (message) { await this.post(channel, a.instance.name, message, undefined, current); }
+		const config = this.cluster.config();
+		for (const {kind, instance} of events) {
+			const target = routeForKind(config, kind);
+			if (!target || target === "chat") { continue; }
+			const directory = this.directory(config);
+			const route = directory.destination(instance, true);
+			if (!route?.maintenance && (route || directory.destination(instance, false))) {
+				this.reportMaintenance(instance.id, instance.name, false);
 			}
 		}
+		const channels = new Set(events.flatMap(event => [...event.routes.keys()]));
+		await Promise.all([...channels].map(channel => this.postPresence(channel, events)));
+	}
+
+	/** Only a channel authorized for both halves can learn that the player moved. */
+	private async postPresence(channel: ChannelId, events: HeldPresence[]) {
+		const verified: HeldPresence[] = [];
+		for (const event of events) {
+			if (!this.stillAuthorized(event, channel)) { continue; }
+			const route = event.routes.get(channel);
+			if (route) {
+				const sameServers = await this.verifyServers(route.chat, channel, route.server);
+				if (!this.stillAuthorized(event, channel)) { continue; }
+				this.reportMaintenance(event.instance.id, event.instance.name, sameServers);
+				if (!sameServers) { continue; }
+			}
+			verified.push(event);
+		}
+		const allowed = verified.filter(event => this.stillAuthorized(event, channel));
+		const current = () => allowed.every(event => this.stillAuthorized(event, channel));
+		const [a, b] = allowed;
+		if (!a) { return; }
+		const config = this.cluster.config();
+		if (!b) {
+			const {message} = this.renderNotice(a, config, channel);
+			if (message) { await this.post(channel, a.instance.name, message, undefined, current); }
+			return;
+		}
+		const [leave, join] = a.kind === "LEAVE" ? [a, b] : [b, a];
+		const {name: toInstance, hostName, details: instance} = join.instance;
+		const reconnect = leave.instance.id === join.instance.id;
+		const kind = reconnect ? "RECONNECT" : "TRANSFER";
+		const {message, values} = transferLine(
+			join.values.player, join.values.online, toInstance, reconnect ? undefined : leave.instance.name,
+		);
+		const format = MessageTemplate.forEvent(kind, config.template, config.templates?.[kind], {
+			instance, hostName, values,
+		});
+		await this.post(channel, toInstance, format.render(toInstance, message, join.seconds), undefined, current);
 	}
 
 	// ---------------------------------------------------------------- notices
@@ -594,18 +611,27 @@ export class Relay {
 		// Silent status transitions must not cause Discord lookups.
 		if ((event.kind === "INSTANCE" || event.kind === "HOST")
 			&& !this.renderNotice(event, config).message) { return; }
-		const key = String(instance?.id ?? "host");
+		const key = instance?.id ?? "host";
 		if (route?.maintenance) {
 			const verified = await this.verifyServers(route.chat, route.maintenance, config.defaultServer);
 			if (!this.stillRouted(event, target, config, route)) { return; }
 			if (verified) {
-				this.skippedMaintenance.forget(key);
+				this.reportMaintenance(key, source, true);
 				await send(route.maintenance, route);
 				return;
 			}
 		}
 		if (!regular && !route) { return; }
-		this.skippedMaintenance.once(key, () => this.logger.warn(
+		this.reportMaintenance(key, source, false);
+	}
+
+	/** Say once why a maintenance channel stays quiet, and again after it has worked. */
+	private reportMaintenance(key: number | "host", source: string, works: boolean) {
+		if (works) {
+			this.skippedMaintenance.forget(String(key));
+			return;
+		}
+		this.skippedMaintenance.once(String(key), () => this.logger.warn(
 			`[Chat Relay] Skipping maintenance notices for ${source}. Choose another channel on the same server.`,
 		));
 	}

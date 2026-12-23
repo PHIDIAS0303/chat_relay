@@ -22,6 +22,7 @@ import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
 import {formatPings} from "./lib/pings.js";
+import {stackOf} from "./lib/diagnostics.js";
 import {secondsOf, type InstanceDetails} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
@@ -276,7 +277,7 @@ export default async function(context: ControllerPluginContext) {
 	const transfers = new TransferBuffer(
 		event => relay.snapshotPresence(event),
 		(first, second) => relay.deliverPresence(first, second),
-		() => logger.warn("[Chat Relay] Could not post a player event."),
+		err => logger.warn(`[Chat Relay] Could not post a join or leave:\n${stackOf(err)}`),
 	);
 	// A connector may replay unacknowledged frames just after a resume, outside the instance queue.
 	const resumingUntil = new Map<number, number>();

@@ -166,6 +166,9 @@ as `_2` if the name is taken. Identical artwork shares one emoji and keeps
 the first name. Choose **Shared** beside a row to see the entries using its
 artwork. Adding the row links all eligible aliases, even if you searched for
 just one. If the image already exists, **Link emoji** uses no additional slot.
+For a partly linked image, **Link remaining** connects the other objects to that emoji.
+When a filter shows only an unlinked object, it counts as a match but you cannot
+select it for bulk removal. Use **Shared** to check the links.
 
 The built-in list excludes the prototype IDs `simple-entity-with-force`
 and `simple-entity-with-owner` across all categories from the catalog and new additions. Existing
@@ -189,7 +192,7 @@ before syncing again. If the selection exceeds capacity, choose fewer icons.
 
 ## Remove an app icon
 
-Choose the bot’s **App** destination and filter by **On Discord**. Choose **Remove** beside the emoji name. Check the bot, emoji name and number of affected entries and mod packs, then choose **Remove emoji**. Cancel or press Escape to leave it unchanged.
+Choose the bot’s **App** destination and filter by **On Discord**. Choose **Remove from Discord** beside the emoji name. Check the bot, emoji name and number of affected entries and mod packs, then choose **Remove emoji**. Cancel or press Escape to leave it unchanged.
 
 This permanently deletes one Discord app emoji and frees one slot. All entries sharing that emoji lose their app binding, even in other packs. Server emojis and source artwork stay intact. Older messages may lose the image. To use the artwork again, choose **Add emoji** for the entries you want. The replacement has a new Discord ID.
 

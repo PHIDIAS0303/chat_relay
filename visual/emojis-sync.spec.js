@@ -153,6 +153,14 @@ test("same-name servers are distinguishable before a direct add", async ({page})
 	expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test("the mod pack opens in the same tab", async ({page}) => {
+	const tab = await openIcons(page, "graphics");
+	const pack = tab.getByRole("link", {name: "Space Age 2.0"});
+	await expect(pack).not.toHaveAttribute("target", "_blank");
+	await pack.click();
+	await expect(page).toHaveURL(/\/mods\/mod-packs\/7\/view$/);
+});
+
 test("destination heading and breadcrumbs navigate without discarding a draft", async ({page}) => {
 	await openDashboard(page, "graphics");
 	const prefix = page.getByRole("textbox", {name: "In-game prefix"});

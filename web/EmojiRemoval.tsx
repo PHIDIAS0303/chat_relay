@@ -5,8 +5,10 @@ export function removalLabel(count: number, server: boolean) {
 	return `Remove ${count.toLocaleString()} ${server ? "server" : "app"} ${count === 1 ? "emoji" : "emojis"}`;
 }
 
-export function SelectionBar({matches, selected, choose, busy, children, review, only, scope}: {
-	review(): void; only: boolean; scope: string;
+export function SelectionBar({
+	matches, visible = matches.length, selected, choose, busy, children, review, only, scope,
+}: {
+	review(): void; only: boolean; scope: string; visible?: number;
 	matches: string[]; selected: Set<string>; choose(next: Set<string>): void; busy: boolean; children: React.ReactNode;
 }) {
 	const checked = matches.filter(id => selected.has(id)).length;
@@ -19,12 +21,16 @@ export function SelectionBar({matches, selected, choose, busy, children, review,
 		choose(next);
 	}
 	const hidden = selected.size - checked;
+	const count = visible === matches.length ? visible.toLocaleString()
+		: `${matches.length.toLocaleString()} of ${visible.toLocaleString()} selectable`;
+	const action = all ? "Deselect all matching" : "Select all matching";
 	return <div className="ir-line ir-selection">
 		<label>
 			<input type="checkbox" checked={all} disabled={busy || !matches.length}
 				ref={box => { if (box) { box.indeterminate = checked > 0 && !all; } }}
 				onChange={toggleMatches} />
-			{all ? "Deselect all matching" : "Select all matching"} {scope} emojis ({matches.length.toLocaleString()})
+			{matches.length || !visible ? `${action} ${scope} emojis (${count})`
+				: `${visible.toLocaleString()} ${visible === 1 ? "match" : "matches"} · No bulk actions`}
 		</label>
 		<div className="ir-line ir-actions">
 			{selected.size > 0 && <button className="ir-link" aria-pressed={only}
@@ -85,7 +91,8 @@ export function RemovalDialog({entries, name, server, destinationId, busy, progr
 	const multiple = count > 1;
 	const slots = entries.filter(e => !e.separateQuota).length;
 	const stop = busy && multiple;
-	return <Modal open title={`${removalLabel(count, server)}?`} width={460} onOk={confirm}
+	const title = multiple ? `Remove ${count} emojis from ${name}?` : `Remove :${entries[0].name}: from ${name}?`;
+	return <Modal open title={title} width={460} onOk={confirm}
 		onCancel={() => { if (!busy) { close(); } else if (stop) { progress.stop(); } }}
 		keyboard={!busy} maskClosable={!busy} closable={!busy}
 		okText={multiple ? `Remove ${count} emojis` : "Remove emoji"}
@@ -93,20 +100,21 @@ export function RemovalDialog({entries, name, server, destinationId, busy, progr
 		cancelText={stop ? "Stop after current emoji" : "Cancel"}
 		cancelButtonProps={{disabled: busy && (!stop || progress.stopping), autoFocus: true}}>
 		<div className="cr-dialog">
-			<div>Permanently delete {multiple ? "these emojis" : "this emoji"} from the Discord {type}{" "}
-				<strong>{name}</strong> ({destinationId})?</div>
-			<ul className="ir-removal-list">
+			<div>This permanently deletes {multiple ? "these emojis" : "this emoji"} from the Discord {type}
+				{" "}and frees {slots} {type} emoji {slots === 1 ? "slot" : "slots"}.</div>
+			{(multiple || entries[0].removal || Boolean(entries[0].also?.length)) && <ul className="ir-removal-list">
 				{entries.map(entry => {
 					const impact = entry.removal;
-					return <li key={entry.id}><strong>:{entry.name}:</strong>
-						{impact && ` · ${impact.entries} ${impact.entries === 1 ? "entry" : "entries"} across ` +
+					return <li key={entry.id}>{multiple && <strong>:{entry.name}: </strong>}
+						{impact && `Used by ${impact.entries} ${impact.entries === 1 ? "entry" : "entries"} across ` +
 							`${impact.packs} mod ${impact.packs === 1 ? "pack" : "packs"}`}
 						{entry.also?.length ? <div>Also used by {entry.also.join(", ")}</div> : null}</li>;
 				})}
-			</ul>
-			<div>This frees {slots} {type} emoji {slots === 1 ? "slot" : "slots"}.{" "}
-				{entries[0].removal && "Every listed entry will lose its emoji. "}
+			</ul>}
+			<div>{entries[0].removal
+				&& "All linked entries lose their emoji. The Factorio artwork stays in the mod pack. "}
 				Older messages may lose the image.</div>
+			<small className="cr-muted">{server ? "Server" : "App"} ID {destinationId}</small>
 			{stop && <div role="status">{progress.completed} of {count} removed.
 				{progress.stopping && " Stopping…"}</div>}
 		</div>

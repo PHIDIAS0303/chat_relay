@@ -40,34 +40,47 @@ export interface Group {
 export const imageOf = (row: ReportRow) => (row.imageGroup === undefined ? row.emojiId ?? keyOf(row)
 	: String(row.imageGroup));
 
-// Entries with the same new image can hold different old emojis, or none. List those apart, so a deletion
-// only ever covers entries that use the emoji.
+// Keep distinct historical Discord IDs independently removable, even if their new artwork matches.
 export function catalog(rows: ReportRow[]) {
 	const images = new Map<string, ReportRow[]>();
 	const groups = new Map<string, Group>();
+	const installed = new Map<string, ReportRow>();
 	for (const row of rows) {
 		if (row.quality || row.category === "quality") { continue; }
 		const image = imageOf(row);
 		const aliases = images.get(image) ?? [];
 		aliases.push(row);
 		images.set(image, aliases);
-		const action = addable(row) ? "add" : "";
-		const key = JSON.stringify([image, action, row.emojiId ?? (action || keyOf(row))]);
-		const group = groups.get(key) ?? {row, members: [], aliases};
-		group.members.push(row);
-		if (row.state === "changed" || (row.state === "missing" && group.row.state !== "changed")
-			|| row.emojiName === row.id.replaceAll("-", "_")) { group.row = row; }
-		groups.set(key, group);
+		if (row.state === "unchanged" && row.emojiId && !row.conflict && !installed.has(image)) {
+			installed.set(image, row);
+		}
+	}
+	for (const [image, aliases] of images) {
+		for (const row of aliases) {
+			const linked = !row.emojiId && addable(row) ? installed.get(image) : undefined;
+			const primary = linked ?? row;
+			const action = addable(primary) ? "add" : "";
+			const key = JSON.stringify([image, action, primary.emojiId ?? (action || keyOf(primary))]);
+			const group = groups.get(key) ?? {row: primary, members: [], aliases};
+			group.members.push(row);
+			if (!linked && (row.state === "changed" || (row.state === "missing" && group.row.state !== "changed")
+				|| row.emojiName === row.id.replaceAll("-", "_"))) { group.row = row; }
+			groups.set(key, group);
+		}
 	}
 	return [...groups.values()].sort((a, b) => byName.compare(a.row.label, b.row.label));
 }
 
 /** Adding an image links all its eligible entries, including those listed apart. */
-export const additionsOf = (groups: Group[]) => [...new Set(groups.flatMap(group => group.aliases.filter(addable)))];
+export const additionsOf = (groups: Group[]) => [...new Set(groups.flatMap(group => {
+	const rows = group.row.state === "unchanged" ? group.members : group.aliases;
+	return rows.filter(addable);
+}))];
 
 export function matchedRow(group: Group, type: string, search: string) {
-	return group.members.find(row => (type === "all" || type === row.category)
-		&& [row.label, row.id, row.emojiName ?? ""].some(text => normalized(text).includes(search)));
+	const match = (row: ReportRow) => (type === "all" || type === row.category)
+		&& [row.label, row.id, row.emojiName ?? ""].some(text => normalized(text).includes(search));
+	return match(group.row) ? group.row : group.members.find(match);
 }
 
 export function matches(group: Group, view: View, type: string, search: string, shared: boolean) {

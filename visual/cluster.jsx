@@ -174,6 +174,17 @@ function emojiFor(rows, id, state) {
 	};
 }
 
+function aliasFixture(rows, scope) {
+	if (outage === "partial-alias") {
+		rows.push(["placed-pump", "Placed pump", "new", false, undefined, "entity"]);
+		rows.push(["placed-plate", "Placed plate", synced.get(scope).has("placed-plate") ? "unchanged" : "new",
+			false, undefined, "entity"]);
+	}
+	if (outage === "aliases" && synced.get(scope).has("iron-plate")) {
+		rows.push(["plate-copy", "Plate copy", "unchanged"]);
+	}
+}
+
 function iconReport(request) {
 	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
 	const destination = [server, remote].find(s => s.id === request.serverId);
@@ -204,7 +215,7 @@ function iconReport(request) {
 	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
 	const scope = key(request);
 	if (!synced.has(scope)) {
-		const populated = ["synced", "aliases", "no-server-remove",
+		const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
 			"badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
 		const initial = populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
 		synced.set(scope, new Set(initial));
@@ -214,9 +225,7 @@ function iconReport(request) {
 		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
 	}
 	for (const row of rows) { if (synced.get(scope).has(row[0])) { row[2] = "unchanged"; } }
-	if (outage === "aliases" && synced.get(scope).has("iron-plate")) {
-		rows.push(["plate-copy", "Plate copy", "unchanged"]);
-	}
+	aliasFixture(rows, scope);
 	if (outage === "shared-art") {
 		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
 	}
@@ -234,8 +243,9 @@ function iconReport(request) {
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality, kind]) => ({
 			id, label, category: kind ?? category(id), state, conflict, quality,
-			imageGroup: imageGroups[id],
-			...emojiFor(rows, id, state),
+			imageGroup: outage === "partial-alias" && id.endsWith("-plate") ? 0 : imageGroups[id],
+			...emojiFor(rows, id === "placed-plate" ? "iron-plate" : id, state),
+			reusable: id === "placed-plate" || undefined,
 		})),
 	};
 }

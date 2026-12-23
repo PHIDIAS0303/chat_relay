@@ -246,9 +246,9 @@ export function OtherEmojis({
 								edit(entry);
 							}}>Rename</button>
 							{mayRemove && <button className="ir-remove" disabled={blockEdits}
-								aria-label={`Remove ${entry.name}`}
+								aria-label={`Remove from Discord: ${entry.name}`}
 								onClick={event => confirm([entry], event.currentTarget)}>
-								Remove
+								Remove from Discord
 							</button>}
 						</div>
 					</>}

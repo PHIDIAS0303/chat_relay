@@ -80,7 +80,7 @@
 		"@clusterio/lib": "2.1.2",
 		"@clusterio/web_ui": "2.1.2",
 		"@playwright/test": "1.66.1",
-		"@stylistic/eslint-plugin": "^5.10.0",
+		"@stylistic/eslint-plugin": "^6.1.0",
 		"@types/node": "^24.19.2",
 		"@types/pngjs": "6.0.5",
 		"@types/react": "^18.3.31",

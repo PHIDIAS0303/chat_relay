@@ -6,7 +6,7 @@ import {
 } from "@ant-design/icons";
 import {Button, Input} from "antd";
 import {TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "../lib/templates.js";
-import {PING_COORDINATES, TEMPLATE, keyOf} from "../lib/settings.js";
+import {PING_COORDINATES, PING_MAPS, TEMPLATE, keyOf} from "../lib/settings.js";
 import {PLUGIN_TEMPLATES, storedTemplates, variableName} from "../lib/pluginTemplates.js";
 import type {RelaySettings} from "./useRelaySettings.js";
 import type {PreviewProps} from "./TestDialog.js";
@@ -47,7 +47,8 @@ export function editorItems(settings: RelaySettings, preview: PreviewProps): Edi
 		items.push({
 			id: kind, kind, label: item.label, group: groups[categories[kind]?.[0] ?? 2],
 			fields: item.placeholders, custom: Boolean(preview.templates[kind]),
-			edited: changed(item.field), dirty: changed(item.field) || (kind === "CHAT" && changed(PING_COORDINATES)),
+			edited: changed(item.field),
+			dirty: changed(item.field) || (kind === "CHAT" && (changed(PING_COORDINATES) || changed(PING_MAPS))),
 		});
 	}
 	items.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));

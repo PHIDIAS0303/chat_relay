@@ -21,6 +21,8 @@ export interface PreviewProps {
 	events: PluginTemplateNotice[];
 	pluginOverrides?: import("../lib/pluginTemplates.js").PluginTemplates;
 	pingMode: PingMode;
+	pingMaps: boolean;
+	atlasShare: boolean | null | undefined;
 	images?: ImageExport | null;
 	rows: Row[];
 	savedOf: RelaySettings["savedOf"];

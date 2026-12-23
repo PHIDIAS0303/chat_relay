@@ -3,12 +3,15 @@ import {allMatches, openIcons, syncAction, chooseDestination} from "./helpers.js
 
 test("remove one app emoji only after confirmation and refresh the remaining slots", async ({page}) => {
 	const tab = await openIcons(page, "synced");
-	const remove = tab.getByRole("button", {name: "Remove emoji for Iron plate"});
+	const remove = tab.getByRole("button", {name: "Remove from Discord for Iron plate"});
 	await expect(remove).toBeVisible({timeout: 2000});
 	await remove.click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText(":iron_plate:");
 	await expect(dialog).toContainText("FactoBot");
+	await expect(dialog).toContainText("permanently deletes this emoji from the Discord app");
+	await expect(dialog).toContainText("frees 1 app emoji slot");
+	await expect(dialog).toContainText("The Factorio artwork stays in the mod pack.");
 	await expect(dialog).toContainText("3 entries across 2 mod packs");
 	await page.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0);
@@ -26,13 +29,13 @@ test("remove one app emoji only after confirmation and refresh the remaining slo
 	]);
 	await chooseDestination(page, "Solar");
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
-	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(2);
+	await expect(tab.getByRole("button", {name: /Remove from Discord for/})).toHaveCount(2);
 });
 
 test("changed and unused entries can free the slot of their old emoji", async ({page}) => {
 	const tab = await openIcons(page, "old-artwork");
 	await tab.getByRole("button", {name: "On Discord"}).click();
-	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(3);
+	await expect(tab.getByRole("button", {name: /Remove from Discord for/})).toHaveCount(3);
 	await expect(tab.getByRole("button", {name: "Add emoji for Copper plate"})).toBeVisible();
 	await allMatches(tab).check();
 	await tab.getByRole("button", {name: "Remove 2 app emojis"}).click();
@@ -45,27 +48,27 @@ test("changed and unused entries can free the slot of their old emoji", async ({
 		.toEqual(["copper_plate", "removed"]);
 	await tab.getByRole("button", {name: "All", exact: true}).click();
 	await expect(tab.getByRole("button", {name: "Add emoji for Wire"})).toBeVisible();
-	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Remove from Discord for/})).toHaveCount(0);
 	await expect(tab.getByRole("checkbox", {checked: true})).toHaveCount(0);
 });
 
 test("removing an old emoji names its own entry and the entries still using it", async ({page}) => {
 	const tab = await openIcons(page, "old-shared-artwork");
 	await tab.getByRole("searchbox").fill("copper plate");
-	await tab.getByRole("button", {name: "Remove emoji for Copper plate"}).click();
+	await tab.getByRole("button", {name: "Remove from Discord for Copper plate"}).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText(":copper_plate:");
 	await expect(dialog).toContainText("Also used by Copper cable");
 	await dialog.getByRole("button", {name: "Cancel"}).click();
 	// Wire has the same new image but holds a different emoji. Lamp has the image and no emoji.
 	await tab.getByRole("searchbox").fill("wire");
-	await tab.getByRole("button", {name: "Remove emoji for Wire"}).click();
+	await tab.getByRole("button", {name: "Remove from Discord for Wire"}).click();
 	await expect(dialog).toContainText(":wire:");
 	await expect(dialog).not.toContainText("Also used by");
 	await dialog.getByRole("button", {name: "Cancel"}).click();
 	await tab.getByRole("searchbox").fill("lamp");
 	await expect(tab.getByRole("button", {name: "Add emoji for Lamp"})).toBeVisible();
-	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Remove from Discord for/})).toHaveCount(0);
 	await tab.getByRole("searchbox").fill("");
 	for (const name of ["Copper plate", "Wire", "Lamp"]) { await tab.getByLabel(name, {exact: true}).check(); }
 	await expect(tab).toContainText("1,997 slots free after adding");
@@ -158,12 +161,12 @@ for (const mode of ["lost-app-remove", "slow-app-remove"]) {
 
 test("server removal requires separate permission even for app managers", async ({page}) => {
 	const tab = await openIcons(page, "no-server-remove");
-	await expect(tab.getByRole("button", {name: "Remove emoji for Iron plate"})).toBeVisible();
+	await expect(tab.getByRole("button", {name: "Remove from Discord for Iron plate"})).toBeVisible();
 	await chooseDestination(page, "Solar");
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
 	await allMatches(tab).check();
-	await expect(tab.getByRole("button", {name: /Remove emoji for|Remove \d+ server/})).toHaveCount(0);
-	await expect(tab.getByRole("button", {name: "Remove wink"})).toBeVisible();
+	await expect(tab.getByRole("button", {name: /Remove from Discord for|Remove \d+ server/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Remove from Discord: wink"})).toBeVisible();
 	await expect(syncAction(tab)).toHaveText("Add 1 server emoji");
 });
 
@@ -171,7 +174,7 @@ test("a lost app removal reply refreshes the inventory without repeating the del
 	await page.setViewportSize({width: 390, height: 844});
 	const tab = await openIcons(page, "lost-app-remove");
 	await tab.getByRole("checkbox", {name: "Nauvis", exact: true}).check();
-	await tab.getByRole("button", {name: "Remove emoji for Iron plate"}).click();
+	await tab.getByRole("button", {name: "Remove from Discord for Iron plate"}).click();
 	await expect(page.getByRole("dialog")).toContainText("Older messages");
 	await expect(page.getByRole("dialog").getByRole("button", {name: "Cancel"})).toBeFocused();
 	await page.getByRole("dialog").getByRole("button", {name: "Remove emoji"}).click();
@@ -184,7 +187,7 @@ test("a lost app removal reply refreshes the inventory without repeating the del
 
 test("a delayed app removal refreshes the inventory while Settings is open", async ({page}) => {
 	const tab = await openIcons(page, "slow-app-remove");
-	await tab.getByRole("button", {name: "Remove emoji for Iron plate"}).click();
+	await tab.getByRole("button", {name: "Remove from Discord for Iron plate"}).click();
 	await page.getByRole("dialog").getByRole("button", {name: "Remove emoji"}).click();
 	await page.waitForFunction(() => Boolean(window.finishAppRemove));
 	await page.goBack();
@@ -199,7 +202,7 @@ test("a delayed app removal refreshes the inventory while Settings is open", asy
 test("app removal requires its own permission", async ({page}) => {
 	const tab = await openIcons(page, "no-app-remove");
 	await expect(tab.getByText(":iron_plate:")).toBeVisible();
-	await expect(tab.getByRole("button", {name: /Remove emoji for/})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: /Remove from Discord for/})).toHaveCount(0);
 	await tab.getByLabel("Filter icons").selectOption("other");
-	await expect(tab.getByRole("button", {name: "Remove waving"})).toBeVisible();
+	await expect(tab.getByRole("button", {name: "Remove from Discord: waving"})).toBeVisible();
 });

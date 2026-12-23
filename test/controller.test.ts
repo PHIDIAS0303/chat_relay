@@ -9,6 +9,8 @@ import {
 } from "../index.js";
 import type {IconPack} from "../lib/iconPack.js";
 import {IconSync} from "../lib/iconSync.js";
+import {AtlasShareRequest} from "../lib/pings.js";
+import {AtlasClient} from "../lib/atlas.js";
 import {Relay} from "../relay.js";
 import {fromControl, fromInstance, modPack, startController, type InstanceSetup} from "./controller.js";
 
@@ -32,6 +34,7 @@ beforeEach(async () => {
 afterEach(async () => {
 	vi.useRealTimers();
 	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 	await rm(files.directory, {recursive: true, force: true});
 });
@@ -98,6 +101,7 @@ describe("What a changed setting does", () => {
 		// Read for every line, with nothing to check or to reconnect.
 		["chat_relay.in_game_prefix", "[D]", []],
 		["chat_relay.ping_coordinates", "off", []],
+		["chat_relay.ping_maps", false, []],
 		...events.flatMap((event): [string, unknown, Effect[]][] => [
 			[`chat_relay.notify_${event}`, event === "autosaves", ["notices"]],
 			[`chat_relay.maintenance_${event}`,
@@ -214,6 +218,54 @@ describe("Lines from an instance", () => {
 	const line = (message: string, extra: Partial<ChatEvent> = {}) => (
 		Object.assign(new ChatEvent("Payload name", NOW.toISOString(), message, "CHAT"), extra)
 	);
+
+	it.each([
+		["default", {}, "coop", CHAT, true],
+		["saved coordinates", {"chat_relay.ping_coordinates": "coordinates"}, "coop", CHAT, true],
+		["legacy", {"chat_relay.ping_coordinates": "map-preview"}, "coop", CHAT, true],
+		["disabled", {"chat_relay.ping_maps": false}, "coop", CHAT, false],
+		["legacy disabled", {"chat_relay.ping_coordinates": "map-preview", "chat_relay.ping_maps": false},
+			"coop", CHAT, false],
+		["missing share", {"chat_relay.ping_maps": true}, "", CHAT, false],
+		["different route", {}, "coop", OTHER, false],
+	] as const)("sends GPS text with a map only when allowed (%s)", async (_, fields, share, channel, attach) => {
+		vi.stubEnv("CHAT_RELAY_ATLAS_URL", "https://atlas.invalid/v1/ping");
+		vi.stubEnv("CHAT_RELAY_ATLAS_TOKEN", "test");
+		vi.stubEnv("CHAT_RELAY_ATLAS_SHARE", share);
+		vi.stubEnv("CHAT_RELAY_ATLAS_CHANNEL", channel);
+		vi.stubEnv("CHAT_RELAY_ATLAS_INSTANCE", "1");
+		vi.stubEnv("CHAT_RELAY_ATLAS_WORLD", "test-world");
+		const jpeg = Buffer.from([255, 216, 255, 217]);
+		const request = vi.fn(async () => new Response(jpeg, {headers: {
+			"content-type": "image/jpeg", "content-length": "4", "x-atlas-size": "512x512",
+			"x-atlas-instance": "1", "x-atlas-channel": CHAT, "x-atlas-share": "coop", "x-atlas-world": "test-world",
+		}}));
+		vi.stubGlobal("fetch", request);
+		const {call, bot} = await setup(fields);
+		expect(await call(new AtlasShareRequest())).toBe(Boolean(share && channel === CHAT));
+		bot.inspect.mockResolvedValue({label: "#chat", problems: [], canAttach: true});
+		await call(line("Ada: here \\[gps=1,2,nauvis\\]", {atlasWorld: "test-world"}), fromInstance(1));
+		expect(request).toHaveBeenCalledTimes(attach ? 1 : 0);
+		expect(bot.send).toHaveBeenCalledExactlyOnceWith(CHAT, expect.stringContaining("Nauvis (1, 2)"),
+			attach ? {mapJpeg: jpeg} : undefined, expect.any(Function));
+	});
+
+	it.each(["coordinates", "map-preview", "as-typed", "off"])("checks Atlas for readable GPS (%s)", async mode => {
+		const lookup = vi.spyOn(AtlasClient.prototype, "forPing").mockReturnValue(undefined);
+		const {call, bot} = await setup({"chat_relay.ping_coordinates": mode});
+		const message = "Ada: here \\[gps=1,2,nauvis\\]";
+		await call(line(message), fromInstance(1));
+		expect(lookup).not.toHaveBeenCalled();
+		await call(line(message, {atlasWorld: "test-world"}), fromInstance(1));
+		if (mode === "coordinates" || mode === "map-preview") {
+			expect(lookup).toHaveBeenCalledExactlyOnceWith({
+				point: {x: 1, y: 2, surface: "nauvis"}, instanceId: 1, worldId: "test-world", sentAt: NOW.getTime(),
+			}, expect.any(Function));
+			expect(bot.send.mock.calls[1][1]).toContain("Nauvis (1, 2)");
+		} else {
+			expect(lookup).not.toHaveBeenCalled();
+		}
+	});
 
 	it("take the instance from the connection, and are dropped when it is unknown", async () => {
 		const {call, bot, logged} = await setup({"chat_relay.message_template": "[{instance_name}] {content}"});

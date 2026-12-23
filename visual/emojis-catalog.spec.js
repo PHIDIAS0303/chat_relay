@@ -60,10 +60,31 @@ test("a shared row identifies the matching category and keeps one selection", as
 	]);
 });
 
+test("the catalog identifies Discord status, shared artwork and the destination of removal", async ({page}) => {
+	const tab = await openIcons(page, "aliases");
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	const table = tab.getByRole("table", {name: "Factorio emojis"});
+	await expect(table.getByRole("columnheader")).toHaveText([
+		"Factorio object", "Artwork", "Discord emoji", "Actions",
+	]);
+	const row = table.getByRole("row").filter({hasText: ":iron_plate:"});
+	await expect(row.getByText("On Discord")).toBeVisible();
+	await expect(row.getByRole("button", {name: /Shared image for/})).toHaveText(/Shared · [2-9]/);
+	await row.getByText("Remove from Discord").click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("The Factorio artwork stays in the mod pack");
+	await expect(dialog).toContainText("3 entries across 2 mod packs");
+	await dialog.getByRole("button", {name: "Cancel"}).click();
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
 test("shared artwork distinguishes linked objects on a phone and reports the full removal scope", async ({page}) => {
 	await page.setViewportSize({width: 390, height: 844});
 	const tab = await openIcons(page, "aliases");
 	await tab.getByRole("button", {name: "On Discord"}).click();
+	const action = tab.getByRole("button", {name: "Remove from Discord for Iron plate"});
+	expect(await action.evaluate(el => el.clientHeight < 2 * parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+	expect(await tab.locator(".ir-list").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 	await tab.getByRole("button", {name: /Shared image for/}).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog.getByRole("table")).toBeVisible();
@@ -93,9 +114,9 @@ test("an unlinked planet stays distinct from the pack entry and unrelated emojis
 	await expect(tab).not.toContainText("Non-Factorio emoji", {timeout: 1200});
 	await tab.getByLabel("Filter icons").selectOption("space-location");
 	await expect(tab.getByRole("button", {name: "Rename nauvis"})).toBeVisible();
-	await expect(tab.getByRole("button", {name: "Remove wink"})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Remove from Discord: wink"})).toHaveCount(0);
 	await expect(tab).toContainText("Unlinked");
-	await expect(tab.getByRole("button", {name: "Remove emoji for Nauvis"})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Remove from Discord for Nauvis"})).toHaveCount(0);
 	await tab.getByRole("button", {name: "Available to add"}).click();
 	await expect(tab.getByRole("button", {name: "Add emoji for Nauvis"})).toBeVisible();
 	expect(await page.evaluate(() => window.applied ?? window.renamed ?? window.removed)).toBeUndefined();
@@ -305,4 +326,66 @@ test("read-only operators can inspect icons without a sync action", async ({page
 	const list = dialog.getByRole("group", {name: "Factorio icons"});
 	await expect(list).not.toContainText("Legendary");
 	await expect(list).toContainText("Iron plate");
+});
+
+test("a hidden linked item does not check its unlinked entity", async ({page}) => {
+	const tab = await openIcons(page, "partial-alias");
+	await tab.getByRole("button", {name: "All", exact: true}).click();
+	await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
+	await tab.getByLabel("Filter icons").selectOption("entity");
+	await tab.getByRole("searchbox").fill("placed plate");
+	await expect(tab.getByRole("checkbox", {name: "Placed plate"})).not.toBeChecked();
+	await expect(tab.getByRole("button", {name: /1 selected · 1 hidden/})).toBeVisible();
+	await tab.getByRole("button", {name: /1 selected/}).click();
+	await expect(tab.getByRole("checkbox", {name: "Iron plate", exact: true})).toBeChecked();
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
+test("an object whose image is already on Discord can be linked in a batch", async ({page}) => {
+	const tab = await openIcons(page, "partial-alias");
+	await tab.getByRole("button", {name: "Available to add", exact: true}).click();
+	const names = await tab.locator(".ir-list tbody th label").evaluateAll(all => all.map(label => label.title));
+	expect(names).toContain("placed-plate");
+	expect(names.indexOf("placed-plate")).toBeLessThan(names.indexOf("placed-pump"));
+	await tab.getByRole("searchbox").fill("plate");
+	await expect(tab.locator(".ir-list tbody tr")).toHaveCount(1);
+	await expect(tab.getByRole("button", {name: "Add emoji for Placed plate"})).toHaveText(/Link emoji/);
+	await allMatches(tab).check();
+	await expect(tab.getByRole("checkbox", {name: "Placed plate"})).toBeChecked();
+	await expect(tab.getByRole("button", {name: /^Remove/})).toHaveCount(0);
+
+	// The selection belongs to this object, never to the linked one that owns the emoji.
+	await tab.getByRole("button", {name: "All", exact: true}).click();
+	await expect(tab.getByRole("checkbox", {name: "Iron plate", exact: true})).not.toBeChecked();
+	await tab.getByRole("button", {name: /1 selected · 1 hidden/}).click();
+	await expect(tab.locator(".ir-list tbody tr")).toHaveCount(1);
+	await tab.locator(".ir-primary").click();
+	await expect.poll(() => page.evaluate(() => window.review)).toEqual([{category: "entity", id: "placed-plate"}]);
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
+test("partly linked artwork stays one row and links just the remaining alias", async ({page}) => {
+	const tab = await openIcons(page, "partial-alias");
+	await tab.getByRole("button", {name: "All", exact: true}).click();
+	await tab.getByRole("searchbox").fill("plate");
+	await expect(tab.locator(".ir-list tbody tr")).toHaveCount(1);
+	await expect(tab.locator(".ir-list")).toContainText(":iron_plate:");
+	await tab.getByLabel("Filter icons").selectOption("entity");
+	await tab.getByRole("searchbox").fill("placed");
+	await expect(allMatches(tab)).toHaveAccessibleName(/1 of 2 selectable/);
+	await allMatches(tab).check();
+	await expect(tab.getByRole("checkbox", {name: "Placed pump"})).toBeChecked();
+	await expect(tab.getByRole("checkbox", {name: "Placed plate"})).not.toBeChecked();
+	await allMatches(tab).uncheck();
+	await tab.getByRole("searchbox").fill("placed plate");
+	await expect(tab.locator(".ir-list")).toContainText("Placed plate");
+	await expect(tab.getByRole("checkbox", {name: "Placed plate"})).toBeDisabled();
+	await expect(tab.getByRole("checkbox", {name: "1 match · No bulk actions"})).toBeDisabled();
+	await expect(tab.getByRole("button", {name: /Remove from Discord for/})).toHaveCount(0);
+	await tab.getByRole("button", {name: /Shared image for/}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Unlinked");
+	await dialog.getByRole("button", {name: "Link remaining"}).click();
+	await expect.poll(() => page.evaluate(() => window.review)).toEqual([{category: "entity", id: "placed-plate"}]);
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
 });

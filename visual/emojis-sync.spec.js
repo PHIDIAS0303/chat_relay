@@ -153,6 +153,35 @@ test("same-name servers are distinguishable before a direct add", async ({page})
 	expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test("the mod pack opens in the same tab", async ({page}) => {
+	const tab = await openIcons(page, "graphics");
+	const pack = tab.getByRole("link", {name: "Space Age 2.0"});
+	await expect(pack).not.toHaveAttribute("target", "_blank");
+	await pack.click();
+	await expect(page).toHaveURL(/\/mods\/mod-packs\/7\/view$/);
+});
+
+test("opening the mod pack in this tab protects unsaved settings", async ({page}) => {
+	await openDashboard(page, "graphics");
+	const prefix = page.getByRole("textbox", {name: "In-game prefix"});
+	await prefix.fill("[Team]");
+	const emojis = page.getByRole("tab", {name: "Emojis"});
+	await emojis.click();
+	const link = page.getByRole("link", {name: "Space Age 2.0"});
+	const dialog = page.getByRole("dialog", {name: "Discard unsaved changes?"});
+	await link.click();
+	await dialog.getByRole("button", {name: "Cancel"}).click();
+	await expect(dialog).toBeHidden();
+	await expect(page).toHaveURL(/tab=emojis/);
+	await page.getByRole("tab", {name: "Settings"}).click();
+	await expect(prefix).toHaveValue("[Team]");
+	await emojis.click();
+	await link.click();
+	await dialog.getByRole("button", {name: "Discard and open"}).click();
+	await expect(page).toHaveURL(/\/mods\/mod-packs\/7\/view$/);
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
 test("destination heading and breadcrumbs navigate without discarding a draft", async ({page}) => {
 	await openDashboard(page, "graphics");
 	const prefix = page.getByRole("textbox", {name: "In-game prefix"});

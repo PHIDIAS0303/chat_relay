@@ -11,10 +11,11 @@ import {
 import {DirectionButtons} from "./DirectionButtons.js";
 import {Notifications} from "./Notifications.js";
 import {EmojiTab} from "./EmojiTab.js";
-import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
+import {HasRelayDraft} from "./IconRegistry.js";
+import {AtlasShareRequest, DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, SEPARATE_MAINTENANCE,
+	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE,
 	TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {mapTemplates, TEMPLATES, templateKind} from "../lib/templates.js";
@@ -198,7 +199,9 @@ export default function RelayPage() {
 	const controllerUnread = settings.unread.has(null);
 	const shown = settings.loaded && !controllerUnread;
 
+	const atlasShare = useAtlasShare(tab, shown, settings.saving);
 	const preview = {
+		atlasShare, pingMaps: settings.get(null, PING_MAPS) === true,
 		templates: mapTemplates(item => text(null, item.field)),
 		events, pluginOverrides: storedTemplates(text(null, PLUGIN_TEMPLATES), true),
 		images, pingMode: parsePingMode(settings.get(null, PING_COORDINATES)) ?? DEFAULT_PING_MODE,
@@ -268,7 +271,7 @@ export default function RelayPage() {
 						/>
 					</section>
 					<Notifications settings={settings} separate={separate} canWriteController={canWriteController}
-						samples={{...preview, template: text(null, TEMPLATE)}}
+						events={events}
 						rows={channelRows} openTemplates={key => openTab("templates", key)} />
 				</>}
 			</div>
@@ -279,7 +282,9 @@ export default function RelayPage() {
 			bot={bot} state={state} event={event} choose={key => setTab("templates", key)} />
 	</LookupContext.Provider>;
 	const emojis = <LookupContext.Provider value={lookups}>
-		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
+		<HasRelayDraft.Provider value={settings.edits.size > 0}>
+			<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
+		</HasRelayDraft.Provider>
 	</LookupContext.Provider>;
 	return <PageLayout nav={nav}>
 		{editing
@@ -312,11 +317,28 @@ function SavedTemplateWarning({settings, open}: {settings: RelaySettings, open: 
 	</Typography.Text>;
 }
 
+function useAtlasShare(tab: Tab, shown: boolean, saving: boolean) {
+	const active = tab === "templates" && shown && !saving;
+	const control = useContext(ControlContext);
+	const [configured, setConfigured] = useState<boolean | null>();
+	useEffect(() => {
+		if (!active) { setConfigured(undefined); return; }
+		let current = true;
+		control.send(new AtlasShareRequest()).then(
+			value => { if (current) { setConfigured(value); } },
+			() => { if (current) { setConfigured(null); } },
+		);
+		return () => { current = false; };
+	}, [control, active]);
+	return configured;
+}
+
 function Templates({settings, disabled, preview, event, choose, bot, state}: {
 	settings: RelaySettings, disabled: boolean, preview: PreviewProps, bot: BotRowProps["bot"],
 	event: string, choose: (key: string) => void, state: ReturnType<typeof usePluginNotices>["state"],
 }) {
 	const {text, set} = settings;
+	const savedPings = settings.savedOf(null, PING_COORDINATES);
 	return <div className="cr-dashboard">
 		<TemplateField
 			event={event} choose={choose} bot={bot} settings={settings} state={state}
@@ -324,7 +346,8 @@ function Templates({settings, disabled, preview, event, choose, bot, state}: {
 			onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}
 			onChange={value => set(null, TEMPLATE, value || null)}
 			disabled={disabled}
-			onPingChange={value => set(null, PING_COORDINATES, value)}
+			onPingChange={value => set(null, PING_COORDINATES,
+				value === "coordinates" && savedPings === "map-preview" ? savedPings : value)}
 			preview={preview}
 		/>
 	</div>;

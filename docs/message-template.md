@@ -12,8 +12,8 @@ Message template
 | `{instance_whitelist}` | `Whitelist Only` when the whitelist is enabled or `Open` when disabled. Other access restrictions such as passwords still apply. |
 | `{instance_modpack}` | Name of the mod pack loaded at startup. Until the instance reports it, Chat Relay uses the configured pack or the controller default when the instance inherits it. |
 | `{host_name}` | Assigned host name, or `Unassigned` when unavailable. Host connection alerts use the host that connected or disconnected. |
-| `{user}` | The player, in player chat, joins, leaves, kicks, deaths and achievements. |
-| `{online}` | Players online after a join, leave or kick. |
+| `{user}` | The player, in player chat, joins, leaves, kicks, deaths, achievements, transfers and reconnects. |
+| `{online}` | Players online after a join, leave or kick. For transfers and reconnects this counts players at the destination. |
 | `{datetime}` | When the line was said, as a Discord timestamp. Same as `{datetime:t}`. |
 | `{datetime:<style>}` | The same, in one of Discord's styles. |
 | `{utctime:T}` | UTC clock, including seconds. `{utc:T}` also works. |
@@ -67,10 +67,18 @@ Each layer accepts up to 200 characters. Use `{content}` for the original senten
 | Achievements | `{user}`, `{achievement}` |
 | Rocket launched | `{count}` |
 | Research Complete | `{technology}`, with the level when it has several |
+| Player transfer | `{user}`, `{from_instance}`, `{to_instance}`, `{online}` |
+| Player reconnect | `{user}`, `{to_instance}`, `{online}` |
 
 Plugin templates can use fields declared by the provider, such as `{plugin.item}`. A plugin event without fields can use fixed text. See [Plugin notifications](plugin-notifications.md).
 
-**Send test** uses saved routes and your current draft, even when the alert is disabled. From **Shared layout**, the test uses the original event message. From an event, the test uses its active formatting. Chat and plugin events are preview-only.
+**Send test** uses saved routes and your current draft, even when the alert is disabled. From **Shared layout**, the test uses the original event message. From an event, the test uses its active formatting. Chat, transfers, reconnects and plugin events are preview-only.
+
+### Transfers and reconnects
+
+**Settings → Player joins and leaves → Detect transfers and reconnects** is on by default. Chat Relay waits up to five seconds after a departure or 30 seconds for an explicit server switch. A join that arrives first waits up to two seconds. A match at a different instance announces a transfer. A return to the same instance announces a reconnect. A join followed by a departure from the same instance remains a short visit.
+
+Only a channel or thread receiving both events sees the combined message. Other destinations keep their own join or leave. The count and instance details describe the destination. A later action by the same player may release a pending notice early. Known delayed events and events without identity stay separate. Pending events exist only in memory. Turn detection off to restore immediate announcements.
 
 Editing templates
 ------------------------

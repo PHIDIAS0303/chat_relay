@@ -21,6 +21,8 @@ to find the code.
 | Plain template strings and v1 seeds | Earlier controllers only stored full messages. The new controller keeps bodies and their layout choice together. | The Templates tab release | Retain while v1 seeds and legacy CLI writes are supported |
 | Original test and plugin notice requests | Earlier dashboards only send one layer and read a closed provider schema | The Templates tab release | Remove after the last supported dashboard can use the newer requests |
 | Optional `values` in `ChatEvent` and the shared template for a missing value in `MessageTemplate.forEvent` | Hosts through 2.2.1. They send only the sentence | The release that adds `{user}` and `{online}` to join templates | The next major version, with that release as the oldest supported host |
+| Optional `actor` in `ChatEvent` | Hosts through 2.2.1. They do not identify the player, so their joins and leaves stay separate | The release that adds player transfers | The next major version, with that release as the oldest supported host |
+| Default for an absent `chat_relay.detect_transfers` in `valuesOf` | A newer CLI or dashboard reading a controller through 2.2.1 | The release that adds player transfers | The next major version, with that release as the oldest supported controller |
 | Event guards in `module/events.lua` | Factorio before 2.0.22. Its API adds `on_cargo_pod_finished_ascending` in 2.0.22. The other guarded names are in every published 2.0 API | Factorio 2.0.22 | Chat Relay states 2.0.22 or later as the oldest supported Factorio |
 
 Upgrade notes already ask for the controller and hosts to be updated together, but Clusterio only warns

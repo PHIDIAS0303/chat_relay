@@ -10,7 +10,11 @@ const version = process.env.FACTORIO_VERSION ?? "2.1.25";
 const bin = app => `/consumer/node_modules/@clusterio/${app}/dist/node/${app}.js`;
 const children = [];
 const events = [];
-const games = [
+const clientTest = process.argv.includes("--client");
+const games = clientTest ? [
+	{id: 1, name: "Dev One", channel: "111111111111111111"},
+	{id: 2, name: "Dev Two", channel: "111111111111111111"},
+] : [
 	{id: 1, name: "Alpha", channel: "111111111111111111"},
 	{id: 2, name: "Bravo", channel: "222222222222222222"},
 ];
@@ -72,7 +76,7 @@ async function startGame(game, control) {
 	await instance("create", game.name, "--id", id);
 	const fields = {
 		"factorio.version": version,
-		"factorio.enable_save_patching": String(game.id === 1),
+		"factorio.enable_save_patching": String(clientTest || game.id === 1),
 		"factorio.game_port": String(34190 + game.id),
 		"factorio.settings": JSON.stringify({
 			visibility: {public: false, lan: false}, require_user_verification: false,
@@ -195,6 +199,10 @@ async function run() {
 		"{instance_version} {instance_port} {instance_whitelist} {instance_modpack} {content}");
 	await Promise.all(games.map(game => startGame(game, control)));
 	await until("gateway", () => events.some(event => event.listening));
+	if (clientTest) {
+		const {checkTransfers} = await import("./client.mjs");
+		return checkTransfers({games, instance, events, until});
+	}
 	for (const game of games) {
 		const started = () => events.find(e => e.channelId === game.channel && e.content?.includes("STARTED"));
 		await until(`startup notice for ${game.name}`, started, 10);

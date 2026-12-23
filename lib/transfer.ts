@@ -6,7 +6,7 @@ import {CommandError} from "@clusterio/lib";
 import {parseChannelSetting} from "./channels.js";
 import {parseInviteSetting} from "./invites.js";
 import {
-	DEFAULT_SERVER, INSTANCE_CHANNEL, INVITE, PING_COORDINATES, isChannelField, messageSetting,
+	DETECT_TRANSFERS, DEFAULT_SERVER, INSTANCE_CHANNEL, INVITE, PING_COORDINATES, isChannelField, messageSetting,
 	fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
 import {choices, type Choices, PLUGIN_NOTIFICATIONS} from "./pluginSettings.js";
@@ -23,8 +23,13 @@ const short = (field: string) => field.replace(/^chat_relay\./, "");
 
 /** Keep older readers usable when the export has no new options. */
 export function seedVersion(settings: Settings): 1 | 2 {
-	return Object.keys(settings).some(key => `chat_relay.${key}` === PLUGIN_TEMPLATES
+	return Object.keys(settings).some(key => newField(`chat_relay.${key}`)
 		|| (templateKind(`chat_relay.${key}`) && typeof settings[key] === "object" && settings[key])) ? 2 : 1;
+}
+
+function newField(field: string) {
+	return field === PLUGIN_TEMPLATES || field === DETECT_TRANSFERS
+		|| field === "chat_relay.template_player_transfers" || field === "chat_relay.template_player_reconnects";
 }
 
 /** Only plugin settings that are safe to read. The token is write-only. */
@@ -37,7 +42,7 @@ export function exportSettings(owner: Owner, config: unknown): Settings {
 		// Export what actually runs, even when the raw config contains invalid text.
 		const setting = messageSetting(field, value);
 		const normal = setting ? setting.effective || null : value;
-		if (field === PLUGIN_TEMPLATES && normal === null) { continue; }
+		if (newField(field) && (normal === null || (field === DETECT_TRANSFERS && normal === true))) { continue; }
 		const own = templateKind(field) && typeof normal === "string" ? decodeOverride(normal) : null;
 		if (field === PLUGIN_NOTIFICATIONS) { settings[short(field)] = choices(value); } else {
 			settings[short(field)] = own?.wrapped ? {body: own.text} : normal;

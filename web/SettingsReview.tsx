@@ -53,6 +53,7 @@ const TAB_NAMES: Record<Tab, string> = {settings: "Settings", templates: "Templa
 
 export function reviewLabel(field: string) {
 	if (field === PLUGIN_TEMPLATES) { return "Plugin templates"; }
+	if (field === "chat_relay.detect_transfers") { return "Combine transfers and reconnects"; }
 	if (field === TOKEN) { return "Bot token"; }
 	if (field === INVITE) { return "Player invite"; }
 	if (field === GAME_PREFIX) { return "In-game prefix"; }

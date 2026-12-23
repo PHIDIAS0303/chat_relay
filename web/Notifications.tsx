@@ -1,7 +1,8 @@
 import {BellOutlined, InfoCircleOutlined} from "@ant-design/icons";
-import {Button, Tooltip, Typography} from "antd";
+import {Button, Switch, Tooltip, Typography} from "antd";
 import {NOTICES, type PluginNotice} from "../index.js";
 import {choices, disabled, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, type Choices} from "../lib/pluginSettings.js";
+import {DETECT_TRANSFERS} from "../lib/settings.js";
 import {templateKind} from "../lib/templates.js";
 import {PreviewMessage, type Samples} from "./PreviewMessage.js";
 import {DirectionButtons, type Pair} from "./DirectionButtons.js";
@@ -86,6 +87,12 @@ export function Notifications({settings, separate, canWriteController, samples, 
 						aria-label="Edit Player leaves template"
 						onClick={() => openTemplates("LEAVE")}>Leave template</Button>}
 				</div>
+				{joint && <label className="cr-transfer-option">
+					<Switch size="small" aria-label="Detect transfers and reconnects" disabled={!canWriteController}
+						checked={get(null, DETECT_TRANSFERS) !== false}
+						onChange={enabled => settings.set(null, DETECT_TRANSFERS, enabled)} />
+					Detect transfers and reconnects
+				</label>}
 				{issues.length > 0 && <div className="cr-muted">{[...new Set(issues)].join(" · ")}</div>}
 			</div>
 			<DirectionButtons name={label} left={side(0)} right={separate ? side(1) : undefined}

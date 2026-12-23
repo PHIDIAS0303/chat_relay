@@ -1,3 +1,5 @@
+import {randomUUID} from "node:crypto";
+import type {Actor} from "./lib/chatMessages.js";
 import type {InstancePluginContext} from "@clusterio/host";
 import * as lib from "@clusterio/lib";
 import {
@@ -6,8 +8,8 @@ import {
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {gameChatLine} from "./lib/gameChat.js";
 import {
-	OutboundQueue, achievementLine, actionLine, autosaveLine, deathLine, presenceLine, researchLine, rocketLine,
-	type OutboundLine,
+	OutboundQueue, achievementLine, actionActor, actionLine, autosaveLine, deathLine, presenceLine, researchLine,
+	rocketLine, type OutboundLine,
 } from "./lib/outbound.js";
 import {achievementLookup} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";
@@ -19,6 +21,7 @@ const playerEvent = Type.Union([
 	Type.Object({kind: Type.Literal("JOIN"), player: eventText, online: positiveCount}),
 	Type.Object({
 		kind: Type.Literal("LEAVE"), player: eventText, online: Type.Integer({minimum: 0}), reason: eventText,
+		reasonCode: Type.Optional(Type.String({maxLength: 64})),
 	}),
 	Type.Object({kind: Type.Literal("ROCKET"), count: positiveCount}),
 	Type.Object({kind: Type.Literal("RESEARCH"), technology: eventText, level: Type.Optional(positiveCount)}),
@@ -30,6 +33,7 @@ const playerEvent = Type.Union([
 ]);
 
 interface ChatMessage extends OutboundLine {
+	actor?: Actor;
 	atlasWorld?: string;
 	/** When the line was said, as `Date.prototype.toISOString` writes it. */
 	datetime: string;
@@ -73,12 +77,25 @@ export default async function(context: InstancePluginContext) {
 	const {instance, host, plugin, logger} = context;
 	// Save patching only changes on restart, even if the controller updates the setting mid-game.
 	const patched = instance.config.get("factorio.enable_save_patching");
+	// Lines that waited out a broken connection say nothing about when a player moved. Lines of one
+	// burst wait for each other too, but only for a moment.
+	let stalled = false;
 	const queue = new OutboundQueue<ChatMessage>(
 		QUEUE_LIMIT,
-		({datetime, message, kind, achievement, technology, atlasWorld, values}) => instance.sendTo(
-			"controller",
-			new ChatEvent(instance.name, datetime, message, kind, achievement, technology, atlasWorld, values),
-		),
+		async line => {
+			const {datetime, message, kind, achievement, technology, atlasWorld, values} = line;
+			const actor = line.actor && {...line.actor, delayed: line.actor.delayed || stalled};
+			try {
+				await instance.sendTo("controller", new ChatEvent(
+					instance.name, datetime, message, kind, achievement, technology, atlasWorld, values, actor,
+				));
+			} catch (err) {
+				stalled = true;
+				// Another flush can end before this line is back in the queue.
+				line.actor = actor && {...actor, delayed: true};
+				throw err;
+			}
+		},
 		() => host.connector.connected,
 		{
 			failed: err => logger.warn(`[Chat Relay] Failed to send chat to controller: ${err}`),
@@ -96,17 +113,27 @@ export default async function(context: InstancePluginContext) {
 	// otherwise write one error per message. Re-armed on controller connect.
 	const warnedPrintFail = new Set<string>();
 
-	const enqueue = (line: OutboundLine | null, datetime = new Date().toISOString()) => {
+	const flush = async () => {
+		await queue.flush();
+		stalled = queue.length > 0 && (stalled || !host.connector.connected);
+	};
+	const enqueue = (
+		line: OutboundLine | null, name?: string, reasonCode?: string, datetime = new Date().toISOString(),
+	) => {
 		if (line) {
 			// Snapshot the Atlas plugin's verified save identity before this line can be queued.
 			const world = line.kind === "CHAT" && line.message.includes("\\[gps=")
 				? Reflect.get(instance, Symbol.for("clusterio_atlas.worldId")) : undefined;
 			// A broken optional provider must not make the entire ChatEvent fail schema validation.
 			const atlasWorld = typeof world === "string" && world.length <= 36 ? world : undefined;
-			queue.push({...line, datetime, atlasWorld});
+			const actor = name && name.length <= 200 ? {
+				id: randomUUID(), name, reasonCode,
+				delayed: !host.connector.connected || instance.status !== "running",
+			} : undefined;
+			queue.push({...line, datetime, atlasWorld, actor});
 		}
 		// Even an ignored action gives a previously failed send another chance.
-		return queue.flush();
+		return flush();
 	};
 
 	// Clusterio invokes start after loading the pack and before announcing the running status.
@@ -127,7 +154,7 @@ export default async function(context: InstancePluginContext) {
 		if (event === "connect" || event === "resume") {
 			if (instance.status === "running") { reportPack(); }
 			warnedPrintFail.clear();
-			await queue.flush();
+			await flush();
 		}
 	});
 
@@ -135,7 +162,8 @@ export default async function(context: InstancePluginContext) {
 		if (output.type === "action") {
 			// Patched saves supply the roster and disconnect reason. Kicks retain the log's reason.
 			if (patched && (output.action === "JOIN" || output.action === "LEAVE")) { return; }
-			await enqueue(actionLine(output.action, output.message, instance.playersOnline));
+			await enqueue(actionLine(output.action, output.message, instance.playersOnline),
+				actionActor(output.action, output.message));
 		}
 	});
 
@@ -146,15 +174,20 @@ export default async function(context: InstancePluginContext) {
 	instance.server.handle<unknown>("chat_relay", async event => {
 		if (!check(playerEvent, event)) { return; }
 		switch (event.kind) {
-			case "JOIN": return enqueue(presenceLine(event.kind, event.player, "joined the game", event.online));
-			case "LEAVE": return enqueue(presenceLine(event.kind, event.player, event.reason, event.online));
+			case "JOIN": return enqueue(
+				presenceLine(event.kind, event.player, "joined the game", event.online), event.player,
+			);
+			case "LEAVE": return enqueue(
+				presenceLine(event.kind, event.player, event.reason, event.online), event.player, event.reasonCode,
+			);
 			case "ROCKET": return enqueue(rocketLine(event.count));
 			case "RESEARCH": return enqueue(researchLine(event.technology, event.level));
-			case "DEATH": return enqueue(deathLine(event.player, event.cause, event.killer));
+			case "DEATH": return enqueue(deathLine(event.player, event.cause, event.killer), event.player);
 			case "ACHIEVEMENT": {
 				const datetime = new Date().toISOString();
 				const details = await lookup(event.achievement);
-				return enqueue(achievementLine(event.player, {id: event.achievement, ...details}), datetime);
+				const line = achievementLine(event.player, {id: event.achievement, ...details});
+				return enqueue(line, event.player, undefined, datetime);
 			}
 			default: return event satisfies never;
 		}

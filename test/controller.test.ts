@@ -90,7 +90,10 @@ describe("What a changed setting does", () => {
 		["chat_relay.plugin_notifications", {"a.b": {enabled: true, maintenance: false}}, ["notices"]],
 		["chat_relay.message_template", "> {content}", ["settings"]],
 		["chat_relay.player_chat_template", "> {content}", ["settings"]],
+		["chat_relay.detect_transfers", false, []],
 		["chat_relay.plugin_templates", "{}", []],
+		["chat_relay.template_player_transfers", "> {content}", ["settings"]],
+		["chat_relay.template_player_reconnects", "> {content}", ["settings"]],
 		["chat_relay.discord_invite", "abc123", ["settings"]],
 		// Read for every line, with nothing to check or to reconnect.
 		["chat_relay.in_game_prefix", "[D]", []],
@@ -231,6 +234,13 @@ describe("Lines from an instance", () => {
 		await call(line(said, {kind: "JOIN", values: {player: "Ada", online: 2}}), fromInstance(1));
 		await call(line(said, {kind: "JOIN"}), fromInstance(1));
 		expect(bot.send.mock.calls.map(([, text]) => text)).toEqual(["Welcome Ada (2)", `[Instance 1] ${said}`]);
+	});
+
+	it("sends separate events for a legacy host without a transfer identity", async () => {
+		const {call, bot} = await setup({}, [{id: 1}, {id: 2}]);
+		await call(line("Ada left", {kind: "LEAVE"}), fromInstance(1));
+		await call(line("Ada joined", {kind: "JOIN"}), fromInstance(2));
+		expect(bot.send.mock.calls.map(([, text]) => text)).toEqual(["Ada left", "Ada joined"]);
 	});
 
 	it.each([

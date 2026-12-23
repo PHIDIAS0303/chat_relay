@@ -7,8 +7,8 @@ import {exportSettings} from "../../lib/transfer.js";
 describe("built-in event templates", () => {
 	it("keeps the registered fields and the order of exported overrides", () => {
 		const fields = Object.keys(plugin.controllerConfigFields!);
-		expect(fields).toHaveLength(54);
-		expect(fields.filter(key => key.includes("template"))).toHaveLength(13);
+		expect(fields).toHaveLength(57);
+		expect(fields.filter(key => key.includes("template"))).toHaveLength(15);
 		const keys = Object.keys(exportSettings(null, {}));
 		expect(keys).toHaveLength(52);
 		expect(keys.slice(6, 9)).toEqual(["message_template", "player_chat_template", "ping_coordinates"]);
@@ -25,7 +25,9 @@ describe("built-in event templates", () => {
 			"Player kicks", "Player deaths", "Achievements", "Rocket launched", "Research Complete",
 		];
 		expect(testEvents.map(event => event.label)).toEqual(labels);
-		expect(previewEvents.map(event => event.label)).toEqual(["Chat", ...labels]);
+		expect(previewEvents.map(event => event.label)).toEqual([
+			"Chat", ...labels, "Player transfer", "Player reconnect",
+		]);
 	});
 
 	it("keeps the shared sender token literal and only escapes the host name", () => {

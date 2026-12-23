@@ -113,8 +113,9 @@
 .cr-preview-card .ant-avatar { background: linear-gradient(145deg, #ffb13e, #d44808); }
 .cr-sender { display: flex; gap: 7px; align-items: center; font-size: 15px; font-weight: 600; }
 .cr-sender span { background: #5865f2; padding-inline: 4px; border-radius: 4px; font-size: 10px; }
-.cr-notice-templates { display: flex; gap: 9px; align-items: center; }
+.cr-notice-templates, .cr-transfer-option { display: flex; gap: 9px; align-items: center; }
 .cr-notice-templates .ant-btn { font-size: 12px; height: auto; }
+.cr-transfer-option { margin-top: 4px; color: #c5c9d1; font-size: 13px; }
 
 @container (max-width: 830px) {
 	.cr-template-grid { gap: 12px; grid-template-columns: 220px minmax(0, 1fr); }

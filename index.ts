@@ -13,6 +13,7 @@ import {
 	CheckChannelRequest, CheckInviteRequest, ListChannelsRequest, ListServersRequest,
 } from "./lib/lookupMessages.js";
 import {pluginTemplates} from "./lib/pluginTemplates.js";
+import {transferFields} from "./lib/templates.js";
 import {TemplateSaveRequest} from "./lib/templateSave.js";
 import {
 	noticeFields, LayeredTestRequest, PluginTemplatesRequest, PluginNoticesRequest, TestNotificationRequest,
@@ -76,6 +77,9 @@ declare module "@clusterio/lib" {
 		"chat_relay.message_template": string;
 		"chat_relay.player_chat_template": string | null;
 		"chat_relay.plugin_templates": string | null;
+		"chat_relay.template_player_transfers": string | null;
+		"chat_relay.template_player_reconnects": string | null;
+		"chat_relay.detect_transfers": boolean;
 	}
 
 	interface InstanceConfigFields {
@@ -214,6 +218,12 @@ export const plugin: lib.PluginDeclaration = {
 			title: "Plugin message templates", description: "Event wording and field signatures by plugin and event.",
 			type: "string", optional: true, hidden: true,
 		},
+		"chat_relay.detect_transfers": {
+			title: "Combine player transfers and reconnects",
+			description: "Combine nearby departures and arrivals only for destinations that receive both.",
+			type: "boolean", initialValue: true, hidden: true,
+		},
+		...transferFields(),
 		...noticeFields(),
 	},
 	instanceConfigFields: {

@@ -50,9 +50,9 @@ a report is available. See [item icons](item-icons.md) for sync and recovery ins
 
 ## Template overrides
 
-Use `clusterioctl chat-relay set template-player-joins 'body:Welcome {user}!'` for a message inside the shared layout. A plain value sets a full message. Use `clear` to restore inheritance.
+Use `clusterioctl chat-relay set template-player-joins 'body:Welcome {user}!'` for a message inside the shared layout. A plain value sets a full message. Use `clear` to restore inheritance. Use `set detect-transfers off` to announce joins and leaves immediately.
 
-A seed can use `"template_player_joins": {"body": "Welcome {user}!"}` or a plain string for a full message. Use the dashboard or the Chat Relay CLI so the mode and text are stored together. Version 2 exports include wrapped messages or plugin overrides. Version 1 seeds still import. Empty new fields are omitted, so importing does not reset those settings on another installation. Use `null` to clear unwanted overrides when moving between clusters.
+A seed can use `"template_player_joins": {"body": "Welcome {user}!"}` or a plain string for a full message. Use the dashboard or the Chat Relay CLI so the mode and text are stored together. Version 2 exports include wrapped messages, plugin overrides or nondefault transfer options. Version 1 seeds still import. Default transfer options and empty new fields are omitted, so importing does not reset those settings on another installation. Set `detect_transfers` explicitly and use `null` to clear unwanted overrides when moving between clusters.
 
 Use the same version on the controller, hosts and CLI. Before downgrading, back up the controller and export settings with the current CLI. Older readers cannot import version 2. Convert custom bodies to full messages or clear them before rolling back. An older relay will fall back to the shared template for an encoded body.
 

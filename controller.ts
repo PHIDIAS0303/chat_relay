@@ -22,10 +22,11 @@ import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
 import {formatPings} from "./lib/pings.js";
+import {stackOf} from "./lib/diagnostics.js";
 import {secondsOf, type InstanceDetails} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
-	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
+	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DETECT_TRANSFERS, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
 	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES,
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
@@ -36,6 +37,7 @@ import {TokenBuckets} from "./lib/buckets.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
+import {TransferBuffer} from "./lib/transferBuffer.js";
 import {discoverNotices} from "./lib/pluginEvents.js";
 import {PluginTemplatesRequest} from "./lib/notices.js";
 import {PLUGIN_TEMPLATES, storedTemplates} from "./lib/pluginTemplates.js";
@@ -272,33 +274,50 @@ export default async function(context: ControllerPluginContext) {
 		job: jobs.status(operatorId(src), request.cancelId),
 	}));
 
+	const transfers = new TransferBuffer(
+		event => relay.snapshotPresence(event),
+		(first, second) => relay.deliverPresence(first, second),
+		err => logger.warn(`[Chat Relay] Could not post a join or leave:\n${stackOf(err)}`),
+	);
+	// A connector may replay unacknowledged frames just after a resume, outside the instance queue.
+	const resumingUntil = new Map<number, number>();
+
 	controller.handle(ChatEvent, async (request: ChatEvent, src: lib.Address) => {
 		// The address the event arrived from says which instance sent it. The name in
 		// the payload is only what that instance called itself when it queued the line.
 		const instance = controller.instances.get(src.id);
-		if (!instance) { return; }
+		if (!instance || instance.status === "deleted" || instance.config.get("instance.is_template")) { return; }
 
 		// A line is stamped by the instance when it is said, and may arrive later. A stamp that
 		// names no moment is from an instance on an older version: the line is given the time now.
 		// See docs/compatibility.md.
 		const seconds = secondsOf(request.datetime) ?? Math.floor(Date.now() / 1000);
-		const currentPack = () => instancePack(src.id);
-		let card: NotificationCard | undefined;
-		if (request.kind === "ACHIEVEMENT" && request.achievement) {
-			const {id, title, description} = request.achievement;
-			card = {id, title, description};
-			const icon = card.id && await images.icon(currentPack, "achievement", card.id);
-			if (icon) { card = {...card, icon}; }
-		} else if (request.kind === "RESEARCH" && request.technology) {
-			const researchIcon = await images.icon(currentPack, "technology", request.technology);
-			if (researchIcon) { card = {researchIcon}; }
-		}
-		const previewsEnabled = () => controller.config.get(PING_COORDINATES) === "map-preview";
-		const point = request.atlasWorld && previewsEnabled() && formatPings(request, "map-preview").point;
-		const map = point && request.atlasWorld ? atlas.forPing({
-			point, instanceId: src.id, worldId: request.atlasWorld, sentAt: Date.parse(request.datetime),
-		}, previewsEnabled) : undefined;
-		await relay.chat(viewOf(instance), seconds, request.message, request.kind, card, map, request.values);
+		const view = viewOf(instance);
+		const host = instance.config.get("instance.assigned_host");
+		const replay = host !== null && (resumingUntil.get(host) ?? 0) > performance.now();
+		const enabled = controller.config.get(DETECT_TRANSFERS) && !replay;
+		const current = request.actor ? relay.captureRoute(view, request.kind) : undefined;
+		await transfers.receive(view, request, seconds, enabled, async () => {
+			const currentPack = () => instancePack(src.id);
+			let card: NotificationCard | undefined;
+			if (request.kind === "ACHIEVEMENT" && request.achievement) {
+				const {id, title, description} = request.achievement;
+				card = {id, title, description};
+				const icon = card.id && await images.icon(currentPack, "achievement", card.id);
+				if (icon) { card = {...card, icon}; }
+			} else if (request.kind === "RESEARCH" && request.technology) {
+				const researchIcon = await images.icon(currentPack, "technology", request.technology);
+				if (researchIcon) { card = {researchIcon}; }
+			}
+			const previewsEnabled = () => controller.config.get(PING_COORDINATES) === "map-preview";
+			const point = request.atlasWorld && previewsEnabled() && formatPings(request, "map-preview").point;
+			const map = point && request.atlasWorld ? atlas.forPing({
+				point, instanceId: src.id, worldId: request.atlasWorld, sentAt: Date.parse(request.datetime),
+			}, previewsEnabled) : undefined;
+			// A previous announcement or artwork lookup may have delayed this line.
+			if (current && !current()) { return; }
+			await relay.chat(view, seconds, request.message, request.kind, card, map, request.values);
+		});
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.
@@ -390,7 +409,9 @@ export default async function(context: ControllerPluginContext) {
 	};
 	controller.config.on("fieldChanged", (field, curr, prev) => {
 		audit("Controller", field, curr, prev);
-		if (field === TOKEN) {
+		if (field === DETECT_TRANSFERS) {
+			if (!curr) { transfers.flush(); }
+		} else if (field === TOKEN) {
 			relay.tokenChanged();
 		} else if (field === "controller.default_mod_pack_id") {
 			iconsChanged();
@@ -425,15 +446,25 @@ export default async function(context: ControllerPluginContext) {
 			});
 		}
 		const view = viewOf(instance, ending);
+		if (!view.running) { transfers.flush(instance.id); }
 		if (instance.status !== "running" && instance.status !== "stopping") { sessions.delete(instance.id); }
 		relay.instanceStatusChanged(view, prev ?? undefined, instance.status);
 	});
 
 	controller.hooks.hostConnectionEvent.attach(plugin.name, async (connection, event) => {
+		if (event === "resume") {
+			resumingUntil.set(connection.id, performance.now() + 2000);
+		} else if (event === "drop" || event === "close") {
+			resumingUntil.delete(connection.id);
+			for (const instance of controller.instances.values()) {
+				if (instance.config.get("instance.assigned_host") === connection.id) { transfers.flush(instance.id); }
+			}
+		}
 		relay.hostEvent(controller.hosts.get(connection.id)?.name ?? String(connection.id), event);
 	});
 
-	controller.hooks.shutdown.attach(plugin.name, () => {
+	controller.hooks.shutdown.attach(plugin.name, async () => {
+		await transfers.drain();
 		shutdown.abort();
 		return Promise.all([jobs.shutdown(), relay.shutdown(), images.close()]).then(() => {});
 	});

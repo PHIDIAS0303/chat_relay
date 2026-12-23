@@ -50,7 +50,7 @@ describe("Use shared layout", () => {
 		}
 	});
 
-	it.each(["DEATH", "RESEARCH", "ROCKET", "ACHIEVEMENT"] as const)(
+	it.each(["DEATH", "RESEARCH", "ROCKET", "ACHIEVEMENT", "TRANSFER", "RECONNECT"] as const)(
 		"renders every advertised %s field and falls back if missing", kind => {
 			const fields = TEMPLATES[kind].placeholders.map(name => `{${name}}`).join(" ");
 			const own = encodeOverride(fields, true);
@@ -93,7 +93,7 @@ describe("Use shared layout", () => {
 	});
 
 	it("requires controller read and write access and rejects stale layout or text before any writes", () => {
-		const request = templateRequest({[field]: wrapped, "chat_relay.discord_to_factorio": "false"},
+		const request = templateRequest({[field]: wrapped, "chat_relay.detect_transfers": "false"},
 			(_, key) => (key === TEMPLATE ? DEFAULT_TEMPLATE : null))!;
 		for (const permission of ["get_config", "update_config"]) {
 			const user = operator("limited", [`core.controller.${permission}`]);
@@ -102,7 +102,7 @@ describe("Use shared layout", () => {
 		for (const changed of [{[TEMPLATE]: "{content}"}, {[field]: body}]) {
 			const config = controllerConfig(changed);
 			expect(() => applyTemplateSave(config, request)).toThrow(/changed/);
-			expect(config.get("chat_relay.discord_to_factorio")).toBe(true);
+			expect(config.get("chat_relay.detect_transfers")).toBe(true);
 		}
 	});
 

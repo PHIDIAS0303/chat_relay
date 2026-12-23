@@ -11,6 +11,7 @@ import {
 import {DirectionButtons} from "./DirectionButtons.js";
 import {Notifications} from "./Notifications.js";
 import {EmojiTab} from "./EmojiTab.js";
+import {HasRelayDraft} from "./IconRegistry.js";
 import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
@@ -279,7 +280,9 @@ export default function RelayPage() {
 			bot={bot} state={state} event={event} choose={key => setTab("templates", key)} />
 	</LookupContext.Provider>;
 	const emojis = <LookupContext.Provider value={lookups}>
-		<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
+		<HasRelayDraft.Provider value={settings.edits.size > 0}>
+			<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
+		</HasRelayDraft.Provider>
 	</LookupContext.Provider>;
 	return <PageLayout nav={nav}>
 		{editing

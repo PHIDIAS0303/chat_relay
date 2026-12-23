@@ -1,8 +1,9 @@
-import {useContext, useMemo, useState} from "react";
+import {createContext, useContext, useMemo, useState} from "react";
 import {RemovalDialog, removalLabel, SelectionBar, type Progress} from "./EmojiRemoval.js";
 import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
 import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
 import {Link, useAccount} from "@clusterio/web_ui";
+import {useNavigate} from "react-router-dom";
 import {Button, Modal, Tooltip} from "antd";
 import {
 	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
@@ -370,12 +371,28 @@ function Selection(props: Props) {
 	</section>;
 }
 
+export const HasRelayDraft = createContext(false);
+
 function PackLink({report}: {report: Pick<IconReport, "packId" | "packName">}) {
 	const account = useAccount();
+	const dirty = useContext(HasRelayDraft);
+	const navigate = useNavigate();
+	const [leaving, setLeaving] = useState(false);
+	const path = `/mods/mod-packs/${report.packId}/view`;
+	function checkDraft(event: React.MouseEvent) {
+		if (!dirty || event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) { return; }
+		event.preventDefault();
+		setLeaving(true);
+	}
 	const name = report.packName || (report.packId === null ? "Unknown pack" : `#${report.packId}`);
 	return <span className="ir-pack">Mod pack{" "}
 		{report.packId !== null && account.hasPermission("core.mod_pack.subscribe")
-			? <Link to={`/mods/mod-packs/${report.packId}/view`}>{name}</Link> : <strong>{name}</strong>}
+			? <Link to={path} onClick={checkDraft}>{name}</Link> : <strong>{name}</strong>}
+		<Modal open={leaving} title="Discard unsaved changes?" okText="Discard and open"
+			okButtonProps={{danger: true}} cancelButtonProps={{autoFocus: true}}
+			onCancel={() => setLeaving(false)} onOk={() => navigate(path)}>
+			Opening {name} will discard your unsaved Chat Relay settings and template edits.
+		</Modal>
 	</span>;
 }
 

@@ -3,10 +3,6 @@ name: CI
 env:
   # Also build in the supported Clusterio workspace to catch integration issues.
   CLUSTERIO_REPOSITORY: clusterio/clusterio
-  # Latest clusterio release
-  CLUSTERIO_REF: master
-  # Node version to use for the tests. This is used by the setup-node action
-  NODE_VERSION: lts/*
 
 on:
   push:
@@ -31,10 +27,16 @@ jobs:
   lua:
     uses: ./.github/workflows/fmtk.yml
 
+  # Pull requests and releases rely on this exact check name. Keep it on the supported
+  # Clusterio release so that upstream changes cannot block them.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    steps:
+    env:
+      # Match the @clusterio development versions in package.json.
+      CLUSTERIO_REF: v2.1.2
+      NODE_VERSION: 24.x
+    steps: &workspace-steps
       - name: Checkout Clusterio
         uses: actions/checkout@v7
         with:
@@ -68,6 +70,18 @@ jobs:
               exit 1
             fi
           done
+
+  # Early warning for unreleased Clusterio changes and the newest Node LTS. A failure
+  # shows on this job without failing the run. Nothing may depend on it.
+  test-clusterio-master:
+    if: github.ref_type != 'tag'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLUSTERIO_REF: master
+      NODE_VERSION: lts/*
+    steps: *workspace-steps
 
   package:
     runs-on: ubuntu-latest

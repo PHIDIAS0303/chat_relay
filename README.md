@@ -84,7 +84,7 @@ Controller config
 | `chat_relay.notify_player_leaves` | `true` | Post player departures. |
 | `chat_relay.notify_player_kicks` | `true` | Post kicks with the reason given. |
 | `chat_relay.notify_player_deaths` | `true` | Report deaths and the cause when known. |
-| `chat_relay.notify_rocket_launched` | `true` | Report launches 1, 2, 5, 10, 20, 50, 100, 200 and each multiple of 500 per force. |
+| `chat_relay.notify_rocket_launched` | `true` | Report milestones once per force at 1, 2 and 5 times each power of ten (1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000, 10,000 and so on). |
 | `chat_relay.notify_research_finished` | `true` | Report completed research, excluding completions triggered by scripts. |
 | `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
 
@@ -229,7 +229,7 @@ Development
 | `test/` | Tests. `test/lib/` and `test/discord/` follow the source folders; the files in `test/` itself test `index.ts`, `instance.ts` and `relay.ts`. |
 | `docs/` | Longer reference pages. |
 
-The plugin builds independently with Node 24 and pnpm 12.4.1, matching Clusterio. Use the version pinned in `package.json`. With Corepack you can run `corepack pnpm` in place of `pnpm`.
+The plugin builds independently with Node 24 and the pnpm version pinned in `package.json`. With Corepack you can run `corepack pnpm` in place of `pnpm`.
 
 ```
 pnpm install --frozen-lockfile

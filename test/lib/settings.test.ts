@@ -2,7 +2,6 @@ import {describe, expect, it} from "vitest";
 
 import {DEFAULT_TEMPLATE, MAINTENANCE_FIELDS, NOTICES, plugin} from "../../index.js";
 import {
-	AUTOSAVE_NOTICES, JOIN_NOTICES, KICK_NOTICES, LEAVE_NOTICES,
 	DEFAULT_MAINTENANCE, INSTANCE_MAINTENANCE, SEPARATE_MAINTENANCE,
 	DEFAULT_CHANNEL, INSTANCE_CHANNEL, INSTANCE_NOTICES, TEMPLATE, TOKEN, keyOf, valueOf, valuesOf, wireOf, withEdit,
 	withoutStored, type Edit,
@@ -45,8 +44,9 @@ describe("valueOf", () => {
 
 describe("valuesOf", () => {
 	it("defaults to quiet autosaves and keeps the player notices on", () => {
-		for (const field of [AUTOSAVE_NOTICES, JOIN_NOTICES, LEAVE_NOTICES, KICK_NOTICES] as const) {
-			const initial = field !== AUTOSAVE_NOTICES;
+		for (const kind of ["AUTOSAVE", "JOIN", "LEAVE", "KICK"] as const) {
+			const {field} = NOTICES[kind];
+			const initial = kind !== "AUTOSAVE";
 			expect(plugin.controllerConfigFields?.[field]?.initialValue).toBe(initial);
 			expect(new Map(valuesOf(null, {[field]: initial})).get(keyOf(null, field))).toBe(initial);
 			expect(wireOf(edit(field, !initial))).toBe(String(!initial));

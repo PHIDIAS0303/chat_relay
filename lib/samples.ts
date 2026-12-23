@@ -12,6 +12,8 @@ type Example = {name: string} & (
 	| {render: (format: MessageTemplate, name: string, seconds: number) => string | null}
 );
 
+export const sampleInstance = {version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus"};
+
 // Mock names are for the preview only. A test uses its selected instance and saved route.
 const samplePlayers = new Set(["Ada", "Bob", "Charlie"]);
 export const sampleAchievement = {title: "Getting on track", description: "Build a locomotive."};

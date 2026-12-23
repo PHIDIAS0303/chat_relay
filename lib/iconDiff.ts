@@ -8,7 +8,7 @@ type Tile = {ref: IconRef; digest?: string};
 type Action = "create" | "retry" | "reuse" | "conflict" | "unavailable";
 type Row = IconRef & {action: Action};
 
-/** Legacy badges stay in the journal but are never selectable or displayed. */
+/** Legacy badges stay in the journal but are never selectable or displayed. See docs/compatibility.md. */
 export function isBaseIcon(ref: IconRef) {
 	return ref.category !== "quality" && ref.quality === undefined;
 }

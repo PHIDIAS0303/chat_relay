@@ -7,6 +7,7 @@ import {PLUGIN_NOTIFICATIONS, storedChoices} from "./lib/pluginSettings.js";
 export default function migrate({hooks}: MigrationContext) {
 	hooks.controllerConfig.attach("chat_relay", fields => {
 		const value = fields[PING_COORDINATES];
+		// See docs/compatibility.md.
 		if (typeof value === "boolean") { fields[PING_COORDINATES] = parsePingMode(value)!; }
 		if (Object.hasOwn(fields, PLUGIN_NOTIFICATIONS)) {
 			fields[PLUGIN_NOTIFICATIONS] = storedChoices(fields[PLUGIN_NOTIFICATIONS]);

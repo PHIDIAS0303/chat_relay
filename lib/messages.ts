@@ -7,6 +7,27 @@ import {TIMESTAMP_STYLES, discordTimestamp, escapeMarkup, type TimestampStyle} f
 
 const CONTENT = "{content}";
 
+export interface InstanceDetails {
+	version?: string;
+	port?: number | null;
+	whitelist?: boolean;
+	modPack?: string;
+}
+
+export const INSTANCE_FIELDS = ["instance_version", "instance_port", "instance_whitelist", "instance_modpack"];
+
+function detail(name: string, instance?: InstanceDetails) {
+	switch (name) {
+		case "instance_version": return instance?.version;
+		case "instance_port": return instance?.port ? String(instance.port) : undefined;
+		case "instance_whitelist":
+			if (typeof instance?.whitelist === "boolean") { return instance.whitelist ? "Whitelist Only" : "Open"; }
+			return undefined;
+		case "instance_modpack": return instance?.modPack;
+		default: return undefined;
+	}
+}
+
 /** How `{datetime}` is written without a style of its own: the time of day, `14:32`. */
 export const DEFAULT_TIMESTAMP_STYLE: TimestampStyle = "t";
 
@@ -15,11 +36,12 @@ const STYLE = `(?::[${STYLES}])?`;
 export const CLOCK_PREFIX = new RegExp(String.raw`^\{(?:datetime|utctime|utc)${STYLE}\} - `);
 export const BOTH_PREFIX = new RegExp(String.raw`^\{(?:utctime|utc)${STYLE}\} UTC - \{datetime${STYLE}\}\n`);
 // `{datetime:t}` names one of Discord's styles. With anything else after the colon it is not a placeholder.
+const NAMES = ["instance_name", "host_name", "user", "content", ...INSTANCE_FIELDS].join("|");
 export const PLACEHOLDER = new RegExp(
-	String.raw`\{(?:(instance_name|host_name|user|content)|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
+	String.raw`\{(?:(${NAMES})|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
 	"g",
 );
-// Older saved templates can still render after the server clock was retired.
+// Older saved templates can still render after the server clock was retired. See docs/compatibility.md.
 const LEGACY_CLOCK = new RegExp(String.raw`\{servertime(?=${STYLE}\})`, "g");
 /** Textareas count a Windows line ending as one character, including in selection offsets. */
 export function normalizeTemplate(text: string) {
@@ -113,13 +135,14 @@ export class MessageTemplate {
 		readonly isFallback: boolean,
 		private readonly hostName: string | undefined,
 		private readonly playerChat: string,
+		private readonly instance?: InstanceDetails,
 		readonly problem?: string,
 	) {}
 
-	static parse(raw: unknown, options: {hostName?: string, playerChat?: unknown} = {}): MessageTemplate {
+	static parse(raw: unknown, options: {hostName?: string, playerChat?: unknown, instance?: InstanceDetails} = {}) {
 		const {text, effective, problem} = validateTemplate(raw);
 		return new MessageTemplate(effective, !text || Boolean(problem), options.hostName,
-			validateTemplateOverride(options.playerChat).effective, problem);
+			validateTemplateOverride(options.playerChat).effective, options.instance, problem);
 	}
 
 	/** The instance already escaped the body. Split only after item and GPS processing. */
@@ -140,6 +163,7 @@ export class MessageTemplate {
 
 	private interpolate(
 		template: string, instanceName: string, content: string, seconds: number, user?: string, host = this.hostName,
+		instance: InstanceDetails | null | undefined = this.instance,
 	) {
 		// One pass with a replacer function: a `$&` typed by a player is not a pattern, and a
 		// `{content}` in a chat line or an instance name is not expanded again. Braces around
@@ -150,6 +174,7 @@ export class MessageTemplate {
 			if (name === "instance_name") { return instanceName; }
 			if (name === "host_name") { return escapeMarkup(host || "Unassigned"); }
 			if (name === "user") { return user ?? match; }
+			if (name) { return escapeMarkup(detail(name, instance ?? undefined)?.trim() || "Unknown"); }
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);
 		});
 	}
@@ -159,7 +184,7 @@ export class MessageTemplate {
 		const named = this.text.includes("{instance_name}") || (kind === "HOST" && this.text.includes("{host_name}"));
 		const source = named ? kind : `${kind} ${name}`;
 		return this.interpolate(this.text, name, `**${source} ${status}**`, seconds, undefined,
-			kind === "HOST" ? name : this.hostName);
+			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance);
 	}
 
 	instanceNotice(

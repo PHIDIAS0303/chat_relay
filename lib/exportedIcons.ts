@@ -5,7 +5,7 @@ import {PNG} from "pngjs";
 import {assetLibrary} from "./assetLibrary.js";
 import type {AssetConnection, AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {ValidationError, type ExportLocale, type ExportMetadata} from "@clusterio/lib";
-import {itemLabel, type ItemAssets} from "./items.js";
+import {itemLabel} from "./items.js";
 import {exportKey, readTile, thumbnail} from "./iconTiles.js";
 import {readImage, standardFiles, standardSnapshot} from "./graphics.js";
 import {ICON_TYPES} from "./iconReport.js";
@@ -25,6 +25,7 @@ export type CatalogTile = {ref: IconRef; label: string; x?: number; y?: number; 
 // All image selection, including cross-source ambiguity, belongs to the library.
 function coordinates(tiles: Tiles, metadata: ExportMetadata) {
 	for (const category of inventory) {
+		// Older Clusterio exports list planets separately. See docs/compatibility.md.
 		const rows = metadata[category] ?? (category === "space-location" ? metadata.planet : undefined);
 		if (!Array.isArray(rows)) { continue; }
 		const ordered = new Map<string, Tile>();
@@ -235,10 +236,6 @@ export function exportedIconLookup(directory = "static", connection?: AssetConne
 			if (!pack || expected !== revision(pack)) { throw new ValidationError("Export changed"); }
 			const tiles = await this.selection(pack, refs, expected);
 			return tiles.map(tile => (tile.image ? thumbnail(tile.image) : null));
-		},
-		async itemAssets(pack: IconPack | undefined): Promise<ItemAssets> {
-			const [loaded, names] = await Promise.all([load(pack), itemNames(pack)]);
-			return {names: names ?? new Map(), icon: (category, id) => encoded(loaded, category, id)};
 		},
 		async icon(pack: IconPack | undefined | (() => IconPack | undefined), category: Category, id: string) {
 			const current = () => (typeof pack === "function" ? pack() : pack);

@@ -153,6 +153,15 @@ for (const [route, label, side, blocked] of [
 	});
 }
 
+test("rocket info explains the per-force launch milestones and save requirement", async ({page}) => {
+	await openDashboard(page);
+	await page.getByRole("button", {name: "About Rocket launched"}).focus();
+	const tip = page.getByRole("tooltip");
+	await expect(tip).toContainText("1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000");
+	await expect(tip).toContainText("per force");
+	await expect(tip).toContainText("Requires save patching.");
+});
+
 test("turning originally disabled alerts on and off clears any transient destination", async ({page}) => {
 	await openDashboard(page, "provider");
 	for (const label of ["Autosaves", "Surface export finished"]) {
@@ -481,6 +490,8 @@ test("choose a new default server and maintenance thread with no regular channel
 	const server = page.getByRole("combobox", {name: "Discord server for Default"});
 	await server.press("ArrowDown");
 	await page.locator(".ant-select-dropdown").getByText("Solar", {exact: true}).click();
+	// Flush rc-select's deferred focus return before moving to the next picker.
+	await page.clock.runFor(1);
 	await page.getByRole("combobox", {name: "Maintenance channel for Default"}).press("ArrowDown");
 	await page.getByText("Build notes", {exact: true}).click();
 	await page.getByRole("button", {name: "Apply"}).click();
@@ -2407,6 +2418,29 @@ async function editEvent(page, label) {
 	await page.locator(".ant-select-dropdown:visible .ant-select-item-option-content").filter({hasText: label}).click();
 	return page.getByLabel(`${label} template`, {exact: true});
 }
+
+test("instance fields preview in shared, player and status templates without saving", async ({page}) => {
+	await openDashboard(page);
+	await page.getByText("Extended preview", {exact: true}).click();
+	const shared = page.getByLabel("Message template", {exact: true});
+	await shared.fill("{instance_version} {instance_port} {instance_whitelist} {instance_modpack} {content}");
+	const preview = page.getByRole("table", {name: "Discord preview"});
+	await expect(preview.getByRole("row", {name: /Instance status/}))
+		.toContainText("2.0.77 34200 Whitelist Only Vanilla Plus");
+	await expect(preview.getByRole("row", {name: /Host connections/}))
+		.toContainText("Unknown Unknown Unknown Unknown");
+	await expect(page.getByText(/Unknown placeholders appear/)).toHaveCount(0);
+	const player = await editEvent(page, "Player chat");
+	await player.fill("{user} {content}");
+	await player.press("Home");
+	await page.getByRole("button", {name: "Insert {instance_modpack} in player chat"}).click();
+	await expect(player).toHaveValue("{instance_modpack} {user} {content}");
+	await expect(preview.getByRole("row", {name: /^Chat /})).toContainText("Vanilla Plus Ada");
+	const status = await editEvent(page, "Instance status");
+	await status.fill("Join on {instance_port} {content}");
+	await expect(preview.getByRole("row", {name: /Instance status/})).toContainText("Join on 34200");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
 
 test("individual notice templates preview, test and review only the intended drafts", async ({page}) => {
 	await openDashboard(page, "provider");

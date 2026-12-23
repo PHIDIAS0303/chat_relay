@@ -440,21 +440,6 @@ export class IconSync {
 		});
 	}
 
-	/** Rebuild the verified cache after a restart. No review, upload or registry mutation. */
-	refresh(serverId?: string) {
-		const session = this.context.session();
-		return this.serial.run(async () => {
-			const check = () => this.checkSession(session);
-			check();
-			this.verified.delete(serverId);
-			if (!session) { return; }
-			const data = await new IconRegistry(this.context.directory, session.applicationId, serverId).read();
-			const {remote} = await retryEmojiLimit(() => fetchInventory(session, serverId), check);
-			const {verified} = compare([], data, remote);
-			if (session === this.context.session()) { this.publish(session, data, verified); }
-		});
-	}
-
 	private check(operator: string, session: EmojiSession, target: IconTarget, revision: string, serverId?: string) {
 		if (!this.context.mayManage(operator, target, serverId)) { throw new Error("Icon management denied"); }
 		if (this.context.session() !== session || this.images.revision(this.resolve(target)) !== revision) {

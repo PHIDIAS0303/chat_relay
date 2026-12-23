@@ -4,13 +4,13 @@ import {Address, ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
 import type {InstanceView} from "./lib/channels.js";
 import {
-	AchievementPreviewRequest, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
+	AchievementPreviewRequest, ActiveModPackEvent, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
 	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
 	AppEmojiNamesRequest, PlanIconSyncRequest, checkIconPlanner, checkEmojiRemove, checkEmojiRename,
 	ExternalEmojisRequest, RemoveAppIconRequest, RemoveEmojiRequest, RemoveServerIconRequest, RenameEmojiRequest,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
-	ListServersRequest, mapNotices, ServerListResult, TestNotificationRequest,
+	ListServersRequest, mapNotices, packLabel, ServerListResult, TestNotificationRequest,
 } from "./index.js";
 import {previewIconLookup} from "./lib/achievements.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
@@ -23,7 +23,7 @@ import {availableIconPacks, previewPack, SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOG
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
 import {formatPings} from "./lib/pings.js";
-import {secondsOf} from "./lib/messages.js";
+import {secondsOf, type InstanceDetails} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
@@ -31,7 +31,7 @@ import {
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {TokenBuckets} from "./lib/buckets.js";
-import {sampleRoute} from "./lib/samples.js";
+import {sampleInstance, sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
 import {discoverNotices} from "./lib/pluginEvents.js";
@@ -53,7 +53,14 @@ export default async function(context: ControllerPluginContext) {
 		const id = instance.config.get("instance.assigned_host");
 		return typeof id === "number" ? controller.hosts.get(id)?.name : undefined;
 	};
-	const viewOf = (instance: Readonly<InstanceRecord>): InstanceView => ({
+	const sessions = new Map<number, InstanceDetails>();
+	controller.handle(ActiveModPackEvent, async (event: ActiveModPackEvent, src: lib.Address) => {
+		const instance = controller.instances.get(src.id);
+		if (instance && instance.status !== "deleted" && event.modPack.trim()) {
+			sessions.set(src.id, {...sessions.get(src.id), modPack: event.modPack.trim()});
+		}
+	});
+	const routeOf = (instance: Readonly<InstanceRecord>): InstanceView => ({
 		id: instance.id,
 		name: instance.config.get("instance.name"),
 		hostName: hostOf(instance),
@@ -69,13 +76,27 @@ export default async function(context: ControllerPluginContext) {
 	const images = exportedIconLookup("static", graphics);
 	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
 	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
+	const configuredPack = (instance: Readonly<InstanceRecord>) => (
+		packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId())
+	);
+	const viewOf = (instance: Readonly<InstanceRecord>, ending = false): InstanceView => {
+		const runtime = instance.status === "running" ? instance : undefined;
+		const session = runtime || ending || instance.status === "stopping" ? sessions.get(instance.id) : undefined;
+		const details = {
+			version: runtime?.factorioVersion || session?.version || instance.config.get("factorio.version"),
+			port: runtime?.gamePort ?? session?.port ?? instance.config.get("factorio.game_port"),
+			whitelist: instance.config.get("factorio.enable_whitelist"),
+			modPack: session?.modPack ?? packLabel(configuredPack(instance)?.name),
+		};
+		return {...routeOf(instance), details};
+	};
 	// Never substitute another pack's artwork for a live modded prototype.
 	const instancePack = (id: number) => {
 		const instance = controller.instances.get(id);
 		if (!instance || instance.status === "deleted" || instance.config.get("instance.is_template")) {
 			return undefined;
 		}
-		return packById(instance.config.get("factorio.mod_pack_id") ?? defaultPackId());
+		return configuredPack(instance);
 	};
 	let pluginNotices = storedChoices(controller.config.get(PLUGIN_NOTIFICATIONS));
 	const relay = new Relay(bot, {
@@ -109,7 +130,7 @@ export default async function(context: ControllerPluginContext) {
 			for (const instance of controller.instances.values()) {
 				// A template is never started, so it has no chat and needs no channel of its own.
 				if (instance.status === "deleted" || instance.config.get("instance.is_template")) { continue; }
-				instances.push(viewOf(instance));
+				instances.push(routeOf(instance));
 			}
 			return instances;
 		},
@@ -250,6 +271,7 @@ export default async function(context: ControllerPluginContext) {
 
 		// A line is stamped by the instance when it is said, and may arrive later. A stamp that
 		// names no moment is from an instance on an older version: the line is given the time now.
+		// See docs/compatibility.md.
 		const seconds = secondsOf(request.datetime) ?? Math.floor(Date.now() / 1000);
 		const currentPack = () => instancePack(src.id);
 		let card: NotificationCard | undefined;
@@ -312,7 +334,7 @@ export default async function(context: ControllerPluginContext) {
 		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, async () => {
 			if (request.kind === "ACHIEVEMENT") { return sampleIcon(); }
 			return images.icon(await samplePack(), "technology", SAMPLE_TECHNOLOGY_ID);
-		}, selected ? selected.hostName : "Example host");
+		}, selected ? selected.hostName : "Example host", selected ? selected.details : sampleInstance);
 		const destinations = request.both
 			? `${request.chat} and ${request.maintenance}` : request.maintenance ?? request.chat;
 		logger.info(`[Chat Relay] Sent ${request.kind} test to ${destinations}`);
@@ -397,7 +419,16 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	controller.hooks.instanceStatusChanged.attach(plugin.name, async (instance, prev) => {
-		relay.instanceStatusChanged(viewOf(instance), prev ?? undefined, instance.status);
+		// Status records can retain old values after shutdown. Keep the final game's values only for its stop notice.
+		const ending = instance.status === "stopped" && (prev === "running" || prev === "stopping");
+		if (instance.status === "running") {
+			sessions.set(instance.id, {
+				modPack: sessions.get(instance.id)?.modPack, version: instance.factorioVersion, port: instance.gamePort,
+			});
+		}
+		const view = viewOf(instance, ending);
+		if (instance.status !== "running" && instance.status !== "stopping") { sessions.delete(instance.id); }
+		relay.instanceStatusChanged(view, prev ?? undefined, instance.status);
 	});
 
 	controller.hooks.hostConnectionEvent.attach(plugin.name, async (connection, event) => {

@@ -13,11 +13,13 @@ async function setup(modern = true, patched = false) {
 	const server = {on: vi.fn(), handle: vi.fn(), dataPath: (...parts: string[]) => parts.join("/")};
 	const output = {attach: vi.fn()};
 	const connection = {attach: vi.fn()};
+	const start = {attach: vi.fn()};
 	const instance = {
+		status: "running", activeModPack: {name: "Playing now"},
 		name: "Dev", sendTo, sendRcon: vi.fn(), server, handle: vi.fn(), playersOnline: new Set(["Ada"]),
 		config: {get: (field: string) => (field === "factorio.enable_save_patching" ? patched : 2)},
 		_playerAutosaveSlot: 3, _hadPlayersOnline: false,
-		hooks: {output, controllerConnectionEvent: connection, autosaveFinished: modern ? hook : undefined},
+		hooks: {start, output, controllerConnectionEvent: connection, autosaveFinished: modern ? hook : undefined},
 	};
 	const logger = mockLogger();
 	await loadInstance({
@@ -25,7 +27,7 @@ async function setup(modern = true, patched = false) {
 	} as unknown as InstancePluginContext);
 	const listener = modern ? hook.attach : server.on;
 	return {
-		instance, connector, sendTo, logger,
+		instance, connector, sendTo, logger, start: start.attach.mock.calls[0]?.[1],
 		playerEvent: server.handle.mock.calls[0][1],
 		listeners: hook.attach.mock.calls.length + server.on.mock.calls.length,
 		finish: listener.mock.calls[0][1],
@@ -33,6 +35,24 @@ async function setup(modern = true, patched = false) {
 		connection: connection.attach.mock.calls[0][1],
 	};
 }
+
+it("keeps a long running pack name distinguishable from the next configured pack", async () => {
+	const {start, instance, sendTo} = await setup();
+	instance.activeModPack.name = `${"x".repeat(198)}🚀YZ`;
+	await start();
+	expect(sendTo.mock.calls[0]?.[1].modPack).toBe(`${"x".repeat(198)}🚀…`);
+});
+
+it("reports the loaded pack at startup and reconnect without blocking chat on failure", async () => {
+	const {start, connection, sendTo, output} = await setup();
+	await start();
+	await connection("connect");
+	expect(sendTo.mock.calls.map(([, event]) => event.modPack)).toEqual(["Playing now", "Playing now"]);
+	sendTo.mockImplementationOnce(() => { throw new Error("unavailable"); });
+	await connection("resume");
+	await output({type: "action", action: "CHAT", message: "Ada: hello"});
+	expect(sendTo.mock.calls.at(-1)?.[1]).toBeInstanceOf(ChatEvent);
+});
 
 it("still relays a ping if the optional world stamp exceeds the wire limit", async () => {
 	const {instance, output, sendTo} = await setup();

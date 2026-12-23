@@ -106,7 +106,7 @@ type Style = "**" | "_";
 interface Mark { from: number; to: number; char: string; opens: boolean; closes: boolean }
 
 // Escaped characters, code, placeholders and links are matched first, so nothing in them is a mark.
-const TOKEN = /\\[^]|`[^`]*`|\{[\w.]+(?::\w)?\}|https?:\/\/\S+|\*+|_+/g;
+const TOKEN = /\\[^]|`[^`]*`|\{[\w.]+(?::\w)?\}|https?:\/\/\S*[^\s*_]|\*+|_+/g;
 
 /** The marks of one style. `***` holds both a bold and an italic mark. */
 function marksOf(text: string, style: Style) {
@@ -141,7 +141,8 @@ function spansOf(text: string, style: Style) {
 		if (start && mark.closes) {
 			spans.push({from: start.from, to: mark.to, marks: [start, mark]});
 			open.delete(mark.char);
-		} else if (!start && mark.opens) {
+		} else if (mark.opens) {
+			// The nearest opening mark wins. An earlier one was a literal.
 			open.set(mark.char, mark);
 		}
 	}
@@ -171,6 +172,13 @@ export function styleText(text: string, style: Style, start = 0, end = text.leng
 	if (!range.trim()) { return {text, caret: end}; }
 	let from = start + range.length - range.trimStart().length;
 	let to = end - (range.length - range.trimEnd().length);
+	// A double-click selects a variable without its braces. Marks there would break it.
+	for (const {0: token, index} of text.matchAll(TOKEN)) {
+		const tokenEnd = index + token.length;
+		if (/^[*_]/.test(token)) { continue; }
+		if (index < from && from < tokenEnd) { from = index; }
+		if (index < to && to < tokenEnd) { to = tokenEnd; }
+	}
 	const remove = (marks: Mark[]) => {
 		const at = new Set(marks.flatMap(mark => (style === "**" ? [mark.from, mark.from + 1] : [mark.from])));
 		return (a: number, b: number) => [...text.slice(a, b).split("")].filter((_, i) => !at.has(a + i)).join("");

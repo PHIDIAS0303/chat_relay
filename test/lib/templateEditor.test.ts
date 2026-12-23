@@ -164,6 +164,8 @@ describe("styling a message or a selection", () => {
 		["* {user} joined", "_", "_* {user} joined_"],
 		["{user} _ {online}", "_", "*{user} _ {online}*"],
 		["https://x.y/_a_ {user}", "_", "*https://x.y/_a_ {user}*"],
+		["{user} see https://x.y/map", "**", "**{user} see https://x.y/map**"],
+		["{user} see https://x.y/map", "_", "_{user} see https://x.y/map_"],
 	] as const)("%j with %s becomes %j and comes back off as one span", (source, mark, styled) => {
 		expect(styleText(source, mark)?.text).toBe(styled);
 		const plain = styleText(styled, mark)!.text;
@@ -183,6 +185,15 @@ describe("styling a message or a selection", () => {
 		["***{user}***", "{user}", "_", "**{user}**"],
 		["snake_case {user}", "_case", "_", "snake*_case* {user}"],
 		["a {user}", "{user}", "_", "a _{user}_"],
+		// A literal mark before a styled part is not its opening mark.
+		["5*3 ***{count}***", "{count}", "_", "5*3 **{count}**"],
+		["*note ***{user}***", "{user}", "_", "*note **{user}**"],
+		["_c _{user}_", "{user}", "_", "_c {user}"],
+		["2**3 **{count}**", "{count}", "**", "2**3 {count}"],
+		// A double-click selects a variable without its braces.
+		["{user} is here", "user", "**", "**{user}** is here"],
+		["`{user}` is here", "{user}", "**", "**`{user}`** is here"],
+		["**https://x.y/map** {user}", "https://x.y/map", "**", "https://x.y/map {user}"],
 	] as const)("%j with %j selected and %s becomes %j", (source, selected, mark, next) => {
 		const start = source.indexOf(selected);
 		const result = styleText(source, mark, start, start + selected.length)!;

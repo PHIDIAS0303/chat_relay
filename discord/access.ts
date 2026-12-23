@@ -395,7 +395,7 @@ export function describeAccess(channelId: ChannelId, access: ChannelAccess, used
 	const users = usedBy.join(", ");
 
 	if (access.problems.length === 0) {
-		return {level: "info", text: `Discord channel ${channel}: the bot can read and send. Used by ${users}.`};
+		return {level: "verbose", text: `Discord channel ${channel}: the bot can read and send. Used by ${users}.`};
 	}
 
 	return {

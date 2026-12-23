@@ -318,4 +318,30 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		await vi.advanceTimersByTimeAsync(0);
 		expect(lines()).toEqual([[chat, "LEAVE"], [other, "JOIN"]]);
 	});
+
+	it.each([
+		["LEAVE", {delayed: true}], ["LEAVE", {delayed: true, name: "Bob"}], ["LEAVE", {reasonCode: "banned"}],
+	] as const)("keeps a burst in order: chat, then %s %j", async (kind, options) => {
+		const {post, lines} = await setup();
+		// The controller handles every frame of a burst before anything that waits.
+		await Promise.all([post(1, "CHAT", {delayed: "delayed" in options}), post(1, kind, options)]);
+		expect(lines()).toEqual([[chat, "CHAT"], [chat, kind]]);
+	});
+
+	it("keeps a chat before the crash that follows it, and a departure before its lost host", async () => {
+		const {post, lines, hooks, records} = await setup({
+			"chat_relay.notify_instance_status": true, "chat_relay.notify_host_connections": true,
+		});
+		void post(1, "CHAT");
+		Object.assign(records[0], {status: "stopped"});
+		void hooks.instanceStatusChanged.invoke(records[0], "running");
+		await vi.advanceTimersByTimeAsync(0);
+		Object.assign(records[0], {status: "running"});
+		await post(1, "LEAVE");
+		await hooks.hostConnectionEvent.invoke({id: 7}, "close");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(lines().map(([, text]) => text)).toEqual([
+			"CHAT", expect.stringContaining("STOPPED"), "LEAVE", expect.stringContaining("DISCONNECTED"),
+		]);
+	});
 });

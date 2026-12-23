@@ -70,7 +70,9 @@ export class TransferBuffer<T extends Presence> {
 
 	/** Wait behind this player's joins and leaves, but not behind the artwork or map of other events. */
 	private async follow(name: string, original: () => Promise<void>) {
-		await this.sending.get(name);
+		// Even an empty wait would let the next frame of a burst go first.
+		const ahead = this.sending.get(name);
+		if (ahead) { await ahead; }
 		return original();
 	}
 

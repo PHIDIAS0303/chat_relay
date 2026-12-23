@@ -91,6 +91,8 @@ export default async function(context: InstancePluginContext) {
 				));
 			} catch (err) {
 				stalled = true;
+				// Another flush can end before this line is back in the queue.
+				line.actor = actor && {...actor, delayed: true};
 				throw err;
 			}
 		},

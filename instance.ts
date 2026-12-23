@@ -75,8 +75,9 @@ export default async function(context: InstancePluginContext) {
 	const patched = instance.config.get("factorio.enable_save_patching");
 	const queue = new OutboundQueue<ChatMessage>(
 		QUEUE_LIMIT,
-		({datetime, message, kind, achievement, technology, atlasWorld}) => instance.sendTo(
-			"controller", new ChatEvent(instance.name, datetime, message, kind, achievement, technology, atlasWorld),
+		({datetime, message, kind, achievement, technology, atlasWorld, values}) => instance.sendTo(
+			"controller",
+			new ChatEvent(instance.name, datetime, message, kind, achievement, technology, atlasWorld, values),
 		),
 		() => host.connector.connected,
 		{

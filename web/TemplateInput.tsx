@@ -33,7 +33,7 @@ export function TemplateField({
 	const editor = useTemplateEditor(shared, onChange);
 	const [event, setEvent] = useState<TemplateKind>("CHAT");
 	const {templates} = preview;
-	const invalid = previewEvents.find(({value}) => validateTemplateOverride(templates[value]).problem);
+	const invalid = previewEvents.find(({value}) => validateTemplateOverride(templates[value], value).problem);
 	const {text, problem, clocks, repeated, unknown, hint} = editor;
 	return <div className="cr-template">
 		<Flex vertical gap="small">
@@ -63,7 +63,7 @@ export function TemplateField({
 		</Flex>
 		{invalid && <Text type="danger" role="alert">
 			{labelOf(invalid.value)} template is invalid.{" "}
-			{validateTemplateOverride(templates[invalid.value]).problem}
+			{validateTemplateOverride(templates[invalid.value], invalid.value).problem}
 		</Text>}
 		<ExtendedPreview {...preview} template={editor.effective} event={event} invalid={Boolean(problem || invalid)}>
 			<Flex align="center" wrap gap={6} className="cr-muted">
@@ -115,6 +115,7 @@ function EventTemplate({event, value, shared, onChange, disabled}: {
 	const label = labelOf(event);
 	const editor = useTemplateEditor(value ?? "", onChange, event);
 	const {text, problem, repeated, unknown, hint} = editor;
+	const unstyled = disabled || Boolean(problem) || !(text || shared).includes("{content}");
 	return <>
 		<Flex align="center" wrap gap={6}>
 			{editor.fields.map(word => <Button size="small" key={word} disabled={disabled}
@@ -122,10 +123,10 @@ function EventTemplate({event, value, shared, onChange, disabled}: {
 			>{word}</Button>)}
 			{!player && <Flex gap={6}>
 				<Button size="small" aria-label="Bold content" title="Bold content" icon={<BoldOutlined />}
-					disabled={disabled || Boolean(problem)}
+					disabled={unstyled}
 					onClick={() => editor.typeText(styleContent(text || shared, "**"))} />
 				<Button size="small" aria-label="Italicize content" title="Italicize content" icon={<ItalicOutlined />}
-					disabled={disabled || Boolean(problem)}
+					disabled={unstyled}
 					onClick={() => editor.typeText(styleContent(text || shared, "_"))} />
 			</Flex>}
 			{!disabled && <Button size="small" className="cr-reset" disabled={!text}

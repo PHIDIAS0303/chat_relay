@@ -9,18 +9,18 @@ async function editEvent(page, label) {
 	return page.getByLabel(`${label} template`, {exact: true});
 }
 
-test("only Player chat offers the sender and substitutes it in the Chat row", async ({page}) => {
+test("the sender fills in the Chat row and stays as typed for an event without it", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);
 	const chat = await editEvent(page, "Player chat");
 	await chat.fill("{user} > {content}");
 	const preview = page.getByRole("table", {name: "Discord preview"});
 	await expect(preview.getByRole("row", {name: /^Chat /})).toContainText("Ada > Copper");
-	const join = await editEvent(page, "Player joins");
+	const death = await editEvent(page, "Player deaths");
 	await expect(page.getByRole("button", {name: /Insert \{user\}/})).toHaveCount(0);
-	await join.fill("{user} > {content}");
+	await death.fill("{user} > {content}");
 	await expect(page.getByText("Unknown placeholders appear as typed: {user}")).toBeVisible();
-	await expect(preview.getByRole("row", {name: /Player joins/})).toContainText("{user} > Ada joined");
+	await expect(preview.getByRole("row", {name: /Player deaths/})).toContainText("{user} > Ada was killed");
 	await editEvent(page, "Player chat");
 	await expect(page.getByText(/Unknown placeholders appear/)).toHaveCount(0);
 	await expect(page.getByRole("button", {name: "Insert {user} in player chat"})).toBeVisible();
@@ -89,6 +89,43 @@ test("individual notice templates preview, test and review only the intended dra
 	await dialog.getByText("Confirm save").click();
 	await expect.poll(() => page.evaluate(() => window.controllerWrites))
 		.toEqual({"chat_relay.template_player_joins": "Arrivals | {content}"});
+});
+
+test("a join template can use the player and count without {content}", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	await openDashboard(page);
+	await openTemplates(page);
+	const save = page.getByRole("button", {name: "Apply"});
+	const field = await editEvent(page, "Player joins");
+	await field.fill("Welcome!");
+	await expect(page.getByRole("alert")).toContainText("Include {content}, {user} or {online}.");
+	await expect(save).toBeDisabled();
+	await field.fill("**{user}** is here");
+	await page.getByRole("button", {name: "Insert {online} in player joins"}).click();
+	await expect(field).toHaveValue("**{user}** is here {online}");
+	await expect(page.getByRole("alert")).toHaveCount(0);
+	await expect(page.getByText(/Unknown placeholders/)).toHaveCount(0);
+	await expect(page.getByRole("button", {name: "Bold content"})).toBeDisabled();
+	const row = page.locator(".cr-current-event");
+	await expect(row.locator(".cr-message")).toHaveText("Ada is here 3");
+	await expect(row.locator("strong")).toHaveText("Ada");
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+	await page.getByRole("button", {name: /Send test/}).click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByRole("button", {name: /Send to #chat/}).click();
+	await expect.poll(() => page.evaluate(() => window.testNotice?.template)).toBe("**{user}** is here {online}");
+	expect(await page.evaluate(() => window.testNotice.custom)).toBe(true);
+	await expect(dialog).toHaveCount(0);
+
+	await editEvent(page, "Player deaths");
+	await page.getByLabel("Player deaths template", {exact: true}).fill("{user} {content}");
+	await expect(page.getByText(/Unknown placeholders appear as typed: \{user\}/)).toBeVisible();
+	await page.getByRole("button", {name: "Use message template"}).click();
+	await save.click();
+	await dialog.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites))
+		.toEqual({"chat_relay.template_player_joins": "**{user}** is here {online}"});
 });
 
 test("notification styles preserve underline and recover after a rejected edit", async ({page}) => {

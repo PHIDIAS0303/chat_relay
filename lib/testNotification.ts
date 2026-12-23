@@ -2,8 +2,8 @@ import {ValidationError} from "@clusterio/lib";
 import {MAX_MESSAGE_LENGTH, type DiscordBot} from "../discord/bot.js";
 import type {NotificationCard, TestNotificationRequest, TestKind} from "../index.js";
 import {isDiscordId, parseChannelSetting, sameServer} from "./channels.js";
-import {MessageTemplate, type InstanceDetails} from "./messages.js";
-import {exampleMessage, sampleAchievement, type sampleRoute} from "./samples.js";
+import {MessageTemplate, validateTemplate, type InstanceDetails} from "./messages.js";
+import {exampleMessage, sampleAchievement, sampleValues, type sampleRoute} from "./samples.js";
 
 type SampleIcon = () => Promise<string | undefined>;
 
@@ -38,13 +38,16 @@ export async function sendTestNotification(
 	savedRoute: () => ReturnType<typeof sampleRoute>,
 	sampleIcon?: SampleIcon, hostName?: string, instance?: InstanceDetails,
 ) {
-	const {chat, maintenance, server, kind, template} = request;
+	const {chat, maintenance, server, kind, template, custom} = request;
 	if (kind === "HOST" && request.instanceId !== null) {
 		throw new ValidationError("Host tests use the Default row.");
 	}
 	const targets = testTargets(request);
-	const format = MessageTemplate.parse(template, {hostName, instance});
-	if (format.problem) { throw new ValidationError(format.problem); }
+	const {problem} = validateTemplate(template, custom ? kind : undefined);
+	if (problem) { throw new ValidationError(problem); }
+	const format = MessageTemplate.forEvent(kind, template, custom ? template : null, {
+		hostName, instance, values: sampleValues(kind),
+	});
 	const verifyRoute = () => {
 		const route = savedRoute();
 		if (!route || route.chat !== chat || route.maintenance !== maintenance

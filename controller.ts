@@ -293,7 +293,7 @@ export default async function(context: ControllerPluginContext) {
 		const map = point && request.atlasWorld ? atlas.forPing({
 			point, instanceId: src.id, worldId: request.atlasWorld, sentAt: Date.parse(request.datetime),
 		}, previewsEnabled) : undefined;
-		await relay.chat(viewOf(instance), seconds, request.message, request.kind, card, map);
+		await relay.chat(viewOf(instance), seconds, request.message, request.kind, card, map, request.values);
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.

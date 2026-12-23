@@ -1,0 +1,124 @@
+import {Check as matches} from "@sinclair/typebox/value";
+import {describe, expect, it, vi} from "vitest";
+import {ChatEvent, TestNotificationRequest} from "../../index.js";
+import {MessageTemplate} from "../../lib/messages.js";
+import {actionLine} from "../../lib/outbound.js";
+import {exampleMessage, sampleValues} from "../../lib/samples.js";
+import {messageSetting} from "../../lib/settings.js";
+import {exportSettings, parseSeed} from "../../lib/transfer.js";
+import {analyzeTemplate} from "../../lib/templateEditor.js";
+import {sendTestNotification} from "../../lib/testNotification.js";
+
+const shared = "[{instance_name}] {content}";
+const said = "**`Ada`** joined the game · 5 online";
+const values = {player: "Ada", online: 5};
+const joined = (template: string | null, known?: typeof values | {player: string}, base = shared) => (
+	MessageTemplate.forEvent("JOIN", base, template, {values: known}).render("Dev One", said, 0)
+);
+
+describe("event variables", () => {
+	it.each(["JOIN", "LEAVE", "KICK"])("reports the player and count of %s beside the sentence", kind => {
+		const line = actionLine(kind, "Ada did something", new Set(["Bob", "Ada"]));
+		expect(line).toMatchObject({values: {player: "Ada", online: kind === "JOIN" ? 2 : 1}});
+		expect(actionLine("CHAT", "Ada: hi", new Set())).not.toHaveProperty("values");
+	});
+
+	it("fills the player and count, repeats included, and escapes the name once", () => {
+		expect(joined("**{user}** joined {instance_name} · {online} online", values))
+			.toBe("**Ada** joined Dev One · 5 online");
+		expect(joined("{user} {user} {content}", {player: "A_{online}*$&", online: 5}))
+			.toBe(`A\\_{online}\\*$& A\\_{online}\\*$& ${said}`);
+		expect(joined("{user} is alone: {online}", {player: "Ada", online: 0})).toBe("Ada is alone: 0");
+	});
+
+	it("writes the name as it is inside a code span, where Discord shows a backslash", () => {
+		const name = {player: "A_b", online: 5};
+		expect(joined("`{user}` arrived", name)).toBe("`A_b` arrived");
+		expect(joined("`{user} joined` {user}", name)).toBe("`A_b joined` A\\_b");
+		expect(joined("a ` b {user}", name)).toBe("a ` b A\\_b");
+		const chat = MessageTemplate.forEvent("CHAT", shared, "`{user}`: {content}", {});
+		expect(chat.renderChat("Dev One", "**`A_b`**: hi", 0)).toBe("`A_b`: hi");
+	});
+
+	it("treats an empty name as missing, so the event is not lost", () => {
+		expect(joined("{user}", {player: "", online: 5})).toBe(`[Dev One] ${said}`);
+	});
+
+	it("uses the shared template when the host did not report a variable the template needs", () => {
+		const fallback = `[Dev One] ${said}`;
+		expect(joined("Welcome {user}!")).toBe(fallback);
+		expect(joined("{user} | {content}")).toBe(fallback);
+		expect(joined("{user} · {online}", {player: "Ada"})).toBe(fallback);
+		// A template without them still applies to an older host.
+		expect(joined("Arrivals | {content}")).toBe(`Arrivals | ${said}`);
+	});
+
+	it("leaves the variables as typed in the shared template and in other events", () => {
+		expect(joined(null, values, "{user} {online} {content}")).toBe(`{user} {online} ${said}`);
+		const death = MessageTemplate.forEvent("DEATH", shared, "{user} {online} {content}", {values});
+		expect(death.render("Dev One", "died", 0)).toBe("{user} {online} died");
+		const chat = MessageTemplate.forEvent("CHAT", shared, "{user} {online} > {content}", {values});
+		expect(chat.renderChat("Dev One", "**`Bob`**: hi", 0)).toBe("Bob {online} > hi");
+	});
+
+	it("accepts a template without {content} only when it has one of the event's own variables", () => {
+		const problem = (event: string, text: string) => messageSetting(`chat_relay.${event}`, text)?.problem;
+		expect(problem("template_player_joins", "Welcome {user}!")).toBeUndefined();
+		expect(problem("template_player_kicks", "{online} left")).toBeUndefined();
+		expect(problem("template_player_joins", "Welcome!")).toBe("Include {content}, {user} or {online}.");
+		expect(problem("template_player_deaths", "{user} died")).toMatch(/\{content\}/);
+		expect(problem("player_chat_template", "{user}")).toMatch(/\{content\}/);
+		expect(problem("message_template", "{user}")).toMatch(/\{content\}/);
+	});
+
+	it("keeps a template without {content} through a seed export and import", () => {
+		const field = "chat_relay.template_player_joins";
+		const value = "Welcome {user}!";
+		const saved = exportSettings(null, {[field]: value}).template_player_joins;
+		expect(saved).toBe(value);
+		expect(parseSeed({version: 1, controller: {template_player_joins: saved}}, []))
+			.toEqual([{owner: null, field, value}]);
+	});
+
+	it("offers the variables in the editor of these events only", () => {
+		expect(analyzeTemplate("{user} {online}", "JOIN")).toMatchObject({problem: undefined, unknown: []});
+		expect(analyzeTemplate("{user}", "JOIN").fields.slice(0, 3)).toEqual(["{user}", "{online}", "{content}"]);
+		expect(analyzeTemplate("{online} {content}", "CHAT").unknown).toEqual(["{online}"]);
+		expect(analyzeTemplate("{online} {content}").unknown).toEqual(["{online}"]);
+	});
+
+	it("carries the values across the link and still reads an event without them", () => {
+		const event = new ChatEvent("Dev", "2026-12-22T00:00:00.000Z", said, "JOIN",
+			undefined, undefined, undefined, values);
+		const wire = JSON.parse(JSON.stringify(event));
+		expect(matches(ChatEvent.jsonSchema, wire)).toBe(true);
+		expect(ChatEvent.fromJSON(wire)).toEqual(event);
+		const {values: _, ...old} = wire;
+		expect(matches(ChatEvent.jsonSchema, old)).toBe(true);
+		expect(ChatEvent.fromJSON(old).values).toBeUndefined();
+		// A later host may report more than this controller knows.
+		expect(matches(ChatEvent.jsonSchema, {...wire, values: {...values, cause: "biter"}})).toBe(true);
+	});
+
+	it("tests exactly what the preview shows, for a custom and for the shared template", async () => {
+		const chat = "333333333333333333";
+		const server = "222222222222222222";
+		const place = {guildId: server};
+		const send = async (template: string, custom?: boolean) => {
+			const bot = {
+				checkChannel: vi.fn(async () => ({verdict: "ok", place})), send: vi.fn(async () => ({sent: 1})),
+			};
+			const request = TestNotificationRequest.fromJSON(JSON.parse(JSON.stringify(
+				new TestNotificationRequest("JOIN", 1, chat, null, server, template, false, custom),
+			)));
+			await sendTestNotification(bot as never, request, "Dev One", () => ({chat, maintenance: null}) as never);
+			return (bot.send.mock.calls as unknown[][])[0][1];
+		};
+		const preview = (base: string, own: string | null) => exampleMessage("JOIN", "Dev One",
+			MessageTemplate.forEvent("JOIN", base, own, {values: sampleValues("JOIN")}), 0);
+		expect(await send("Welcome {user}! ({online})", true)).toBe("Welcome Ada! (3) -test");
+		expect(preview(shared, "Welcome {user}! ({online})")).toBe("Welcome Ada! (3)");
+		expect(await send("{user} {content}")).toBe(`${preview("{user} {content}", null)} -test`);
+		await expect(send("Welcome!", true)).rejects.toThrow("Include {content}, {user} or {online}.");
+	});
+});

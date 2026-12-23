@@ -126,6 +126,8 @@
 	.cr-template-stack .cr-preview-card { padding: 12px; gap: 8px; }
 	.cr-template-stack .cr-preview-card .cr-message { font-size: 15px; }
 }
+.cr-ping-options .cr-map-toggle { margin-left: 8px; }
+.cr-ping-options .cr-clock > small { flex-basis: 100%; }
 .cr-ping-options .cr-image-status { position: relative; }
 .cr-ping-options .cr-image-popup { left: -38px; right: auto; white-space: normal; }
 .cr-atlas-example small { color: #afb8c5; }
@@ -133,5 +135,8 @@
 .cr-notice-label .ant-btn { flex-shrink: 0; }
 .cr-notice-events { display: flex; gap: 4px 12px; flex-wrap: wrap; }
 @container (max-width: 480px) {
-	.cr-ping-options .cr-clock .ant-radio-group { grid-template-columns: auto 1fr 1.3fr; }
+	.cr-ping-options .cr-clock { grid-template-columns: 1fr auto; }
+	.cr-ping-options .cr-clock .ant-radio-group { grid-column: 1 / -1; grid-template-columns: auto 1fr 1.3fr; }
+	.cr-ping-options .cr-map-toggle { grid-column: 2; grid-row: 1; }
+	.cr-ping-options .cr-clock > small { grid-column: 1 / -1; }
 }

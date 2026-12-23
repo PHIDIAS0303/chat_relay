@@ -427,27 +427,28 @@ export class Relay {
 		let latest = config;
 		let card: NotificationCard | undefined;
 		const {message} = event;
-		if (event.map && event.instance.running) {
+		if (event.map && event.instance.running && config.pingMaps !== false) {
 			const jpeg = await event.map(channel, async () => {
 				const access = await this.bot.inspector()?.(channel);
 				return Boolean(access?.canAttach && !access.problems.length && current());
 			});
 			if (!current()) { return; }
 			latest = this.cluster.config();
-			if (jpeg && latest.pingMode === pingMode) { card = {mapJpeg: jpeg}; }
+			if (jpeg && latest.pingMode === pingMode && latest.pingMaps !== false) { card = {mapJpeg: jpeg}; }
 		}
 		const linked = hasIconLink.test(message);
 		const names = linked ? await this.cluster.itemNames(event.instance.id) : undefined;
 		if (linked) {
 			if (!current()) { return; }
 			latest = this.cluster.config();
-			if (latest.pingMode !== pingMode) { card = undefined; }
+			if (latest.pingMode !== pingMode || latest.pingMaps === false) { card = undefined; }
 		}
 		const text = this.render(event, latest, channel, names);
 		if (!text) { return; }
 		// Discord may still be checking permissions when a route or GPS visibility changes.
 		const hasPing = message.includes("\\[gps=");
 		const renderedMode = latest.pingMode;
+		// The map goes in the first POST synchronously. Later checks cover text chunks and text-only retries.
 		const canDeliver = () => current() && (!hasPing || this.cluster.config().pingMode === renderedMode);
 		await this.post(channel, event.instance.name, text, card, canDeliver);
 	}

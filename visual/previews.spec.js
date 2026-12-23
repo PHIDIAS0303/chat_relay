@@ -49,13 +49,55 @@ test("ping display updates the Chat preview and saves only after review", async 
 	await expect(raw).toBeChecked();
 });
 
+test("Map switch keeps coordinates and writes only on confirmation", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	await editEvent(page, "Player chat");
+	const map = page.getByRole("switch", {name: "Map", exact: true});
+	const apply = page.getByRole("button", {name: "Apply"});
+	await expect(map).toBeChecked();
+	await map.press("Space");
+	await expect(page.getByRole("img", {name: /Sample Atlas/})).toHaveCount(0);
+	await expect(page.locator(".cr-preview-card")).toContainText("Nauvis (-23.5, 18)");
+	await apply.click();
+	await expect(page.getByRole("row", {name: "Controller Ping maps On Off"})).toBeVisible();
+	await page.getByRole("button", {name: "Back to editing"}).click();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await expect(map).not.toBeChecked();
+	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(map).toBeChecked();
+	await map.click();
+	await apply.click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({"chat_relay.ping_maps": "false"});
+	await expect(map).not.toBeChecked();
+});
+
+test("Map switch explains a missing Atlas share on narrow screens", async ({page}) => {
+	await page.setViewportSize({width: 360, height: 800});
+	await openDashboard(page, "no-atlas");
+	await openTemplates(page);
+	await editEvent(page, "Player chat");
+	await expect(page.getByText(/operator.*Atlas share/)).toBeVisible();
+	await expect(page.getByRole("img", {name: /Sample Atlas/})).toHaveCount(0);
+	await expect(page.locator(".cr-preview-card")).toContainText("Nauvis (-23.5, 18)");
+	const map = page.getByRole("switch", {name: "Map", exact: true});
+	await map.click();
+	await map.click();
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
 test("legacy map previews can return to Coordinates without a phantom edit", async ({page}) => {
 	await openDashboard(page, "legacy-pings");
 	await openTemplates(page);
 	await editEvent(page, "Player chat");
 	const modes = page.getByLabel("Ping coordinates", {exact: true});
 	await expect(modes.getByRole("radio", {name: "Coordinates"})).toBeChecked();
+	const map = page.getByRole("switch", {name: "Map", exact: true});
+	await expect(map).toBeChecked();
 	await modes.getByText("Off", {exact: true}).click();
+	await expect(map).toBeDisabled();
 	await modes.getByText("Coordinates", {exact: true}).click();
 	const apply = page.getByRole("button", {name: "Apply"});
 	await expect(apply).toHaveCount(0);
@@ -91,6 +133,7 @@ test("Coordinates use only the bundled Atlas sample while editing", async ({page
 	for (const mode of ["Off", "As typed"]) {
 		await modes.getByText(mode, {exact: true}).click();
 		await expect(sample).toHaveCount(0);
+		await expect(page.getByRole("switch", {name: "Map", exact: true})).toBeDisabled();
 	}
 	await modes.getByText("Coordinates", {exact: true}).click();
 	await expect(sample).toHaveCount(2);

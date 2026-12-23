@@ -128,6 +128,14 @@ describe("Factorio GPS in outbound Discord chat", () => {
 		}
 	});
 
+	it("round-trips the map opt-out and keeps default exports compatible", () => {
+		expect(exportSettings(null, {})).not.toHaveProperty("ping_maps");
+		expect(exportSettings(null, {"chat_relay.ping_maps": false}).ping_maps).toBe(false);
+		const edits = [{owner: null, field: "chat_relay.ping_maps", value: false}];
+		expect(parseSeed({version: 2, controller: {ping_maps: false}}, [])).toEqual(edits);
+		expect(parseSettings(null, {"ping-maps": "off"}, true)).toEqual(edits);
+	});
+
 	it.each(PING_MODES)("round trips %s through CLI, seeds and export", mode => {
 		const edits = parseSettings(null, {"ping-coordinates": mode}, true);
 		expect(edits).toEqual([{owner: null, field: PING_COORDINATES, value: mode}]);

@@ -6,8 +6,8 @@ import {CommandError} from "@clusterio/lib";
 import {parseChannelSetting} from "./channels.js";
 import {parseInviteSetting} from "./invites.js";
 import {
-	DETECT_TRANSFERS, DEFAULT_SERVER, INSTANCE_CHANNEL, INVITE, PING_COORDINATES, isChannelField, messageSetting,
-	fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
+	DETECT_TRANSFERS, DEFAULT_SERVER, INSTANCE_CHANNEL, INVITE, PING_COORDINATES, PING_MAPS,
+	isChannelField, messageSetting, fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
 import {choices, type Choices, PLUGIN_NOTIFICATIONS} from "./pluginSettings.js";
 
@@ -28,7 +28,7 @@ export function seedVersion(settings: Settings): 1 | 2 {
 }
 
 function newField(field: string) {
-	return field === PLUGIN_TEMPLATES || field === DETECT_TRANSFERS
+	return field === PING_MAPS || field === PLUGIN_TEMPLATES || field === DETECT_TRANSFERS
 		|| field === "chat_relay.template_player_transfers" || field === "chat_relay.template_player_reconnects";
 }
 
@@ -42,7 +42,8 @@ export function exportSettings(owner: Owner, config: unknown): Settings {
 		// Export what actually runs, even when the raw config contains invalid text.
 		const setting = messageSetting(field, value);
 		const normal = setting ? setting.effective || null : value;
-		if (newField(field) && (normal === null || (field === DETECT_TRANSFERS && normal === true))) { continue; }
+		if (newField(field) && normal === null) { continue; }
+		if ((field === DETECT_TRANSFERS || field === PING_MAPS) && normal === true) { continue; }
 		const own = templateKind(field) && typeof normal === "string" ? decodeOverride(normal) : null;
 		if (field === PLUGIN_NOTIFICATIONS) { settings[short(field)] = choices(value); } else {
 			settings[short(field)] = own?.wrapped ? {body: own.text} : normal;

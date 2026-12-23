@@ -12,10 +12,10 @@ import {DirectionButtons} from "./DirectionButtons.js";
 import {Notifications} from "./Notifications.js";
 import {EmojiTab} from "./EmojiTab.js";
 import {HasRelayDraft} from "./IconRegistry.js";
-import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
+import {AtlasShareRequest, DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, SEPARATE_MAINTENANCE,
+	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE,
 	TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {mapTemplates, TEMPLATES, templateKind} from "../lib/templates.js";
@@ -199,7 +199,9 @@ export default function RelayPage() {
 	const controllerUnread = settings.unread.has(null);
 	const shown = settings.loaded && !controllerUnread;
 
+	const atlasShare = useAtlasShare(tab, shown, settings.saving);
 	const preview = {
+		atlasShare, pingMaps: settings.get(null, PING_MAPS) === true,
 		templates: mapTemplates(item => text(null, item.field)),
 		events, pluginOverrides: storedTemplates(text(null, PLUGIN_TEMPLATES), true),
 		images, pingMode: parsePingMode(settings.get(null, PING_COORDINATES)) ?? DEFAULT_PING_MODE,
@@ -313,6 +315,22 @@ function SavedTemplateWarning({settings, open}: {settings: RelaySettings, open: 
 		the {field === TEMPLATE ? "default" : "shared"} template.{" "}
 		<Button type="link" size="small" className="cr-inline-link" onClick={() => open(field)}>Open Templates</Button>
 	</Typography.Text>;
+}
+
+function useAtlasShare(tab: Tab, shown: boolean, saving: boolean) {
+	const active = tab === "templates" && shown && !saving;
+	const control = useContext(ControlContext);
+	const [configured, setConfigured] = useState<boolean | null>();
+	useEffect(() => {
+		if (!active) { setConfigured(undefined); return; }
+		let current = true;
+		control.send(new AtlasShareRequest()).then(
+			value => { if (current) { setConfigured(value); } },
+			() => { if (current) { setConfigured(null); } },
+		);
+		return () => { current = false; };
+	}, [control, active]);
+	return configured;
 }
 
 function Templates({settings, disabled, preview, event, choose, bot, state}: {

@@ -2,7 +2,7 @@ import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controlle
 import type * as lib from "@clusterio/lib";
 import {Address, ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
-import type {InstanceView} from "./lib/channels.js";
+import {ChannelDirectory, type InstanceView} from "./lib/channels.js";
 import {
 	ActiveModPackEvent, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
 	ApplyIconSyncRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
@@ -21,13 +21,13 @@ import {watchIcons} from "./lib/iconWatcher.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
-import {formatPings, showsCoordinates} from "./lib/pings.js";
+import {AtlasShareRequest, formatPings, showsCoordinates} from "./lib/pings.js";
 import {stackOf} from "./lib/diagnostics.js";
 import {secondsOf, type InstanceDetails} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DETECT_TRANSFERS, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES,
+	GAME_PREFIX, INVITE, NOTICE_FIELDS, PING_COORDINATES, PING_MAPS,
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {mapTemplates, TEMPLATES} from "./lib/templates.js";
@@ -117,6 +117,7 @@ export default async function(context: ControllerPluginContext) {
 			pluginNotices,
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),
+			pingMaps: controller.config.get(PING_MAPS),
 			defaultServer: controller.config.get(DEFAULT_SERVER),
 			toGame: controller.config.get(TO_GAME),
 			toDiscord: controller.config.get(TO_DISCORD),
@@ -308,7 +309,8 @@ export default async function(context: ControllerPluginContext) {
 				const researchIcon = await images.icon(currentPack, "technology", request.technology);
 				if (researchIcon) { card = {researchIcon}; }
 			}
-			const previewsEnabled = () => showsCoordinates(controller.config.get(PING_COORDINATES));
+			const previewsEnabled = () => controller.config.get(PING_MAPS)
+				&& showsCoordinates(controller.config.get(PING_COORDINATES));
 			const point = request.atlasWorld && previewsEnabled() && formatPings(request, "coordinates").point;
 			const map = point && request.atlasWorld ? atlas.forPing({
 				point, instanceId: src.id, worldId: request.atlasWorld, sentAt: Date.parse(request.datetime),
@@ -324,6 +326,12 @@ export default async function(context: ControllerPluginContext) {
 		applyTemplateSave(controller.config, request)
 	));
 	controller.handle(BotStatusRequest, async () => relay.botStatus());
+
+	controller.handle(AtlasShareRequest, async () => atlas.configuredFor(id => {
+		const instance = controller.instances.get(id);
+		if (!instance || instance.status === "deleted" || instance.config.get("instance.is_template")) { return null; }
+		return new ChannelDirectory(controller.config.get(DEFAULT_CHANNEL), []).channelFor(routeOf(instance));
+	}));
 
 	controller.handle(ImageExportRequest, async () => {
 		const pack = await samplePack();

@@ -14,6 +14,7 @@ import {ExtendedPreview} from "./ExtendedPreview.js";
 import {editorItems, TemplateIcon, TemplatePicker, type EditorItem} from "./TemplatePicker.js";
 import type {PreviewProps} from "./TestDialog.js";
 import {TimestampGuide} from "./TimestampGuide.js";
+import {PING_MAPS} from "../lib/settings.js";
 import type {RelaySettings} from "./useRelaySettings.js";
 import {useTemplateEditor} from "./useTemplateEditor.js";
 import "./TemplateInput.css";
@@ -113,7 +114,7 @@ function Variables({current, editor, disabled, unused, content, highlight}: High
 	</Flex>;
 }
 
-function ChatPings({preview, onPingChange, disabled}: TemplateFieldProps) {
+function ChatPings({preview, onPingChange, disabled, settings}: TemplateFieldProps) {
 	const mode = showsCoordinates(preview.pingMode) ? "coordinates" : preview.pingMode;
 	return <div className="cr-clock">
 		<div className="cr-clock-label">Pings
@@ -129,6 +130,15 @@ function ChatPings({preview, onPingChange, disabled}: TemplateFieldProps) {
 				<Radio.Button key={value} value={value}>{PING_LABELS[value]}</Radio.Button>
 			))}
 		</Radio.Group>
+		<label className="cr-clock-label cr-map-toggle">Map
+			<Switch aria-label="Map" size="small" disabled={disabled || mode !== "coordinates"}
+				checked={mode === "coordinates" && preview.pingMaps}
+				onChange={value => settings.set(null, PING_MAPS, value)} />
+		</label>
+		{mode === "coordinates" && preview.atlasShare === false
+			&& <small className="cr-muted">Coordinates only. Ask an operator to set up an Atlas share for chat.</small>}
+		{mode === "coordinates" && preview.atlasShare === null
+			&& <small className="cr-muted">Couldn’t check the Atlas share. Maps require an approved share.</small>}
 	</div>;
 }
 

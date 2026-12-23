@@ -10,6 +10,7 @@ import {
 	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
+import {AtlasShareRequest} from "../lib/pings";
 import {TemplateSaveRequest} from "../lib/templateSave";
 import * as fields from "../lib/settings";
 import fixture from "../test/fixtures/chat-relay-v1.json";
@@ -115,6 +116,7 @@ let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
 const revision = `graphics:${fixture.fingerprint}`;
 function previewResponse(request) {
+	if (request instanceof AtlasShareRequest) { return outage !== "no-atlas"; }
 	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest) {
 		return outage?.startsWith("provider") ? [{
 			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
@@ -403,7 +405,7 @@ function listedServer() {
 export const ControlContext = createContext({
 	async send(request) {
 		const response = previewResponse(request);
-		if (response) { return response; }
+		if (response !== undefined) { return response; }
 		if (request instanceof ControllerConfigGetRequest) { return config; }
 		if (request instanceof InstanceConfigGetRequest) {
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }

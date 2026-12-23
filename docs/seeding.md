@@ -18,7 +18,7 @@ clusterioctl chat-relay import relay.json --dry-run
 clusterioctl chat-relay import relay.json
 ```
 
-Use `set ping-coordinates off` to remove valid GPS tags and skip ping-only lines. Use `as-typed` to keep the original tags or `coordinates` to display readable locations. Coordinates include [Atlas maps](atlas.md) automatically when authorized. The legacy `map-preview` value works the same way. The export stores only the mode. Older boolean configs and exports migrate from `true` to `coordinates` and `false` to `as-typed`. If a script used `off` to keep raw tags, change it to `as-typed`.
+Use `set ping-coordinates off` to remove valid GPS tags and skip ping-only lines. Use `as-typed` to keep the original tags or `coordinates` to display readable locations. Coordinates include [Atlas maps](atlas.md) automatically when authorized. The legacy `map-preview` value works the same way. Use `set ping-maps off` to keep coordinates without requesting maps. An export with maps disabled uses version 2 and includes `"ping_maps": false`. The default is omitted. Use `set ping-maps on` to re-enable maps. Older boolean configs and exports migrate from `true` to `coordinates` and `false` to `as-typed`. If a script used `off` to keep raw tags, change it to `as-typed`.
 
 Use up to 10 plain-text characters, including brackets. Use `set in-game-prefix clear` to hide the Discord label in Factorio, or `set in-game-prefix '[discord]'` to restore the default. In JSON, `null` hides the label. Omitting the key leaves the current setting alone.
 

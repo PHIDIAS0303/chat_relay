@@ -1,16 +1,20 @@
 import type {ControllerConfigFields} from "@clusterio/lib";
 import type {EventValues} from "./chatMessages.js";
-import {mapNotices, PRESENCE} from "./notices.js";
+import {mapNotices, type EventVariable} from "./notices.js";
+import {formatCount} from "./outbound.js";
 
 /** Read what the game server reported. A variable without a value is undefined. */
 const VARIABLES = {
 	user: ({player}: EventValues) => player || undefined,
 	online: ({online}: EventValues) => online,
-};
-type Variable = keyof typeof VARIABLES;
+	count: ({count}: EventValues) => (count === undefined ? undefined : formatCount.format(count)),
+	cause: ({cause}: EventValues) => cause || undefined,
+	technology: ({technology}: EventValues) => technology || undefined,
+	achievement: ({achievement}: EventValues) => achievement || undefined,
+} satisfies Record<EventVariable, (values: EventValues) => string | number | undefined>;
 
 function entry<F extends keyof ControllerConfigFields>(
-	label: string, field: F, placeholders: readonly Variable[] = [],
+	label: string, field: F, placeholders: readonly EventVariable[] = [],
 ) {
 	return {label, field, placeholders};
 }
@@ -18,7 +22,7 @@ function entry<F extends keyof ControllerConfigFields>(
 /** Built-in overrides in editor and warning order. Only notices have delivery settings. */
 export const TEMPLATES = {
 	CHAT: entry("Player chat", "chat_relay.player_chat_template", ["user"]),
-	...mapNotices((item, kind) => entry(item.label, item.templateField, PRESENCE.has(kind) ? ["user", "online"] : [])),
+	...mapNotices(item => entry(item.label, item.templateField, item.variables)),
 };
 
 export type TemplateKind = keyof typeof TEMPLATES;
@@ -41,9 +45,8 @@ export function templateKind(field: string) {
 }
 
 /** Chat must keep what was said. Another event may be described by its own variables alone. */
-export function requiredFields(kind?: TemplateKind): string[] {
-	const own = kind && kind !== "CHAT" ? TEMPLATES[kind].placeholders : [];
-	return ["content", ...own].map(name => `{${name}}`);
+export function requiredVariables(kind?: TemplateKind): readonly EventVariable[] {
+	return kind && kind !== "CHAT" ? TEMPLATES[kind].placeholders : [];
 }
 
 /** The event's variables that have a value, each worked out once. */

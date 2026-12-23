@@ -1,5 +1,6 @@
 import {useSyncExternalStore} from "react";
 import {Button} from "antd";
+import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
 import {templateForField} from "../lib/templates.js";
 import {validateTemplate} from "../lib/messages.js";
 import {changedChoices, choices, describeChoice, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
@@ -11,7 +12,7 @@ import {
 	DEFAULT_SERVER, TO_GAME, TO_DISCORD,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
 	GAME_PREFIX, PING_COORDINATES, TEMPLATE, TOKEN,
-	describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
+	describeOverride, describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
 } from "../lib/settings.js";
 import {NoticeDelivery} from "./NoticeDelivery.js";
 import {noticeTargets} from "./useNoticeRoutes.js";
@@ -44,12 +45,14 @@ function isRefused(lookup: ReturnType<typeof lookupOf>): boolean {
 
 /** The tab that a controller or instance setting is edited on. */
 function tabOf(field: string): Tab {
-	return field === TEMPLATE || field === PING_COORDINATES || templateForField(field) ? "templates" : "settings";
+	const own = field === TEMPLATE || field === PING_COORDINATES || field === PLUGIN_TEMPLATES;
+	return own || templateForField(field) ? "templates" : "settings";
 }
 
 const TAB_NAMES: Record<Tab, string> = {settings: "Settings", templates: "Templates", emojis: "Emojis"};
 
 export function reviewLabel(field: string) {
+	if (field === PLUGIN_TEMPLATES) { return "Plugin templates"; }
 	if (field === TOKEN) { return "Bot token"; }
 	if (field === INVITE) { return "Player invite"; }
 	if (field === GAME_PREFIX) { return "In-game prefix"; }
@@ -76,7 +79,6 @@ function reviewValue(field: string, value: Value, {channels, servers}: Lookups) 
 			return list.result.servers.find(server => server.id === value)?.name ?? String(value);
 		}
 	}
-	if (templateForField(field) && !value) { return "Use message template"; }
 	if (isChannelField(field) && value) {
 		const lookup = channels.get(String(value));
 		const place = lookup?.state === "answered" && lookup.result.place;
@@ -186,6 +188,18 @@ export function SettingsReview(props: SettingsReviewProps) {
 					key: maintenanceField, group: "Controller", label: `${label} · Destination`,
 					before: destination(settings.savedOf), after: destination(settings.get), detail,
 				}];
+			}
+			if (edit.field === PLUGIN_TEMPLATES) {
+				const before = storedTemplates(settings.savedOf(null, edit.field));
+				const after = storedTemplates(edit.value, true);
+				return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+					.filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+					.map(key => ({
+						key: `template.${key}`, group: "Plugin templates", label: key,
+						before: describeOverride(before[key]?.override), after: describeOverride(after[key]?.override),
+						detail: before[key] && after[key] && before[key].schema !== after[key].schema
+							? "Use this template with the plugin’s updated fields." : undefined,
+					}));
 			}
 			if (edit.field !== PLUGIN_NOTIFICATIONS) { return [reviewChange(edit, props)]; }
 			const before = choices(settings.savedOf(null, edit.field));

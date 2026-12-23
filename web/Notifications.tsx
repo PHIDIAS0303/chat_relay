@@ -2,6 +2,8 @@ import {BellOutlined, InfoCircleOutlined} from "@ant-design/icons";
 import {Button, Tooltip, Typography} from "antd";
 import {NOTICES, type PluginNotice} from "../index.js";
 import {choices, disabled, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, type Choices} from "../lib/pluginSettings.js";
+import {templateKind} from "../lib/templates.js";
+import {PreviewMessage, type Samples} from "./PreviewMessage.js";
 import {DirectionButtons, type Pair} from "./DirectionButtons.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import type {RelaySettings} from "./useRelaySettings.js";
@@ -14,9 +16,9 @@ interface Props {
 	settings: RelaySettings;
 	separate: boolean;
 	canWriteController: boolean;
-	events: PluginNotice[];
+	samples: Samples;
 	rows: ChannelRow[];
-	openTemplates: () => void;
+	openTemplates: (event: string) => void;
 }
 
 interface Notice {
@@ -32,7 +34,8 @@ function update(value: Choice, saved: Choice, [regular, maintenance]: Pair, sepa
 	return {enabled: true, maintenance, both: regular && maintenance};
 }
 
-export function Notifications({settings, separate, canWriteController, events, rows, openTemplates}: Props) {
+export function Notifications({settings, separate, canWriteController, samples, rows, openTemplates}: Props) {
+	const {events} = samples;
 	const {get, savedOf, setMany} = settings;
 	const preferences = choices(settings.text(null, PLUGIN_NOTIFICATIONS));
 	const original = choices(settings.savedOf(null, PLUGIN_NOTIFICATIONS));
@@ -42,6 +45,10 @@ export function Notifications({settings, separate, canWriteController, events, r
 
 	function row({field, label, description}: Notice, values: Choice[], saved: Choice[],
 		save: (next: Choice[]) => void, locked = false) {
+		const joint = field === NOTICES.JOIN.field;
+		const builtin = builtIns.find(item => item.field === field);
+		const sample = builtin ? templateKind(builtin.templateField) : events.find(item => item.key === field);
+		const event = typeof sample === "string" ? sample : sample?.key;
 		const targets = field === NOTICES.HOST.field ? routes.host : routes.instances;
 		const pairs: Pair[] = values.map(({enabled, maintenance, both}) => [
 			enabled && (!separate || !maintenance || Boolean(both)), enabled && separate && maintenance,
@@ -56,11 +63,28 @@ export function Notifications({settings, separate, canWriteController, events, r
 		return <div key={field} className="cr-notice">
 			<div>
 				<div className="cr-notice-label">{label}
-					<Tooltip title={description} trigger={["hover", "focus", "click"]}>
+					<Tooltip trigger={["hover", "focus", "click"]} styles={{root: {maxWidth: "min(380px, 92vw)"}}}
+						title={() => <>
+							{description}
+							{sample && <div className="cr-preview cr-notice-sample">
+								<div className="cr-message"><PreviewMessage event={sample} samples={samples} /></div>
+								{joint && <div className="cr-message">
+									<PreviewMessage event="LEAVE" samples={samples} />
+								</div>}
+							</div>}
+						</>}>
 						<button type="button" className="cr-info" aria-label={`About ${label}`}>
 							<InfoCircleOutlined />
 						</button>
 					</Tooltip>
+				</div>
+				<div className="cr-notice-templates">
+					{event && <Button type="link" size="small" className="cr-inline-link"
+						aria-label={joint ? "Edit Player joins template" : `Edit ${label} template`}
+						onClick={() => openTemplates(event)}>{joint ? "Join template" : "Edit template"}</Button>}
+					{joint && <Button type="link" size="small" className="cr-inline-link"
+						aria-label="Edit Player leaves template"
+						onClick={() => openTemplates("LEAVE")}>Leave template</Button>}
 				</div>
 				{issues.length > 0 && <div className="cr-muted">{[...new Set(issues)].join(" · ")}</div>}
 			</div>
@@ -98,7 +122,8 @@ export function Notifications({settings, separate, canWriteController, events, r
 		</div>
 		<p className="cr-muted">
 			Message wording and previews are in{" "}
-			<Button type="link" size="small" className="cr-inline-link" onClick={openTemplates}>Templates</Button>.
+			<Button type="link" size="small" className="cr-inline-link"
+				onClick={() => openTemplates("")}>Templates</Button>.
 		</p>
 		<div>{builtIns.map(notice)}</div>
 		{full && events.some(({key}) => !preferences[key]) && <Typography.Paragraph type="warning" role="alert">

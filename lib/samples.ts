@@ -5,10 +5,13 @@ import {ChannelDirectory, type InstanceView} from "./channels.js";
 import {DEFAULT_PING_MODE, discordContent, type PingMode} from "./pings.js";
 import type {MessageTemplate} from "./messages.js";
 import {DEFAULT_SERVER, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
-import {achievementLine, actionLine, autosaveLine, deathLine, researchLine, rocketLine} from "./outbound.js";
+import {
+	achievementLine, actionLine, autosaveLine, deathLine, researchLine, rocketLine, type OutboundLine,
+} from "./outbound.js";
 
 type Example = {name: string} & (
 	| {message: string}
+	| {line: (name: string) => Pick<OutboundLine, "message" | "values">}
 	| {render: (format: MessageTemplate, name: string, seconds: number) => string | null}
 );
 
@@ -22,22 +25,10 @@ const examples: Record<TemplateKind, Example> = {
 	JOIN: {name: "Nauvis Hub", message: "Ada joined the game"},
 	LEAVE: {name: "Fulgora", message: "Ada left the game"},
 	KICK: {name: "Gleba", message: "Ada was kicked. Reason: Spamming"},
-	ROCKET: {
-		name: "Nauvis Hub",
-		render: (format, name, seconds) => format.render(name, rocketLine(100).message, seconds),
-	},
-	RESEARCH: {
-		name: "Nauvis Hub",
-		render: (format, name, seconds) => format.render(name, researchLine(SAMPLE_TECHNOLOGY_ID, 6).message, seconds),
-	},
-	DEATH: {
-		name: "Nauvis Hub",
-		render: (format, name, seconds) => format.render(name, deathLine("Ada", "big-biter").message, seconds),
-	},
-	ACHIEVEMENT: {
-		name: "Nauvis Hub",
-		render: (format, name, time) => format.render(name, achievementLine("Ada", sampleAchievement).message, time),
-	},
+	ROCKET: {name: "Nauvis Hub", line: () => rocketLine(100)},
+	RESEARCH: {name: "Nauvis Hub", line: () => researchLine(SAMPLE_TECHNOLOGY_ID, 6)},
+	DEATH: {name: "Nauvis Hub", line: () => deathLine("Ada", "big-biter")},
+	ACHIEVEMENT: {name: "Nauvis Hub", line: () => achievementLine("Ada", sampleAchievement)},
 	INSTANCE: {
 		name: "Vulcanus",
 		render: (format, name, seconds) => format.instanceNotice(name, "starting", "running", seconds),
@@ -69,6 +60,8 @@ export function exampleMessage(
 		const content = line && discordContent(line, pingMode);
 		result = content && (kind === "CHAT" ? format.renderChat(name, content, seconds)
 			: format.render(name, content, seconds));
+	} else if ("line" in sample) {
+		result = format.render(name, sample.line(name).message, seconds);
 	} else {
 		result = sample.render(format, name, seconds);
 	}
@@ -79,6 +72,7 @@ export function exampleMessage(
 /** What the sample of an event reports beside its sentence. */
 export function sampleValues(kind: TemplateKind) {
 	const sample = examples[kind];
+	if ("line" in sample) { return sample.line(sample.name).values; }
 	return "message" in sample ? actionLine(kind, sample.message, samplePlayers)?.values : undefined;
 }
 

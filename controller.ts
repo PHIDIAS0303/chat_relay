@@ -10,7 +10,7 @@ import {
 	ExternalEmojisRequest, RemoveAppIconRequest, RemoveEmojiRequest, RemoveServerIconRequest, RenameEmojiRequest,
 	BotStatusRequest, ChannelCheckResult, ChannelListResult, ChatEvent, ChatFromDiscordEvent,
 	CheckChannelRequest, CheckInviteRequest, InviteCheckResult, InviteNoticeEvent, ListChannelsRequest,
-	ListServersRequest, mapNotices, packLabel, ServerListResult, TestNotificationRequest,
+	ListServersRequest, mapNotices, packLabel, ServerListResult, TestNotificationRequest, LayeredTestRequest,
 } from "./index.js";
 import {exportedIconLookup} from "./lib/exportedIcons.js";
 import {connectGraphics} from "./lib/graphics.js";
@@ -30,11 +30,15 @@ import {
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {mapTemplates, TEMPLATES} from "./lib/templates.js";
+import {TemplateSaveRequest} from "./lib/templateSave.js";
+import {applyTemplateSave} from "./lib/settingsSave.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
 import {discoverNotices} from "./lib/pluginEvents.js";
+import {PluginTemplatesRequest} from "./lib/notices.js";
+import {PLUGIN_TEMPLATES, storedTemplates} from "./lib/pluginTemplates.js";
 import {PLUGIN_NOTIFICATIONS, storedChoices} from "./lib/pluginSettings.js";
 
 // Controller-side half of the chat relay: it hands the cluster to the relay (relay.ts), tells it
@@ -99,6 +103,7 @@ export default async function(context: ControllerPluginContext) {
 		return configuredPack(instance);
 	};
 	let pluginNotices = storedChoices(controller.config.get(PLUGIN_NOTIFICATIONS));
+	let pluginTemplates = storedTemplates(controller.config.get(PLUGIN_TEMPLATES));
 	const relay = new Relay(bot, {
 		refreshIcons: () => iconWatcher.connected(),
 		refreshServerIcons: () => serverWatcher.changed(),
@@ -297,6 +302,9 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.
+	controller.handle(TemplateSaveRequest, async (request: TemplateSaveRequest) => (
+		applyTemplateSave(controller.config, request)
+	));
 	controller.handle(BotStatusRequest, async () => relay.botStatus());
 
 	controller.handle(ImageExportRequest, async () => {
@@ -304,7 +312,7 @@ export default async function(context: ControllerPluginContext) {
 		return {...await images.preview(pack), pack: pack?.name};
 	});
 	const tests = new TokenBuckets(4, 0.5, () => {});
-	controller.handle(TestNotificationRequest, async (request: TestNotificationRequest, src: lib.Address) => {
+	const testMessage = async (request: TestNotificationRequest, src: lib.Address) => {
 		if (!tests.take(String(src.id))) { throw new ValidationError("Wait a few seconds before testing again."); }
 		const instance = () => {
 			if (request.instanceId === null) { return undefined; }
@@ -324,7 +332,9 @@ export default async function(context: ControllerPluginContext) {
 		const destinations = request.both
 			? `${request.chat} and ${request.maintenance}` : request.maintenance ?? request.chat;
 		logger.info(`[Chat Relay] Sent ${request.kind} test to ${destinations}`);
-	});
+	};
+	controller.handle(TestNotificationRequest, testMessage);
+	controller.handle(LayeredTestRequest, testMessage);
 
 	// The dashboard's channel fields: the server and channel of what is typed there.
 	controller.handle(CheckChannelRequest, async (request: CheckChannelRequest) => {
@@ -391,6 +401,8 @@ export default async function(context: ControllerPluginContext) {
 		} else if (NOTICE_FIELDS.includes(field) || field === PLUGIN_NOTIFICATIONS) {
 			if (field === PLUGIN_NOTIFICATIONS) { pluginNotices = storedChoices(curr); }
 			relay.noticesChanged();
+		} else if (field === PLUGIN_TEMPLATES) {
+			pluginTemplates = storedTemplates(curr);
 		} else if (SETTINGS_CHECKED.has(field)) {
 			relay.settingsChanged();
 		}
@@ -429,6 +441,7 @@ export default async function(context: ControllerPluginContext) {
 	await relay.start();
 	const listNotices = discoverNotices(context, (instance, key, message, active) => (
 		relay.pluginNotice(viewOf(instance), key, message, active)
-	), shutdown.signal);
+	), shutdown.signal, () => pluginTemplates);
 	controller.handle(PluginNoticesRequest, () => listNotices());
+	controller.handle(PluginTemplatesRequest, () => listNotices.templates());
 }

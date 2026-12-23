@@ -1,13 +1,79 @@
+import type {ControllerConfig, ControllerConfigFields} from "@clusterio/lib";
+import {TemplateSaveRequest} from "./templateSave.js";
+import {PLUGIN_TEMPLATES, pluginTemplates} from "./pluginTemplates.js";
+import {TEMPLATES} from "./templates.js";
 import {NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS, type Choices} from "./pluginSettings.js";
 import {
+	CONTROLLER_FIELDS, TEMPLATE, TOKEN, messageSetting, valueOf,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
 	NOTICE_FIELDS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
 
-// What a save of the Chat Relay page checks before it writes: that the routing choices it changes, and the
-// channels their alerts use, are still what was reviewed. Other settings are stored without a check.
+export const templateFields = [TEMPLATE, ...Object.values(TEMPLATES).map(t => t.field), PLUGIN_TEMPLATES];
+
+export function templateRequest(fields: TemplateSaveRequest["fields"], saved: ReviewedSettings["savedOf"]) {
+	const changed = templateFields.filter(key => Object.hasOwn(fields, key));
+	if (!changed.length) { return null; }
+	const expected = Object.fromEntries([TEMPLATE, ...changed].map(key => {
+		const value = saved(null, key);
+		return [key, typeof value === "string" ? value : null];
+	}));
+	return new TemplateSaveRequest(fields, expected);
+}
+
+function conflict(): never {
+	throw new Error("Templates changed since your edit. Reload and review before applying.");
+}
+
+function mergeTemplates(base: unknown, draft: unknown, latest: unknown) {
+	const before = pluginTemplates(base);
+	const next = pluginTemplates(draft);
+	const current = pluginTemplates(latest);
+	for (const key of new Set([...Object.keys(before), ...Object.keys(next)])) {
+		if (JSON.stringify(before[key]) === JSON.stringify(next[key])) { continue; }
+		if (JSON.stringify(before[key]) !== JSON.stringify(current[key])) { conflict(); }
+		if (next[key]) { current[key] = next[key]; } else { delete current[key]; }
+	}
+	return Object.keys(current).length ? JSON.stringify(pluginTemplates(current)) : "";
+}
+
+/** Same staging rules and control access as Clusterio's controller settings, limited to this dashboard. */
+export function applyTemplateSave(config: ControllerConfig, request: TemplateSaveRequest) {
+	const fields = {...request.fields};
+	const touched = templateFields.filter(key => Object.hasOwn(fields, key));
+	if (!touched.length) { throw new Error("Expected template changes"); }
+	for (const key of new Set([TEMPLATE, ...touched])) {
+		const current = valueOf(config.get(key as keyof ControllerConfigFields, "control"));
+		const before = request.expected[key];
+		if (key === PLUGIN_TEMPLATES) {
+			fields[key] = mergeTemplates(before, fields[key], current);
+		} else if (before !== current) { conflict(); }
+		if (Object.hasOwn(fields, key)) {
+			const problem = messageSetting(key, fields[key])?.problem;
+			if (problem) { throw new Error(problem); }
+		}
+	}
+
+	try {
+		for (const [name, value] of Object.entries(fields)) {
+			if (!CONTROLLER_FIELDS.includes(name) && name !== TOKEN) { throw new Error("Unexpected setting"); }
+			const field = name as keyof ControllerConfigFields;
+			if (typeof value === "string") {
+				config.stage(field, value, "control");
+			} else if (name === PLUGIN_NOTIFICATIONS) {
+				for (const [prop, choice] of Object.entries(value)) {
+					config.stageProp(field, prop, choice, "control");
+				}
+			} else { throw new Error("Expected a setting value"); }
+		}
+		config.commitStaging();
+	} finally {
+		config.revertStaging();
+	}
+	return fields[PLUGIN_TEMPLATES] as string || null;
+}
 
 // A button selects a complete state even when only one underlying setting changes.
 const routingFields = [SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS];

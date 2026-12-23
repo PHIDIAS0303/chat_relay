@@ -1,5 +1,5 @@
 import {test, expect} from "@playwright/test";
-import {previewCount, openDashboard, openTemplates, routeButton} from "./helpers.js";
+import {previewAll, previewCount, openDashboard, openTemplates, routeButton} from "./helpers.js";
 
 for (const width of [1040, 390]) {
 	test(`plugin notices preview and save only on confirmation at ${width}px`, async ({page}) => {
@@ -9,6 +9,7 @@ for (const width of [1040, 390]) {
 		const toggle = routeButton(page, label, "Maintenance");
 		await expect(toggle).toHaveAttribute("aria-pressed", "false");
 		await openTemplates(page);
+		await previewAll(page);
 		const preview = page.getByRole("table", {name: "Discord preview"});
 		await expect(preview.getByRole("row", {name: /Surface export finished/}))
 			.toContainText("[Nauvis Hub] Surface export finished for Nauvis_7 *ok*");
@@ -104,6 +105,7 @@ for (const width of [1040, 390]) {
 		await openTemplates(page);
 		await expect(page.locator(".cr-extended").getByText("Both", {exact: true})).toHaveCount(0);
 		await page.getByLabel("Timestamp format", {exact: true}).getByText("Discord", {exact: true}).click();
+		await previewAll(page);
 		const preview = page.getByRole("table", {name: "Discord preview"});
 		await expect(preview.getByRole("row")).toHaveCount(previewCount + 1);
 		await expect(preview.getByRole("row", {name: /Rocket launched/})).toContainText("100 rockets launched");

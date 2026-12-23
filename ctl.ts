@@ -6,7 +6,7 @@ import {AppEmojiNamesRequest, MAX_TOKEN_LENGTH, NAME_BATCH, cleanTokenInput} fro
 import {isDiscordId} from "./lib/channels.js";
 import {formatDoctor, IconDoctorRequest} from "./lib/iconReport.js";
 import {TOKEN, batches, keyOf, valuesOf, type Edit, type Owner} from "./lib/settings.js";
-import {exportSettings, parseSeed, parseSettings, resolveOwner, type Seed} from "./lib/transfer.js";
+import {seedVersion, exportSettings, parseSeed, parseSettings, resolveOwner, type Seed} from "./lib/transfer.js";
 
 export const commands = new lib.CommandTree({
 	name: "chat-relay", alias: ["chat_relay"], description: "Chat Relay settings",
@@ -88,7 +88,8 @@ commands.add(new lib.Command({
 		y.positional("file", {type: "string", describe: "New file, or - for stdout"});
 	}],
 	handler: async ({file}: {file?: string}, ctl: Ctl) => {
-		const seed: Seed = {version: 1, controller: exportSettings(null, await config(ctl, null)), instances: []};
+		const controller = exportSettings(null, await config(ctl, null));
+		const seed: Seed = {version: seedVersion(controller), controller, instances: []};
 		for (const {id, name} of await instances(ctl)) {
 			seed.instances.push({id, name, settings: exportSettings(id, await config(ctl, id))});
 		}

@@ -48,6 +48,14 @@ The JSON report includes prototype rows and sprite coordinates, without tokens o
 These codes apply when the controller returns a diagnostic report. Clusterio can also fail before
 a report is available. See [item icons](item-icons.md) for sync and recovery instructions.
 
+## Template overrides
+
+Use `clusterioctl chat-relay set template-player-joins 'body:Welcome {user}!'` for a message inside the shared layout. A plain value sets a full message. Use `clear` to restore inheritance.
+
+A seed can use `"template_player_joins": {"body": "Welcome {user}!"}` or a plain string for a full message. Use the dashboard or the Chat Relay CLI so the mode and text are stored together. Version 2 exports include wrapped messages or plugin overrides. Version 1 seeds still import. Empty new fields are omitted, so importing does not reset those settings on another installation. Use `null` to clear unwanted overrides when moving between clusters.
+
+Use the same version on the controller, hosts and CLI. Before downgrading, back up the controller and export settings with the current CLI. Older readers cannot import version 2. Convert custom bodies to full messages or clear them before rolling back. An older relay will fall back to the shared template for an encoded body.
+
 ## Export and import settings
 
 **Export** writes a new file or prints JSON to stdout if the file is omitted. Keep it private because it can include an invite. The bot token is excluded. To rotate it, use `clusterioctl chat-relay token --file /run/secrets/discord_token` or pass `--file -` to read stdin. Use `clusterioctl chat-relay token --clear` to disconnect.

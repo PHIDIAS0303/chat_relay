@@ -1,0 +1,112 @@
+import {useState} from "react";
+import {
+	CloudServerOutlined, DatabaseOutlined, ExperimentOutlined, ExportOutlined, LogoutOutlined,
+	MessageOutlined, MinusCircleOutlined, ReconciliationOutlined, RocketOutlined,
+	SaveOutlined, SearchOutlined, TrophyOutlined, UserAddOutlined, UserDeleteOutlined,
+} from "@ant-design/icons";
+import {Button, Input} from "antd";
+import {TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "../lib/templates.js";
+import {PING_COORDINATES, TEMPLATE, keyOf} from "../lib/settings.js";
+import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
+import type {RelaySettings} from "./useRelaySettings.js";
+import type {PreviewProps} from "./TestDialog.js";
+
+const groups = ["", "Players", "Game events", "Maintenance"];
+const categories: Record<string, [number, typeof MessageOutlined]> = {
+	CHAT: [1, MessageOutlined], JOIN: [1, UserAddOutlined], LEAVE: [1, UserDeleteOutlined],
+	KICK: [1, LogoutOutlined],
+	DEATH: [1, MinusCircleOutlined], ACHIEVEMENT: [2, TrophyOutlined], ROCKET: [2, RocketOutlined],
+	RESEARCH: [2, ExperimentOutlined], INSTANCE: [3, DatabaseOutlined], HOST: [3, CloudServerOutlined],
+	AUTOSAVE: [3, SaveOutlined],
+};
+
+export interface EditorItem {
+	id: string;
+	label: string;
+	group: string;
+	custom: boolean;
+	dirty: boolean;
+	/** Whether its message has an edit. Player chat is also dirty when only the pings changed. */
+	edited: boolean;
+	fields: readonly string[];
+	kind?: TemplateKind;
+	plugin?: PreviewProps["events"][number];
+}
+
+export function editorItems(settings: RelaySettings, preview: PreviewProps): EditorItem[] {
+	const changed = (field: string) => settings.edits.has(keyOf(null, field));
+	const plugins = preview.pluginOverrides ?? {};
+	const original = storedTemplates(settings.savedOf(null, PLUGIN_TEMPLATES));
+	const registered = new Map(preview.events.map(event => [event.key, event]));
+	const items: EditorItem[] = [{
+		id: "", label: "Shared layout", group: "", custom: false, dirty: changed(TEMPLATE), edited: changed(TEMPLATE),
+		fields: [],
+	}];
+	for (const kind of TEMPLATE_KINDS) {
+		const item = TEMPLATES[kind];
+		items.push({
+			id: kind, kind, label: item.label, group: groups[categories[kind]?.[0] ?? 2],
+			fields: item.placeholders, custom: Boolean(preview.templates[kind]),
+			edited: changed(item.field), dirty: changed(item.field) || (kind === "CHAT" && changed(PING_COORDINATES)),
+		});
+	}
+	items.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));
+	const available = [...new Set([...registered.keys(), ...Object.keys(plugins), ...Object.keys(original)])];
+	for (const key of available.sort()) {
+		const plugin = registered.get(key);
+		const edited = plugins[key]?.override !== original[key]?.override
+			|| plugins[key]?.schema !== original[key]?.schema;
+		items.push({
+			id: key, plugin, label: plugin?.label ?? key, group: plugin?.owner.replaceAll("_", " ") ?? "Unavailable",
+			custom: Boolean(plugins[key]), fields: Object.keys(plugin?.fields ?? {}).map(name => `plugin.${name}`),
+			dirty: edited, edited,
+		});
+	}
+	return items;
+}
+
+export function TemplateIcon({id}: {id: string}) {
+	const Icon = id ? categories[id]?.[1] ?? ExportOutlined : ReconciliationOutlined;
+	return <Icon />;
+}
+
+export function TemplatePicker({items, current, choose}: {
+	items: EditorItem[], current: EditorItem, choose: (key: string) => void,
+}) {
+	const [query, setQuery] = useState("");
+	const matches = items.filter(item => [
+		item.label, item.group, ...item.fields, item.custom ? "custom" : "",
+	].join(" ").toLowerCase().includes(query.toLowerCase().trim().replace(/[{}]/g, "")));
+	const pick = (key: string) => {
+		setQuery("");
+		choose(key);
+	};
+	return <>
+		<aside className="cr-panel cr-template-picker">
+			<Input type="search" allowClear placeholder="Search templates" aria-label="Search templates"
+				prefix={<SearchOutlined />} value={query} onChange={e => setQuery(e.target.value)}
+				onPressEnter={() => { if (matches.length === 1) { pick(matches[0].id); } }} />
+			{!matches.length && <p className="cr-muted">No templates found.{" "}
+				<Button className="cr-inline-link" type="link" onClick={() => setQuery("")}>Clear search</Button></p>}
+			{[...new Set(matches.map(item => item.group))].map(group => <div key={group}>
+				{group && <h4>{group}</h4>}
+				{matches.filter(item => group === item.group).map(({id, label, dirty, custom}) => (
+					<button key={id} type="button" aria-label={label} aria-current={current.id === id || undefined}
+						onClick={() => pick(id)}>
+						<TemplateIcon id={id} />{label}
+						{dirty && <span className="cr-template-dot" title="Unsaved change" />}
+						{!dirty && custom && <span className="cr-template-custom">Custom</span>}
+					</button>
+				))}
+			</div>)}
+		</aside>
+		<select aria-label="Choose a template" className="cr-template-compact" value={current.id}
+			onChange={e => pick(e.target.value)}>
+			{items.map(({id, label, dirty, custom, plugin}) => (
+				<option key={id} value={id}>
+					{label}{plugin && ` · ${plugin.owner}`}{dirty && " •"}{!dirty && custom && " · Custom"}
+				</option>
+			))}
+		</select>
+	</>;
+}

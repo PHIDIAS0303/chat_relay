@@ -1,13 +1,15 @@
 import {useCallback, useContext, useEffect, useState} from "react";
 import * as lib from "@clusterio/lib";
 import {ControlContext, notifyErrorHandler} from "@clusterio/web_ui";
+import {PLUGIN_TEMPLATES} from "../lib/pluginTemplates.js";
 import {changedChoices, PLUGIN_NOTIFICATIONS, type Choices} from "../lib/pluginSettings.js";
 import {
 	TOKEN, SEPARATE_MAINTENANCE, batches, keyOf, valuesOf, withEdit, withoutStored,
 	type Edit, type Owner, type Value,
 } from "../lib/settings.js";
 import {
-	affectedFields, controllerUpdate, editsRouting, mergeNotices, reviewedSettings, reviewScopes, verifyDefaultChannels,
+	templateRequest, templateFields, affectedFields, controllerUpdate, editsRouting, mergeNotices,
+	reviewedSettings, reviewScopes, verifyDefaultChannels,
 	verifyInstanceChannels, verifyReviewed,
 } from "../lib/settingsSave.js";
 
@@ -53,8 +55,14 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
 	const [noticeBase, setNoticeBase] = useState<Value>(null);
 	const [routeBase, setRouteBase] = useState(new Map<string, Value>());
+	const [templateBase, setTemplateBase] = useState<Map<string, Value> | null>(null);
 	const [modeBase, setModeBase] = useState<Value>(null);
-	const reviewed = reviewedSettings({saved, edits, modeBase, noticeBase, routeBase});
+	// A background reload must not silently rebase a draft on somebody else's text.
+	const drafting = templateFields.some(field => edits.has(keyOf(null, field)));
+	const reviewed = reviewedSettings({
+		saved: drafting && templateBase ? new Map([...saved ?? [], ...templateBase]) : saved,
+		edits, modeBase, noticeBase, routeBase,
+	});
 	const {savedOf, get} = reviewed;
 	const [saving, setSaving] = useState(false);
 	const [asked, setAsked] = useState(0);
@@ -101,6 +109,9 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	}, [control, ids, readController, asked]);
 
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
+		if (!drafting && templateFields.some(field => field in fields)) {
+			setTemplateBase(new Map(templateFields.map(field => [keyOf(null, field), savedOf(null, field)])));
+		}
 		if (editsRouting(field => field in fields)) { setModeBase(savedOf(null, SEPARATE_MAINTENANCE)); }
 		if (PLUGIN_NOTIFICATIONS in fields) { setNoticeBase(savedOf(null, PLUGIN_NOTIFICATIONS)); }
 		const routes = affectedFields(field => field in fields);
@@ -149,9 +160,18 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			verifyReviewed(reviewed, latest);
 			const mergedNotices = patch && mergeNotices(noticeBase, fresh[PLUGIN_NOTIFICATIONS], patch);
 			await checkChannels(latest, patch);
-			for (const [owner, fields] of writes) {
+			// Check templates before any per-instance writes, even when routing was edited first.
+			const ordered = [...writes].sort(([a], [b]) => Number(b === null) - Number(a === null));
+			for (const [owner, fields] of ordered) {
 				if (owner === null) {
-					await control.send(new lib.ControllerConfigSetRequest(controllerUpdate(reviewed, fields, patch)));
+					const update = controllerUpdate(reviewed, fields, patch);
+					const guarded = templateRequest(update, savedOf);
+					if (guarded) {
+						const plugins = await control.send(guarded);
+						Object.assign(fields, PLUGIN_TEMPLATES in fields ? {[PLUGIN_TEMPLATES]: plugins ?? ""} : {});
+					} else {
+						await control.send(new lib.ControllerConfigSetRequest(update));
+					}
 				} else {
 					await control.send(new lib.InstanceConfigSetRequest(owner, fields));
 				}
@@ -173,6 +193,9 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			const error = err instanceof Error ? err : new Error(String(err));
 			notifyErrorHandler("Error saving the Chat Relay settings")(error);
 		} finally {
+			setTemplateBase(before => before && new Map([
+				...before, ...[...stored].filter(([key]) => before.has(key)),
+			]));
 			setSaved(before => new Map([...before ?? [], ...stored]));
 			setEdits(before => withoutStored(before, done));
 			if (done.size === edits.size) { onAllStored(); }

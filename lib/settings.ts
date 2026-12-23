@@ -1,5 +1,7 @@
+import {PLUGIN_TEMPLATES, pluginTemplates} from "./pluginTemplates.js";
 import {DEFAULT_PING_MODE, parsePingMode, PING_LABELS} from "./pings.js";
 import {validateTemplateOverride, validateTemplate} from "./messages.js";
+import {decodeOverride} from "./templateMode.js";
 import {TEMPLATES, templateKind} from "./templates.js";
 import {validateGamePrefix} from "./gameChat.js";
 import {DEFAULT_GAME_PREFIX, NOTICES} from "../index.js";
@@ -38,7 +40,7 @@ const otherTemplates = Object.values(TEMPLATES).map(item => item.field).filter(f
 export const CONTROLLER_FIELDS: readonly string[] = [
 	DEFAULT_SERVER, TO_GAME, TO_DISCORD, DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PLAYER_CHAT, PING_COORDINATES,
 	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
-	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS, ...otherTemplates,
+	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS, ...otherTemplates, PLUGIN_TEMPLATES,
 ];
 export const INSTANCE_FIELDS: readonly string[] = [INSTANCE_CHANNEL, INSTANCE_MAINTENANCE];
 
@@ -71,8 +73,17 @@ export function batches(edits: Iterable<Edit>) {
 	return groups;
 }
 
+/** An event's own wording and whether the shared layout goes around it. */
+export function describeOverride(value: unknown) {
+	if (!value) { return "Default"; }
+	const {text, wrapped} = decodeOverride(String(value));
+	return `${wrapped ? "Shared layout" : "Full message"} · ${text}`;
+}
+
 /** Values for the review and controller log. Never include a credential or an invite. */
 export function describeValue(field: string, value: unknown): string {
+	if (field === PLUGIN_TEMPLATES) { return value ? "Custom templates" : "Default"; }
+	if (templateKind(field)) { return describeOverride(value); }
 	if (field === PLUGIN_NOTIFICATIONS) { return describeChoices(value); }
 	if (field === TOKEN || field === INVITE) { return value ? "Configured" : "Empty"; }
 	if (field === GAME_PREFIX) {
@@ -129,6 +140,14 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 
 /** Shared by dashboard writes, CLI edits and seed transfers. */
 export function messageSetting(field: string, value: unknown) {
+	if (field === PLUGIN_TEMPLATES) {
+		try {
+			const entries = pluginTemplates(value);
+			return {effective: Object.keys(entries).length ? JSON.stringify(entries) : "", problem: undefined};
+		} catch (error) {
+			return {effective: "", problem: error instanceof Error ? error.message : "Invalid plugin templates"};
+		}
+	}
 	if (field === TEMPLATE) { return validateTemplate(value); }
 	const kind = templateKind(field);
 	if (kind) { return validateTemplateOverride(value, kind); }

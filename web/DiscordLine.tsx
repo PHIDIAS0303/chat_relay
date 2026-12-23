@@ -23,17 +23,27 @@ export function timestampText(seconds: number, format: TimestampStyle): string {
 	return new Intl.RelativeTimeFormat(undefined, {numeric: "auto"}).format(Math.trunc(ahead / length), unit);
 }
 
-function show(nodes: readonly Markup[]): ReactNode[] {
+type Highlight = {marker: string, inside: boolean};
+
+function parts(text: string, light?: Highlight) {
+	if (!light) { return text; }
+	return text.split(light.marker).map((value, index) => {
+		if (index) { light.inside = !light.inside; }
+		return value && light.inside ? <mark key={index}>{value}</mark> : value;
+	});
+}
+
+function show(nodes: readonly Markup[], light?: Highlight): ReactNode[] {
 	return nodes.map((node, index) => {
-		if (typeof node === "string") { return node; }
-		if (node.style === "code") { return <Text code key={index}>{node.text}</Text>; }
+		if (typeof node === "string") { return parts(node, light); }
+		if (node.style === "code") { return <Text code key={index}>{parts(node.text, light)}</Text>; }
 		if (node.style === "timestamp") {
 			return <span key={index} className="cr-timestamp" title={timestampText(node.seconds, "F")}>
-				{timestampText(node.seconds, node.format)}
+				{parts(timestampText(node.seconds, node.format), light)}
 			</span>;
 		}
 
-		const children = show(node.children);
+		const children = show(node.children, light);
 		switch (node.style) {
 			case "bold": return <strong key={index}>{children}</strong>;
 			case "italic": return <em key={index}>{children}</em>;
@@ -47,6 +57,23 @@ function show(nodes: readonly Markup[]): ReactNode[] {
 }
 
 /** A line the way Discord shows it: bold, italic, underline, strikethrough, code, spoilers and times. */
-export function DiscordLine({text}: {text: string}) {
-	return <>{show(parseMarkup(text))}</>;
+export function DiscordLine({text, marker}: {text: string, marker?: string}) {
+	if (!marker) { return <>{show(parseMarkup(text))}</>; }
+	// Parse the original Markdown. Insert boundaries only in the resulting text and code spans.
+	const chunks = text.split(marker);
+	let offset = 0;
+	const edges = chunks.slice(0, -1).map(chunk => (offset += chunk.length));
+	let index = 0;
+	const nodes = parseMarkup(chunks.join(""), (part, start) => {
+		let result = "";
+		let at = 0;
+		while (index < edges.length && edges[index] <= start + part.length) {
+			const end = Math.max(0, edges[index] - start);
+			index += 1;
+			result += part.slice(at, end) + marker;
+			at = end;
+		}
+		return result + part.slice(at);
+	});
+	return <>{show(nodes, {marker, inside: false})}</>;
 }

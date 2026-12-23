@@ -12,7 +12,12 @@ import {IconDoctorRequest} from "./lib/iconReport.js";
 import {
 	CheckChannelRequest, CheckInviteRequest, ListChannelsRequest, ListServersRequest,
 } from "./lib/lookupMessages.js";
-import {noticeFields, PluginNoticesRequest, TestNotificationRequest, type NoticeFields} from "./lib/notices.js";
+import {pluginTemplates} from "./lib/pluginTemplates.js";
+import {TemplateSaveRequest} from "./lib/templateSave.js";
+import {
+	noticeFields, LayeredTestRequest, PluginTemplatesRequest, PluginNoticesRequest, TestNotificationRequest,
+	type NoticeFields,
+} from "./lib/notices.js";
 import {
 	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, REMOVE_APP_ICON_PERMISSION, REMOVE_EMOJI_PERMISSION,
 	REMOVE_SERVER_ICON_PERMISSION, RENAME_EMOJI_PERMISSION, SERVER_EMOJI_PERMISSION,
@@ -46,7 +51,7 @@ export {
 } from "./lib/lookupMessages.js";
 export {
 	MAINTENANCE_FIELDS, MAX_TEMPLATE_LENGTH, NOTICE_KINDS, NOTICES, PluginNoticesRequest, TestNotificationRequest,
-	mapNotices,
+	mapNotices, LayeredTestRequest, PluginTemplatesRequest, type PluginTemplateNotice,
 	type NoticeKind, type PluginNotice, type TestKind,
 } from "./lib/notices.js";
 export {
@@ -70,6 +75,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.ping_coordinates": PingMode;
 		"chat_relay.message_template": string;
 		"chat_relay.player_chat_template": string | null;
+		"chat_relay.plugin_templates": string | null;
 	}
 
 	interface InstanceConfigFields {
@@ -203,6 +209,11 @@ export const plugin: lib.PluginDeclaration = {
 			initialValue: DEFAULT_PING_MODE,
 			hidden: true,
 		},
+		"chat_relay.plugin_templates": {
+			validator: value => { pluginTemplates(value); },
+			title: "Plugin message templates", description: "Event wording and field signatures by plugin and event.",
+			type: "string", optional: true, hidden: true,
+		},
 		...noticeFields(),
 	},
 	instanceConfigFields: {
@@ -225,7 +236,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 	},
 	messages: [
-		PluginNoticesRequest,
+		PluginNoticesRequest, PluginTemplatesRequest, TemplateSaveRequest, LayeredTestRequest,
 		IconDoctorRequest,
 		IconPacksRequest,
 		ExternalEmojisRequest,

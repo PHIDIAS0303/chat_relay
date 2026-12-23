@@ -90,6 +90,7 @@ describe("What a changed setting does", () => {
 		["chat_relay.plugin_notifications", {"a.b": {enabled: true, maintenance: false}}, ["notices"]],
 		["chat_relay.message_template", "> {content}", ["settings"]],
 		["chat_relay.player_chat_template", "> {content}", ["settings"]],
+		["chat_relay.plugin_templates", "{}", []],
 		["chat_relay.discord_invite", "abc123", ["settings"]],
 		// Read for every line, with nothing to check or to reconnect.
 		["chat_relay.in_game_prefix", "[D]", []],

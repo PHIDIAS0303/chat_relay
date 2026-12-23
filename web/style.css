@@ -131,16 +131,10 @@
 .cr-game-item img { vertical-align: middle; margin-right: 4px; }
 .cr-template .ant-input, .cr-template .ant-btn-sm { font-family: Consolas, monospace; }
 .cr-template textarea.ant-input { resize: vertical; min-height: 56px; }
-.cr-template .cr-reset.ant-btn { margin-inline-start: auto; font-family: inherit; }
 .cr-template .ant-btn-sm { font-size: 12px; color: #bddaff; }
 .cr-template { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.cr-event-template { margin-top: 16px; border-top: 1px solid var(--cr-line); padding-top: 12px; }
-.cr-event-template label { font-weight: 600; margin-right: 6px; }
-.cr-event-template .ant-select { width: 276px; max-width: 100%; }
 .cr-current-event { background: #1a2636; }
 .cr-extended > .ant-typography { display: block; margin-top: 8px; }
-.cr-preview-heading { margin: 16px 0 12px; }
-.cr-preview-heading h4 { margin: 0; font-size: 14px; }
 .cr-field {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -165,7 +159,6 @@
 	color: var(--cr-blue);
 	cursor: help;
 }
-.cr-extended .cr-reset { margin-inline-start: auto; }
 .cr-modes { margin-top: 16px; }
 .cr-clock .ant-radio-group {
 	border: 1px solid #393d43; border-radius: 7px; background: #151619; max-width: 100%;

@@ -1,26 +1,20 @@
 import {test, expect} from "@playwright/test";
-import {previewCount, openDashboard, openTemplates} from "./helpers.js";
-
-async function editEvent(page, label) {
-	await page.getByRole("combobox", {name: "Event template", exact: true}).press("Enter");
-	await page.locator(".ant-select-dropdown:visible .ant-select-item-option-content").filter({hasText: label}).click();
-	// Flush rc-select's deferred focus return, or it can take focus back while the test types.
-	await page.clock.runFor(1);
-	return page.getByLabel(`${label} template`, {exact: true});
-}
+import {encodeOverride} from "../lib/templateMode.ts";
+import {editEvent, previewCount, openDashboard, openTemplates, previewAll} from "./helpers.js";
 
 test("the sender fills in the Chat row and stays as typed for an event without it", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);
+	await previewAll(page);
 	const chat = await editEvent(page, "Player chat");
 	await chat.fill("{user} > {content}");
 	const preview = page.getByRole("table", {name: "Discord preview"});
 	await expect(preview.getByRole("row", {name: /^Chat /})).toContainText("Ada > Copper");
-	const death = await editEvent(page, "Player deaths");
+	const death = await editEvent(page, "Autosaves");
 	await expect(page.getByRole("button", {name: /Insert \{user\}/})).toHaveCount(0);
 	await death.fill("{user} > {content}");
 	await expect(page.getByText("Unknown placeholders appear as typed: {user}")).toBeVisible();
-	await expect(preview.getByRole("row", {name: /Player deaths/})).toContainText("{user} > Ada was killed");
+	await expect(preview.getByRole("row", {name: /Autosaves/})).toContainText("{user} >");
 	await editEvent(page, "Player chat");
 	await expect(page.getByText(/Unknown placeholders appear/)).toHaveCount(0);
 	await expect(page.getByRole("button", {name: "Insert {user} in player chat"})).toBeVisible();
@@ -30,6 +24,7 @@ test("the sender fills in the Chat row and stays as typed for an event without i
 test("instance fields preview in shared, player and status templates without saving", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);
+	await previewAll(page);
 	const shared = page.getByLabel("Message template", {exact: true});
 	await shared.fill("{instance_version} {instance_port} {instance_whitelist} {instance_modpack} {content}");
 	const preview = page.getByRole("table", {name: "Discord preview"});
@@ -41,6 +36,7 @@ test("instance fields preview in shared, player and status templates without sav
 	const player = await editEvent(page, "Player chat");
 	await player.fill("{user} {content}");
 	await player.press("Home");
+	await page.getByRole("button", {name: /More variables/}).click();
 	await page.getByRole("button", {name: "Insert {instance_modpack} in player chat"}).click();
 	await expect(player).toHaveValue("{instance_modpack} {user} {content}");
 	await expect(preview.getByRole("row", {name: /^Chat /})).toContainText("Vanilla Plus Ada");
@@ -53,12 +49,13 @@ test("instance fields preview in shared, player and status templates without sav
 test("individual notice templates preview, test and review only the intended drafts", async ({page}) => {
 	await openDashboard(page, "provider");
 	await openTemplates(page);
+	await previewAll(page);
 	const preview = page.getByRole("table", {name: "Discord preview"});
 	const provider = preview.getByRole("row", {name: /Surface export finished/});
 	const original = await provider.textContent();
 	const research = await editEvent(page, "Research Complete");
 	await page.getByRole("button", {name: "Bold content"}).click();
-	await expect(research).toHaveValue("[{instance_name}] **{content}**");
+	await expect(research).toHaveValue("**{content}**");
 	const row = preview.getByRole("row", {name: /Research Complete/});
 	await expect(row.locator("strong")).toContainText("Mining productivity");
 	await page.getByRole("button", {name: "Italicize content"}).click();
@@ -69,15 +66,16 @@ test("individual notice templates preview, test and review only the intended dra
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Research Complete");
 	await dialog.getByRole("button", {name: /Send to #chat/}).click();
-	await expect.poll(() => page.evaluate(() => window.testNotice?.template)).toBe("[{instance_name}] _{content}_");
+	await expect.poll(() => page.evaluate(() => window.testNotice?.template)).toBe("_{content}_");
+	expect(await page.evaluate(() => window.testNotice.layout)).toBe("[{instance_name}] {content}");
 	expect(await page.evaluate(() => window.testNotice.kind)).toBe("RESEARCH");
 	const join = await editEvent(page, "Player joins");
 	await join.fill("Arrivals | {content}");
 	await expect(preview.getByRole("row", {name: /Player joins/})).toContainText("Arrivals | Ada joined");
 	await expect(preview.getByRole("row", {name: /Player leaves/})).not.toContainText("Arrivals");
 	await editEvent(page, "Research Complete");
-	await expect(research).toHaveValue("[{instance_name}] _{content}_");
-	await page.getByRole("button", {name: "Use message template"}).click();
+	await expect(research).toHaveValue("_{content}_");
+	await page.getByRole("button", {name: "Restore default"}).click();
 	await expect(row.locator("em")).toHaveCount(0);
 	const save = page.getByRole("button", {name: "Apply"});
 	await save.click();
@@ -88,13 +86,14 @@ test("individual notice templates preview, test and review only the intended dra
 	await save.click();
 	await dialog.getByText("Confirm save").click();
 	await expect.poll(() => page.evaluate(() => window.controllerWrites))
-		.toEqual({"chat_relay.template_player_joins": "Arrivals | {content}"});
+		.toEqual({"chat_relay.template_player_joins": encodeOverride("Arrivals | {content}", true)});
 });
 
 test("a join template can use the player and count without {content}", async ({page}) => {
 	await page.setViewportSize({width: 390, height: 844});
 	await openDashboard(page);
 	await openTemplates(page);
+	await previewAll(page);
 	const save = page.getByRole("button", {name: "Apply"});
 	const field = await editEvent(page, "Player joins");
 	await field.fill("Welcome!");
@@ -105,7 +104,7 @@ test("a join template can use the player and count without {content}", async ({p
 	await expect(field).toHaveValue("**{user}** is here {online}");
 	await expect(page.getByRole("alert")).toHaveCount(0);
 	await expect(page.getByText(/Unknown placeholders/)).toHaveCount(0);
-	await expect(page.getByRole("button", {name: "Bold content"})).toBeDisabled();
+	await page.getByRole("switch", {name: "Use shared layout"}).click();
 	const row = page.locator(".cr-current-event");
 	await expect(row.locator(".cr-message")).toHaveText("Ada is here 3");
 	await expect(row.locator("strong")).toHaveText("Ada");
@@ -118,10 +117,10 @@ test("a join template can use the player and count without {content}", async ({p
 	expect(await page.evaluate(() => window.testNotice.custom)).toBe(true);
 	await expect(dialog).toHaveCount(0);
 
-	await editEvent(page, "Player deaths");
-	await page.getByLabel("Player deaths template", {exact: true}).fill("{user} {content}");
+	await editEvent(page, "Autosaves");
+	await page.getByLabel("Autosaves template", {exact: true}).fill("{user} {content}");
 	await expect(page.getByText(/Unknown placeholders appear as typed: \{user\}/)).toBeVisible();
-	await page.getByRole("button", {name: "Use message template"}).click();
+	await page.getByRole("button", {name: "Restore default"}).click();
 	await save.click();
 	await dialog.getByText("Confirm save").click();
 	await expect.poll(() => page.evaluate(() => window.controllerWrites))
@@ -131,6 +130,7 @@ test("a join template can use the player and count without {content}", async ({p
 test("notification styles preserve underline and recover after a rejected edit", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);
+	await previewAll(page);
 	const field = await editEvent(page, "Research Complete");
 	const bold = page.getByRole("button", {name: "Bold content"});
 	const italic = page.getByRole("button", {name: "Italicize content"});
@@ -155,6 +155,7 @@ test("an invalid notice stays recoverable when the editor switches on a narrow s
 	await page.setViewportSize({width: 390, height: 844});
 	await openDashboard(page);
 	await openTemplates(page);
+	await previewAll(page);
 	const save = page.getByRole("button", {name: "Apply"});
 	const field = await editEvent(page, "Host connections");
 	await field.fill("{host_name}");
@@ -176,10 +177,11 @@ test("an invalid notice stays recoverable when the editor switches on a narrow s
 test("player chat edits stay separate from notices and persist only on confirmation", async ({page}) => {
 	await openDashboard(page, "provider");
 	await openTemplates(page);
-	const field = page.getByLabel("Player chat template", {exact: true});
+	await previewAll(page);
+	const field = await editEvent(page, "Player chat");
 	const save = page.getByRole("button", {name: "Apply"});
 	const chat = page.locator(".cr-message").first();
-	const notice = page.locator(".cr-message").last();
+	const notice = page.locator("table .cr-message").last();
 	const original = await notice.innerText();
 	await field.fill("**X** on {host_name} > {content}");
 	await field.press("Home");
@@ -195,7 +197,7 @@ test("player chat edits stay separate from notices and persist only on confirmat
 	await sender.click();
 	await field.press("!");
 	await expect(field).toHaveValue("**{user}!** on {host_name} > {content}");
-	await page.getByRole("button", {name: "Use message template"}).click();
+	await page.getByRole("button", {name: "Restore default"}).click();
 	await expect(field).toHaveValue("");
 	await expect(chat).toContainText("[Nauvis Hub] Ada: Copper");
 	await field.fill("{user}");
@@ -212,21 +214,22 @@ test("player chat edits stay separate from notices and persist only on confirmat
 	await save.click();
 	await dialog.getByText("Confirm save").click();
 	await expect.poll(() => page.evaluate(() => window.controllerWrites))
-		.toEqual({"chat_relay.player_chat_template": "{user} > {content}"});
+		.toEqual({"chat_relay.player_chat_template": encodeOverride("{user} > {content}", true)});
 });
 
 test("a full player chat template rejects an insertion and accepts the next edit on mobile", async ({page}) => {
 	await page.setViewportSize({width: 390, height: 844});
 	await openDashboard(page);
 	await openTemplates(page);
-	const field = page.getByLabel("Player chat template", {exact: true});
+	await previewAll(page);
+	const field = await editEvent(page, "Player chat");
 	const full = "{content}".padEnd(200, "a");
 	await field.fill(full);
 	const sender = page.getByRole("button", {name: "Insert {user} in player chat"});
 	await sender.click();
 	await expect(page.getByText(/exceed the 200-character limit/)).toBeVisible();
 	await expect(field).toHaveValue(full);
-	await page.getByRole("button", {name: "Use message template"}).click();
+	await page.getByRole("button", {name: "Restore default"}).click();
 	await expect(field).toHaveValue("");
 	await expect(page.getByText(/exceed the 200-character limit/)).toHaveCount(0);
 	await field.fill("{content}");
@@ -250,32 +253,36 @@ test("template controls and ping guidance stay in their tab without losing the d
 		page.getByRole("button", {name: "{content}", exact: true}),
 		page.getByRole("button", {name: "{instance_name}", exact: true}),
 		page.getByLabel("Timestamp format", {exact: true}),
-		page.getByLabel("Ping coordinates", {exact: true}),
-		page.getByRole("button", {name: "Reset template"}),
+
+		page.getByRole("button", {name: "Reset layout"}),
 	];
 	for (const control of tools) { await expect(control).toHaveCount(0); }
 	await openTemplates(page);
+	await previewAll(page);
 	const field = page.getByLabel("Message template");
 	await expect(field).toBeVisible();
 	for (const control of tools) { await expect(control).toBeVisible(); }
 	await page.getByText("UTC", {exact: true}).click();
+	await editEvent(page, "Player chat");
 	await page.getByText("Map preview", {exact: true}).click();
 	await expect(page.getByText(/Atlas adds a 64/)).toBeVisible();
 	await page.getByRole("tab", {name: "Settings"}).click();
 	for (const control of tools) { await expect(control).toBeHidden(); }
 	await expect(page.getByText(/Atlas adds a 64/)).toBeHidden();
 	await openTemplates(page);
-	await expect(field).toHaveValue("{utctime} - [{instance_name}] {content}");
 	await expect(page.getByRole("radio", {name: "Map preview"})).toBeChecked();
+	await editEvent(page, "Shared layout");
+	await expect(field).toHaveValue("{utctime} - [{instance_name}] {content}");
 	await expect(page.getByRole("radio", {name: "UTC"})).toBeChecked();
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
 test("the preview is mounted only once opened and bold content renders once for every event", async ({page}) => {
 	await openDashboard(page);
-	const lines = page.locator(".cr-message");
+	const lines = page.locator("table .cr-message");
 	await expect(lines).toHaveCount(0);
 	await openTemplates(page);
+	await previewAll(page);
 	await page.getByLabel("Message template").fill("**{content}**");
 	await expect(lines).toHaveCount(previewCount);
 	await expect(lines.locator(":scope > strong")).toHaveCount(previewCount);
@@ -286,6 +293,7 @@ test("the preview is mounted only once opened and bold content renders once for 
 test("invalid drafts block save and test, while clearing restores the default", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);
+	await previewAll(page);
 	const field = page.getByLabel("Message template");
 	const save = page.getByRole("button", {name: "Apply"});
 	await field.fill("{instance_name}");
@@ -306,10 +314,11 @@ test("invalid drafts block save and test, while clearing restores the default", 
 test("saved paired clocks still render and can be replaced with one preset", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);
+	await previewAll(page);
 	const field = page.getByLabel("Message template");
 	await field.fill("{utctime} UTC - {datetime:R}\n[{instance_name}] {content}");
 	await expect(field).toHaveValue("{utctime} UTC - {datetime:R}\n[{instance_name}] {content}");
-	const lines = page.locator(".cr-message");
+	const lines = page.locator("table .cr-message");
 	await expect(lines.locator(".cr-timestamp")).toHaveCount(previewCount);
 	expect((await lines.allTextContents()).every(line => line.startsWith("08:05 UTC - "))).toBe(true);
 	await page.getByText("UTC", {exact: true}).click();
@@ -319,6 +328,7 @@ test("saved paired clocks still render and can be replaced with one preset", asy
 test("the time guide edits only the intended clock in a pair", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);
+	await previewAll(page);
 	const guide = page.getByRole("button", {name: "Timestamp formats and examples"});
 	const field = page.getByLabel("Message template");
 	await field.fill("{utctime} UTC - {datetime}\n[{instance_name}] {content}");
@@ -328,4 +338,196 @@ test("the time guide edits only the intended clock in a pair", async ({page}) =>
 	await guide.focus();
 	await page.getByRole("button", {name: "{datetime:R}", exact: true}).click();
 	await expect(field).toHaveValue("{utctime:T} UTC - {datetime:R}\n[{instance_name}] {content}");
+});
+
+for (const width of [1040, 390]) {
+	test(`template body, full message and inheritance stay distinct at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 844});
+		await openDashboard(page);
+		await page.getByRole("button", {name: "Edit Player joins template"}).click();
+		await expect(page).toHaveURL(/event=JOIN/);
+		const field = page.getByLabel("Player joins template", {exact: true});
+		const toggle = page.getByRole("switch", {name: "Use shared layout"});
+		const sample = page.locator(".cr-preview-card .cr-message");
+		await expect(toggle).toBeChecked();
+		await expect(toggle).toBeDisabled();
+		await field.fill("Welcome {user}");
+		await field.press("Control+Shift+ArrowLeft");
+		await expect(sample).toHaveText("[Nauvis Hub] Welcome Ada");
+		await toggle.click();
+		await expect(sample).toHaveText("Welcome Ada");
+		await expect(field).toHaveValue("Welcome {user}");
+		await page.getByRole("button", {name: "Edit layout"}).press("Enter");
+		await expect(page.getByLabel("Message template", {exact: true})).toBeFocused();
+		await page.getByLabel("Message template", {exact: true}).fill("New layout | {content}");
+		await expect(sample).toContainText("New layout | Ada joined");
+		await previewAll(page);
+		await expect(page.getByRole("row", {name: /Player joins/})).not.toContainText("New layout");
+		await page.getByRole("button", {name: "Back to event"}).press("Enter");
+		await expect(field).toBeFocused();
+		await expect(toggle).not.toBeChecked();
+		await expect(sample).toHaveText("Welcome Ada");
+		await toggle.click();
+		await expect(sample).toHaveText("New layout | Welcome Ada");
+		await page.getByRole("button", {name: "Restore default"}).click();
+		await expect(field).toHaveValue("");
+		await expect(toggle).toBeDisabled();
+		await expect(sample).toContainText("New layout | Ada joined");
+		await page.getByRole("button", {name: "Revert"}).click();
+		await expect(sample).toContainText("[Nauvis Hub] Ada joined");
+		expect(await page.evaluate(() => window.testNotice ?? window.controllerWrites)).toBeUndefined();
+	});
+}
+
+test("search opens a template by its variable and a selection can be styled without sending", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	await page.getByRole("searchbox", {name: "Search templates"}).fill("{cause}");
+	await page.getByRole("searchbox", {name: "Search templates"}).press("Enter");
+	await expect(page).toHaveURL(/event=DEATH/);
+	const field = page.getByLabel("Player deaths template", {exact: true});
+	const bold = page.getByRole("button", {name: "Bold content"});
+	const italic = page.getByRole("button", {name: "Italicize content"});
+	await field.fill("{user} by {cause}");
+	await field.press("Control+a");
+	await bold.click();
+	await expect(field).toHaveValue("**{user} by {cause}**");
+	await field.fill("**{user}** died from **{cause}**");
+	await bold.click();
+	await expect(field).toHaveValue("**{user} died from {cause}**");
+	await expect(page.locator(".cr-preview-card strong")).toHaveText("Ada died from a big biter");
+	await field.fill("*** {user} ***");
+	await bold.click();
+	await expect(field).toHaveValue("*** {user} ***");
+	await expect(page.getByText(/would end the style early/)).toBeVisible();
+	await field.fill("__{user}__");
+	await italic.click();
+	await expect(field).toHaveValue("*__{user}__*");
+	await editEvent(page, "Achievements");
+	await page.goBack();
+	await expect(field).toHaveValue("*__{user}__*");
+	await expect(page.locator(".cr-preview-card")).toContainText("Ada");
+	expect(await page.evaluate(() => window.testNotice ?? window.controllerWrites)).toBeUndefined();
+});
+
+test("a saved full message stays full while it is retyped, until the change is reverted or saved", async ({page}) => {
+	await openDashboard(page);
+	await page.getByRole("button", {name: "Edit Player joins template"}).click();
+	const field = page.getByLabel("Player joins template", {exact: true});
+	const toggle = page.getByRole("switch", {name: "Use shared layout"});
+	const apply = page.getByRole("button", {name: "Apply"});
+	const save = async () => {
+		await apply.click();
+		await page.getByText("Confirm save").click();
+		await expect(apply).toHaveCount(0);
+	};
+	await field.fill("[{instance_name}] {user} is here");
+	await toggle.click();
+	await save();
+	await field.fill("");
+	await expect(toggle).not.toBeChecked();
+	await field.pressSequentially("Hi {user}");
+	await expect(toggle).not.toBeChecked();
+	await expect(page.locator(".cr-preview-card .cr-message")).toHaveText("Hi Ada");
+	await page.getByRole("button", {name: "Restore default"}).click();
+	await expect(toggle).toBeChecked();
+	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(toggle).not.toBeChecked();
+	await field.fill("");
+	await save();
+	await expect(toggle).toBeChecked();
+	await field.fill("Hi {user}");
+	await toggle.click();
+	await field.fill("");
+	await expect(toggle).toBeChecked();
+});
+
+test("a pending ping change does not keep the layout choice of a cleared chat message", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	const field = await editEvent(page, "Player chat");
+	const toggle = page.getByRole("switch", {name: "Use shared layout"});
+	await page.getByLabel("Ping coordinates", {exact: true}).getByText("Off", {exact: true}).click();
+	await expect(page.getByRole("button", {name: "Apply"})).toBeVisible();
+	await field.fill("{user}: {content}");
+	await toggle.click();
+	await field.fill("");
+	await expect(toggle).toBeChecked();
+});
+
+test("a template of a plugin that is gone can be removed on its own", async ({page}) => {
+	await openDashboard(page, "provider-delayed-merge");
+	await openTemplates(page);
+	const field = await editEvent(page, "Surface export finished");
+	await field.fill("Ready!");
+	await page.getByRole("button", {name: "Apply"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => typeof window.finishTemplateSave)).toBe("function");
+	await page.evaluate(() => window.finishTemplateSave());
+	await page.getByRole("button", {name: "another_plugin.ready"}).click();
+	await expect(page.getByText("Another admin's wording")).toBeVisible();
+	await page.getByRole("button", {name: "Remove saved template"}).click();
+	await expect(page.getByText(/is removed when you apply/)).toBeVisible();
+	await page.getByRole("button", {name: "Apply"}).click();
+	const review = page.getByRole("dialog");
+	await expect(review).toContainText("Another admin's wording");
+	await expect(review).not.toContainText("Ready!");
+	await page.getByText("Back to editing").click();
+	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(page.getByText("Another admin's wording")).toBeVisible();
+	await editEvent(page, "Surface export finished");
+	await expect(field).toHaveValue("Ready!");
+});
+
+test("a plugin with no fields can use fixed text and a switch-only edit", async ({page}) => {
+	await openDashboard(page, "provider");
+	await page.getByRole("button", {name: "Edit Surface export finished template"}).click();
+	const field = page.getByLabel("Surface export finished template", {exact: true});
+	await field.fill("   ");
+	await expect(page.getByRole("button", {name: "Apply"})).toBeDisabled();
+	await field.fill("Surface ready!");
+	await expect(page.locator(".cr-preview-card")).toContainText("[Nauvis Hub] Surface ready!");
+	await expect(page.getByRole("button", {name: /Send test/})).toHaveCount(0);
+	const save = page.getByRole("button", {name: "Apply"});
+	await save.click();
+	await expect(page.getByRole("dialog")).toContainText("Shared layout");
+	await page.getByText("Confirm save").click();
+	await expect(save).toHaveCount(0);
+	await page.getByRole("switch", {name: "Use shared layout"}).click();
+	await expect(page.locator(".cr-preview-card")).not.toContainText("Nauvis Hub");
+	await save.click();
+	await expect(page.getByRole("dialog")).toContainText("Full message");
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => JSON.parse(window.controllerWrites["chat_relay.plugin_templates"])))
+		.toEqual({"surface_export.export_finished": {schema: "", override: "Surface ready!"}});
+	await expect(field).toHaveValue("Surface ready!");
+	expect(await page.evaluate(() => window.testNotice)).toBeUndefined();
+});
+
+test("plugin drafts wait for the controller merge and retain concurrent edits on the next save", async ({page}) => {
+	await openDashboard(page, "provider-delayed-merge");
+	await openTemplates(page);
+	const field = await editEvent(page, "Surface export finished");
+	await field.fill("Ready!");
+	const apply = page.getByRole("button", {name: "Apply"});
+	await apply.click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => typeof window.finishTemplateSave)).toBe("function");
+	await expect(field).toBeDisabled();
+	await expect(page.getByLabel("Use shared layout", {exact: true})).toBeDisabled();
+	await expect(page.getByLabel("Bold content", {exact: true})).toBeDisabled();
+	await expect(page.getByText("Restore default", {exact: true})).toHaveCount(0);
+	await page.evaluate(() => window.finishTemplateSave());
+	await expect(apply).toHaveCount(0);
+	await expect(field).toBeEnabled();
+	await expect(page.getByRole("button", {name: "another_plugin.ready"})).toBeVisible();
+	await field.fill("Ready again!");
+	await apply.click();
+	await expect(page.getByRole("dialog")).not.toContainText("another_plugin.ready");
+	await page.getByText("Confirm save").click();
+	await expect(apply).toHaveCount(0);
+	expect(await page.evaluate(() => JSON.parse(window.controllerWrites["chat_relay.plugin_templates"]))).toEqual({
+		"surface_export.export_finished": {schema: "", override: encodeOverride("Ready again!", true)},
+		"another_plugin.ready": {schema: "", override: "Another admin's wording"},
+	});
 });

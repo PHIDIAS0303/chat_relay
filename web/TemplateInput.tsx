@@ -1,151 +1,293 @@
 import {useState} from "react";
-import {BoldOutlined, ItalicOutlined, UndoOutlined} from "@ant-design/icons";
-import {Button, Flex, Input, Radio, Select, Typography} from "antd";
-import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
+import {ArrowLeftOutlined, BoldOutlined, ItalicOutlined, UndoOutlined} from "@ant-design/icons";
+import {Button, Flex, Input, Modal, Radio, Switch, Tooltip, Typography} from "antd";
+import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, type BotStatus} from "../index.js";
 import {PING_LABELS, PING_MODES, type PingMode} from "../lib/pings.js";
-import {validateTemplateOverride} from "../lib/messages.js";
-import {previewEvents} from "../lib/samples.js";
-import {TEMPLATES, type TemplateKind} from "../lib/templates.js";
-import {styleContent} from "../lib/templateEditor.js";
+import {validateTemplate} from "../lib/messages.js";
+import {PLUGIN_TEMPLATES, pluginSchema, validatePluginTemplate} from "../lib/pluginTemplates.js";
+import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
+import type {TemplateKind} from "../lib/templates.js";
+import {DiscordLine} from "./DiscordLine.js";
+import {previewLine, sampleValue} from "./PreviewMessage.js";
 import {ExtendedPreview} from "./ExtendedPreview.js";
+import {editorItems, TemplateIcon, TemplatePicker, type EditorItem} from "./TemplatePicker.js";
 import type {PreviewProps} from "./TestDialog.js";
 import {TimestampGuide} from "./TimestampGuide.js";
+import type {RelaySettings} from "./useRelaySettings.js";
 import {useTemplateEditor} from "./useTemplateEditor.js";
+import "./TemplateInput.css";
 
 const {Text} = Typography;
-const labelOf = (kind: TemplateKind) => TEMPLATES[kind].label;
-
-export interface TemplateFieldProps {
-	/** The id of the text field, for its label. */
-	id?: string;
+interface TemplateFieldProps {
 	value: string;
+	event: string;
+	choose: (key: string) => void;
 	onOverride: (kind: TemplateKind, value: string) => void;
 	onChange: (value: string) => void;
-	disabled?: boolean;
+	disabled: boolean;
 	preview: PreviewProps;
 	onPingChange: (mode: PingMode) => void;
+	settings: RelaySettings;
+	bot: BotStatus | null;
+	state: "loading" | "failed" | "ready";
 }
 
-/** Preview chat and notifications as the template changes. */
-export function TemplateField({
-	id, value: shared, onChange, disabled, preview, onPingChange, onOverride,
-}: TemplateFieldProps) {
-	const editor = useTemplateEditor(shared, onChange);
-	const [event, setEvent] = useState<TemplateKind>("CHAT");
-	const {templates} = preview;
-	const invalid = previewEvents.find(({value}) => validateTemplateOverride(templates[value], value).problem);
-	const {text, problem, clocks, repeated, unknown, hint} = editor;
-	return <div className="cr-template">
-		<Flex vertical gap="small">
-			<Input.TextArea
-				rows={2}
-				spellCheck={false}
-				ref={editor.input}
-				id={id}
-				value={text}
-				maxLength={MAX_TEMPLATE_LENGTH}
-				disabled={disabled}
-				status={problem ? "error" : undefined}
-				aria-invalid={Boolean(problem)}
-				onFocus={editor.clearHint}
-				onChange={e => editor.typeText(e.target.value)}
-			/>
-			{problem && <Text role="alert" type="danger">
-				{problem} Preview uses the default template.
-			</Text>}
-			{!text && <Text type="secondary">Saving restores the default template.</Text>}
-			{repeated.length > 0 && <Text type="warning">
-				Repeated placeholders will repeat their values in Discord. Check {repeated.join(", ")}.
-			</Text>}
-			{unknown.length > 0 && <Text type="warning">
-				Unknown placeholders appear as typed: {unknown.join(", ")}
-			</Text>}
-		</Flex>
-		{invalid && <Text type="danger" role="alert">
-			{labelOf(invalid.value)} template is invalid.{" "}
-			{validateTemplateOverride(templates[invalid.value], invalid.value).problem}
-		</Text>}
-		<ExtendedPreview {...preview} template={editor.effective} event={event} invalid={Boolean(problem || invalid)}>
-			<Flex align="center" wrap gap={6} className="cr-muted">
-				{disabled ? "Placeholders" : "Insert"}
-				{editor.fields.map(word => <Button size="small" key={word} disabled={disabled}
-					onClick={() => editor.insert(word)}
-				>{word}</Button>)}
-				{!disabled && <Button size="small" className="cr-reset" icon={<UndoOutlined />}
-					disabled={text === DEFAULT_TEMPLATE} onClick={editor.reset}
-				>Reset template</Button>}
-			</Flex>
-			<Flex align="center" wrap gap={18} className="cr-modes cr-muted">
-				<TimestampGuide disabled={disabled} insert={editor.insert}
-					mode={clocks.custom ? null : clocks.mode} change={editor.changeClock} />
-				<div className="cr-clock">
-					<span className="cr-clock-label">Pings</span>
-					<Radio.Group aria-label="Ping coordinates" size="small" disabled={disabled}
-						value={preview.pingMode} onChange={e => onPingChange(e.target.value)}>
-						{PING_MODES.map(mode => <Radio.Button key={mode} value={mode}>
-							{PING_LABELS[mode]}
-						</Radio.Button>)}
-					</Radio.Group>
-				</div>
-			</Flex>
-			{preview.pingMode === "map-preview" && <Text type="secondary">
-				Atlas adds a 64 × 64 map for the first ping. Without an authorized map or file permissions,
-				Discord shows coordinates only.
-			</Text>}
-			{hint && <Text role="status" type="secondary">{hint}</Text>}
-			<Flex vertical gap="small" className="cr-event-template">
-				<Flex align="center" wrap gap={6}>
-					<label htmlFor="cr-template-event">Event template</label>
-					<Select virtual={false} id="cr-template-event" value={event} onChange={setEvent}
-						options={previewEvents.map(({value}) => ({
-							value, label: labelOf(value) + (templates[value] ? " · Custom" : ""),
-						}))} />
-				</Flex>
-				<EventTemplate key={event} event={event} value={templates[event]} shared={editor.effective}
-					onChange={next => onOverride(event, next)} disabled={disabled} />
-			</Flex>
-		</ExtendedPreview>
-	</div>;
+function currentValue(item: EditorItem, {value, preview}: TemplateFieldProps) {
+	if (!item.id) { return {text: value, wrapped: false}; }
+	const raw = item.kind ? preview.templates[item.kind] : preview.pluginOverrides?.[item.id]?.override;
+	return decodeOverride(raw ?? null);
 }
 
-function EventTemplate({event, value, shared, onChange, disabled}: {
-	event: TemplateKind; value: string | null; shared: string; onChange: (value: string) => void; disabled?: boolean;
+function problemOf(item: EditorItem, props: TemplateFieldProps) {
+	const {text} = currentValue(item, props);
+	if (item.plugin) { return validatePluginTemplate(text, item.plugin.fields); }
+	if (item.kind || !item.id) { return validateTemplate(text, item.kind).problem; }
+}
+
+function updateOverride(props: TemplateFieldProps, item: EditorItem, text: string, wrapped: boolean) {
+	if (!item.id) { props.onChange(text); return; }
+	const override = encodeOverride(text, wrapped);
+	if (item.kind) { props.onOverride(item.kind, override); return; }
+	const next = {...props.preview.pluginOverrides};
+	if (override && item.plugin) {
+		next[item.id] = {schema: pluginSchema(item.plugin.fields), override};
+	} else {
+		delete next[item.id];
+	}
+	const entries = Object.keys(next).sort().map(key => [key, next[key]]);
+	props.settings.set(null, PLUGIN_TEMPLATES, entries.length ? JSON.stringify(Object.fromEntries(entries)) : null);
+}
+
+const examples: Record<string, string> = {
+	content: "Original message", instance_name: "Nauvis Hub", host_name: "Example host", instance_version: "2.0.77",
+	instance_port: "34200", instance_whitelist: "Whitelist Only", instance_modpack: "Vanilla Plus",
+	datetime: "Discord time", utctime: "UTC time",
+};
+
+type Editor = ReturnType<typeof useTemplateEditor>;
+
+interface HighlightProps {
+	unused?: string;
+	content?: string;
+	highlight: (key?: string) => void;
+}
+
+function Variables({current, editor, disabled, unused, content, highlight}: HighlightProps & {
+	current: EditorItem, editor: Editor, disabled: boolean,
 }) {
-	const player = event === "CHAT";
-	const label = labelOf(event);
-	const editor = useTemplateEditor(value ?? "", onChange, event);
-	const {text, problem, repeated, unknown, hint} = editor;
-	const unstyled = disabled || Boolean(problem) || !(text || shared).includes("{content}");
+	const event = current.plugin ?? current.kind ?? "JOIN";
+	const show = (key: string) => ({
+		onMouseEnter: () => highlight(key), onMouseLeave: () => highlight(),
+		onFocus: () => highlight(key), onBlur: () => highlight(),
+	});
+	const [more, setMore] = useState(false);
+	const [selected, setSelected] = useState("");
+	const words = [...current.fields, "content"];
+	if (!current.id) { words.push("instance_name", "datetime"); }
+	const name = (word: string) => (current.id ? `Insert ${word} in ${current.label.toLowerCase()}` : word);
+	return <Flex align="center" wrap gap={7} className="cr-variables">
+		<span className="cr-muted">{disabled ? "Variables" : "Insert"}</span>
+		{words.map(key => {
+			const word = `{${key}}`;
+			const value = sampleValue(event, key) ?? examples[key];
+			const tip = key === "content" && content ? <DiscordLine text={content} /> : String(value ?? "");
+			return <Tooltip key={word} open={unused === key} title={tip}>
+				<Button size="small" disabled={disabled} {...show(key)}
+					aria-label={name(word)} onClick={() => editor.insert(word)}>{word}</Button>
+			</Tooltip>;
+		})}
+		<Button type="link" size="small" onClick={() => setMore(true)}>More variables…</Button>
+		<Modal title="More variables" open={more} onCancel={() => { highlight(); setMore(false); }}
+			footer={null} focusTriggerAfterClose={false}
+			afterClose={() => { if (selected) { editor.insert(selected); setSelected(""); } }}>
+			{Object.entries(examples).filter(([key]) => !words.includes(key)).map(([key, example]) => {
+				const word = `{${key}}`;
+				return <Button key={word} type="text" block className="cr-variable-choice" {...show(key)}
+					aria-label={name(word)} disabled={disabled}
+					onClick={() => { highlight(); setSelected(word); setMore(false); }}>
+					<code>{word}</code><span className="cr-muted">{example}</span>
+				</Button>;
+			})}
+		</Modal>
+	</Flex>;
+}
+
+function ChatPings({preview, onPingChange, disabled}: TemplateFieldProps) {
 	return <>
-		<Flex align="center" wrap gap={6}>
-			{editor.fields.map(word => <Button size="small" key={word} disabled={disabled}
-				aria-label={`Insert ${word} in ${label.toLowerCase()}`} onClick={() => editor.insert(word)}
-			>{word}</Button>)}
-			{!player && <Flex gap={6}>
-				<Button size="small" aria-label="Bold content" title="Bold content" icon={<BoldOutlined />}
-					disabled={unstyled}
-					onClick={() => editor.typeText(styleContent(text || shared, "**"))} />
-				<Button size="small" aria-label="Italicize content" title="Italicize content" icon={<ItalicOutlined />}
-					disabled={unstyled}
-					onClick={() => editor.typeText(styleContent(text || shared, "_"))} />
-			</Flex>}
-			{!disabled && <Button size="small" className="cr-reset" disabled={!text}
-				onClick={() => onChange("")}>Use message template</Button>}
-		</Flex>
-		<Input.TextArea rows={2} spellCheck={false} ref={editor.input} aria-label={`${label} template`}
-			value={text} placeholder={`Uses ${shared}`}
-			maxLength={MAX_TEMPLATE_LENGTH} disabled={disabled} aria-invalid={Boolean(problem)}
-			status={problem ? "error" : undefined} onFocus={editor.clearHint}
-			onChange={e => editor.typeText(e.target.value)} />
-		<Text type="secondary">{player
-			? "Applies to chat and /shout. Add {user} to separate the sender from {content}."
-			: "Leave empty to use the shared template. This changes only the message format."}</Text>
-		{repeated.length > 0 && <Text type="warning">
-			Repeated placeholders will repeat their values in Discord. Check {repeated.join(", ")}.
+		<div className="cr-clock">
+			<span className="cr-clock-label">Pings</span>
+			<Radio.Group aria-label="Ping coordinates" size="small" disabled={disabled}
+				value={preview.pingMode} onChange={e => onPingChange(e.target.value)}>
+				{PING_MODES.map(mode => <Radio.Button key={mode} value={mode}>
+					{PING_LABELS[mode]}
+				</Radio.Button>)}
+			</Radio.Group>
+		</div>
+		{preview.pingMode === "map-preview" && <Text type="secondary">
+			Atlas adds a 64 × 64 map for the first ping. Without an authorized map or file permissions,
+			Discord shows coordinates only.
 		</Text>}
-		{unknown.length > 0 && <Text type="warning">
-			Unknown placeholders appear as typed: {unknown.join(", ")}
+	</>;
+}
+
+function TextTools({editor, disabled}: {editor: Editor, disabled: boolean}) {
+	return <Flex align="center" gap={6}>
+		<Button size="small" aria-label="Bold content" title="Bold selection or content" icon={<BoldOutlined />}
+			disabled={disabled} onClick={() => editor.emphasize("**")} />
+		<Button size="small" aria-label="Italicize content" title="Italicize selection or content"
+			icon={<ItalicOutlined />}
+			disabled={disabled} onClick={() => editor.emphasize("_")} />
+		<span className="cr-muted">{editor.text.length} / {MAX_TEMPLATE_LENGTH}</span>
+	</Flex>;
+}
+
+function EditorWarnings({editor, current, problem}: {editor: Editor, current: EditorItem, problem?: string}) {
+	const {text, repeated, unknown, hint} = editor;
+	const {label, plugin} = current;
+	const missing = unknown.filter(word => !current.fields.includes(word.slice(1, -1)));
+	const duplicates = plugin ? current.fields.map(name => `{${name}}`)
+		.filter(word => text.indexOf(word) !== text.lastIndexOf(word)) : [];
+	const repeatedFields = [...repeated, ...duplicates];
+	return <>
+		{problem && <Text role="alert" type="danger">{label} template is invalid. {problem}</Text>}
+		{repeatedFields.length > 0 && <Text type="warning">
+			Repeated placeholders will repeat their values in Discord. Check {repeatedFields.join(", ")}.
 		</Text>}
+		{missing.length > 0 && <Text type="warning">Unknown placeholders appear as typed: {missing.join(", ")}</Text>}
 		{hint && <Text role="status" type="secondary">{hint}</Text>}
 	</>;
+}
+
+/**
+ * Empty text has no stored layout choice. Keep it while an admin clears a saved message to type another.
+ * Once the empty text is saved or the edit is reverted, the event has its default again.
+ */
+function useLayoutChoice({text, wrapped}: {text: string, wrapped: boolean}, edited: boolean) {
+	const [cleared, setCleared] = useState(true);
+	if (!edited && !cleared) { setCleared(true); }
+	const keepChoice = (next: string, wrap: boolean) => setCleared(next ? true : wrap);
+	return {original: text, wrapped: text ? wrapped : cleared, keepChoice};
+}
+
+function MessageEditor({current, props, editLayout, back, focus, highlight, unused, content}: HighlightProps & {
+	current: EditorItem, props: TemplateFieldProps, editLayout: () => void, back?: () => void, focus: boolean,
+}) {
+	const {original, wrapped, keepChoice} = useLayoutChoice(currentValue(current, props), current.edited);
+	const {id, label, plugin} = current;
+	const disabled = props.disabled || Boolean(plugin && props.state !== "ready");
+	const saved = props.preview.pluginOverrides?.[id];
+	const changed = plugin && saved && saved.schema !== pluginSchema(plugin.fields);
+	const update = (value: string, wrap = wrapped) => {
+		if (disabled) { return; }
+		keepChoice(value, wrap);
+		updateOverride(props, current, value, wrap);
+	};
+	const editor = useTemplateEditor(original, update, current.kind);
+	const {text, clocks} = editor;
+	const problem = problemOf(current, props);
+	return <section className="cr-panel cr-template">
+		<div className="cr-between">
+			<h3><TemplateIcon id={id} />{label}</h3>
+			{!props.disabled && <Button size="small" type="link" icon={<UndoOutlined />}
+				disabled={disabled || (id ? !text : text === DEFAULT_TEMPLATE)}
+				onClick={() => update(id ? "" : DEFAULT_TEMPLATE, true)}>
+				{id ? "Restore default" : "Reset layout"}
+			</Button>}
+		</div>
+		{back && <Button type="link" className="cr-inline-link" icon={<ArrowLeftOutlined />} onClick={back}>
+			Back to event
+		</Button>}
+		{changed && <Text type="warning">
+			The plugin’s fields changed. The preview uses its default until you review and edit this template.
+			{!problem && <Button type="link" disabled={disabled} onClick={() => update(text)}>
+				Use this template
+			</Button>}
+		</Text>}
+		{id && <div className="cr-wrap">
+			<div className="cr-between">
+				<label><Switch aria-label="Use shared layout" checked={wrapped} disabled={disabled || !text}
+					onChange={next => update(text, next)} /> Use shared layout</label>
+				<Button size="small" className="cr-inline-link" type="link" onClick={editLayout}>Edit layout</Button>
+			</div>
+			{wrapped && <code>{validateTemplate(props.value).effective.split(/(\{content\})/).map((part, i) => (
+				part === "{content}" ? <mark key={i}>{part}</mark> : part
+			))}</code>}
+		</div>}
+		<div className="cr-field">
+			<div className="cr-between">
+				<label htmlFor="cr-template">{id ? "Message" : "Message template"}</label>
+				<TextTools editor={editor} disabled={disabled} />
+			</div>
+			<Input.TextArea rows={3} spellCheck={false} autoFocus={focus} ref={editor.input} id="cr-template"
+				aria-label={id ? `${label} template` : "Message template"}
+				value={text} placeholder={id ? "Use the default message" : DEFAULT_TEMPLATE}
+				maxLength={MAX_TEMPLATE_LENGTH} disabled={disabled} aria-invalid={Boolean(problem)}
+				status={problem ? "error" : undefined} onFocus={editor.clearHint}
+				onChange={e => editor.typeText(e.target.value)} />
+		</div>
+		<EditorWarnings editor={editor} current={current} problem={problem} />
+		<Variables current={current} editor={editor} disabled={disabled}
+			unused={unused} content={content} highlight={highlight} />
+		{!id && <span className="cr-muted">Changes apply to every event using this layout.</span>}
+		{id === "CHAT" && <span className="cr-muted">
+			Applies to chat and /shout. Use {"{user}"} to separate the sender from the chat text.
+		</span>}
+		{!id && <div className="cr-modes"><TimestampGuide disabled={disabled} insert={editor.insert}
+			mode={clocks.custom ? null : clocks.mode} change={editor.changeClock} /></div>}
+		{id === "CHAT" && <div className="cr-modes cr-ping-options"><ChatPings {...props} /></div>}
+	</section>;
+}
+
+/** A saved template stays when its plugin is gone. Its fields are unknown, so it can only be removed. */
+function MissingPlugin({current, props}: {current: EditorItem, props: TemplateFieldProps}) {
+	const {text} = currentValue(current, props);
+	const ready = props.state === "ready";
+	return <section className="cr-panel">
+		<h3>{current.label}</h3>
+		<p>{ready ? "This plugin event is no longer registered." : "Plugin details unavailable."}
+			{" "}{text ? "Your template is preserved." : "Its saved template is removed when you apply."}</p>
+		{text && <code>{text}</code>}
+		{text && ready && !props.disabled && <div>
+			<Button danger size="small" onClick={() => updateOverride(props, current, "", true)}>
+				Remove saved template
+			</Button>
+		</div>}
+	</section>;
+}
+
+export function TemplateField(props: TemplateFieldProps) {
+	const {event, preview, value, choose, state} = props;
+	const [back, setBack] = useState("");
+	// These buttons disappear with the editor they are in, so the next one takes the focus.
+	const [focus, setFocus] = useState(false);
+	const [hover, setHover] = useState<{id: string, key?: string}>();
+	const samples = {...preview, template: validateTemplate(value).effective};
+	const items = editorItems(props.settings, preview);
+	const current = items.find(item => item.id === event) ?? items[0];
+	const invalid = items.find(item => (!item.plugin || item.dirty) && problemOf(item, props));
+	const available = !current.id || current.kind || current.plugin;
+	const active = hover?.id === current.id ? hover.key : undefined;
+	const example = current.plugin ?? current.kind ?? "JOIN";
+	const line = previewLine(example, samples, !current.id, active);
+	const content = active === "content" && !line.marker
+		? previewLine(example, {...samples, pluginOverrides: {}, template: "{content}"}, true).text : undefined;
+	const pick = (key: string, focusField = false) => { setBack(""); setFocus(focusField); choose(key); };
+	return <div className="cr-template-grid">
+		<TemplatePicker items={items} current={current} choose={pick} />
+		<div className="cr-template-stack">
+			{state === "failed" && <Text type="warning">Couldn’t load plugin events. Refocus this page to retry.</Text>}
+			{invalid && invalid !== current && <Text role="alert" type="danger">
+				{invalid.label} template is invalid.{" "}
+				<Button type="link" onClick={() => pick(invalid.id)}>Open template</Button>
+			</Text>}
+			{available && <MessageEditor key={current.id} current={current} props={props}
+				unused={line.marker || line.attachment ? undefined : active} content={content}
+				highlight={key => setHover(key ? {id: current.id, key} : undefined)}
+				focus={focus} editLayout={() => { setBack(current.id); setFocus(true); choose(""); }}
+				back={!current.id && back ? () => pick(back, true) : undefined} />}
+			{!available && <MissingPlugin current={current} props={props} />}
+			{available && <ExtendedPreview {...samples} current={current} bot={props.bot}
+				line={line} invalid={Boolean(invalid)} />}
+		</div>
+	</div>;
 }

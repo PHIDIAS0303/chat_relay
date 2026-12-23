@@ -3,7 +3,7 @@ import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../../index.js";
 import {MessageTemplate} from "../../lib/messages.js";
 import {parseMarkup} from "../../lib/markup.js";
 import {exampleMessage, testEvents} from "../../lib/samples.js";
-import {analyzeTemplate, insertPlaceholder, styleContent, templateClocks} from "../../lib/templateEditor.js";
+import {analyzeTemplate, insertPlaceholder, styleContent, styleText, templateClocks} from "../../lib/templateEditor.js";
 
 describe("Notification formatting", () => {
 	const details = "{instance_version} {instance_port} {instance_whitelist} {instance_modpack}";
@@ -141,5 +141,73 @@ describe("Template analysis", () => {
 		const text = "{utctime:T} UTC - {datetime:t}\n{content}";
 		expect(insertPlaceholder(text, "{utctime:R}", 0, 0).next)
 			.toBe("{utctime:T} UTC - {datetime:R}\n{content}");
+	});
+});
+
+describe("styling a message or a selection", () => {
+	it.each([
+		["Welcome {user}", "**", "**Welcome {user}**"],
+		["**{user}** joined as **{online}**", "**", "**{user} joined as {online}**"],
+		["Welcome **{user}**!", "**", "**Welcome {user}!**"],
+		["***a** b*", "**", "***a b***"],
+		["**a****b** c", "**", "**ab c**"],
+		["`**` {user}", "**", "**`**` {user}**"],
+		["5 * {count} * 2", "**", "**5 * {count} * 2**"],
+		["{user}\n{online}", "**", "**{user}\n{online}**"],
+		["\\*{user}\\*", "_", "_\\*{user}\\*_"],
+		["Welcome {user}", "_", "_Welcome {user}_"],
+		["_{user}_ and _{online}_", "_", "_{user} and {online}_"],
+		["__{user}__", "_", "*__{user}__*"],
+		["**{user}**", "_", "_**{user}**_"],
+		[" {user} ", "_", " _{user}_ "],
+		["5 * {count} * 2", "_", "_5 * {count} * 2_"],
+		["* {user} joined", "_", "_* {user} joined_"],
+		["{user} _ {online}", "_", "*{user} _ {online}*"],
+		["https://x.y/_a_ {user}", "_", "*https://x.y/_a_ {user}*"],
+		["{user} see https://x.y/map", "**", "**{user} see https://x.y/map**"],
+		["{user} see https://x.y/map", "_", "_{user} see https://x.y/map_"],
+	] as const)("%j with %s becomes %j and comes back off as one span", (source, mark, styled) => {
+		expect(styleText(source, mark)?.text).toBe(styled);
+		const plain = styleText(styled, mark)!.text;
+		expect(plain).not.toBe(styled);
+		expect(styleText(plain, mark)?.text).toBe(styled);
+		// Only marks change. Nothing an admin typed is lost.
+		const words = (text: string) => text.replace(/[*_]/g, "");
+		expect(words(styled)).toBe(words(source));
+	});
+
+	it.each([
+		["**{user}** hi", "{user}", "**", "{user} hi"],
+		["**Hello {user}**", "Hello", "**", "Hello {user}"],
+		["**A** B {user}", "A** B", "**", "**A B** {user}"],
+		["**A** B {user}", "**A** B", "**", "**A B** {user}"],
+		["_**{user}**_ hi", "_**{user}**_", "**", "_{user}_ hi"],
+		["***{user}***", "{user}", "_", "**{user}**"],
+		["snake_case {user}", "_case", "_", "snake*_case* {user}"],
+		["a {user}", "{user}", "_", "a _{user}_"],
+		// A literal mark before a styled part is not its opening mark.
+		["5*3 ***{count}***", "{count}", "_", "5*3 **{count}**"],
+		["*note ***{user}***", "{user}", "_", "*note **{user}**"],
+		["_c _{user}_", "{user}", "_", "_c {user}"],
+		["2**3 **{count}**", "{count}", "**", "2**3 {count}"],
+		// A double-click selects a variable without its braces.
+		["{user} is here", "user", "**", "**{user}** is here"],
+		["`{user}` is here", "{user}", "**", "**`{user}`** is here"],
+		["**https://x.y/map** {user}", "https://x.y/map", "**", "https://x.y/map {user}"],
+	] as const)("%j with %j selected and %s becomes %j", (source, selected, mark, next) => {
+		const start = source.indexOf(selected);
+		const result = styleText(source, mark, start, start + selected.length)!;
+		expect(result.text).toBe(next);
+		expect(result.caret).toBeLessThanOrEqual(next.length);
+	});
+
+	it.each([
+		["*** {user} joined ***", "**"], ["a ** {user}", "**"], ["* {user}", "**"], ["snake_case * {user}", "_"],
+	] as const)("refuses %j with %s instead of dropping a literal mark", (source, mark) => {
+		expect(styleText(source, mark)).toBeNull();
+	});
+
+	it("leaves blank text alone", () => {
+		expect(styleText("  ", "**")?.text).toBe("  ");
 	});
 });

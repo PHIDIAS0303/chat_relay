@@ -17,7 +17,7 @@ import {formatPings, type PingMode} from "./lib/pings.js";
 import {TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "./lib/templates.js";
 import {RetrySchedule} from "./lib/retry.js";
 import {Serial} from "./lib/serial.js";
-import {withIcons, type PluginMessage} from "./lib/pluginEvents.js";
+import {deliveryValues, withIcons, type PluginMessage} from "./lib/pluginEvents.js";
 import type {Choices} from "./lib/pluginSettings.js";
 
 // The relay itself: which line goes to which channel, which instances print a line that was
@@ -77,13 +77,19 @@ export interface RelayConfig {
 }
 
 type LiveEvent =
-	| {kind: "PLUGIN", instance: InstanceView, key: string, message: PluginMessage, active: () => boolean}
+	| {
+		kind: "PLUGIN", instance: InstanceView, key: string, message: PluginMessage, active: () => boolean,
+		seconds: number,
+	}
 	| {
 		kind: ChatKind, instance: InstanceView, message: string, seconds: number,
 		card?: NotificationCard, map?: MapLoader, values?: EventValues,
 	}
-	| {kind: "INSTANCE", instance: InstanceView, previous: lib.InstanceStatus | undefined, status: lib.InstanceStatus}
-	| {kind: "HOST", hostName: string, event: HostEvent};
+	| {
+		kind: "INSTANCE", instance: InstanceView, previous: lib.InstanceStatus | undefined, status: lib.InstanceStatus,
+		seconds: number,
+	}
+	| {kind: "HOST", hostName: string, event: HostEvent, seconds: number};
 
 /** Delivery and access checks must agree on which destinations are active. */
 function routeForKind(config: RelayConfig, kind: Exclude<LiveEvent["kind"], "PLUGIN">) {
@@ -332,7 +338,7 @@ export class Relay {
 	// ---------------------------------------------------------------- notices
 
 	pluginNotice(instance: InstanceView, key: string, message: PluginMessage, active: () => boolean) {
-		return this.dispatch({kind: "PLUGIN", instance, key, message, active});
+		return this.dispatch({kind: "PLUGIN", instance, key, message, active, seconds: Math.floor(Date.now() / 1000)});
 	}
 
 	// Notices are not awaited: the controller should not wait on Discord to finish a
@@ -385,16 +391,23 @@ export class Relay {
 			: MessageTemplate.forEvent(event.kind, template, config.templates?.[event.kind], {
 				...context, values: "values" in event ? event.values : undefined,
 			});
-		const seconds = "seconds" in event ? event.seconds : Math.floor(Date.now() / 1000);
+		const {seconds} = event;
 		switch (event.kind) {
 			case "PLUGIN": {
-				const render = (text: string) => format.render(event.instance.name, text, seconds);
-				if (typeof event.message === "string") { return render(event.message); }
+				const {message, instance} = event;
+				if (typeof message === "string") { return format.render(instance.name, message, seconds); }
+				const {custom} = message;
+				const render = (lookup?: EmojiLookup) => {
+					const selected = custom ? MessageTemplate.forPlugin(template, custom.override, {
+						...context, values: deliveryValues(custom, lookup),
+					}) : format;
+					const original = !custom || custom.template.includes("{content}");
+					const content = lookup && original ? withIcons(message, lookup) : message.text;
+					return selected.render(instance.name, content, seconds);
+				};
 				const serverId = channel && this.serverIds.get(channel);
-				const message = render(withIcons(event.message, (category, id) => (
-					this.cluster.emoji(event.instance.id, category, id, serverId)
-				)));
-				return message.length > MAX_MESSAGE_LENGTH ? render(event.message.text) : message;
+				const text = render((category, id) => this.cluster.emoji(instance.id, category, id, serverId));
+				return text.length > MAX_MESSAGE_LENGTH ? render() : text;
 			}
 			case "HOST":
 				return format.hostNotice(event.hostName, event.event, seconds);
@@ -518,12 +531,14 @@ export class Relay {
 		// A created or deleted instance can be the first or the last one with a channel.
 		if (previous === undefined || status === "deleted") { this.channelsChanged(); }
 
-		this.dispatch({kind: "INSTANCE", instance, previous, status}).catch(this.logNoticeFailure);
+		const seconds = Math.floor(Date.now() / 1000);
+		this.dispatch({kind: "INSTANCE", instance, previous, status, seconds}).catch(this.logNoticeFailure);
 	}
 
 	/** A host connected or disconnected. It is not tied to one instance, so its lines go to the default channel. */
 	hostEvent(hostName: string, event: HostEvent): void {
-		this.dispatch({kind: "HOST", hostName, event}).catch(this.logNoticeFailure);
+		const seconds = Math.floor(Date.now() / 1000);
+		this.dispatch({kind: "HOST", hostName, event, seconds}).catch(this.logNoticeFailure);
 	}
 
 	// ---------------------------------------------------------------- inbound

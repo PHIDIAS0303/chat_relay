@@ -159,7 +159,7 @@ describe("clusterioctl chat-relay import", () => {
 		["a mistake in a later row", {...seed, instances: [...seed.instances, {name: "Gleba", settings: {}}]}, "Gleba"],
 		["an invalid value", {...seed, instances: [{id: 1, settings: {channel_id: "general"}}]}, "Discord channel ID"],
 		["a repeated instance", {...seed, instances: [seed.instances[1], seed.instances[1]]}, "Duplicate instance 2"],
-		["another version", {...seed, version: 2}, "Expected Chat Relay seed version 1"],
+		["another version", {...seed, version: 3}, "Expected Chat Relay seed version 1"],
 		["no object", [], "Expected object for seed"],
 	])("writes nothing for a seed with %s", async (_what, data, message) => {
 		const world = cluster();

@@ -54,6 +54,8 @@ export async function checkTransfers({games, instance, events, until}) {
 			return posts().length >= count;
 		}, count === 1 ? 120 : 35);
 		assert.deepEqual(posts(), expected.slice(0, count));
+		// The announcement can arrive before the client has loaded the map.
+		await until("the client to be in the game", () => joined() >= Math.min(count, 3));
 		assert.equal(joined(), Math.min(count, 3));
 		for (const game of games) {
 			const roster = await rcon(game, "/players online");

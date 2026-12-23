@@ -302,6 +302,31 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines().map(([, text]) => text)).toEqual(["LEAVE", expect.stringContaining("STOPPED")]);
 	});
 
+	it.each([["no", null], ["the regular", chat]])("keeps that order with %s maintenance channel", async (_, id) => {
+		const {post, lines, hooks, records} = await setup({
+			...both, "chat_relay.default_maintenance_channel_id": id,
+			"chat_relay.notify_instance_status": true, "chat_relay.maintenance_instance_status": false,
+		});
+		await post(1, "LEAVE");
+		Object.assign(records[0], {status: "stopped"});
+		await hooks.instanceStatusChanged.invoke(records[0], "running");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(lines().map(([, text]) => text)).toEqual(["LEAVE", expect.stringContaining("STOPPED")]);
+	});
+
+	it.each([
+		["chat_relay.default_maintenance_channel_id", maintenance], ["chat_relay.maintenance_player_joins", false],
+	] as const)("does not warn when %s was fixed while a join was held", async (field, value) => {
+		const {post, controller, logger, lines} = await setup({
+			...both, "chat_relay.default_maintenance_channel_id": null,
+		});
+		await post(1, "JOIN");
+		controller.config.set(field, value);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(lines()).toEqual([[chat, "JOIN"]]);
+		expect(vi.mocked(logger.warn).mock.calls.flat().join()).not.toContain("Skipping maintenance notices");
+	});
+
 	it("logs why a player's event could not be posted", async () => {
 		const {post, send, logger} = await setup();
 		send.mockRejectedValueOnce(new Error("very specific"));

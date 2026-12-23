@@ -77,6 +77,11 @@ export interface Cluster {
 	print(instanceId: number, authorName: string, message: string): Promise<unknown>;
 }
 
+/** What an event came from, for the log. */
+function sourceOf(event: LiveEvent | Presence) {
+	return event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
+}
+
 export class Relay {
 	private readonly writeDiagnostic = ({level, text}: Diagnostic) => this.logger[level](`[Chat Relay] ${text}`);
 
@@ -136,6 +141,7 @@ export class Relay {
 		this.presence = new PresenceDelivery({
 			config: () => cluster.config(), routes: this.routes,
 			maintenanceOpen: (event, route) => this.maintenanceOpen(event, route),
+			maintenanceSkipped: event => this.reportMaintenance(event, false),
 			render: (event, channel) => this.renderNotice(event, cluster.config(), channel).message,
 			post: (channel, source, message, current) => this.post(channel, source, message, undefined, current),
 		});
@@ -337,23 +343,28 @@ export class Relay {
 		return sameServer(chat ? this.serverIds.get(chat) : server ?? undefined, this.serverIds.get(maintenance));
 	}
 
-	/** Whether a maintenance channel shares the server, with the event still allowed there. Says once why not. */
+	/** Whether a maintenance channel shares the server, with the event still allowed there. */
 	private async maintenanceOpen(event: LiveEvent | Presence, route: Route): Promise<boolean> {
 		let shared = false;
 		if (route.maintenance) {
 			shared = await this.verifyServers(route.chat, route.maintenance, route.server);
 			if (!this.routes.open(event, route, "maintenance")) { return false; }
 		}
-		const [key, source] = event.kind === "HOST"
-			? ["host", `host ${event.hostName}`] : [String(event.instance.id), event.instance.name];
-		if (shared) {
-			this.skippedMaintenance.forget(key);
-		} else {
-			this.skippedMaintenance.once(key, () => this.logger.warn(
-				`[Chat Relay] Skipping maintenance notices for ${source}. Choose another channel on the same server.`,
-			));
-		}
+		this.reportMaintenance(event, shared);
 		return shared;
+	}
+
+	/** Say once why a maintenance channel stays quiet, and again after it has worked. */
+	private reportMaintenance(event: LiveEvent | Presence, works: boolean) {
+		const key = event.kind === "HOST" ? "host" : String(event.instance.id);
+		if (works) {
+			this.skippedMaintenance.forget(key);
+			return;
+		}
+		const source = sourceOf(event);
+		this.skippedMaintenance.once(key, () => this.logger.warn(
+			`[Chat Relay] Skipping maintenance notices for ${source}. Choose another channel on the same server.`,
+		));
 	}
 
 	private render(event: LiveEvent, config: RelayConfig, channel?: ChannelId, names?: ItemAssets["names"]) {
@@ -458,7 +469,7 @@ export class Relay {
 			if (chat) { await this.postChat(event, chat, route, config); }
 			return;
 		}
-		const source = event.kind === "HOST" ? `host ${event.hostName}` : event.instance.name;
+		const source = sourceOf(event);
 		const send = async (channel: ChannelId, side: Side) => {
 			// The last status of a deleted instance still goes to its regular channel.
 			const current = event.kind === "PLUGIN" || target !== "chat"

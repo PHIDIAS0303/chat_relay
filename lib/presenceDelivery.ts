@@ -1,7 +1,7 @@
 import type {ChannelId} from "./channels.js";
 import {MessageTemplate} from "./messages.js";
 import {transferLine} from "./outbound.js";
-import {channelOn, type LiveEvent, type RelayConfig, type Route, type Routes, type Side} from "./routes.js";
+import {channelOn, type RelayConfig, type Route, type Routes, type Side} from "./routes.js";
 import type {Presence} from "./transferBuffer.js";
 
 /** A join or leave with the route it had when it arrived. */
@@ -12,7 +12,9 @@ export interface Delivery {
 	config(): RelayConfig;
 	readonly routes: Routes;
 	/** Whether a maintenance channel shares the server, with the event still allowed there. */
-	maintenanceOpen(event: LiveEvent | Presence, route: Route): Promise<boolean>;
+	maintenanceOpen(event: Presence, route: Route): Promise<boolean>;
+	/** Say once that maintenance channel settings keep these events out. */
+	maintenanceSkipped(event: Presence): void;
 	render(event: Presence, channel: ChannelId): string | null;
 	post(channel: ChannelId, source: string, message: string, current: () => boolean): Promise<void>;
 }
@@ -42,8 +44,11 @@ export class PresenceDelivery {
 				const channel = channelOn(route, side);
 				if (channel) { channels.add(channel); }
 			}
-			// Says once why nothing goes there.
-			if (route.target !== "chat" && !route.maintenance) { await this.relay.maintenanceOpen(event, route); }
+		}
+		// Nothing may be awaited before the posts start. A crash notice would overtake the departure it released.
+		for (const event of events) {
+			const now = this.relay.routes.read(event, this.relay.config());
+			if (now && now.target !== "chat" && !now.maintenance) { this.relay.maintenanceSkipped(event); }
 		}
 		await Promise.all([...channels].map(channel => this.post(channel, events)));
 	};

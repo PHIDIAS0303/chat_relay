@@ -1,6 +1,6 @@
 import {timeout, ValidationError} from "@clusterio/lib";
 import {stackOf} from "./diagnostics.js";
-import {InvalidValue, readCommand, valuesOf, type Commands, type DiscordCommand} from "./discordCommands.js";
+import {InvalidValue, readCommand, type Commands, type DiscordCommand} from "./discordCommands.js";
 import {Serial} from "./serial.js";
 
 // Discord takes 100 for each server.
@@ -23,7 +23,7 @@ export interface BookKeeping {
 
 /** What Discord is told about a command. It never hears whether one is on, or who may use it. */
 const inDiscord = (command: DiscordCommand) => (
-	JSON.stringify([command.guild, command.description, command.servers, command.allServers, valuesOf(command)])
+	JSON.stringify([command.guild, command.description, command.servers, command.allServers, command.parameters])
 );
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 

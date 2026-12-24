@@ -2,15 +2,28 @@ import {Type, type Static} from "@sinclair/typebox";
 import {Check as matches} from "@sinclair/typebox/value";
 import {isDiscordId} from "./channels.js";
 
-// Commands that somebody in Discord may run in a game. An admin writes the whole command. Whoever uses it can only
-// fill in the values below, and none of them can hold a space, a quote or a new line.
+// Commands that somebody in Discord may run in a game. An admin writes the command and names its parameters. The game
+// gets the values after the command, in the order of the parameters. None can hold a space, a quote or a new line.
+
+const ParameterSchema = Type.Object({
+	/** Shown in Discord, where people fill it in. */
+	name: Type.String(),
+	/** For a player, Discord suggests names while somebody types. */
+	type: Type.Union([Type.Literal("player"), Type.Literal("text"), Type.Literal("number")]),
+	/** A hint, shown in Discord. */
+	description: Type.String({maxLength: 100}),
+}, {additionalProperties: false});
+export type CommandParameter = Static<typeof ParameterSchema>;
+/** The parameter that Chat Relay adds itself when there is more than one game server to choose from. */
+export const SERVER = "server";
 
 export const CommandSchema = Type.Object({
 	enabled: Type.Boolean(),
 	/** Shown in Discord. */
 	description: Type.String({minLength: 1, maxLength: 100}),
-	/** What the game runs, such as `/players online` or `/build-score {player}`. */
+	/** What the game runs, such as `/players online`. The values of the parameters follow it. */
 	run: Type.String({maxLength: 500}),
+	parameters: Type.Array(ParameterSchema, {maxItems: 10}),
 	/** The IDs of the instances it can run on. Discord shows 25 choices, and one of them can be all servers. */
 	servers: Type.Array(Type.Integer(), {minItems: 1, maxItems: 24}),
 	/** Whether one use can run it on all of them. */
@@ -36,33 +49,45 @@ export interface CommandUser {
 	readonly admin: boolean;
 }
 
-/** What somebody can fill in, and what is accepted for it. */
-const VALUES = {
-	player: (value: unknown) => typeof value === "string" && /^[A-Za-z0-9_.-]{1,60}$/.test(value),
-	number: (value: unknown) => Number.isSafeInteger(value),
-};
-export type CommandValue = keyof typeof VALUES;
-export type CommandValues = Partial<Record<CommandValue, unknown>>;
+const oneWord = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9_.-]{1,60}$/.test(value);
 
-const WRONG: Record<CommandValue, string> = {
-	player: "Expected the name of a player, without spaces.",
-	number: "Expected a whole number.",
+/** What is accepted for a parameter of each type. */
+const TYPES: Record<CommandParameter["type"], {accepts(value: unknown): boolean, needs: string}> = {
+	// Not only a known one, because a command can be about somebody who has never played here.
+	player: {accepts: oneWord, needs: "the name of a player, without spaces"},
+	text: {accepts: oneWord, needs: "one word: letters, digits, _, . and - only"},
+	number: {accepts: value => Number.isSafeInteger(value), needs: "a whole number"},
 };
+/** What somebody filled in, by the name of the parameter. */
+export type CommandValues = Readonly<Record<string, unknown>>;
 
 /** Refused on purpose: a command or a value that cannot be used. The message is for whoever wrote it. */
 export class InvalidValue extends Error {}
 
 const NAME = /^[a-z0-9_-]{1,32}$/;
-const PLACE = /\{([^{}]*)\}/g;
-// The name of the command is never a value. Otherwise people could choose what runs.
-const ONE_LINE_COMMAND = /^\/[^\s{}\p{C}]+(?: [^\p{C}\p{Zl}\p{Zp}]*)?$/u;
+const ONE_LINE_COMMAND = /^\/[^\s\p{C}]+(?: [^\p{C}\p{Zl}\p{Zp}]*)?$/u;
 // The last one is from ExpCluster. Other plugins can have their own.
 const LUA = /^\/(?:c|command|sc|silent-command|mc|measured-command|_rcon)(?:\s|$)/i;
 
-/** The values that a command asks for, in the order in which it uses them. */
-export const valuesOf = ({run}: Pick<DiscordCommand, "run">) => (
-	[...run.matchAll(PLACE)].map(([, name]) => name as CommandValue)
+export const accepts = (type: CommandParameter["type"], value: unknown) => TYPES[type].accepts(value);
+
+/** The command as a manual writes it, such as `/kick <player>`. */
+export const usageOf = ({run, parameters}: DiscordCommand) => (
+	[run.trimEnd(), ...parameters.map(({name}) => `<${name}>`)].join(" ")
 );
+
+function checkParameters({run, parameters}: DiscordCommand): void {
+	const names = parameters.map(({name}) => name);
+	if (!names.every(name => NAME.test(name))) {
+		throw new InvalidValue("Expected parameter names of lowercase letters, digits, - and _");
+	}
+	if (names.includes(SERVER)) { throw new InvalidValue("Discord already asks for the server. Use another name."); }
+	if (new Set(names).size !== names.length) {
+		throw new InvalidValue("Expected a different name for each parameter");
+	}
+	// The admin decides what a script does. A value from Discord never becomes a part of it.
+	if (names.length && LUA.test(run)) { throw new InvalidValue("A Lua command cannot have parameters"); }
+}
 
 /** Check a command as it was typed or stored. Throws InvalidValue with what is wrong. */
 export function readCommand(name: string, raw: unknown): DiscordCommand {
@@ -73,12 +98,7 @@ export function readCommand(name: string, raw: unknown): DiscordCommand {
 	if (!ONE_LINE_COMMAND.test(raw.run)) {
 		throw new InvalidValue("Expected one line that starts with / and the name of a command");
 	}
-	const values = valuesOf(raw);
-	const unknown = values.find(value => !Object.hasOwn(VALUES, value));
-	if (unknown !== undefined) { throw new InvalidValue(`Expected {player} or {number}, not {${unknown}}`); }
-	if (new Set(values).size !== values.length) { throw new InvalidValue("Expected each value once"); }
-	// The admin decides what a script does. A value from Discord never becomes a part of it.
-	if (values.length && LUA.test(raw.run)) { throw new InvalidValue("A Lua command cannot take values from Discord"); }
+	checkParameters(raw);
 	if (![raw.guild, ...raw.roles, ...raw.people].every(isDiscordId)) {
 		throw new InvalidValue("Expected Discord IDs");
 	}
@@ -93,16 +113,16 @@ export const mayUse = ({guild, roles, people}: DiscordCommand, user: CommandUser
 		&& (user.admin || people.includes(user.id) || user.roles.some(role => roles.includes(role)))
 );
 
-/** The line that the game runs. Throws InvalidValue when a value is missing or is not what the command asks for. */
-export function commandLine(command: DiscordCommand, values: CommandValues): string {
-	return command.run.replace(PLACE, (_place, name: CommandValue) => {
-		if (!VALUES[name](values[name])) { throw new InvalidValue(WRONG[name]); }
+/** The line that the game runs. Throws InvalidValue when a value is missing or does not fit its parameter. */
+export function commandLine({run, parameters}: DiscordCommand, values: CommandValues): string {
+	return [run.trimEnd(), ...parameters.map(({name, type}) => {
+		if (!accepts(type, values[name])) { throw new InvalidValue(`${name} needs ${TYPES[type].needs}.`); }
 		return String(values[name]);
-	});
+	})].join(" ");
 }
 
 const MAX_ANSWER = 1900;
-const cut = (text: string, length: number) => (
+export const cut = (text: string, length: number) => (
 	text.length > length ? `${text.slice(0, length).replace(/[\uD800-\uDBFF]$/, "")}…` : text
 );
 

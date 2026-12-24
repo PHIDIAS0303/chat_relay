@@ -1,7 +1,7 @@
 import {timeout} from "@clusterio/lib";
 import {TokenBuckets} from "./buckets.js";
 import {
-	InvalidValue, answersText, answerText, commandLine, mayUse,
+	InvalidValue, accepts, answersText, answerText, commandLine, cut, mayUse,
 	type CommandUser, type CommandValues, type DiscordCommand,
 } from "./discordCommands.js";
 import {stackOf} from "./diagnostics.js";
@@ -13,17 +13,37 @@ export const ALL_SERVERS = "all";
 export interface CommandUse {
 	readonly name: string;
 	readonly user: CommandUser;
-	/** The name of the person in that Discord server, for the log. */
+	/** The username, for the log. */
 	readonly userName: string;
 	/** The instance that was chosen, if there was a choice. */
 	readonly server: number | typeof ALL_SERVERS | null;
 	readonly values: CommandValues;
 }
 
+/** Somebody is typing a value and has not used the command yet. */
+export interface SuggestionRequest extends Pick<CommandUse, "name" | "user" | "server"> {
+	readonly parameter: string;
+	readonly text: string;
+}
+/** What Discord shows, and what it fills in. */
+export interface Suggestion {
+	readonly name: string;
+	readonly value: string;
+}
+
+export interface Player {
+	readonly name: string;
+	/** The instances they are on. One that stopped can still be among them. */
+	readonly online: {has(server: number): boolean};
+	/** The instances they have played on. */
+	readonly known: {has(server: number): boolean};
+}
+
 /** What a command needs of the cluster. Read each time, so that a change counts at once. */
 export interface CommandCluster {
 	command(name: string): DiscordCommand | undefined;
 	server(id: number): {readonly name: string, readonly running: boolean} | undefined;
+	players(): Iterable<Player>;
 	run(server: number, line: string): Promise<string>;
 }
 
@@ -41,6 +61,10 @@ const GAME_PATIENCE_MS = 30_000;
 
 /** A name that somebody chose, without signs that change how the line around it looks. */
 const onOneLine = (name: string) => name.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ");
+
+// What Discord takes.
+const MOST_SUGGESTIONS = 25;
+const LONGEST_SUGGESTION = 100;
 
 /** Refused on purpose. The message is what the person in Discord sees. */
 class Refusal extends Error {}
@@ -88,6 +112,34 @@ export class CommandDesk {
 		}
 	}
 
+	/** Players for a value that somebody is typing: those online first. Nothing for who may not use the command. */
+	suggest({name, user, server: chosen, parameter, text}: SuggestionRequest): Suggestion[] {
+		const command = this.cluster.command(name);
+		if (!command?.enabled || !mayUse(command, user)) { return []; }
+		if (!command.parameters.some(one => one.name === parameter && one.type === "player")) { return []; }
+		const servers = this.targets(chosen === null ? command.servers : chosenServers(command, chosen));
+		const typed = text.toLowerCase();
+		return [...this.cluster.players()]
+			.filter(player => player.name.toLowerCase().includes(typed) && accepts("player", player.name))
+			.filter(({known, online}) => servers.some(({id}) => known.has(id) || online.has(id)))
+			.map(player => ({
+				value: player.name,
+				on: servers.filter(({id, running}) => running && player.online.has(id)).map(server => server.name),
+			}))
+			.sort((a, b) => Number(b.on.length > 0) - Number(a.on.length > 0) || a.value.localeCompare(b.value))
+			.slice(0, MOST_SUGGESTIONS)
+			.map(({value, on}) => (
+				{value, name: cut(on.length ? `${value} (online on ${on.join(", ")})` : value, LONGEST_SUGGESTION - 1)}
+			));
+	}
+
+	private targets(servers: readonly number[]): Target[] {
+		return servers.flatMap(id => {
+			const server = this.cluster.server(id);
+			return server ? [{id, running: server.running, name: onOneLine(server.name)}] : [];
+		});
+	}
+
 	/** Null when no reply came. The game may have run it and lost only the reply. */
 	private async run(who: string, command: string, {id, name}: Target, line: string): Promise<string | null> {
 		this.logger.audit(`[Chat Relay] ${who} runs /${command} on ${name}: ${line}`);
@@ -107,10 +159,7 @@ export class CommandDesk {
 		if (!command) { throw new Refusal("This command is not available any more."); }
 		if (!command.enabled) { throw new Refusal("This command is turned off."); }
 		if (!mayUse(command, user)) { throw new Refusal("You cannot use this command."); }
-		const servers = chosenServers(command, chosen).flatMap(id => {
-			const server = this.cluster.server(id);
-			return server ? [{id, running: server.running, name: onOneLine(server.name)}] : [];
-		});
+		const servers = this.targets(chosenServers(command, chosen));
 		if (!servers.length) { throw new Refusal("Choose a server."); }
 		if (!servers.some(({running}) => running)) {
 			throw new Refusal(servers.length === 1 ? `${servers[0].name} is not running.` : "No server is running.");

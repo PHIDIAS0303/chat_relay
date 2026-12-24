@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {answerText, commandLine, mayUse, readCommand, type DiscordCommand} from "../../lib/discordCommands.js";
+import {answerText, commandLine, mayUse, readCommand, usageOf, type DiscordCommand} from "../../lib/discordCommands.js";
 
 const guild = "100000000000000001";
 const moderators = "200000000000000002";
@@ -7,10 +7,14 @@ const ada = "300000000000000003";
 
 const online: DiscordCommand = {
 	enabled: true, allServers: false,
-	description: "Show who is online", run: "/players online", servers: [1], guild, roles: [moderators], people: [],
+	description: "Show who is online", run: "/players online", parameters: [],
+	servers: [1], guild, roles: [moderators], people: [],
 };
-const score = {...online, run: "/build-score {player}"};
-const speed = {...online, run: "/set-speed {number}"};
+const text = (name: string) => ({name, type: "text" as const, description: "Who it is about"});
+const number = (name: string) => ({name, type: "number" as const, description: ""});
+const score: DiscordCommand = {...online, run: "/build-score", parameters: [text("player")]};
+const speed: DiscordCommand = {...online, run: "/set-speed", parameters: [number("speed")]};
+const move: DiscordCommand = {...online, run: "/move", parameters: [text("who"), number("x"), number("y")]};
 
 const moderator = {guild, id: "400000000000000004", roles: [moderators], bot: false, admin: false};
 const stranger = {guild, id: "500000000000000005", roles: [], bot: false, admin: false};
@@ -18,6 +22,12 @@ const stranger = {guild, id: "500000000000000005", roles: [], bot: false, admin:
 describe("a command that an admin prepared", () => {
 	it("is read as it was saved", () => {
 		expect(readCommand("online", online)).toEqual(online);
+		expect(readCommand("move", move)).toEqual(move);
+	});
+
+	it("is shown with the names of its parameters in their order", () => {
+		expect(usageOf(move)).toBe("/move <who> <x> <y>");
+		expect(usageOf(online)).toBe("/players online");
 	});
 
 	it.each([
@@ -25,10 +35,11 @@ describe("a command that an admin prepared", () => {
 		["no description", "online", {description: ""}],
 		["text without a slash, which the game would show as chat", "online", {run: "hello"}],
 		["a second line", "online", {run: "/players\n/quit"}],
-		["a value nobody can fill in", "online", {run: "/kick {anything}"}],
-		["a value as the name of the command", "online", {run: "/{player}"}],
-		["a value in the name of the command", "online", {run: "/s{player} game.print(1)"}],
-		["the same value twice", "online", {run: "/teleport {player} {player}"}],
+		["a parameter of an unknown type", "online", {parameters: [{...text("a"), type: "lua"}]}],
+		["the same parameter twice", "online", {parameters: [text("a"), number("a")]}],
+		["a parameter that Discord cannot show", "online", {parameters: [text("Who is it")]}],
+		["a parameter with the name of our own", "online", {parameters: [text("server")]}],
+		["more parameters than people would fill in", "online", {parameters: [..."abcdefghijk"].map(text)}],
 		["no server of Factorio", "online", {servers: []}],
 		["a Discord server without an ID", "online", {guild: "my server"}],
 		["a role by its name", "online", {roles: ["Moderators"]}],
@@ -38,9 +49,9 @@ describe("a command that an admin prepared", () => {
 	});
 
 	it.each(["/c", "/command", "/sc", "/silent-command", "/mc", "/measured-command", "/SC", "/_rcon"])(
-		"can run Lua with %s, but then takes no values", start => {
+		"can run Lua with %s, but then takes no parameters", start => {
 			expect(readCommand("lua", {...online, run: `${start} rcon.print(1)`}).run).toContain("rcon.print");
-			expect(() => readCommand("lua", {...online, run: `${start} rcon.print("{player}")`})).toThrow(/Lua/);
+			expect(() => readCommand("lua", {...score, run: `${start} rcon.print(1)`})).toThrow(/Lua/);
 		},
 	);
 });
@@ -72,22 +83,26 @@ describe("who may use a command", () => {
 });
 
 describe("what the game gets", () => {
-	it("is the command with the values in their places", () => {
+	it("is the command, and then the values in the order of the parameters", () => {
 		expect(commandLine(online, {})).toBe("/players online");
 		expect(commandLine(score, {player: "Ada_1.x-y"})).toBe("/build-score Ada_1.x-y");
-		expect(commandLine(speed, {number: -2})).toBe("/set-speed -2");
+		expect(commandLine(speed, {speed: -2})).toBe("/set-speed -2");
+		expect(commandLine(move, {x: 1, y: 2, who: "Ada"})).toBe("/move Ada 1 2");
 	});
 
 	it.each([
-		"", " ", "Ada /quit", "Ada\n/quit", 'Ada")game.print("x', "{number}", "$&", "Ada\u2028", "Ädä", "a".repeat(61),
+		"", " ", "Ada /quit", "Ada\n/quit", 'Ada")game.print("x', "<player>", "$&", "Ada\u2028", "Ädä", "a".repeat(61),
 		5, undefined,
-	])("is never the player name %j", player => {
-		expect(() => commandLine(score, {player})).toThrow(/player/);
+	])("is never the text or the player %j", player => {
+		expect(() => commandLine(score, {player})).toThrow(/^player needs one word/);
+		const [parameter] = score.parameters;
+		expect(() => commandLine({...score, parameters: [{...parameter, type: "player"}]}, {player}))
+			.toThrow("player needs the name of a player, without spaces.");
 	});
 
 	it.each([1.5, NaN, Infinity, 1e21, "1", undefined])(
-		"is never the number %s", number => {
-			expect(() => commandLine(speed, {number})).toThrow(/number/);
+		"is never the number %s", value => {
+			expect(() => commandLine(speed, {speed: value})).toThrow("speed needs a whole number.");
 		},
 	);
 });
@@ -103,14 +118,14 @@ describe("the answer in Discord", () => {
 	});
 
 	it("cannot leave its box", () => {
-		const text = answerText("``` @everyone **hi** ```");
-		expect(text.slice(3, -3)).not.toContain("``");
+		const shown = answerText("``` @everyone **hi** ```");
+		expect(shown.slice(3, -3)).not.toContain("``");
 	});
 
 	it("fits in one message", () => {
-		const text = answerText("😀".repeat(3000));
-		expect(text.length).toBeLessThanOrEqual(2000);
-		expect(text).toMatch(/…\n```$/);
-		expect(text.isWellFormed()).toBe(true);
+		const shown = answerText("😀".repeat(3000));
+		expect(shown.length).toBeLessThanOrEqual(2000);
+		expect(shown).toMatch(/…\n```$/);
+		expect(shown.isWellFormed()).toBe(true);
 	});
 });

@@ -14,7 +14,8 @@ const guild = "100000000000000001";
 const role = "200000000000000002";
 const kick: DiscordCommand = {
 	enabled: true, allServers: false,
-	description: "Remove a player", run: "/kick {player}", servers: [1], guild, roles: [role], people: [],
+	description: "Remove a player", run: "/kick", servers: [1], guild, roles: [role], people: [],
+	parameters: [{name: "player", type: "text", description: ""}],
 };
 const use: CommandUse = {
 	name: "kick", server: null, userName: "Ada", values: {player: "Bob"},
@@ -88,7 +89,7 @@ describe("saving a command", () => {
 	});
 
 	it.each([
-		["Lua with a value from Discord", {...kick, run: "/sc game.print({player})"}],
+		["Lua with a parameter", {...kick, run: "/sc game.print(1)"}],
 		["a server that does not exist", {...kick, servers: [9]}],
 		["a template, which never runs", {...kick, servers: [3]}],
 	])("refuses %s before Discord hears of it", async (_what, command) => {
@@ -180,11 +181,13 @@ describe("saving a command", () => {
 	});
 });
 
+const byId: DiscordCommand["parameters"] = [{name: "id", type: "number", description: ""}];
+
 describe("taking access away", () => {
 	it.each([
 		["turning a command off", {enabled: false}],
 		["removing a role", {roles: []}],
-		["changing what runs", {run: "/warn {player}"}],
+		["changing what runs", {run: "/warn"}],
 		["choosing other people", {roles: [], people: ["300000000000000003"]}],
 	])("by %s counts at once and does not need Discord, which never knew about it", async (_what, change) => {
 		const {save, stored} = await setup({kick});
@@ -206,7 +209,7 @@ describe("taking access away", () => {
 		const answer = Promise.withResolvers<boolean>();
 		publish.mockReturnValueOnce(answer.promise);
 		const other = "100000000000000009";
-		const moved = {...kick, guild: other, run: "/kick {number}"};
+		const moved = {...kick, guild: other, run: "/kick", parameters: byId};
 		const change = expect(save(moved, kick)).rejects.toThrow(/Somebody else/);
 		await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
 		const off = {...kick, enabled: false};
@@ -219,7 +222,7 @@ describe("taking access away", () => {
 			.toEqual([[other, [], ["kick"]]]);
 
 		publish.mockImplementationOnce(async () => { await save(kick, off); return true; });
-		await expect(save({...off, run: "/kick {number}"}, off)).rejects.toThrow(/Somebody else/);
+		await expect(save({...off, run: "/kick", parameters: byId}, off)).rejects.toThrow(/Somebody else/);
 		expect(publish.mock.lastCall!.slice(0, 2)).toEqual([guild, [expect.objectContaining({
 			options: [expect.objectContaining({name: "player"})],
 		})]]);
@@ -285,4 +288,20 @@ it("a command that a config file holds wrongly is ignored and named in the log o
 	await list();
 	const about = logger.warn.mock.calls.filter(([text]) => String(text).includes("everyone"));
 	expect(about).toHaveLength(1);
+});
+
+it("suggests the players that Clusterio knows, only for that Discord server", async () => {
+	const asPlayer: DiscordCommand = {...kick, parameters: [{name: "player", type: "player", description: ""}]};
+	const {controller, save} = await setup();
+	await save(asPlayer);
+	const users = controller.users as Map<string, unknown>;
+	users.set("ada", {name: "Ada", instances: new Set(), instanceStats: new Map([[1, {}]])});
+	users.set("bob", {name: "Bob", instances: new Set([1]), instanceStats: new Map([[1, {}]])});
+	// An account that never played.
+	users.set("grace", {name: "Grace", instances: new Set(), instanceStats: new Map()});
+	const ask = {name: "kick", server: null, parameter: "player", text: "", user: use.user};
+	expect(handler().suggest(ask)).toEqual([
+		{name: "Bob (online on Instance 1)", value: "Bob"}, {name: "Ada", value: "Ada"},
+	]);
+	expect(handler().suggest({...ask, user: {...use.user, guild: "100000000000000009"}})).toEqual([]);
 });

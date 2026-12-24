@@ -1,13 +1,13 @@
 # Discord commands
 
-Discord admins, and the people you choose, can run prepared commands in a game. You write the whole command. They pick it in Discord and can only fill in the values you left open.
+Discord admins, and the people you choose, can run prepared commands in a game. You write the command and choose what people can fill in.
 
 ## Add a command
 
 You need the Clusterio permissions `chat_relay.commands.manage` and `core.instance.send_rcon`, and access to the Chat Relay page with `core.controller.get_config` and `chat_relay.channel.check`. The bot has to be connected.
 
 1. Open **Chat Relay → Commands → Add command**.
-2. Enter a name, a description and the game command, such as `/players online`.
+2. Enter a name, a description and the game command, such as `/players online`. Add a parameter for each value that people should fill in.
 3. Choose the game servers. With **Offer “All servers”**, people can also run it on all of them at once and get one answer with a line for each. Then choose the Discord server, and the roles or people who can use it. Admins of that Discord server always can.
 4. **Save**. If Discord refuses the command, it is not saved.
 5. At first, only Discord admins see it. To show it to others, open **Server Settings → Integrations** in Discord and choose your bot.
@@ -20,14 +20,21 @@ The bot does not need the Message Content intent for commands.
 
 **Run now** runs a saved command from the dashboard and shows the game's reply, also while the command is turned off in Discord. It needs the same permissions as saving one. Clusterio sends it to the game directly, so it does not test the roles, and it is not in Chat Relay's log.
 
-## Values
+## Parameters
 
-| In the command | What people can enter |
+Parameters are what people fill in. The game gets the values after the command, in the order of the table. In Discord, people see each one by its name. For example, `/kick` with the parameter `player` is `/kick player:Ada` in Discord, and the game runs `/kick Ada`.
+
+| Type | What people can enter |
 | --- | --- |
-| `{player}` | One player name: letters, digits, `_`, `.` and `-` |
-| `{number}` | A whole number |
+| Player | One player name: letters, digits, `_`, `.` and `-`. Discord suggests who is online and where, and then others who have played on these servers. Any other name works too |
+| Text | One word with the same letters and signs |
+| Number | A whole number |
 
-For example, `/whitelist add {player}`. A command that runs Lua, such as `/sc`, cannot take values. Other plugins can have commands that run Lua under other names. Do not use values in those either.
+A command that runs Lua, such as `/sc`, cannot have parameters. Other plugins can have commands that run Lua under other names. Do not add parameters to those either.
+
+## People
+
+People are listed with their Discord user ID and username. Access goes by the ID. Chat Relay never uses nicknames or display names here, because anybody can take those of somebody else. You can also enter an ID directly.
 
 ## What to know
 

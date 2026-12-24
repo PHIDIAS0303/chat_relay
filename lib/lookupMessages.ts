@@ -267,12 +267,12 @@ export class PeopleResult {
 	constructor(
 		/** False when Discord could not be asked: nothing is known, and `people` is empty. */
 		public listed: boolean,
-		public people: {id: string, name: string, username: string}[],
+		public people: {id: string, username: string}[],
 	) {}
 
 	static jsonSchema = Type.Object({
 		"listed": Type.Boolean(),
-		"people": Type.Array(Type.Object({"id": Type.String(), "name": Type.String(), "username": Type.String()})),
+		"people": Type.Array(Type.Object({"id": Type.String(), "username": Type.String()})),
 	});
 
 	static fromJSON(json: Static<typeof PeopleResult.jsonSchema>) {
@@ -280,7 +280,7 @@ export class PeopleResult {
 	}
 }
 
-/** Asked by the dashboard: the people whose name starts with this text, or the one with this Discord ID. */
+/** Asked by the dashboard: the people whose username starts with this text, or the one with this Discord ID. */
 export class FindPeopleRequest {
 	declare ["constructor"]: typeof FindPeopleRequest;
 	static type = "request" as const;

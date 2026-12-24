@@ -19,14 +19,17 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 	const form = page.getByRole("dialog", {name: "Add a command"});
 	await form.getByLabel("Name in Discord").fill("warn");
 	await form.getByLabel("Description").fill("Remove a player");
-	await form.getByLabel("Game command").fill("/warn {player}");
+	await form.getByLabel("Game command").fill("/warn");
+	await form.getByRole("button", {name: "Add parameter"}).click();
+	await form.getByLabel("Name of parameter 1").fill("player");
 	await choose(page, "Game servers", "Dev One");
 	await choose(page, "Discord server", "Solar");
 	await choose(page, "Roles that can use it", "Moderators");
 	await form.getByRole("button", {name: "Save"}).click();
 	await expect(form).toBeHidden();
 	const command = {
-		enabled: true, allServers: false, description: "Remove a player", run: "/warn {player}", servers: [1],
+		enabled: true, allServers: false, description: "Remove a player", run: "/warn", servers: [1],
+		parameters: [{name: "player", type: "player", description: ""}],
 		guild: "100000000000000001", roles: ["300000000000000001"], people: [],
 	};
 	expect(await saved(page)).toEqual({name: "warn", command, expected: null});
@@ -45,7 +48,9 @@ test("a command that cannot work is refused before it is sent, and a refusal kee
 	await page.getByRole("button", {name: "Edit /online"}).click();
 	const form = page.getByRole("dialog", {name: "Edit /online"});
 	await expect(form.getByLabel("Name in Discord")).toBeDisabled();
-	await form.getByLabel("Game command").fill("/sc game.print({player})");
+	await form.getByLabel("Game command").fill("/sc game.print(1)");
+	await form.getByRole("button", {name: "Add parameter"}).click();
+	await form.getByLabel("Name of parameter 1").fill("player");
 	await form.getByRole("button", {name: "Save"}).click();
 	await expect(form.getByRole("alert")).toContainText("Lua");
 	expect(await saved(page)).toBeUndefined();
@@ -58,42 +63,75 @@ test("a command that cannot work is refused before it is sent, and a refusal kee
 	expect((await saved(page)).expected.description).toBe("Changed by Bo");
 });
 
-test("people are found by name or ID, and shown by name", async ({page}) => {
+test("people are found by username or ID, and listed with both", async ({page}) => {
 	await openCommands(page);
 	await page.getByRole("button", {name: "Edit /online"}).click();
 	const form = page.getByRole("dialog", {name: "Edit /online"});
-	const field = form.getByRole("combobox", {name: "People who can use it"});
+	const field = form.getByRole("combobox", {name: "Add a person"});
 	const options = page.locator(".ant-select-dropdown:visible .ant-select-item-option");
+	const add = async (text, option) => {
+		await field.fill(text);
+		await page.clock.runFor(400);
+		await options.filter({hasText: option}).click();
+	};
 	await field.pressSequentially("ada");
 	await page.clock.runFor(400);
-	await expect(options).toHaveText(["Ada (ada_l)", "Adam (adam)"]);
+	await expect(options).toHaveText(["ada_l · 400000000000000001", "adam · 400000000000000002"]);
 	expect(await page.evaluate(() => window.peopleAsked)).toEqual(["ada"]);
 	await options.first().click();
-	await field.fill("400000000000000002");
+	await field.fill("ada");
 	await page.clock.runFor(400);
-	await options.filter({hasText: "Adam"}).click();
-	await field.fill("999999999999999999");
-	await page.clock.runFor(400);
-	await options.filter({hasText: "Use the ID"}).click();
-	const chosen = form.locator(".ant-select").filter({
-		has: page.getByRole("combobox", {name: "People who can use it"}),
-	}).locator(".ant-select-selection-item");
-	await expect(chosen).toHaveText(["Ada", "Adam", "999999999999999999"]);
+	await expect(options).toHaveText(["adam · 400000000000000002"]);
+	await add("400000000000000002", "adam");
+	await add("999999999999999999", "Use the ID");
+	const rows = form.getByRole("table", {name: "People who can use it"}).locator("tbody tr");
+	await expect(rows).toContainText([
+		/400000000000000001.*ada_l/, /400000000000000002.*adam/, /999999999999999999.*Not on this Discord server/,
+	]);
 	await page.clock.runFor(1000);
+	await rows.first().scrollIntoViewIfNeeded();
 	await page.screenshot({path: "dist/commands-people.png"});
+	await form.getByRole("button", {name: "Remove 400000000000000002"}).click();
+	await expect(rows).toHaveCount(2);
 	await form.getByText("Offer “All servers”").click();
 	await form.getByRole("button", {name: "Save"}).click();
 	await expect(form).toBeHidden();
 	expect((await saved(page)).command).toMatchObject({
-		people: ["400000000000000001", "400000000000000002", "999999999999999999"], allServers: true,
+		people: ["400000000000000001", "999999999999999999"], allServers: true,
 	});
 	await expect(page.getByRole("row", {name: /online/})).toContainText("all at once");
+});
+
+test("parameters have a name, a type and a hint, and go to the game in their order", async ({page}) => {
+	await openCommands(page);
+	await page.getByRole("button", {name: "Edit /kick"}).click();
+	const form = page.getByRole("dialog", {name: "Edit /kick"});
+	const rows = form.getByRole("table", {name: "Parameters"}).locator("tbody tr");
+	await expect(rows).toHaveCount(1);
+	await expect(form.getByLabel("Hint for parameter 1")).toHaveValue("Who to remove");
+	await form.getByLabel("Game command").fill("/jail");
+	await form.getByRole("button", {name: "Add parameter"}).click();
+	await form.getByLabel("Name of parameter 2").fill("minutes");
+	await rows.nth(1).locator(".ant-select").click();
+	await page.locator(".ant-select-dropdown:visible").getByText("Number").click();
+	await form.getByLabel("Hint for parameter 2").fill("How long");
+	await expect(form.getByLabel("Example")).toContainText("/kick player:Ada minutes:10");
+	await expect(form.getByLabel("Example")).toContainText("/jail Ada 10");
+	await page.clock.runFor(1000);
+	await page.screenshot({path: "dist/commands-parameters.png"});
+	await form.getByRole("button", {name: "Remove parameter 1"}).click();
+	await expect(rows).toHaveCount(1);
+	await form.getByRole("button", {name: "Save"}).click();
+	await expect(form).toBeHidden();
+	expect((await saved(page)).command.parameters)
+		.toEqual([{name: "minutes", type: "number", description: "How long"}]);
+	await expect(page.getByRole("row", {name: /kick/})).toContainText("/jail <minutes>");
 });
 
 test("the search for people says when Discord cannot be asked", async ({page}) => {
 	await openCommands(page, "commands-offline");
 	await page.getByRole("button", {name: "Edit /online"}).click();
-	await page.getByRole("combobox", {name: "People who can use it"}).pressSequentially("ada");
+	await page.getByRole("combobox", {name: "Add a person"}).pressSequentially("ada");
 	await page.clock.runFor(400);
 	await expect(page.locator(".ant-select-dropdown:visible")).toContainText("Discord did not answer");
 });
@@ -127,17 +165,24 @@ test("Run now asks for the values, runs one line on the chosen server and shows 
 	await openCommands(page);
 	await page.getByRole("button", {name: "Run /kick now"}).click();
 	const dialog = page.getByRole("dialog", {name: "Run /kick now"});
-	await dialog.getByLabel("Player").fill("Ada /quit");
-	await dialog.getByLabel("Number").fill("5");
+	await dialog.getByLabel("player").fill("Ada /quit");
 	await dialog.getByRole("button", {name: "Run now"}).click();
-	await expect(dialog.getByRole("alert")).toContainText("without spaces");
+	await expect(dialog.getByRole("alert")).toContainText("player needs the name of a player");
 	expect(await sent(page)).toBeUndefined();
-	await dialog.getByLabel("Player").fill("Ada");
+	await dialog.getByLabel("player").fill("Ada");
+	await expect(dialog).toContainText("The game runs /kick Ada");
 	await dialog.getByRole("button", {name: "Run now"}).click();
 	await expect(dialog.getByLabel("Reply")).toContainText("Ada (online)");
-	expect(await sent(page)).toEqual({instanceId: 1, command: "/kick Ada 5"});
+	expect(await sent(page)).toEqual({instanceId: 1, command: "/kick Ada"});
 	await page.clock.runFor(1000);
 	await page.screenshot({path: "dist/commands-run.png"});
+	await dialog.getByRole("button", {name: "Close"}).last().click();
+	await page.getByRole("button", {name: "Run /speed now"}).click();
+	const speed = page.getByRole("dialog", {name: "Run /speed now"});
+	await speed.getByLabel("speed").fill("5");
+	await speed.getByRole("button", {name: "Run now"}).click();
+	await expect(speed.getByLabel("Reply")).toBeVisible();
+	expect(await sent(page)).toEqual({instanceId: 1, command: "/set-speed 5"});
 });
 
 test("Run now cannot choose a stopped server, and says that a command without a reply may have run", async ({page}) => {
@@ -171,9 +216,12 @@ for (const width of [1040, 390]) {
 		await page.clock.runFor(1000);
 		await page.screenshot({path: `dist/commands-${width}.png`});
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-		await page.getByRole("button", {name: "Edit /online"}).click();
+		await page.getByRole("button", {name: "Edit /kick"}).click();
 		await expect(page.getByRole("dialog")).toContainText("Moderators");
 		await page.clock.runFor(1000);
+		for (const field of await page.getByRole("table", {name: "Parameters"}).locator(".ant-input").all()) {
+			expect((await field.boundingBox()).width).toBeGreaterThan(60);
+		}
 		await page.screenshot({path: `dist/commands-form-${width}.png`});
 	});
 }

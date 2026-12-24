@@ -86,6 +86,7 @@ export default async function(context: ControllerPluginContext) {
 		logger, message => relay.receive(message), () => relay.gatewayLost(), undefined, {
 			ours: (name, guild) => book.get(name)?.guild === guild,
 			use: use => desk.use(use),
+			suggest: request => desk.suggest(request),
 		},
 	);
 
@@ -120,6 +121,9 @@ export default async function(context: ControllerPluginContext) {
 	const desk = new CommandDesk({
 		command: name => book.get(name),
 		server: commandServer,
+		players: () => [...controller.users.values()].map(({name, instances, instanceStats}) => (
+			{name, online: instances, known: instanceStats}
+		)),
 		run: async (instanceId, line) => await controller.sendTo({instanceId}, new RunCommandRequest(line)) as string,
 	}, logger);
 	controller.handle(DiscordCommandsRequest, async () => book.all());

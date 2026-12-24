@@ -9,12 +9,13 @@ const guild = "100000000000000001";
 const role = "200000000000000002";
 const kick: DiscordCommand = {
 	enabled: true, allServers: false,
-	description: "Remove a player", run: "/kick {player}", servers: [1, 2], guild, roles: [role], people: [],
+	description: "Remove a player", run: "/kick", servers: [1, 2], guild, roles: [role], people: [],
+	parameters: [{name: "player", type: "text", description: "Who to remove"}],
 };
 const names = new Map([[1, "Alpha"], [2, "Bravo"]]);
 
 describe("a command in Discord", () => {
-	it("asks for a server and for each value, and is hidden until an admin shows it", () => {
+	it("asks for a server and for each parameter, and is hidden until an admin shows it", () => {
 		expect(registration("kick", kick, names)).toEqual({
 			name: "kick", description: "Remove a player", default_member_permissions: "0",
 			options: [
@@ -23,7 +24,7 @@ describe("a command in Discord", () => {
 					required: true, choices: [{name: "Alpha", value: "1"}, {name: "Bravo", value: "2"}],
 				},
 				{
-					type: ApplicationCommandOptionType.String, name: "player", description: "The name of a player",
+					type: ApplicationCommandOptionType.String, name: "player", description: "Who to remove",
 					required: true, max_length: 60,
 				},
 			],
@@ -35,19 +36,37 @@ describe("a command in Discord", () => {
 		expect(server).toMatchObject({
 			choices: [{name: "Alpha"}, {name: "Bravo"}, {name: "All servers", value: "all"}],
 		});
-		const {options} = registration("online", {...kick, allServers: true, run: "/x", servers: [1]}, names);
+		const {options} = registration("online", {
+			...kick, allServers: true, run: "/x", parameters: [], servers: [1],
+		}, names);
 		expect(options).toEqual([]);
 	});
 
 	it("asks for nothing when there is nothing to choose", () => {
-		expect(registration("online", {...kick, run: "/players online", servers: [1]}, names).options).toEqual([]);
+		const online = {...kick, run: "/players online", parameters: [], servers: [1]};
+		expect(registration("online", online, names).options).toEqual([]);
 	});
 
 	it("takes whole numbers only, and leaves out a server that is gone", () => {
-		const {options} = registration("speed", {...kick, run: "/speed {number}", servers: [1, 2, 3]}, names);
+		const {options} = registration("speed", {
+			...kick, run: "/speed", parameters: [{name: "speed", type: "number", description: ""}], servers: [1, 2, 3],
+		}, names);
 		expect(options[0]).toMatchObject({choices: [{name: "Alpha"}, {name: "Bravo"}]});
-		expect(options[1]).toMatchObject({type: ApplicationCommandOptionType.Integer, name: "number"});
+		expect(options[1]).toMatchObject({
+			// Discord needs a description, so the name is there when an admin wrote none.
+			type: ApplicationCommandOptionType.Integer, name: "speed", description: "speed",
+		});
 	});
+});
+
+it("a player is text for which Discord asks for suggestions", () => {
+	const {options} = registration("kick", {
+		...kick, servers: [1], parameters: [{name: "player", type: "player", description: ""}],
+	}, names);
+	expect(options).toEqual([{
+		type: ApplicationCommandOptionType.String, name: "player", description: "player", max_length: 60,
+		autocomplete: true, required: true,
+	}]);
 });
 
 describe("the commands of a Discord server", () => {
@@ -58,7 +77,9 @@ describe("the commands of a Discord server", () => {
 			post: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
 			get: vi.fn(async () => [{id: "7", name: "old"}, {id: "8", name: "of-another-tool"}]),
 		} satisfies CommandRest;
-		const online = registration("online", {...kick, run: "/players online", servers: [1]}, names);
+		const online = registration("online", {
+			...kick, run: "/players online", parameters: [], servers: [1],
+		}, names);
 		await syncCommands(rest, "42", guild, [online], ["old", "never-added"], signal);
 		expect(rest.post.mock.calls).toEqual([[Routes.applicationGuildCommands("42", guild), {body: online, signal}]]);
 		expect(rest.delete.mock.calls).toEqual([[Routes.applicationGuildCommand("42", guild, "7"), {signal}]]);
@@ -82,39 +103,44 @@ describe("the commands of a Discord server", () => {
 });
 
 /** What discord.js makes of somebody who used /kick. */
+/** The options of an interaction, as discord.js gives them. */
+const filled = (options: Record<string, unknown>) => ({
+	getString: (name: string) => options[name] ?? null,
+	data: Object.entries(options).map(([name, value]) => ({name, value})),
+});
 function used(over: object = {}) {
-	const options: Record<string, unknown> = {server: "1", player: "Bob"};
 	return {
-		isChatInputCommand: () => true, commandName: "kick", guildId: guild, commandGuildId: guild,
+		isChatInputCommand: () => true, isAutocomplete: () => false,
+		commandName: "kick", guildId: guild, commandGuildId: guild,
 		user: {id: "300000000000000003", username: "ada", bot: false},
 		member: {displayName: "Ada", roles: {cache: new Map([[role, {}], [guild, {}]])}},
-		options: {getString: (name: string) => options[name] ?? null, getInteger: () => null},
+		options: filled({server: "1", player: "Bob"}),
 		deferReply: vi.fn(), editReply: vi.fn(), ...over,
 	};
 }
 const answer = (interaction: object, use = vi.fn(async () => "Kicked.")) => (
 	answerInteraction(interaction as Interaction, {
-		ours: (name, server) => name === "kick" && server === guild, use,
+		ours: (name, server) => name === "kick" && server === guild, use, suggest: () => [],
 	}).then(() => use)
 );
 
 describe("somebody who uses a command", () => {
-	it("is described with the roles they have now", async () => {
+	it("is described with the roles they have now, and with a username instead of a nickname", async () => {
 		const desk = await answer(used());
 		expect(desk).toHaveBeenCalledExactlyOnceWith({
-			name: "kick", server: 1, userName: "Ada", values: {player: "Bob"},
+			name: "kick", server: 1, userName: "ada", values: {player: "Bob"},
 			user: {guild, id: "300000000000000003", roles: [role, guild], bot: false, admin: false},
 		});
 	});
 
 	it("can choose all servers", async () => {
-		const options = {getString: (name: string) => (name === "server" ? "all" : null), getInteger: () => null};
-		expect(await answer(used({options}))).toHaveBeenCalledWith(expect.objectContaining({server: "all"}));
+		const desk = await answer(used({options: filled({server: "all", speed: 5})}));
+		expect(desk).toHaveBeenCalledWith(expect.objectContaining({server: "all", values: {speed: 5}}));
 	});
 
 	it("has the same roles when Discord sends them as a list", async () => {
 		const desk = await answer(used({member: {nick: "Ada", roles: [role]}}));
-		expect(desk).toHaveBeenCalledWith(expect.objectContaining({userName: "Ada", user: expect.objectContaining({
+		expect(desk).toHaveBeenCalledWith(expect.objectContaining({userName: "ada", user: expect.objectContaining({
 			roles: [role],
 		})}));
 	});
@@ -148,7 +174,7 @@ describe("somebody who uses a command", () => {
 	])("leaves a command %s to the tool it belongs to", async (_what, over) => {
 		// Its options can have our names and other types, so not even those are read.
 		const read = vi.fn();
-		const foreign = used({...over, options: {getString: read, getInteger: read}});
+		const foreign = used({...over, options: {getString: read, get data() { return read(); }}});
 		expect(await answer(foreign)).not.toHaveBeenCalled();
 		expect(foreign.deferReply).not.toHaveBeenCalled();
 		expect(read).not.toHaveBeenCalled();
@@ -156,5 +182,35 @@ describe("somebody who uses a command", () => {
 
 	it("is not somebody who clicked a button", async () => {
 		expect(await answer(used({isChatInputCommand: () => false}))).not.toHaveBeenCalled();
+	});
+});
+
+describe("somebody who types a value", () => {
+	const typing = (over: object = {}) => ({
+		...used(), isChatInputCommand: () => false, isAutocomplete: () => true, respond: vi.fn(),
+		options: {getString: () => "2", getFocused: () => ({name: "player", value: "ad"})}, ...over,
+	});
+	const suggest = vi.fn(() => [{name: "Ada (online on Bravo)", value: "Ada"}]);
+	const ask = (interaction: object) => answerInteraction(interaction as Interaction, {
+		ours: (name, server) => name === "kick" && server === guild, use: vi.fn(), suggest,
+	});
+
+	it("gets suggestions for the server that was chosen", async () => {
+		const interaction = typing();
+		await ask(interaction);
+		expect(suggest).toHaveBeenCalledExactlyOnceWith({
+			name: "kick", server: 2, parameter: "player", text: "ad",
+			user: {guild, id: "300000000000000003", roles: [role, guild], bot: false, admin: false},
+		});
+		expect(interaction.respond).toHaveBeenCalledExactlyOnceWith([{name: "Ada (online on Bravo)", value: "Ada"}]);
+		expect(interaction.deferReply).not.toHaveBeenCalled();
+	});
+
+	it("gets none for a command of another tool", async () => {
+		suggest.mockClear();
+		const foreign = typing({commandName: "factograph"});
+		await ask(foreign);
+		expect(suggest).not.toHaveBeenCalled();
+		expect(foreign.respond).not.toHaveBeenCalled();
 	});
 });

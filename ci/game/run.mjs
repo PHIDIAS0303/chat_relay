@@ -264,10 +264,11 @@ async function checkRestart(controller, start) {
 
 const moderators = "200000000000000002";
 const place = {guild: "123456789012345678", roles: [moderators], people: [], servers: [1, 2],
-	enabled: true, allServers: true};
+	enabled: true, allServers: true, parameters: []};
 const commands = {
 	online: {...place, description: "Show who is online", run: "/players online"},
-	allow: {...place, description: "Add a player to the whitelist", run: "/whitelist add {player}"},
+	allow: {...place, description: "Add a player to the whitelist", run: "/whitelist add",
+		parameters: [{name: "player", type: "player", description: "Who to add"}]},
 };
 
 /** Somebody uses a command in Discord. Resolves with what they see. */

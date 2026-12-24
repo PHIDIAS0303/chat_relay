@@ -425,12 +425,17 @@ function listedServer() {
 const moderators = {id: "300000000000000001", name: "Moderators"};
 const commands = {kick: {
 	enabled: false, allServers: false,
-	description: "Remove a player", run: "/kick {player} {number}", servers: [1], guild: server.id,
+	description: "Remove a player", run: "/kick", servers: [1], guild: server.id,
+	parameters: [{name: "player", type: "player", description: "Who to remove"}],
 	roles: [moderators.id], people: [],
 }, online: {
 	enabled: true, allServers: false,
-	description: "Show who is online", run: "/players online", servers: [1, 2], guild: server.id,
+	description: "Show who is online", run: "/players online", servers: [1, 2], guild: server.id, parameters: [],
 	roles: [moderators.id], people: [],
+}, speed: {
+	enabled: true, allServers: false,
+	description: "Change the game speed", run: "/set-speed", servers: [1], guild: server.id,
+	parameters: [{name: "speed", type: "number", description: ""}], roles: [], people: [],
 }};
 const commandAccess = permission => (
 	(outage?.startsWith("commands") || permission !== "chat_relay.commands.manage")
@@ -442,11 +447,10 @@ function commandResponse(request) {
 		window.peopleAsked = [...window.peopleAsked ?? [], request.text];
 		if (outage === "commands-offline") { return {listed: false, people: []}; }
 		const all = [
-			{id: "400000000000000001", name: "Ada", username: "ada_l"},
-			{id: "400000000000000002", name: "Adam", username: "adam"},
+			{id: "400000000000000001", username: "ada_l"}, {id: "400000000000000002", username: "adam"},
 		];
-		return {listed: true, people: all.filter(({id, name}) => (
-			id === request.text || name.toLowerCase().startsWith(request.text.toLowerCase())
+		return {listed: true, people: all.filter(({id, username}) => (
+			id === request.text || username.startsWith(request.text.toLowerCase())
 		))};
 	}
 	if (request instanceof ListRolesRequest) {

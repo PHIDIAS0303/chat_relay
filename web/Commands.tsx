@@ -4,10 +4,11 @@ import {ControlContext, useAccount} from "@clusterio/web_ui";
 import {Button, Input, InputNumber, Modal, Popconfirm, Select, Spin, Switch, Typography} from "antd";
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
 import {
-	commandLine, InvalidValue, readCommand, valuesOf, type Commands, type CommandValues, type DiscordCommand,
+	commandLine, InvalidValue, readCommand, usageOf, type Commands, type CommandValues, type DiscordCommand,
 } from "../lib/discordCommands.js";
 import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
-import {PeopleSelect} from "./PeopleSelect.js";
+import {Example, Parameters} from "./Parameters.js";
+import {People} from "./People.js";
 import {useLookup} from "./SelectById.js";
 
 const {Text} = Typography;
@@ -40,7 +41,8 @@ function useCommands() {
 }
 
 const EMPTY: DiscordCommand = {
-	enabled: true, description: "", run: "/", servers: [], allServers: false, guild: "", roles: [], people: [],
+	enabled: true, description: "", run: "/", parameters: [], servers: [], allServers: false,
+	guild: "", roles: [], people: [],
 };
 
 function Field({label, hint, children}: {label: string, hint?: string, children: React.ReactNode}) {
@@ -86,9 +88,13 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 				<Input aria-label="Description" value={draft.description} maxLength={100}
 					onChange={event => set({description: event.target.value})} />
 			</Field>
-			<Field label="Game command" hint="Use {player} or {number} for a value that people enter in Discord.">
+			<Field label="Game command" hint="What you would type in the game, such as /kick">
 				<Input aria-label="Game command" className="cr-code" value={draft.run} maxLength={500}
 					onChange={event => set({run: event.target.value})} />
+			</Field>
+			<Field label="Parameters" hint="What people fill in. The game gets them after the command, in this order.">
+				<Parameters value={draft.parameters} onChange={parameters => set({parameters})} />
+				<Example name={name} command={draft} />
 			</Field>
 			<Field label="Game servers">
 				<Select aria-label="Game servers" mode="multiple" value={draft.servers} optionFilterProp="label"
@@ -113,13 +119,18 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 					optionFilterProp="label" options={roles?.map(({id, name: label}) => ({value: id, label}))}
 					onChange={next => set({roles: next})} />
 			</Field>
-			<Field label="People who can use it" hint="Search by name, or enter a Discord user ID.">
-				<PeopleSelect aria-label="People who can use it" guild={draft.guild} value={draft.people}
-					onChange={people => set({people})} />
+			<Field label="People who can use it"
+				hint="Access goes by the ID. Usernames only help you to recognize people.">
+				<People guild={draft.guild} value={draft.people} onChange={people => set({people})} />
 			</Field>
 			{problem && <Text type="danger" role="alert">{problem}</Text>}
 		</div>
 	</Modal>;
+}
+
+/** The line that the game gets, or how the command is used until everything is filled in. */
+function lineOrUsage(command: DiscordCommand, values: CommandValues) {
+	try { return commandLine(command, values); } catch { return usageOf(command); }
 }
 
 /**
@@ -135,6 +146,7 @@ function RunDialog({name, command, servers, onClose}: {
 	const [reply, setReply] = useState<string | null>(null);
 	const [problem, setProblem] = useState("");
 	const [running, setRunning] = useState(false);
+	const fill = (parameter: string, value: unknown) => setValues({...values, [parameter]: value});
 	const run = async (instanceId: number) => {
 		setProblem("");
 		setReply(null);
@@ -151,18 +163,18 @@ function RunDialog({name, command, servers, onClose}: {
 		onOk={() => { if (server !== undefined) { void run(server); } }}
 	>
 		<div className="cr-command-form">
-			<code>{command.run}</code>
 			<Field label="Game server">
 				<Select aria-label="Game server" value={server} onChange={setServer} placeholder="No server is running"
 					options={servers.map(({id, name: label, running: up}) => (
 						{value: id, label: up ? label : `${label} (not running)`, disabled: !up}
 					))} />
 			</Field>
-			{valuesOf(command).map(value => (value === "player"
-				? <Field key={value} label="Player"><Input aria-label="Player"
-					onChange={event => setValues({...values, player: event.target.value})} /></Field>
-				: <Field key={value} label="Number"><InputNumber aria-label="Number"
-					onChange={number => setValues({...values, number})} /></Field>))}
+			{command.parameters.map(({name: parameter, type, description}) => (
+				<Field key={parameter} label={parameter} hint={description}>{type === "number"
+					? <InputNumber aria-label={parameter} onChange={number => fill(parameter, number)} />
+					: <Input aria-label={parameter} onChange={event => fill(parameter, event.target.value)} />}</Field>
+			))}
+			<span>The game runs <code>{lineOrUsage(command, values)}</code></span>
 			{problem && <Text type="danger" role="alert">{problem}</Text>}
 			{reply !== null && <pre className="cr-command-reply" aria-label="Reply" role="status">
 				{reply.trim() || "Done. The game sent no reply."}</pre>}
@@ -214,7 +226,7 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 			<thead><tr><th>Command</th><th>Runs</th><th>Servers</th><th>Who</th><th>On</th><th /></tr></thead>
 			<tbody>{entries.map(([name, command]) => <tr key={name}>
 				<td><b>/{name}</b><div className="cr-muted">{command.description}</div></td>
-				<td><code>{command.run}</code></td>
+				<td><code>{usageOf(command)}</code></td>
 				<td>{command.servers.map(nameOf).join(", ")}{command.allServers && " · all at once"}</td>
 				<td>{audience(command)}</td>
 				<td><Switch size="small" aria-label={`/${name} is on`} checked={command.enabled} disabled={!maySave}

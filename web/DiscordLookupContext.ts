@@ -13,7 +13,7 @@ export interface Lookups {
 	readonly serverChannels: LookupCache<ChannelListResult>;
 	/** The roles of a server that can use a command, by the server's ID. */
 	readonly roles: LookupCache<RoleListResult>;
-	/** People on a server, by its ID, a slash, and the start of a name or the ID of a person. */
+	/** People on a server, by its ID, a slash, and the start of a username or the ID of a person. */
 	readonly people: LookupCache<PeopleResult>;
 }
 

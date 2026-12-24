@@ -2,18 +2,14 @@ import {
 	ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits, Routes,
 	type ChatInputCommandInteraction, type Interaction,
 } from "discord.js";
-import {ALL_SERVERS, type CommandUse} from "../lib/commandDesk.js";
-import {valuesOf, type CommandValue, type DiscordCommand} from "../lib/discordCommands.js";
+import {ALL_SERVERS, type CommandUse, type Suggestion, type SuggestionRequest} from "../lib/commandDesk.js";
+import {SERVER, type CommandParameter, type CommandUser, type DiscordCommand} from "../lib/discordCommands.js";
 
-const VALUE_OPTIONS = {
-	player: {
-		type: ApplicationCommandOptionType.String, name: "player", description: "The name of a player",
-		required: true, max_length: 60,
-	},
-	number: {
-		type: ApplicationCommandOptionType.Integer, name: "number", description: "A whole number", required: true,
-	},
-} as const satisfies Record<CommandValue, object>;
+const OPTION_TYPES = {
+	player: {type: ApplicationCommandOptionType.String, max_length: 60, autocomplete: true},
+	text: {type: ApplicationCommandOptionType.String, max_length: 60},
+	number: {type: ApplicationCommandOptionType.Integer},
+} as const satisfies Record<CommandParameter["type"], object>;
 
 /**
  * A command as Discord takes it. Only Discord admins see a new one, until one of them shows it to a role in
@@ -24,13 +20,16 @@ export function registration(name: string, command: DiscordCommand, serverNames:
 		.map(id => ({name: serverNames.get(id)!.slice(0, 100), value: String(id)}));
 	if (command.allServers) { choices.push({name: "All servers", value: ALL_SERVERS}); }
 	const server = {
-		type: ApplicationCommandOptionType.String, name: "server", description: "Where to run it",
+		type: ApplicationCommandOptionType.String, name: SERVER, description: "Where to run it",
 		required: true, choices,
 	} as const;
-	const values = valuesOf(command).map(value => VALUE_OPTIONS[value]);
+	// Discord needs a description.
+	const parameters = command.parameters.map(({name: parameter, type, description}) => (
+		{...OPTION_TYPES[type], name: parameter, description: description || parameter, required: true}
+	));
 	return {
 		name, description: command.description, default_member_permissions: "0",
-		options: [...command.servers.length > 1 ? [server] : [], ...values],
+		options: [...command.servers.length > 1 ? [server] : [], ...parameters],
 	};
 }
 export type Registration = ReturnType<typeof registration>;
@@ -69,20 +68,26 @@ function rolesOf(member: Interaction["member"]): string[] {
 	return Array.isArray(member.roles) ? member.roles : [...member.roles.cache.keys()];
 }
 
+function readUser({guildId, user, member, memberPermissions}: Interaction): CommandUser {
+	return {
+		guild: guildId, id: user.id, bot: user.bot, roles: rolesOf(member),
+		admin: memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false,
+	};
+}
+const readServer = (chosen: string | null) => (
+	chosen === null || chosen === ALL_SERVERS ? chosen : Number(chosen)
+);
+
 function readUse(interaction: ChatInputCommandInteraction): CommandUse {
-	const {user, member, options} = interaction;
-	const server = options.getString("server");
-	const player = options.getString("player");
-	const number = options.getInteger("number");
+	const {options} = interaction;
+	const values = options.data.filter(({name}) => name !== SERVER).map(({name, value}) => [name, value]);
 	return {
 		name: interaction.commandName,
-		user: {
-			guild: interaction.guildId, id: user.id, bot: user.bot, roles: rolesOf(member),
-			admin: interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false,
-		},
-		userName: (member && ("displayName" in member ? member.displayName : member.nick)) || user.username,
-		server: server === null || server === ALL_SERVERS ? server : Number(server),
-		values: {...player === null ? {} : {player}, ...number === null ? {} : {number}},
+		user: readUser(interaction),
+		// Anybody can take the nickname or display name of somebody else.
+		userName: interaction.user.username,
+		server: readServer(options.getString(SERVER)),
+		values: Object.fromEntries(values),
 	};
 }
 
@@ -92,12 +97,20 @@ export interface CommandHandler {
 	ours(name: string, guild: string | null): boolean;
 	/** Returns the answer. */
 	use(use: CommandUse): Promise<string>;
+	/** What Discord offers while somebody types a value. */
+	suggest(request: SuggestionRequest): readonly Suggestion[];
 }
 
-/** Answer somebody who used a command of ours. Only they see the answer, and it notifies nobody. */
+/** Answer somebody who uses a command of ours, or types a value. Only they see the answer, and it notifies nobody. */
 export async function answerInteraction(interaction: Interaction, commands: CommandHandler): Promise<void> {
 	// Another tool can use the same bot. Discord takes one answer, so its commands must be left alone.
-	if (!interaction.isChatInputCommand() || !commands.ours(interaction.commandName, interaction.commandGuildId)) {
+	if (!(interaction.isChatInputCommand() || interaction.isAutocomplete())) { return; }
+	const {commandName: name, options} = interaction;
+	if (!commands.ours(name, interaction.commandGuildId)) { return; }
+	if (interaction.isAutocomplete()) {
+		const {name: parameter, value: text} = interaction.options.getFocused(true);
+		const server = readServer(options.getString(SERVER));
+		await interaction.respond(commands.suggest({name, user: readUser(interaction), server, parameter, text}));
 		return;
 	}
 	// Discord waits three seconds for a first answer. A game can take longer.

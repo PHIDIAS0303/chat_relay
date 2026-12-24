@@ -112,7 +112,7 @@ function setup() {
 	const onGatewayLost = vi.fn();
 	const onCommand = vi.fn(async () => "Kicked.");
 	const bot = new DiscordBot(logger, onMessage, onGatewayLost, connections, {
-		ours: () => true, use: onCommand,
+		ours: () => true, use: onCommand, suggest: () => [],
 	});
 
 	return {bot, world, logger, onMessage, onGatewayLost, onCommand};
@@ -132,8 +132,8 @@ const written = (over: Record<string, unknown> = {}) => ({
 
 /** Somebody used a command, as discord.js hands it over. */
 const usedCommand = () => ({
-	isChatInputCommand: () => true, commandName: "kick", guildId: "1", member: null,
-	user: {id: "2", username: "ada", bot: false}, options: {getString: () => null, getInteger: () => null},
+	isChatInputCommand: () => true, isAutocomplete: () => false, commandName: "kick", guildId: "1", member: null,
+	user: {id: "2", username: "ada", bot: false}, options: {getString: () => null, data: []},
 	deferReply: vi.fn(), editReply: vi.fn(),
 });
 
@@ -747,21 +747,25 @@ describe("DiscordBot.findPeople", () => {
 		return all;
 	}
 
-	it("searches by the start of a name, shows it as on that server and leaves out bots", async () => {
+	it("searches by the start of a username, which nobody else can have, and leaves out bots", async () => {
 		const {bot, world} = await asking(() => [
-			ada, {user: {id: "4", username: "adam", global_name: null}},
-			{user: {id: "5", username: "adbot", bot: true}},
+			ada, {user: {id: "5", username: "adbot", bot: true}},
+			// Discord also finds these two, because they call themselves Ada.
+			{nick: "Ada", user: {id: "6", username: "mallory"}},
+			{user: {id: "7", username: "trent", global_name: "Ada"}},
 		]);
-		expect(await bot.findPeople(guild, "ad & x")).toEqual([
-			{id: ada.user.id, name: "Ada", username: "ada_l"}, {id: "4", name: "adam", username: "adam"},
-		]);
+		expect(await bot.findPeople(guild, "AD")).toEqual([{id: ada.user.id, username: "ada_l"}]);
 		expect(world.members)
-			.toHaveBeenCalledExactlyOnceWith(`/guilds/${guild}/members/search?query=ad+%26+x&limit=20`);
+			.toHaveBeenCalledExactlyOnceWith(`/guilds/${guild}/members/search?query=AD&limit=100`);
+		await bot.findPeople(guild, "a&limit=1000#x");
+		expect(world.members).toHaveBeenLastCalledWith(
+			`/guilds/${guild}/members/search?query=a%26limit%3D1000%23x&limit=100`,
+		);
 	});
 
 	it("finds one person by Discord ID", async () => {
 		const {bot, world} = await asking(() => ada);
-		expect(await bot.findPeople(guild, ada.user.id)).toEqual([{id: ada.user.id, name: "Ada", username: "ada_l"}]);
+		expect(await bot.findPeople(guild, ada.user.id)).toEqual([{id: ada.user.id, username: "ada_l"}]);
 		expect(world.members).toHaveBeenCalledExactlyOnceWith(`/guilds/${guild}/members/${ada.user.id}?`);
 	});
 

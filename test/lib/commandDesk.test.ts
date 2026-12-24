@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from "vitest";
-import {CommandDesk, type CommandUse} from "../../lib/commandDesk.js";
+import {CommandDesk, type CommandUse, type SuggestionRequest} from "../../lib/commandDesk.js";
 import type {DiscordCommand} from "../../lib/discordCommands.js";
 import {mockLogger} from "../logger.js";
 
@@ -8,7 +8,8 @@ const moderators = "200000000000000002";
 const ada = {guild, id: "300000000000000003", roles: [moderators], bot: false, admin: false};
 const kick: DiscordCommand = {
 	enabled: true, allServers: false,
-	description: "Remove a player", run: "/kick {player}", servers: [1, 2], guild, roles: [moderators], people: [],
+	description: "Remove a player", run: "/kick", servers: [1, 2], guild, roles: [moderators], people: [],
+	parameters: [{name: "player", type: "player", description: ""}],
 };
 
 /** A cluster where Alpha runs and Bravo is stopped. */
@@ -18,13 +19,25 @@ function setup() {
 	const run = vi.fn(async (_server: number, _line: string) => "Kicked.");
 	const servers = new Map([[1, {name: "Alpha", running: true}], [2, {name: "Bravo", running: false}]]);
 	let now = 0;
+	const players = [
+		{name: "Bob", online: new Set([1]), known: new Set([1])},
+		{name: "Ada", online: new Set(), known: new Set([1])},
+		{name: "Abe", online: new Set([1, 2]), known: new Set([1, 2])},
+		// Played on another server only, never played, and a name that a command cannot take.
+		{name: "Alan", online: new Set([3]), known: new Set([3])}, {name: "Admin", online: new Set(), known: new Set()},
+		{name: "A b", online: new Set([1]), known: new Set([1])},
+	].map(player => ({...player, online: player.online as Set<number>, known: player.known as Set<number>}));
 	const desk = new CommandDesk({
-		command: name => commands.get(name), server: id => servers.get(id), run,
+		command: name => commands.get(name), server: id => servers.get(id), players: () => players, run,
 	}, logger, () => now);
+	const suggest = (over: Partial<SuggestionRequest> = {}) => desk.suggest({
+		name: "kick", user: ada, server: null, parameter: "player", text: "", ...over,
+	});
 	const use = (over: Partial<CommandUse> = {}) => desk.use({
 		name: "kick", user: ada, userName: "Ada", server: 1, values: {player: "Bob"}, ...over,
 	});
-	return {commands, servers, logger, run, use, wait: (seconds: number) => { now += seconds * 1000; }};
+	const wait = (seconds: number) => { now += seconds * 1000; };
+	return {commands, servers, players, logger, run, use, suggest, wait};
 }
 
 describe("a use of a command", () => {
@@ -54,7 +67,7 @@ describe("a use of a command", () => {
 		["on a server it is not for", {server: 3}, "Choose a server."],
 		["on a stopped server", {server: 2}, "Bravo is not running."],
 		["with a second command in a value", {values: {player: "Bob /quit"}},
-			"Expected the name of a player, without spaces."],
+			"player needs the name of a player, without spaces."],
 	])("%s runs nothing, says why and is logged", async (_what, over, answer) => {
 		const {use, run, logger} = setup();
 		expect(await use(over)).toBe(answer);
@@ -159,5 +172,59 @@ describe("a use of a command", () => {
 			"The game did not answer, so the command may or may not have run. The controller's log says why.",
 		);
 		expect(logger.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("secret path"));
+	});
+});
+
+describe("suggestions while somebody types the name of a player", () => {
+	it("are the players who are online, with where they are, and then others who played there", () => {
+		const {suggest, run, logger} = setup();
+		// Abe was on Bravo when it stopped.
+		expect(suggest()).toEqual([
+			{name: "Abe (online on Alpha)", value: "Abe"}, {name: "Bob (online on Alpha)", value: "Bob"},
+			{name: "Ada", value: "Ada"},
+		]);
+		expect(run).not.toHaveBeenCalled();
+		expect(logger.audit).not.toHaveBeenCalled();
+	});
+
+	it("contain what was typed, in small or capital letters", () => {
+		const {suggest} = setup();
+		expect(suggest({text: "AD"})).toEqual([{name: "Ada", value: "Ada"}]);
+		expect(suggest({text: "/quit"})).toEqual([]);
+	});
+
+	it("are about the chosen server", () => {
+		const {servers, suggest} = setup();
+		servers.set(2, {name: "Bravo", running: true});
+		expect(suggest({server: 2})).toEqual([{name: "Abe (online on Bravo)", value: "Abe"}]);
+		expect(suggest({text: "Abe"})).toEqual([{name: "Abe (online on Alpha, Bravo)", value: "Abe"}]);
+		expect(suggest({server: 3})).toEqual([]);
+	});
+
+	it("fit in Discord, which takes 25 of 100 letters", () => {
+		const {players, servers, suggest} = setup();
+		servers.set(1, {name: "😀".repeat(80), running: true});
+		for (let i = 0; i < 40; i += 1) { players.push({...players[0], name: `Player_${i}`}); }
+		const shown = suggest();
+		expect(shown).toHaveLength(25);
+		for (const {name} of shown) {
+			expect(name.length).toBeLessThanOrEqual(100);
+			expect(name.isWellFormed()).toBe(true);
+		}
+	});
+
+	it.each([
+		["to a stranger", {user: {...ada, roles: []}}],
+		["for a command that is turned off", {name: "off"}],
+		["for a command that was deleted", {name: "ban"}],
+		["for something else", {parameter: "reason"}],
+	])("are not shown %s", (_what, over) => {
+		expect(setup().suggest(over)).toEqual([]);
+	});
+
+	it("are only for a parameter that is a player", () => {
+		const {commands, suggest} = setup();
+		commands.set("kick", {...kick, parameters: [{...kick.parameters[0], type: "text"}]});
+		expect(suggest()).toEqual([]);
 	});
 });

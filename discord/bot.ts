@@ -276,7 +276,7 @@ export class DiscordBot {
 		/** Called when an open gateway is gone and discord.js will not open it again. */
 		private readonly onGatewayLost: () => void = () => {},
 		private readonly discord: DiscordConnections = DISCORD_JS,
-		private readonly commands: CommandHandler = {ours: () => false, use: async () => ""},
+		private readonly commands: CommandHandler = {ours: () => false, use: async () => "", suggest: () => []},
 	) {}
 
 	get status(): BotStatus {
@@ -541,19 +541,21 @@ export class DiscordBot {
 	}
 
 	/**
-	 * People on one server whose name starts with this text, or the one with this ID. Null when Discord cannot be
+	 * People on one server whose username starts with this text, or the one with this ID. Null when Discord cannot be
 	 * asked. Searching needs no privileged intent, but a list of everybody would.
 	 */
-	async findPeople(server: string, text: string): Promise<{id: string, name: string, username: string}[] | null> {
+	async findPeople(server: string, text: string): Promise<{id: string, username: string}[] | null> {
 		const discord = this.rest;
 		if (!discord || this.closed || !isDiscordId(server)) { return null; }
 		try {
-			const query = new URLSearchParams({query: text, limit: "20"});
-			const members = isDiscordId(text) ? [await discord.get(Routes.guildMember(server, text))]
-				: await discord.get(Routes.guildMembersSearch(server), {query}) as unknown[];
-			return (members as APIGuildMember[]).filter(({user}) => !user.bot).map(({nick, user}) => (
-				{id: user.id, name: nick ?? user.global_name ?? user.username, username: user.username}
-			));
+			const people = ({user}: APIGuildMember) => (user.bot ? [] : [{id: user.id, username: user.username}]);
+			if (isDiscordId(text)) {
+				return people(await discord.get(Routes.guildMember(server, text)) as APIGuildMember);
+			}
+			const query = new URLSearchParams({query: text, limit: "100"});
+			const members = await discord.get(Routes.guildMembersSearch(server), {query}) as APIGuildMember[];
+			// Discord also finds nicknames, and anybody can take the nickname of somebody else.
+			return members.flatMap(people).filter(({username}) => username.startsWith(text.toLowerCase()));
 		} catch (err) {
 			if ((err as {code?: unknown}).code === RESTJSONErrorCodes.UnknownMember) { return []; }
 			this.logger.warn(`[Chat Relay] Discord would not search the people of server ${server}:\n${stackOf(err)}`);

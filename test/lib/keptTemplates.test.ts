@@ -18,7 +18,9 @@ const logged = () => logger.warn.mock.calls.map(([line]) => String(line));
 migrate({hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}, logger} as unknown as lib.MigrationContext);
 
 /** Start from a config file as the controller does. Clusterio does not validate the values in it. */
-const start = (saved: unknown) => lib.ControllerConfig.fromJSON({[PLUGIN_TEMPLATES]: saved}, "controller");
+const start = (saved: string | number | object | null) => (
+	lib.ControllerConfig.fromJSON({[PLUGIN_TEMPLATES]: saved}, "controller")
+);
 function wording(config: lib.ControllerConfig) {
 	const text = config.toJSON()[PLUGIN_TEMPLATES];
 	return text === null ? null : JSON.parse(text as string);
@@ -31,7 +33,7 @@ describe("Saved plugin templates after a restart", () => {
 		const config = start(JSON.stringify({...good, "mike.report": {schema, override: "x".repeat(201)}}));
 		expect(wording(config)).toEqual(good);
 
-		config.stage("chat_relay.notify_autosaves", "true", "control");
+		config.stage("chat_relay.notify_autosaves", true, "control");
 		config.commitStaging();
 		expect(wording(config)).toEqual(good);
 	});

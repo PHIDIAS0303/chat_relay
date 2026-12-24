@@ -1,8 +1,8 @@
 import {describe, expect, it, vi} from "vitest";
 import {connect} from "../contract.js";
 import type {Send} from "../lib/pluginApi.js";
-// @ts-expect-error A plugin of another author has no types.
 import currentForm from "./compat/chatRelay.mjs";
+import {runningInstance} from "./fakes.js";
 import {load} from "./pluginHost.js";
 
 /* Both phases of the contract in docs/plugin-notifications.md. Each example goes through the real relay and the kit. */
@@ -10,7 +10,6 @@ import {load} from "./pluginHost.js";
 type Instance = Parameters<Send<unknown>>[0];
 type Act = (send: Send<unknown>, server: Instance) => unknown;
 let copy: () => void;
-const record = () => ({id: 1, status: "running", config: {get: () => false}}) as unknown as Instance;
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
 /** An event that is right, with `changes` made to it. */
@@ -29,7 +28,7 @@ async function both(offer: (subscribe: unknown) => unknown, act?: Act) {
 		};
 	};
 	const real = run();
-	const server = record();
+	const server = runningInstance();
 	const host = await load(() => real.plugin, {}, new Map([[1, server]]));
 	real.act(server);
 	await settled();
@@ -133,7 +132,7 @@ describe("Executing an event", () => {
 	});
 
 	it("is too early inside subscribe, and says so", async () => {
-		const {calls, problems, sent} = await both(one({subscribe: (send: Send<unknown>) => send(record())}));
+		const {calls, problems, sent} = await both(one({subscribe: (send: Send<unknown>) => send(runningInstance())}));
 		expect({calls, sent}).toEqual({calls: [], sent: []});
 		expect(problems).toEqual(["session_ended was sent inside subscribe, before anything can be posted"]);
 	});
@@ -145,7 +144,7 @@ describe("Executing an event", () => {
 			return {seen, chatRelay: one()(subscribe)};
 		};
 		const real = plugin();
-		const server = record();
+		const server = runningInstance();
 		const host = await load(() => real, {}, new Map([[1, server]]));
 		host.stop.abort();
 		const tested = plugin();
@@ -153,7 +152,8 @@ describe("Executing an event", () => {
 		await kit.stop();
 		for (const {seen} of [real, tested]) {
 			seen.send!(server);
-			seen.send!(1 as unknown as Instance);
+			// @ts-expect-error An ID instead of the server's record.
+			seen.send!(1);
 			expect(seen.ended).toBe(1);
 		}
 		await settled();
@@ -176,9 +176,9 @@ describe("The log", () => {
 
 	it("says once that a copy of the server's record was sent, and posts nothing", async () => {
 		const {send: _send, ...host} = await load(ref => {
-			copy = () => ref.current!({...record()} as Instance);
+			copy = () => ref.current!({...runningInstance()} as Instance);
 			return {chatRelay: one()((send: Send<unknown>) => { ref.current = send; })};
-		}, {}, new Map([[1, record()]]));
+		}, {}, new Map([[1, runningInstance()]]));
 		copy();
 		copy();
 		await settled();
@@ -256,7 +256,7 @@ describe("The contract kit", () => {
 	it("accepts the frozen plugin of another author", () => {
 		const plugin = currentForm();
 		const {events, calls, problems} = connect("demo", plugin);
-		const server = record();
+		const server = runningInstance();
 		plugin.finish(server, "Ada");
 		expect(events).toEqual(["session_ended"]);
 		expect(calls.map(({event, instance}) => [event, instance])).toEqual([["session_ended", server]]);

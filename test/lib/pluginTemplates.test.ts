@@ -1,4 +1,3 @@
-import type {ControllerPluginContext} from "@clusterio/controller";
 import {Check as matches} from "@sinclair/typebox/value";
 import {describe, expect, it} from "vitest";
 import {discoverNotices, type Emit} from "../../lib/pluginEvents.js";
@@ -12,14 +11,14 @@ import {MessageTemplate} from "../../lib/messages.js";
 import {TEMPLATE} from "../../lib/settings.js";
 import {TemplateSaveRequest} from "../../lib/templateSave.js";
 import {exportSettings, parseSeed, seedVersion} from "../../lib/transfer.js";
-import {Relay, type Cluster, type RelayBot} from "../../relay.js";
 import {controllerConfig, startController} from "../controller.js";
+import {controllerContext, postingRelay, runningInstance} from "../fakes.js";
 import {mockLogger} from "../logger.js";
 
 const key = "demo.report";
 const example = {item: "Iron ore", count: 4};
 const report = {name: "report", label: "Report", description: "Cargo", message: "{count} {item}", sample: example};
-const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Parameters<Emit>[0];
+const source = runningInstance();
 
 async function load(overrides: PluginTemplates = {}, event: object = report) {
 	const plugin = {name: "demo", controllerEntrypoint: "controller"};
@@ -35,19 +34,19 @@ async function load(overrides: PluginTemplates = {}, event: object = report) {
 		instances: () => [instance],
 		emoji: () => ({name: "ore", id: "222222222222222222"}),
 	};
-	const relay = new Relay(bot as unknown as RelayBot, cluster as unknown as Cluster, logger);
+	const relay = postingRelay(bot, cluster, logger);
 	let emit!: Emit;
 	const provider = {
 		events: [event],
 		subscribe: (send: Emit) => { emit = send; return () => {}; },
 	};
-	const context = {
+	const context = controllerContext({
 		controller: {
 			config: {get: () => true}, pluginInfos: [plugin], loadedPlugins: new Set([plugin]),
 			instances: new Map([[1, source]]),
 		},
 		plugins: {checkEnabled: () => true, waitFor: async () => ({chatRelayV1: provider})}, logger,
-	} as unknown as ControllerPluginContext;
+	});
 	const list = discoverNotices(context, (_source, eventKey, message, active) => (
 		relay.pluginNotice(instance, eventKey, message, active)
 	), new AbortController().signal, () => overrides);

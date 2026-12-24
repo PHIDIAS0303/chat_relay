@@ -1,4 +1,3 @@
-import type {ControllerPluginContext} from "@clusterio/controller";
 import {Check as matches} from "@sinclair/typebox/value";
 import {describe, expect, it, vi} from "vitest";
 import {analyzeTemplate} from "../../lib/templateEditor.js";
@@ -9,6 +8,7 @@ import {discoverNotices} from "../../lib/pluginEvents.js";
 import {
 	changedChoices, choices, describeDelivery, storedChoices, withDefaults,
 } from "../../lib/pluginSettings.js";
+import {controllerContext, instanceRecord} from "../fakes.js";
 import {mockLogger} from "../logger.js";
 
 const off = {enabled: false, maintenance: false};
@@ -22,10 +22,10 @@ async function offer(chatRelay: unknown, name = "demo") {
 	const warn = vi.spyOn(logger, "warn");
 	const loaded = new Set([plugin]);
 	let enabled = true;
-	const notices = discoverNotices({
+	const notices = discoverNotices(controllerContext({
 		controller: {config: {get: () => enabled}, pluginInfos: [plugin], loadedPlugins: loaded, instances: new Map()},
 		plugins: {checkEnabled: () => true, waitFor: async () => ({chatRelay})}, logger,
-	} as unknown as ControllerPluginContext, async () => {}, new AbortController().signal);
+	}), async () => {}, new AbortController().signal);
 	const offers = await notices.offers();
 	expect(matches(PluginTemplatesRequest.Response.jsonSchema, offers)).toBe(true);
 	expect(matches(PluginNoticesRequest.Response.jsonSchema, await notices())).toBe(true);
@@ -133,8 +133,7 @@ describe("a variable that a plugin offers to every template", () => {
 		display_name: (instance: {id: number}) => (instance.id === 1 ? "Main *server*" : ""),
 		resets: () => 1250, broken: () => { throw new Error("private"); }, link: () => "https://example.com",
 	}};
-	type Source = Parameters<Awaited<ReturnType<typeof offer>>["notices"]["shared"]>[1];
-	const one = {id: 1} as unknown as Source;
+	const one = instanceRecord({id: 1});
 
 	it("works in chat, built-in events, plugin events and the shared layout", async () => {
 		const {notices} = await offer(servers);

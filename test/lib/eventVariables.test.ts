@@ -1,5 +1,5 @@
 import {Check as matches} from "@sinclair/typebox/value";
-import {describe, expect, it, vi} from "vitest";
+import {describe, expect, it} from "vitest";
 import {ChatEvent, plugin, TestNotificationRequest} from "../../index.js";
 import {MessageTemplate} from "../../lib/messages.js";
 import {
@@ -11,6 +11,7 @@ import {messageSetting} from "../../lib/settings.js";
 import {exportSettings, parseSeed} from "../../lib/transfer.js";
 import {analyzeTemplate} from "../../lib/templateEditor.js";
 import {sendTestNotification} from "../../lib/testNotification.js";
+import {chatRoute, testBot} from "./testBot.js";
 
 const shared = "[{instance_name}] {content}";
 const said = "**`Ada`** joined the game · 5 online";
@@ -107,16 +108,13 @@ describe("event variables", () => {
 	it("tests exactly what the preview shows, for a custom and for the shared template", async () => {
 		const chat = "333333333333333333";
 		const server = "222222222222222222";
-		const place = {guildId: server};
 		const send = async (template: string, custom?: boolean) => {
-			const bot = {
-				checkChannel: vi.fn(async () => ({verdict: "ok", place})), send: vi.fn(async () => ({sent: 1})),
-			};
+			const bot = testBot(server);
 			const request = TestNotificationRequest.fromJSON(JSON.parse(JSON.stringify(
 				new TestNotificationRequest("JOIN", 1, chat, null, server, template, false, custom),
 			)));
-			await sendTestNotification(bot as never, request, "Dev One", () => ({chat, maintenance: null}) as never);
-			return (bot.send.mock.calls as unknown[][])[0][1];
+			await sendTestNotification(bot, request, "Dev One", chatRoute(chat, server));
+			return bot.send.mock.calls[0][1];
 		};
 		const preview = (base: string, own: string | null) => exampleMessage("JOIN", "Dev One",
 			MessageTemplate.forEvent("JOIN", base, own, {values: sampleValues("JOIN")}), 0);

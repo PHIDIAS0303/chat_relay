@@ -3,13 +3,14 @@ import {publishing} from "./graphicsFixture.js";
 import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {Address, MessageRequest, type IUser} from "@clusterio/lib";
+import {Address, MessageRequest} from "@clusterio/lib";
 import {Check as matches} from "@sinclair/typebox/value";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {
 	ExternalEmojisRequest, RemoveEmojiRequest, RenameEmojiRequest, plugin,
 	REMOVE_EMOJI_PERMISSION, RENAME_EMOJI_PERMISSION, SERVER_EMOJI_PERMISSION,
 } from "../../index.js";
+import {checkedUser} from "../fakes.js";
 import {EmojiRateLimit} from "../../discord/emojis.js";
 import {IconRegistry} from "../../lib/iconRegistry.js";
 import {IconSync} from "../../lib/iconSync.js";
@@ -91,7 +92,7 @@ describe("removing one external emoji", () => {
 			const message = new MessageRequest(1, new Address(Address.control, 1),
 				new Address(Address.controller, 0), "test", {serverId});
 			const checkPermission = vi.fn();
-			const user = {checkPermission} as unknown as IUser;
+			const user = checkedUser({checkPermission});
 			RenameEmojiRequest.permission(user, message);
 			const required = checkPermission.mock.calls.flat();
 			checkPermission.mockClear();
@@ -200,7 +201,7 @@ describe("renaming external emojis", () => {
 			expect(plugin.messages).toContain(request);
 			for (const serverId of [undefined, guild]) {
 				checkPermission.mockClear();
-				request.permission({checkPermission} as unknown as IUser, message({serverId}));
+				request.permission(checkedUser({checkPermission}), message({serverId}));
 				expect(checkPermission.mock.calls.flat()).toEqual(expect.arrayContaining([
 					"core.controller.update_config", "chat_relay.icons.manage", "chat_relay.channel.check",
 					RENAME_EMOJI_PERMISSION, ...(serverId ? [SERVER_EMOJI_PERMISSION] : []),

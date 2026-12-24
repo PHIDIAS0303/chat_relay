@@ -9,6 +9,7 @@ import {exportedIconLookup} from "../../lib/exportedIcons.js";
 import {connectGraphics} from "../../lib/graphics.js";
 import {pixelDigest, readTile, thumbnail, uploadPng} from "../../lib/iconTiles.js";
 import {watchIcons} from "../../lib/iconWatcher.js";
+import {controllerContext} from "../fakes.js";
 import {decode, pack, plate, publishing, replay, variant, writeLocale} from "./graphicsFixture.js";
 
 let directory: string;
@@ -26,7 +27,7 @@ describe("optional Graphics controller", () => {
 		const connect = vi.spyOn(AssetLibrary, "connect").mockRejectedValue(new Error("unavailable"));
 		try {
 			const warn = vi.fn();
-			const connection = await connectGraphics({controller: {}, logger: {warn}} as never);
+			const connection = await connectGraphics(controllerContext({controller: {}, logger: {warn}}));
 			expect(connection).toBeNull();
 			expect(connect).toHaveBeenCalledOnce();
 			expect(warn).toHaveBeenCalledOnce();
@@ -73,7 +74,7 @@ describe("optional Graphics controller", () => {
 			config: new Map([["controller.default_mod_pack_id", pack.id]]),
 			modPacks: new Map([[pack.id, {...pack, exportManifest: undefined}]]),
 		};
-		const connection = await connectGraphics({plugins, controller} as never);
+		const connection = await connectGraphics(controllerContext({plugins, controller}));
 		expect(plugins.waitFor).toHaveBeenCalledTimes(state === "disabled" ? 0 : 1);
 		const snapshot = await connection!.forPack(pack.id).snapshot();
 		expect(await snapshot.getInventory(["item"])).toEqual([]);

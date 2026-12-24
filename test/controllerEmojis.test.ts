@@ -7,7 +7,6 @@ import {DiscordBot, type ApplicationEmoji, type EmojiSession} from "../discord/i
 import {
 	AppEmojiNamesRequest, ApplyIconSyncRequest, ExternalEmojisRequest, IconJobRequest, PackIconDoctorRequest,
 	PlanIconSyncRequest, RemoveAppIconRequest, RemoveEmojiRequest, RemoveServerIconRequest, RenameEmojiRequest,
-	type IconJob,
 } from "../index.js";
 import {IconRegistry} from "../lib/iconRegistry.js";
 import {emojiName} from "../lib/iconTiles.js";
@@ -111,7 +110,7 @@ async function setup() {
 	}
 
 	const finished = (src = fromControl()) => vi.waitFor(async () => {
-		const {job}: {job?: IconJob} = await cluster.call(new IconJobRequest(), src);
+		const {job} = await cluster.call(new IconJobRequest(), src);
 		if (!job || job.state === "running" || job.state === "stopping") { throw new Error("Unfinished"); }
 		return job;
 	});
@@ -121,8 +120,8 @@ async function setup() {
 		await cluster.call(new ApplyIconSyncRequest(plan.id));
 		expect((await finished()).state).toBe("complete");
 		const report = await cluster.call(new PackIconDoctorRequest(42, serverId));
-		const {emojiId, emojiName: name, removal} = report.rows.find((row: {id: string}) => row.id === plate.id);
-		return [app, emojiId, name, 42, plate, removal.fingerprint] as const;
+		const {emojiId, emojiName: name, removal} = report.rows.find(row => row.id === plate.id)!;
+		return [app, emojiId!, name!, 42, plate, removal!.fingerprint] as const;
 	}
 	function forget() {
 		world.reads = 0;

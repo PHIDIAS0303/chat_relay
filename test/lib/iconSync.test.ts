@@ -5,6 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {checkedUser, ctlContext, runCommand} from "../fakes.js";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../../discord/index.js";
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
 import type {IconPack} from "../../lib/iconPack.js";
@@ -16,7 +17,7 @@ import {IconJobs} from "../../lib/iconJobs.js";
 import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
 import {watchIcons} from "../../lib/iconWatcher.js";
 import {Check as matches} from "@sinclair/typebox/value";
-import {Address, CommandTree, Command, MessageRequest, type IUser} from "@clusterio/lib";
+import {Address, CommandTree, MessageRequest} from "@clusterio/lib";
 import {
 	AppEmojiNamesRequest, IconJobRequest, IconPacksRequest, IconThumbnailsRequest, PackIconDoctorRequest,
 	PlanIconSyncRequest, plugin, RemoveAppIconRequest, RemoveEmojiRequest, REMOVE_APP_ICON_PERMISSION,
@@ -112,7 +113,7 @@ describe("Removing an individual app icon", () => {
 	it("requires a dedicated permission and rejects server, bulk and incomplete requests", async () => {
 		const {request} = await removalSetup();
 		const checkPermission = vi.fn();
-		RemoveAppIconRequest.permission({checkPermission} as unknown as IUser);
+		RemoveAppIconRequest.permission(checkedUser({checkPermission}));
 		expect(checkPermission.mock.calls.flat()).toEqual([
 			"core.controller.get_config", "core.mod_pack.list", "chat_relay.channel.check",
 			"core.controller.update_config", "chat_relay.icons.manage", REMOVE_APP_ICON_PERMISSION,
@@ -222,6 +223,7 @@ describe("Removing an individual app icon", () => {
 });
 
 describe("Registries written by 2.2", () => {
+	type SavedIcons = Awaited<ReturnType<IconRegistry["read"]>>;
 	const guild = "223456789012345678";
 	const refs = [
 		{category: "item", id: plate.id}, {category: "space-location", id: planet.id},
@@ -238,12 +240,12 @@ describe("Registries written by 2.2", () => {
 		const {state, inventory, restart, create} = setup();
 		const digests = new Map((await replay(icons).getInventory(icons.map(icon => icon.category)))
 			.map(row => [`${row.category}/${row.name}`, row.digest]));
-		const bindings = refs.map(ref => ({
+		const bindings: SavedIcons["bindings"] = refs.map(ref => ({
 			packId: 77, ...ref, digest: digests.get(`${ref.category}/${ref.id}`)!,
 			// 2.2 stored the standard export files here. Those revisions never match a catalog.
 			revision: JSON.stringify([77, "metadata.json", "spritesheet.png"]),
 		}));
-		bindings.push({...bindings[0], quality: "legendary"} as never);
+		bindings.push({...bindings[0], quality: "legendary"});
 		const named = refs.map((ref, i) => ({
 			digest: bindings[i].digest, emojiId: `90000000000000000${i}`, name: `saved_${i}`,
 		}));
@@ -255,10 +257,10 @@ describe("Registries written by 2.2", () => {
 		if (!serverId) { inventory.push(...emojis); }
 		const remove = vi.fn(async () => {});
 		state.session = {...state.session, remove, server: {
-			create, remove, inventory: async () => ({
+			create: (_id, name, png) => create(name, png), remove, inventory: async () => ({
 				id: guild, name: "Factory", applicationId: app, capacity: 50, used: 5, canCreate: true, emojis,
 			}),
-		}} as never;
+		}};
 		const engine = restart();
 		const report = await engine.doctor({packId: 77}, serverId);
 		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
@@ -424,7 +426,7 @@ describe("Application emoji registry and synchronization", () => {
 
 	it("requires pack list access for pack reads and review, without requiring instance access", () => {
 		const checkPermission = vi.fn();
-		const user = {checkPermission} as unknown as IUser;
+		const user = checkedUser({checkPermission});
 		const scope = {packId: 77};
 		const message = new MessageRequest(1, new Address(Address.control, 1),
 			new Address(Address.controller, 0), "test", scope);
@@ -670,19 +672,16 @@ describe("Application emoji registry and synchronization", () => {
 		const {engine, list} = setup();
 		const root = new CommandTree({name: "root", description: ""});
 		const attach = vi.fn();
-		await register({plugin: {name: "chat_relay"}, hooks: {addCommands: {attach}}} as never);
+		await register(ctlContext({plugin: {name: "chat_relay"}, hooks: {addCommands: {attach}}}));
 		await attach.mock.calls[0][1](root);
-		const commands = root.subCommands.get("chat-relay") as CommandTree;
-		const icons = commands.subCommands.get("icons") as CommandTree;
-		const doctor = icons.subCommands.get("doctor") as Command;
 		const original = process.exitCode;
 		const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
 		try {
 			list.mockRejectedValueOnce(new Error("offline"));
-			await doctor.run({instance: 1, json: true}, {
-				send: (req: IconDoctorRequest) => engine.doctor(req.instanceId),
-				output: {result: (_data: unknown, print: () => void) => print()},
-			} as never);
+			await runCommand(root, "chat-relay icons doctor", {instance: 1, json: true}, {
+				send: async req => engine.doctor((req as IconDoctorRequest).instanceId),
+				output: {result: (_data, print) => print!()},
+			});
 			expect(process.exitCode).toBe(2);
 			expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({exitCode: 2, packId: 77});
 		} finally {
@@ -1052,18 +1051,16 @@ describe("readable application emoji migration", () => {
 	});
 
 	it("previews by default and only submits explicit batches for the requested application", async () => {
-		const icons = relayCommands.subCommands.get("icons") as CommandTree;
-		const names = icons.subCommands.get("names") as Command;
 		const plan = Array.from({length: 9}, (_, i) => ({id: app + i, name: `item_${i}`, oldName: "old_name"}));
 		const result = vi.fn();
-		const send = vi.fn(async (req: AppEmojiNamesRequest) => req.changes ?? plan);
-		const ctl = {send, output: {result}} as never;
+		const send = vi.fn(async (req: object) => (req as AppEmojiNamesRequest).changes ?? plan);
+		const names = (args: object) => runCommand(relayCommands, "icons names", {...args}, {send, output: {result}});
 		const options = {application: app, pack: pack.id};
-		await names.run(options, ctl);
+		await names(options);
 		expect(send.mock.calls).toEqual([[preview()]]);
 		expect(result).toHaveBeenCalledWith({...options, applied: false, restore: false, changes: plan});
 		send.mockClear();
-		await names.run({...options, apply: true, restore: true}, ctl);
+		await names({...options, apply: true, restore: true});
 		const batches = [undefined, plan.slice(0, 8), plan.slice(8)];
 		expect(send.mock.calls).toEqual(batches.map(rows => [new AppEmojiNamesRequest(app, pack.id, true, rows)]));
 	});
@@ -1185,7 +1182,7 @@ describe("Server emoji synchronization", () => {
 	it("requires dedicated server removal access and an explicit server target", async () => {
 		const {request} = await removalSetup();
 		const checkPermission = vi.fn();
-		RemoveServerIconRequest.permission({checkPermission} as unknown as IUser);
+		RemoveServerIconRequest.permission(checkedUser({checkPermission}));
 		expect(checkPermission.mock.calls.flat()).toEqual([
 			"core.controller.get_config", "core.mod_pack.list", "chat_relay.channel.check",
 			"core.controller.update_config", "chat_relay.icons.manage", "chat_relay.server_emojis.manage",

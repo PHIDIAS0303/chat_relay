@@ -40,7 +40,8 @@ it("does not read standard manifest fields when a provider is absent", async () 
 it("rejects a non-catalog inventory instead of mixing it into approved artwork", async () => {
 	const reader = replay();
 	const [item] = await reader.getInventory(["item"]);
-	reader.getInventory.mockResolvedValueOnce([{...item, source: "standard" as never}]);
+	// @ts-expect-error The provider promises catalog artwork only.
+	reader.getInventory.mockResolvedValueOnce([{...item, source: "standard"}]);
 	const images = exportedIconLookup("static", publishing(reader).provider);
 	expect(await images.catalog(pack)).toBeUndefined();
 	expect(images.revision(pack)).toBeUndefined();

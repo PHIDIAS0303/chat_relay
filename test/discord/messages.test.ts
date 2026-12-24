@@ -1,20 +1,17 @@
-import type {Message} from "discord.js";
 import {describe, expect, it} from "vitest";
 
 import {messageBody, readMessage} from "../../discord/bot.js";
+import {discordMessage} from "./message.js";
 
-/** A message as discord.js hands it over, with what the relay reads of it. */
-function message(over: Record<string, unknown> = {}): Message {
-	return {
+/** A message with a mention, as discord.js hands it over. */
+function message(over: Parameters<typeof discordMessage>[0] = {}) {
+	return discordMessage({
 		author: {bot: false, username: "bob"},
 		member: {displayName: "Bob"},
-		inGuild: () => true,
-		system: false,
-		channelId: "111111111111111111",
 		content: "<@445403843602153475> come to <#998877665544332211>",
 		cleanContent: "@Ada come to #trains",
 		...over,
-	} as unknown as Message;
+	});
 }
 
 describe("messageBody", () => {

@@ -1,11 +1,12 @@
 import {
-	ApplicationFlags, ChannelType, PermissionFlagsBits, RESTJSONErrorCodes, Routes, type Message,
+	ApplicationFlags, ChannelType, PermissionFlagsBits, RESTJSONErrorCodes, Routes,
 } from "discord.js";
 import {describe, expect, it, vi} from "vitest";
 
 import {DiscordBot, type DiscordConnections, type GatewayClient} from "../../discord/bot.js";
 import {parseChannelSetting, type ChannelId} from "../../lib/channels.js";
 import {mockLogger} from "../logger.js";
+import {discordMessage} from "./message.js";
 
 /** A channel ID the way the plugin gets one: through the parser. */
 function channelId(text: string): ChannelId {
@@ -105,17 +106,8 @@ function setup() {
 	return {bot, world, logger, onMessage, onGatewayLost};
 }
 
-/** A line somebody wrote in a server, as discord.js hands it over. */
-const written = (over: Record<string, unknown> = {}) => ({
-	author: {bot: false, username: "ada"},
-	member: {displayName: "Ada"},
-	inGuild: () => true,
-	system: false,
-	content: "hello",
-	cleanContent: "hello",
-	channelId: CHANNEL,
-	...over,
-}) as unknown as Message;
+/** A line somebody wrote in the channel of these tests. */
+const written = (over: Parameters<typeof discordMessage>[0] = {}) => discordMessage({channelId: CHANNEL, ...over});
 
 describe("DiscordBot.connect", () => {
 	it("is connected as the bot Discord names, and reads messages with the intent", async () => {

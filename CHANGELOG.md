@@ -31,6 +31,7 @@
 - Chat Relay no longer writes incoming Discord chat to the verbose log or repeats chat and invite links in errors when sending them to Factorio.
 - On saves without patching, Chat Relay now reports an error reply from Factorio when sending Discord chat or an invite.
 - The controller log gives the reason when an icon or emoji action, an icon refresh or an icon sync fails.
+- The controller log gives the reason when artwork, an Atlas map or a test notification fails, and a refused test shows it on the dashboard. The instance log names invalid events from the save.
 
 ### Meta
 

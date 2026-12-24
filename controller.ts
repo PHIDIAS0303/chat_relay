@@ -79,7 +79,7 @@ export default async function(context: ControllerPluginContext) {
 	const bot = new DiscordBot(logger, message => relay.receive(message), () => relay.gatewayLost());
 
 	const graphics = await connectGraphics(context);
-	const images = exportedIconLookup("static", graphics);
+	const images = exportedIconLookup("static", graphics, text => logger.warn(text));
 	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
 	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
 	const configuredPack = (instance: Readonly<InstanceRecord>) => (
@@ -363,7 +363,8 @@ export default async function(context: ControllerPluginContext) {
 		};
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
 		const selected = instance();
-		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, async () => {
+		const warn = (text: string) => logger.warn(text);
+		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, warn, async () => {
 			const pack = () => packById(defaultPackId());
 			return request.kind === "ACHIEVEMENT" ? images.icon(pack, "achievement", SAMPLE_ACHIEVEMENT_ID)
 				: images.icon(pack, "technology", SAMPLE_TECHNOLOGY_ID);

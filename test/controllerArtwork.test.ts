@@ -22,7 +22,7 @@ vi.mock("../lib/assetLibrary.js", async importOriginal => {
 	const {assetLibrary} = await importOriginal<typeof import("../lib/assetLibrary.js")>();
 	return {
 		get assetLibrary() { return library.state === "installed" ? assetLibrary : undefined; },
-		get loadFailed() { return library.state === "broken"; },
+		get loadError() { return library.state === "broken" ? new Error("broken") : undefined; },
 	};
 });
 

@@ -4,6 +4,7 @@ import {join} from "node:path";
 import {PNG} from "pngjs";
 import type {AssetConnection, AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {ValidationError, type ExportLocale} from "@clusterio/lib";
+import {ChangedText, reasonOf} from "./diagnostics.js";
 import {itemLabel} from "./items.js";
 import {readTile, thumbnail} from "./iconTiles.js";
 import {readImage} from "./graphics.js";
@@ -17,10 +18,13 @@ const categories = ["achievement", "technology", ...inventory] as const;
 type Category = typeof categories[number];
 type Tile = {row: InventoryIcon; encoded?: string};
 type Tiles = Record<Category, Map<string, Tile>>;
-type Index = {tiles: Tiles; snapshot: AssetSnapshot; revision: string};
+type ImageFailed = (category: Category, id: string, err: unknown) => void;
+type Index = {tiles: Tiles; snapshot: AssetSnapshot; revision: string; failed: ImageFailed};
+/** A failure is kept until it is known whether the pack still has a catalog. */
+type State = {revision?: string; generation: number; stop?: () => void; failure?: {cause: unknown}};
 export type CatalogTile = {ref: IconRef; label: string; digest?: string};
 
-async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<Index | undefined> {
+async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<Omit<Index, "failed"> | undefined> {
 	const tiles: Tiles = {
 		achievement: new Map(), technology: new Map(), item: new Map(), quality: new Map(), "space-location": new Map(),
 		entity: new Map(), "virtual-signal": new Map(), fluid: new Map(),
@@ -42,34 +46,45 @@ async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<I
 	return {tiles, snapshot, revision};
 }
 
+async function readPixels({snapshot, failed}: Index, category: Category, row: InventoryIcon) {
+	const image = await readImage(snapshot, row);
+	if (!image) { failed(category, row.name, "unexpected image"); }
+	return image;
+}
+
 async function encoded(index: Index | undefined, category: Category, id: string) {
 	const tile = index?.tiles[category].get(id);
 	if (!index || !tile?.row) { return undefined; }
 	try {
 		if (!tile.encoded) {
-			const image = await readImage(index.snapshot, tile.row);
+			const image = await readPixels(index, category, tile.row);
 			if (image) { tile.encoded = PNG.sync.write(image).toString("base64"); }
 		}
 		index.snapshot.assertCurrent();
 		return tile.encoded;
-	} catch { return undefined; }
+	} catch (err) {
+		index.failed(category, id, err);
+		return undefined;
+	}
 }
 
-async function selected({tiles, snapshot}: Index, ref: IconRef) {
+async function selected(index: Index, ref: IconRef) {
+	const {tiles} = index;
 	const row = tiles[ref.category].get(ref.id)?.row;
 	const badge = ref.quality && tiles.quality.get(ref.quality)?.row;
-	const base = row && await readImage(snapshot, row);
-	return readTile(ref, base, badge ? await readImage(snapshot, badge) : undefined);
+	const base = row && await readPixels(index, ref.category, row);
+	return readTile(ref, base, badge ? await readPixels(index, "quality", badge) : undefined);
 }
 
 // Share in-flight reads and retain at most two successful results. Failed opens are retryable.
 function assetCache<T>() {
 	const cache = new Map<string, {owner?: object; pending: Promise<T | undefined>}>();
-	return (key: string, read: () => Promise<T>, owner?: object) => {
+	return (key: string, read: () => Promise<T>, owner?: object, failed?: (cause: unknown) => void) => {
 		const hit = cache.get(key);
 		if (hit && hit.owner === owner) { return hit.pending; }
 		if (!hit && cache.size >= 2) { cache.delete(cache.keys().next().value!); }
-		const pending = read().catch(() => {
+		const pending = read().catch(err => {
+			failed?.(err);
 			if (cache.get(key)?.pending === pending) { cache.delete(key); }
 			return undefined;
 		});
@@ -91,11 +106,34 @@ async function inTime<T>(work: Promise<T>): Promise<T | undefined> {
 }
 
 // A null connection means the optional library is absent or failed. Names still work without artwork.
-export function exportedIconLookup(directory: string, connection: AssetConnection | null) {
+export function exportedIconLookup(
+	directory: string, connection: AssetConnection | null, warn: (text: string) => void,
+) {
 	const namesFor = assetCache<Map<string, string>>();
 	const indices = assetCache<Index | undefined>();
-	const states = new Map<number, {revision?: string; generation: number; stop?: () => void}>();
+	const states = new Map<number, State>();
+	const unavailable = new ChangedText<number>(warn);
+	const damaged = new Map<number, string>();
 	let changed = () => {};
+
+	function reportCatalog({id}: IconPack, err: unknown) {
+		unavailable.report(id,
+			`[Chat Relay] The artwork catalog for mod pack ${id} is unavailable. Reason: ${reasonOf(err)}`);
+	}
+
+	/** Log the first image of a catalog that cannot be used. The others usually have the same cause. */
+	function reportImage(id: number, {snapshot, revision: current}: Omit<Index, "failed">, state: State,
+		image: string, err: unknown) {
+		try { snapshot.assertCurrent(); } catch (stale) {
+			// The catalog is gone. Unless that is all the error says, it can be the cause.
+			if (reasonOf(stale) !== reasonOf(err)) { state.failure = {cause: err}; }
+			return;
+		}
+		if (damaged.get(id) === current) { return; }
+		damaged.set(id, current);
+		const reason = reasonOf(`${image}, ${reasonOf(err)}`);
+		warn(`[Chat Relay] Some artwork for mod pack ${id} is unavailable. Reason: ${reason}`);
+	}
 
 	function observe(pack: IconPack, assets: AssetConnection) {
 		const id = pack.id;
@@ -114,7 +152,10 @@ export function exportedIconLookup(directory: string, connection: AssetConnectio
 				});
 				current.generation += 1;
 				current.revision = undefined;
-			} catch { return undefined; }
+			} catch (err) {
+				reportCatalog(pack, err);
+				return undefined;
+			}
 		}
 		return state;
 	}
@@ -128,13 +169,29 @@ export function exportedIconLookup(directory: string, connection: AssetConnectio
 		if (!connection || !pack || pack.isDeleted) { return undefined; }
 		const state = observe(pack, connection);
 		if (!state) { return undefined; }
+		const index = await open(pack, connection, state);
+		if (index) {
+			unavailable.forget(pack.id);
+			state.failure = undefined;
+		} else if (state.failure && !pack.isDeleted && states.get(pack.id) === state) {
+			// The service withdraws a catalog that it cannot read, so the next attempt finds none and has no error.
+			reportCatalog(pack, state.failure.cause);
+			state.failure = undefined;
+		}
+		return index;
+	}
+
+	async function open(pack: IconPack, assets: AssetConnection, state: State): Promise<Index | undefined> {
 		for (let attempt = 0; attempt < 2; attempt++) {
 			const generation = state.generation;
 			const cacheKey = JSON.stringify([pack.id, generation]);
 			const index = await indices(cacheKey, async () => {
-				const snapshot = await connection.forPack(pack.id).snapshot();
-				return indexSnapshot(pack, snapshot);
-			}, state);
+				const snapshot = await assets.forPack(pack.id).snapshot();
+				const read = await indexSnapshot(pack, snapshot);
+				return read && {
+					...read, failed: (category, id, err) => reportImage(pack.id, read, state, `${category} ${id}`, err),
+				};
+			}, state, cause => { state.failure = {cause}; });
 			if (pack.isDeleted || states.get(pack.id) !== state) { return undefined; }
 			if (state.generation !== generation) { continue; }
 			try { index?.snapshot.assertCurrent(); } catch {
@@ -193,7 +250,10 @@ export function exportedIconLookup(directory: string, connection: AssetConnectio
 			if (!loaded || loaded.revision !== expected) { throw new ValidationError("Export changed"); }
 			const result = [];
 			for (const ref of refs) {
-				try { result.push(await selected(loaded, ref)); } catch { result.push(readTile(ref)); }
+				try { result.push(await selected(loaded, ref)); } catch (err) {
+					loaded.failed(ref.category, ref.id, err);
+					result.push(readTile(ref));
+				}
 			}
 			try { loaded.snapshot.assertCurrent(); } catch { throw new ValidationError("Export changed"); }
 			if (revision(pack) !== expected) { throw new ValidationError("Export changed"); }

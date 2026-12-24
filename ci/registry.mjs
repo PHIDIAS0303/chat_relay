@@ -62,7 +62,7 @@ const sync = new IconSync({
 		assert.equal(id, pack.id);
 		return catalog;
 	},
-}));
+}, text => assert.fail(text)));
 
 if (phase === "create") {
 	await sync.scan([1]);

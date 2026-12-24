@@ -37,7 +37,7 @@ function setup() {
 	const warn = vi.fn();
 	const engine = new IconSync({
 		directory, session: () => session, pack: () => pack, packById: () => pack, mayManage: () => true, warn,
-	}, exportedIconLookup(directory, publishing().provider));
+	}, exportedIconLookup(directory, publishing().provider, vi.fn()));
 	return {engine, warn, list, rename, remove};
 }
 

@@ -404,6 +404,16 @@ describe("DiscordBot receiving", () => {
 		expect(onMessage).toHaveBeenCalledWith({channelId: CHANNEL, authorName: "Ada", content: "hello"});
 	});
 
+	it("reports a failed inbound handler without repeating the message", async () => {
+		const {world, onMessage, logger} = await listening();
+		onMessage.mockRejectedValueOnce(new Error("Rejected private line"));
+		world.gateways[0].emit("messageCreate", written({content: "private line"}));
+		await vi.waitFor(() => expect(logger.error).toHaveBeenCalled());
+		expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+			"[Chat Relay] Failed to process an incoming Discord message.",
+		);
+	});
+
 	it.each([
 		["a line by a bot, which is how its own lines do not come back", {author: {bot: true, username: "Relay"}}],
 		["a direct message", {inGuild: () => false}],
@@ -646,6 +656,13 @@ describe("DiscordBot.send", () => {
 
 		expect(await bot.send(CHANNEL, "word ".repeat(600))).toEqual({sent: 2});
 		expect(world.posts).toHaveLength(2);
+	});
+
+	it("cuts a line that would fill the channel, and says so", async () => {
+		const {bot, world} = setup();
+		await bot.connect("token-1");
+		expect(await bot.send(CHANNEL, "word ".repeat(12_000))).toEqual({sent: 6});
+		expect(world.posts.at(-1)).toMatchObject({body: {content: "… (the rest of this line is too long)"}});
 	});
 
 	it("posts nothing for an empty line, and nothing while it is not connected", async () => {

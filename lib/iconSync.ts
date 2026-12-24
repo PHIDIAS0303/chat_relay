@@ -8,6 +8,7 @@ import {
 } from "../index.js";
 import {appNamePlan, applyAppNames} from "./appEmojiNames.js";
 import {isDiscordId} from "./channels.js";
+import {ChangedText, reasonOf} from "./diagnostics.js";
 import type {exportedIconLookup} from "./exportedIcons.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from "./iconRegistry.js";
@@ -28,6 +29,8 @@ interface IconContext {
 	pack(instanceId: number): IconPack | undefined;
 	packById(packId: number): IconPack | undefined;
 	mayManage(operator: string, target: IconTarget, serverId?: string): boolean;
+	/** The controller log. */
+	warn(text: string): void;
 }
 
 type Images = ReturnType<typeof exportedIconLookup>;
@@ -124,11 +127,18 @@ export class IconSync {
 	private readonly reviews = new Map<string, Review>();
 	// Undefined is the bot application. A server check never renews another destination's cache.
 	private readonly verified = new Map<string | undefined, VerifiedIcons>();
+	private readonly unread = new ChangedText<string>(text => this.context.warn(text));
 
 	constructor(
 		private readonly context: IconContext,
 		private readonly images: Images,
 	) {}
+
+	/** The operator gets a fixed text over the control link. Its cause goes to the log only. */
+	private refuse(cause: unknown, text: string): never {
+		this.context.warn(`[Chat Relay] ${text} Reason: ${reasonOf(cause)}`);
+		throw new ValidationError(text);
+	}
 
 	/** Synchronous, fail-closed lookup. No inventory or disk reads in the message path. */
 	lookup(instanceId: number, ref: IconRef, serverId?: string) {
@@ -248,9 +258,9 @@ export class IconSync {
 				if (changes.some(e => results.get(e.id) !== e.name)) { throw new Error("Unverified rename"); }
 				await this.publish(session, data, verified);
 				return changes;
-			} catch {
+			} catch (err) {
 				if (changes) { this.verified.delete(undefined); }
-				throw new ValidationError("Could not confirm app emoji names. Preview again before retrying.");
+				return this.refuse(err, "Could not confirm app emoji names. Preview again before retrying.");
 			}
 		});
 	}
@@ -260,7 +270,7 @@ export class IconSync {
 		this.checkSession(session);
 		if (!session) { throw new ValidationError("Disconnected bot"); }
 		const {applicationId} = session;
-		const failed = () => { throw new ValidationError("Could not check external emojis. Refresh and try again."); };
+		const failed = (err: unknown) => this.refuse(err, "Could not check external emojis. Refresh and try again.");
 		const verify = () => { check(); this.checkSession(session); };
 		const {remote, canRename, rename, remove, serverName} = await retryEmojiLimit(
 			() => renameInventory(session, serverId), verify,
@@ -268,7 +278,7 @@ export class IconSync {
 		const {ids, reserved} = await protectedEmojis(this.context.directory, applicationId, serverId).catch(failed);
 		check();
 		this.checkSession(session);
-		if (new Set(remote.map(emoji => emoji.id)).size !== remote.length) { failed(); }
+		if (new Set(remote.map(emoji => emoji.id)).size !== remote.length) { failed(new Error("Duplicate emoji IDs")); }
 		const emojis = remote.filter(entry => (
 			(serverId ? entry.canRename === true : entry.canRename !== false)
 			&& isDiscordId(entry.id) && EMOJI_NAME.test(entry.name) && !ids.has(entry.id) && !reserved(entry.name)
@@ -316,8 +326,8 @@ export class IconSync {
 				const changed = await rename(id, name);
 				if (changed.id !== id || changed.name !== name) { throw new Error("Unexpected rename response"); }
 				return {id, name};
-			} catch {
-				throw new ValidationError("Could not confirm emoji rename. Refresh before trying again.");
+			} catch (err) {
+				return this.refuse(err, "Could not confirm emoji rename. Refresh before trying again.");
 			}
 		});
 	}
@@ -356,7 +366,7 @@ export class IconSync {
 			const registry = new IconRegistry(this.context.directory, applicationId, serverId);
 			const [data, inventory] = await Promise.all([
 				registry.read(), retryEmojiLimit(() => fetchInventory(session, serverId), check),
-			]).catch(() => { throw new ValidationError("Could not verify the emoji. Refresh and try again."); });
+			]).catch(err => this.refuse(err, "Could not verify the emoji. Refresh and try again."));
 			const {remote} = inventory;
 			// The journal identifies the slot. The catalog may already show different artwork for this entry.
 			const key = bindingKey(packId, ref);
@@ -377,15 +387,15 @@ export class IconSync {
 			}
 			try {
 				await remove(id);
-			} catch {
-				throw new ValidationError("Could not confirm emoji removal. Refresh before trying again.");
+			} catch (err) {
+				this.refuse(err, "Could not confirm emoji removal. Refresh before trying again.");
 			}
 			data.icons = data.icons.filter(icon => icon.digest !== digest);
 			data.bindings = data.bindings.filter(binding => binding.digest !== digest);
 			try {
 				await registry.write(data);
-			} catch {
-				throw new ValidationError("Emoji removed. Failed to update the registry. Refresh the list.");
+			} catch (err) {
+				this.refuse(err, "Emoji removed. Failed to update the registry. Refresh the list.");
 			}
 		});
 	}
@@ -401,8 +411,8 @@ export class IconSync {
 			this.checkSession(session);
 			try {
 				await remove(target.id);
-			} catch {
-				throw new ValidationError("Could not confirm emoji removal. Refresh before trying again.");
+			} catch (err) {
+				this.refuse(err, "Could not confirm emoji removal. Refresh before trying again.");
 			}
 		});
 	}
@@ -426,7 +436,7 @@ export class IconSync {
 		return this.serial.run(async () => {
 			const check = () => this.checkSession(session);
 			check();
-			const inventory = await readInventory(this.context.directory, session, serverId, check);
+			const inventory = await readInventory(this.context.directory, session, serverId, check, this.unread);
 			const reports = [];
 			const seen = new Set<number | undefined>();
 			const revisions: Revisions = new Map();

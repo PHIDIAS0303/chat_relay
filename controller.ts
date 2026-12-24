@@ -23,8 +23,9 @@ import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
 import {AtlasShareRequest, formatPings, showsCoordinates} from "./lib/pings.js";
-import {stackOf} from "./lib/diagnostics.js";
+import {ChangedText, reasonOf, stackOf} from "./lib/diagnostics.js";
 import {secondsOf, type InstanceDetails} from "./lib/messages.js";
+import {oneLine} from "./lib/oneLine.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DETECT_TRANSFERS, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
@@ -74,7 +75,7 @@ export default async function(context: ControllerPluginContext) {
 	});
 	const routeOf = (instance: Readonly<InstanceRecord>): InstanceView => ({
 		id: instance.id,
-		name: instance.config.get("instance.name"),
+		name: oneLine(instance.config.get("instance.name")),
 		hostName: hostOf(instance),
 		running: instance.status === "running",
 		channel: instance.config.get(INSTANCE_CHANNEL),
@@ -134,7 +135,7 @@ export default async function(context: ControllerPluginContext) {
 	));
 
 	const graphics = await connectGraphics(context);
-	const images = exportedIconLookup("static", graphics);
+	const images = exportedIconLookup("static", graphics, text => logger.warn(text));
 	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
 	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
 	const configuredPack = (instance: Readonly<InstanceRecord>) => (
@@ -222,6 +223,7 @@ export default async function(context: ControllerPluginContext) {
 			checkIconPlanner(user, typeof target !== "number", serverId);
 			return true;
 		},
+		warn: text => logger.warn(text),
 	}, images);
 	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
 	// Cluster-wide previews and approvals never enumerate or promote an exceptional pack.
@@ -241,8 +243,10 @@ export default async function(context: ControllerPluginContext) {
 		icons.thumbnails(target, selection, revision)
 	));
 	const lastDrift = new Map<string | undefined, string>();
+	const refreshes = new ChangedText<string>(text => logger.warn(text));
 	const scan = async (ids: number[], serverId?: string) => {
 		const reports = await icons.scan(ids, serverId);
+		refreshes.forget(serverId ? `server ${serverId}` : "application");
 		const drift = reports.filter(r => r.exitCode && (r.usable !== null || r.pending))
 			.map(r => `pack ${r.packId} (${r.steps.join(" ")})`).join(", ");
 		if (!drift) { lastDrift.delete(serverId); return; }
@@ -252,7 +256,8 @@ export default async function(context: ControllerPluginContext) {
 			lastDrift.set(serverId, drift);
 		}
 	};
-	const refreshFailed = () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later.");
+	const refreshFailed = (scope: string, err: unknown) => refreshes.report(scope,
+		`[Chat Relay] Could not refresh item icons. Retrying later. Reason: ${scope}, ${reasonOf(err)}`);
 	const reconcile = process.env.CHAT_RELAY_ICON_RECONCILE !== "false";
 	const iconWatcher = watchIcons(async () => {
 		if (!bot.emojiSession()) { return; }
@@ -260,20 +265,21 @@ export default async function(context: ControllerPluginContext) {
 			.filter(i => i.status !== "deleted" && !i.config.get("instance.is_template"))
 			.map(i => i.id);
 		if (ids.length) { await scan(ids); }
-	}, refreshFailed, shutdown.signal, reconcile);
+	}, err => refreshFailed("application", err), shutdown.signal, reconcile);
 	// Channel checks finish after authentication. Never query servers just because the bot joined them.
 	const serverWatcher = watchIcons(async () => {
 		const session = bot.emojiSession();
 		if (!session) { return; }
 		const registered = await icons.registeredServers();
+		refreshes.forget("servers");
 		const routes = relay.iconServers();
 		for (const serverId of registered) {
 			if (shutdown.signal.aborted || session !== bot.emojiSession()) { return; }
 			const ids = routes.get(serverId);
 			if (!ids) { continue; }
-			try { await scan(ids, serverId); } catch { refreshFailed(); }
+			try { await scan(ids, serverId); } catch (err) { refreshFailed(`server ${serverId}`, err); }
 		}
-	}, refreshFailed, shutdown.signal, reconcile);
+	}, err => refreshFailed("servers", err), shutdown.signal, reconcile);
 	const iconsChanged = () => {
 		iconWatcher.changed();
 		serverWatcher.changed();
@@ -318,11 +324,13 @@ export default async function(context: ControllerPluginContext) {
 			`${scope} (${plan.creates} uploads, plan ${plan.id.slice(0, 8)}).`);
 		return plan;
 	});
-	const jobs = new IconJobs(icons, (operator, job) => {
+	const jobs = new IconJobs(icons, (operator, job, cause) => {
 		const prefix = `[Chat Relay] Icon sync ${job.id.slice(0, 8)} by ${operator}`;
 		const scope = job.serverId ? ` on server ${job.serverId}` : "";
 		const summary = `${prefix}${scope} ${job.state} (${job.created} created).`;
-		if (job.state === "failed") { logger.warn(summary); } else { logger.verbose(summary); }
+		if (job.state === "failed") {
+			logger.warn(`${summary} Reason: ${reasonOf(cause)}`);
+		} else { logger.verbose(summary); }
 	});
 	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => (
 		jobs.start(operatorId(src), request.reviewId)
@@ -406,7 +414,8 @@ export default async function(context: ControllerPluginContext) {
 		};
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
 		const selected = instance();
-		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, async () => {
+		const warn = (text: string) => logger.warn(text);
+		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, warn, async () => {
 			const pack = () => packById(defaultPackId());
 			return request.kind === "ACHIEVEMENT" ? images.icon(pack, "achievement", SAMPLE_ACHIEVEMENT_ID)
 				: images.icon(pack, "technology", SAMPLE_TECHNOLOGY_ID);
@@ -471,8 +480,8 @@ export default async function(context: ControllerPluginContext) {
 			if (currentInvite() !== code) { return; }
 			const notice = new InviteNoticeEvent(event.name, inviteUrl(code), name);
 			await controller.sendTo({instanceId: instance.id}, notice);
-		} catch (err) {
-			logger.warn(`[Chat Relay] The invite could not be sent to ${event.name}: ${(err as Error).message}`);
+		} catch {
+			logger.warn(`[Chat Relay] Could not send the Discord invite to instance ${instance.id}.`);
 		}
 	});
 
@@ -535,7 +544,7 @@ export default async function(context: ControllerPluginContext) {
 				if (instance.config.get("instance.assigned_host") === connection.id) { transfers.flush(instance.id); }
 			}
 		}
-		relay.hostEvent(controller.hosts.get(connection.id)?.name ?? String(connection.id), event);
+		relay.hostEvent(oneLine(controller.hosts.get(connection.id)?.name ?? String(connection.id)), event);
 	});
 
 	controller.hooks.shutdown.attach(plugin.name, async () => {

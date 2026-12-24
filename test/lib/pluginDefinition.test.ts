@@ -3,6 +3,7 @@ import {describe, expect, it, vi} from "vitest";
 import {analyzeTemplate, insertPlaceholder} from "../../lib/templateEditor.js";
 import {BASE_VARIABLES} from "../../lib/baseVariables.js";
 import {MessageTemplate} from "../../lib/messages.js";
+import {pluginEvents} from "../../lib/pluginDefinition.js";
 import type {Send} from "../../lib/pluginApi.js";
 import {pluginSchema, validatePluginTemplate} from "../../lib/pluginTemplates.js";
 import {encodeOverride} from "../../lib/templateMode.js";
@@ -315,6 +316,17 @@ describe("The chatRelay definition", () => {
 		expect(subscribe).not.toHaveBeenCalled();
 		await send(session);
 		expect(sent).toHaveLength(1);
+	});
+
+	it("keeps the event off when its defaults cannot be read", () => {
+		const read = vi.fn(() => { throw new Error("unavailable"); });
+		const invalid = vi.fn();
+		const definition = Object.defineProperty(ended({}), "defaults", {get: read});
+		const events = pluginEvents({events: {session_ended: definition}}, invalid);
+		expect(events.has("session_ended")).toBe(true);
+		expect(events.get("session_ended")?.initial).toBeUndefined();
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(invalid).toHaveBeenCalledWith(expect.stringContaining("unreadable defaults"));
 	});
 
 	it("ignores options from a newer version", async () => {

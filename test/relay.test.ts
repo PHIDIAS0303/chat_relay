@@ -312,6 +312,19 @@ describe("Provider notifications", () => {
 });
 
 describe("Relay: game to Discord", () => {
+	it("limits the chat that waits while Discord is slow, but still sends a notice", async () => {
+		const {relay, world, bot, logged} = setup();
+		const send = vi.spyOn(bot, "send").mockReturnValue(new Promise(() => {}));
+		for (let line = 0; line < 1100; line++) { void relay.chat(world.instances[0], 123, "hi"); }
+		await settle();
+		expect(send).toHaveBeenCalledTimes(1000);
+		expect(logged("warn").filter(line => line.includes("dropping lines"))).toHaveLength(1);
+
+		void relay.chat(world.instances[0], 123, "joined", "JOIN");
+		await settle();
+		expect(send).toHaveBeenCalledTimes(1001);
+	});
+
 	it("uses the same instance details across shared, player and event templates", async () => {
 		const game = {...instance(1, "One"), details: {
 			version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus",
@@ -1047,6 +1060,15 @@ describe("Relay: Discord to game", () => {
 		]);
 	});
 
+	it("still prints on the next instance when the first one is unreachable", async () => {
+		const {relay, cluster, world} = setup([instance(1, "Nauvis"), instance(2, "Gleba")]);
+		vi.spyOn(cluster, "print").mockRejectedValueOnce(new Error("offline"));
+
+		await relay.receive(message(DEFAULT));
+
+		expect(world.printed).toEqual([{instanceId: 2, authorName: "Ada", message: "hello"}]);
+	});
+
 	it("prints nothing for a channel no instance uses", async () => {
 		const {relay, world} = setup();
 
@@ -1064,14 +1086,31 @@ describe("Relay: Discord to game", () => {
 		expect(logged("warn").filter(text => text.includes("Rate limiting"))).toHaveLength(1);
 	});
 
-	it("says once that an instance could not be reached", async () => {
+	it("reports an unreachable instance once without repeating the failed message", async () => {
 		const {relay, world, logged} = setup();
-		world.printError = new Error("instance is stopping");
+		world.printError = new Error("instance is stopping, rejected: private line");
 
-		await relay.receive(message(DEFAULT));
-		await relay.receive(message(DEFAULT));
+		await relay.receive(message(DEFAULT, "private line"));
+		await relay.receive(message(DEFAULT, "private line"));
 
+		expect(logged("error").join(" ")).not.toContain("private line");
 		expect(logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"))).toHaveLength(1);
+	});
+
+	it("says it again when an instance cannot be reached after it took a line", async () => {
+		const {relay, world, logged} = setup();
+		const failures = () => logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"));
+
+		world.printError = new Error("instance is stopping");
+		await relay.receive(message(DEFAULT));
+		world.printError = null;
+		await relay.receive(message(DEFAULT));
+		expect(world.printed).toHaveLength(1);
+		world.printError = new Error("instance is stopping");
+		await relay.receive(message(DEFAULT));
+		await relay.receive(message(DEFAULT));
+
+		expect(failures()).toHaveLength(2);
 	});
 
 	it("follows a channel that was changed", async () => {
@@ -1165,7 +1204,7 @@ describe("Relay: the connection", () => {
 		});
 		vi.spyOn(IconSync.prototype, "registeredServers").mockResolvedValue(["alpha", "unused", "beta"]);
 		const scan = vi.spyOn(IconSync.prototype, "scan").mockImplementation(async (_targets, serverId) => {
-			if (serverId === "alpha") { throw new Error("private inventory failure"); }
+			if (serverId === "alpha") { throw new Error("inventory failure"); }
 			return [];
 		});
 		try {
@@ -1175,7 +1214,7 @@ describe("Relay: the connection", () => {
 			await vi.advanceTimersByTimeAsync(2001);
 			expect(scan.mock.calls).toEqual([[[0, 1, 2], undefined], [[0], "alpha"], [[1], "beta"]]);
 			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Could not refresh item icons"));
-			expect(logger.warn.mock.calls.flat().join(" ")).not.toContain("private inventory failure");
+			expect(logger.warn.mock.calls.flat().join(" ")).toContain("inventory failure");
 			await hooks.shutdown.invoke();
 			expect(hooks.shutdown.detach).toHaveBeenCalledOnce();
 			expect(vi.getTimerCount()).toBe(0);

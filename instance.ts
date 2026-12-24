@@ -8,6 +8,7 @@ import {
 import {RunCommandRequest} from "./lib/commandMessages.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {gameChatLine} from "./lib/gameChat.js";
+import {oneLine} from "./lib/oneLine.js";
 import {printCommand, tellCommand} from "./lib/gameCommands.js";
 import {
 	OutboundQueue, achievementLine, actionActor, actionLine, autosaveLine, deathLine, presenceLine, researchLine,
@@ -15,7 +16,9 @@ import {
 } from "./lib/outbound.js";
 import {achievementLookup} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";
+import {Errors as errorsOf} from "@sinclair/typebox/errors";
 import {Check as check} from "@sinclair/typebox/value";
+import {OncePerKey} from "./lib/diagnostics.js";
 
 const eventText = Type.String({minLength: 1, maxLength: 200});
 const positiveCount = Type.Integer({minimum: 1});
@@ -33,6 +36,15 @@ const playerEvent = Type.Union([
 	}),
 	Type.Object({kind: Type.Literal("ACHIEVEMENT"), player: eventText, achievement: eventText}),
 ]);
+
+/** The kind of an event that does not match, and which part of it is wrong. Its values are not repeated. */
+function invalidEvent(event: unknown) {
+	const schema = playerEvent.anyOf.find(({properties: {kind}}) => (
+		typeof event === "object" && event !== null && "kind" in event && event.kind === kind.const
+	));
+	const [error] = schema ? errorsOf(schema, event) : [];
+	return {kind: schema?.properties.kind.const, reason: error ? `${error.path}, ${error.message}` : "unknown kind"};
+}
 
 interface ChatMessage extends OutboundLine {
 	actor?: Actor;
@@ -112,7 +124,7 @@ export default async function(context: InstancePluginContext) {
 	);
 
 	// Log-once guard: a busy channel plus a stopped instance or dead RCON would
-	// otherwise write one error per message. Re-armed on controller connect.
+	// otherwise write one error per message. Re-armed by a printed line and on controller connect.
 	const warnedPrintFail = new Set<string>();
 
 	const flush = async () => {
@@ -173,27 +185,47 @@ export default async function(context: InstancePluginContext) {
 
 	const dataPath = (...parts: string[]) => instance.server.dataPath(...parts);
 	const lookup = achievementLookup(dataPath);
+	const warnedInvalid = new OncePerKey<string | undefined>();
 	instance.server.handle<unknown>("chat_relay", async event => {
-		if (!check(playerEvent, event)) { return; }
+		if (!check(playerEvent, event)) {
+			const {kind, reason} = invalidEvent(event);
+			warnedInvalid.once(kind, () => logger.warn(
+				`[Chat Relay] Ignored an invalid ${kind ? `${kind} ` : ""}event from the save. Reason: ${reason}`,
+			));
+			return;
+		}
+		// Keep the original actor and prototype IDs for matching. Only display text is cleaned.
 		switch (event.kind) {
 			case "JOIN": return enqueue(
-				presenceLine(event.kind, event.player, "joined the game", event.online), event.player,
+				presenceLine(event.kind, oneLine(event.player), "joined the game", event.online), event.player,
 			);
 			case "LEAVE": return enqueue(
-				presenceLine(event.kind, event.player, event.reason, event.online), event.player, event.reasonCode,
+				presenceLine(event.kind, oneLine(event.player), oneLine(event.reason), event.online),
+				event.player, event.reasonCode,
 			);
 			case "ROCKET": return enqueue(rocketLine(event.count));
 			case "RESEARCH": return enqueue(researchLine(event.technology, event.level));
-			case "DEATH": return enqueue(deathLine(event.player, event.cause, event.killer), event.player);
+			case "DEATH": return enqueue(
+				deathLine(oneLine(event.player), event.cause && oneLine(event.cause),
+					event.killer && oneLine(event.killer)), event.player,
+			);
 			case "ACHIEVEMENT": {
 				const datetime = new Date().toISOString();
 				const details = await lookup(event.achievement);
-				const line = achievementLine(event.player, {id: event.achievement, ...details});
+				const line = achievementLine(oneLine(event.player), {id: event.achievement, ...details});
 				return enqueue(line, event.player, undefined, datetime);
 			}
 			default: return event satisfies never;
 		}
 	});
+
+	// Clusterio can include the full command in an RCON error, including chat or an invite.
+	const printFailure = () => {
+		if (!patched && !instance.config.get("factorio.enable_script_commands")) {
+			return "Save patching and script commands are both disabled.";
+		}
+		return "The RCON command failed.";
+	};
 
 	instance.handle(ChatFromDiscordEvent, async (event: ChatFromDiscordEvent) => {
 		const line = gameChatLine(event.prefix, event.author_name, event.message);
@@ -202,15 +234,17 @@ export default async function(context: InstancePluginContext) {
 		try {
 			// game.print reaches every player and does NOT fire on_console_chat,
 			// so this cannot echo back out through the outbound half.
-			// Our own command answers nothing. An answer means that the save does not have it.
-			await instance.sendRcon(printCommand(line, patched), patched);
-			logger.verbose(`[Chat Relay] ${line}`);
-		} catch (err) {
+			// Both the save command and /sc are silent on success. Have Clusterio reject any reply.
+			await instance.sendRcon(printCommand(line, patched), true);
+			logger.verbose("[Chat Relay] Sent a Discord message to Factorio.");
+		} catch {
 			if (!warnedPrintFail.has(instance.name)) {
 				warnedPrintFail.add(instance.name);
-				logger.error(`[Chat Relay] Failed to print Discord message in game:\n${(err as Error).stack}`);
+				logger.error(`[Chat Relay] Failed to print Discord message in game. ${printFailure()}`);
 			}
+			return;
 		}
+		warnedPrintFail.delete(instance.name);
 	});
 
 	// The controller has checked the person and the command. An error goes back to it.
@@ -225,9 +259,9 @@ export default async function(context: InstancePluginContext) {
 
 		try {
 			const command = inviteNoticeCommand(player, setting.code, event.server_name || instance.name, patched);
-			await instance.sendRcon(command, patched);
-		} catch (err) {
-			logger.warn(`[Chat Relay] Failed to print the Discord invite to ${player}: ${(err as Error).message}`);
+			await instance.sendRcon(command, true);
+		} catch {
+			logger.warn(`[Chat Relay] Failed to print the Discord invite. ${printFailure()}`);
 		}
 	});
 }

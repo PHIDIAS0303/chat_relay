@@ -2,6 +2,7 @@ import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controlle
 import type * as lib from "@clusterio/lib";
 import {Address, ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
+import {registration} from "./discord/commands.js";
 import {ChannelDirectory, type InstanceView} from "./lib/channels.js";
 import {
 	ActiveModPackEvent, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
@@ -34,6 +35,10 @@ import {mapTemplates, TEMPLATES} from "./lib/templates.js";
 import {TemplateSaveRequest} from "./lib/templateSave.js";
 import {applyTemplateSave} from "./lib/settingsSave.js";
 import {TokenBuckets} from "./lib/buckets.js";
+import {CommandBook} from "./lib/commandBook.js";
+import {CommandDesk} from "./lib/commandDesk.js";
+import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "./lib/commandMessages.js";
+import {DISCORD_COMMANDS} from "./lib/discordCommands.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
@@ -76,7 +81,40 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	// The connection to Discord. A line that is written there arrives at the relay.
-	const bot = new DiscordBot(logger, message => relay.receive(message), () => relay.gatewayLost());
+	const bot = new DiscordBot(
+		logger, message => relay.receive(message), () => relay.gatewayLost(), undefined, use => desk.use(use),
+	);
+
+	// The commands that people in Discord can run in a game.
+	const commandServer = (id: number) => {
+		const instance = controller.instances.get(id);
+		return !instance || instance.status === "deleted" || instance.config.get("instance.is_template") ? undefined
+			: {name: instance.config.get("instance.name"), running: instance.status === "running"};
+	};
+	const book = new CommandBook({
+		read: () => controller.config.get(DISCORD_COMMANDS),
+		write: commands => { controller.config.set(DISCORD_COMMANDS, commands); },
+		serverExists: id => commandServer(id) !== undefined,
+		publish: (guild, wanted, removed) => {
+			const names = new Map<number, string>();
+			for (const {id} of controller.instances.values()) {
+				const server = commandServer(id);
+				if (server) { names.set(id, server.name); }
+			}
+			const commands = Object.entries(wanted).map(([name, command]) => registration(name, command, names));
+			return bot.updateCommands(guild, commands, removed);
+		},
+		warn: message => logger.warn(message),
+	});
+	const desk = new CommandDesk({
+		command: name => new Map(Object.entries(book.all())).get(name),
+		server: commandServer,
+		run: async (instanceId, line) => await controller.sendTo({instanceId}, new RunCommandRequest(line)) as string,
+	}, logger);
+	controller.handle(DiscordCommandsRequest, async () => book.all());
+	controller.handle(SaveDiscordCommandRequest, ({name, command, expected}: SaveDiscordCommandRequest) => (
+		book.save(name, command, expected)
+	));
 
 	const graphics = await connectGraphics(context);
 	const images = exportedIconLookup("static", graphics);
@@ -127,6 +165,7 @@ export default async function(context: ControllerPluginContext) {
 			defaultServer: controller.config.get(DEFAULT_SERVER),
 			toGame: controller.config.get(TO_GAME),
 			toDiscord: controller.config.get(TO_DISCORD),
+			commands: Object.keys(controller.config.get(DISCORD_COMMANDS)).length > 0,
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
 			maintenance: controller.config.get(SEPARATE_MAINTENANCE) ? {
 				defaultChannel: controller.config.get(DEFAULT_MAINTENANCE),
@@ -435,6 +474,8 @@ export default async function(context: ControllerPluginContext) {
 		} else if (NOTICE_FIELDS.includes(field) || field === PLUGIN_NOTIFICATIONS) {
 			if (field === PLUGIN_NOTIFICATIONS) { pluginNotices = storedChoices(curr); }
 			relay.noticesChanged();
+		} else if (field === DISCORD_COMMANDS) {
+			relay.commandsChanged();
 		} else if (field === PLUGIN_TEMPLATES) {
 			pluginTemplates = storedTemplates(curr);
 		} else if (SETTINGS_CHECKED.has(field)) {

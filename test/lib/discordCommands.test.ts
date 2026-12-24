@@ -34,7 +34,7 @@ describe("a command that an admin prepared", () => {
 		expect(() => readCommand(name, {...online, ...change})).toThrow();
 	});
 
-	it.each(["/c", "/command", "/sc", "/silent-command", "/mc", "/measured-command", "/SC"])(
+	it.each(["/c", "/command", "/sc", "/silent-command", "/mc", "/measured-command", "/SC", "/_rcon"])(
 		"can run Lua with %s, but then takes no values", start => {
 			expect(readCommand("lua", {...online, run: `${start} rcon.print(1)`}).run).toContain("rcon.print");
 			expect(() => readCommand("lua", {...online, run: `${start} rcon.print("{player}")`})).toThrow(/Lua/);

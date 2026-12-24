@@ -5,7 +5,7 @@ import {isDiscordId} from "./channels.js";
 // Commands that somebody in Discord may run in a game. An admin writes the whole command. Whoever uses it can only
 // fill in the values below, and none of them can hold a space, a quote or a new line.
 
-const Command = Type.Object({
+export const CommandSchema = Type.Object({
 	/** Shown in Discord. */
 	description: Type.String({minLength: 1, maxLength: 100}),
 	/** What the game runs, such as `/players online` or `/build-score {player}`. */
@@ -17,7 +17,11 @@ const Command = Type.Object({
 	roles: Type.Array(Type.String(), {maxItems: 25}),
 	people: Type.Array(Type.String(), {maxItems: 25}),
 }, {additionalProperties: false});
-export type DiscordCommand = Static<typeof Command>;
+export type DiscordCommand = Static<typeof CommandSchema>;
+
+export const DISCORD_COMMANDS = "chat_relay.discord_commands";
+/** By the name in Discord. */
+export type Commands = Record<string, DiscordCommand>;
 
 /** Whoever used a command, as Discord describes them at that moment. */
 export interface CommandUser {
@@ -40,30 +44,38 @@ const WRONG: Record<CommandValue, string> = {
 	number: "Expected a whole number.",
 };
 
+/** Refused on purpose: a command or a value that cannot be used. The message is for whoever wrote it. */
+export class InvalidValue extends Error {}
+
 const NAME = /^[a-z0-9_-]{1,32}$/;
 const PLACE = /\{([^{}]*)\}/g;
 const ONE_LINE_COMMAND = /^\/[^\s\p{C}\p{Zl}\p{Zp}][^\p{C}\p{Zl}\p{Zp}]*$/u;
-const LUA = /^\/(?:c|command|sc|silent-command|mc|measured-command)(?:\s|$)/i;
+// The last one is from ExpCluster. Other plugins can have their own.
+const LUA = /^\/(?:c|command|sc|silent-command|mc|measured-command|_rcon)(?:\s|$)/i;
 
 /** The values that a command asks for, in the order in which it uses them. */
 export const valuesOf = ({run}: Pick<DiscordCommand, "run">) => (
 	[...run.matchAll(PLACE)].map(([, name]) => name as CommandValue)
 );
 
-/** Check a command as it was typed or stored. Throws with what is wrong. */
+/** Check a command as it was typed or stored. Throws InvalidValue with what is wrong. */
 export function readCommand(name: string, raw: unknown): DiscordCommand {
-	if (!NAME.test(name)) { throw new Error("Expected a name of lowercase letters, digits, - and _"); }
-	if (!matches(Command, raw)) { throw new Error("Expected a description, a command, a server and who may use it"); }
-	if (!ONE_LINE_COMMAND.test(raw.run)) { throw new Error("Expected one line that starts with /"); }
+	if (!NAME.test(name)) { throw new InvalidValue("Expected a name of lowercase letters, digits, - and _"); }
+	if (!matches(CommandSchema, raw)) {
+		throw new InvalidValue("Expected a description, a command, a server and who may use it");
+	}
+	if (!ONE_LINE_COMMAND.test(raw.run)) { throw new InvalidValue("Expected one line that starts with /"); }
 	const values = valuesOf(raw);
 	const unknown = values.find(value => !Object.hasOwn(VALUES, value));
-	if (unknown !== undefined) { throw new Error(`Expected {player} or {number}, not {${unknown}}`); }
-	if (new Set(values).size !== values.length) { throw new Error("Expected each value once"); }
+	if (unknown !== undefined) { throw new InvalidValue(`Expected {player} or {number}, not {${unknown}}`); }
+	if (new Set(values).size !== values.length) { throw new InvalidValue("Expected each value once"); }
 	// The admin decides what a script does. A value from Discord never becomes a part of it.
-	if (values.length && LUA.test(raw.run)) { throw new Error("A Lua command cannot take values from Discord"); }
-	if (![raw.guild, ...raw.roles, ...raw.people].every(isDiscordId)) { throw new Error("Expected Discord IDs"); }
+	if (values.length && LUA.test(raw.run)) { throw new InvalidValue("A Lua command cannot take values from Discord"); }
+	if (![raw.guild, ...raw.roles, ...raw.people].every(isDiscordId)) {
+		throw new InvalidValue("Expected Discord IDs");
+	}
 	// Discord's role for everyone has the ID of the server.
-	if (raw.roles.includes(raw.guild)) { throw new Error("A command cannot be for everyone"); }
+	if (raw.roles.includes(raw.guild)) { throw new InvalidValue("A command cannot be for everyone"); }
 	return raw;
 }
 
@@ -71,9 +83,6 @@ export function readCommand(name: string, raw: unknown): DiscordCommand {
 export const mayUse = ({guild, roles, people}: DiscordCommand, user: CommandUser) => (
 	!user.bot && user.guild === guild && (people.includes(user.id) || user.roles.some(role => roles.includes(role)))
 );
-
-/** Somebody filled in something that a command does not take. The message is for them. */
-export class InvalidValue extends Error {}
 
 /** The line that the game runs. Throws InvalidValue when a value is missing or is not what the command asks for. */
 export function commandLine(command: DiscordCommand, values: CommandValues): string {

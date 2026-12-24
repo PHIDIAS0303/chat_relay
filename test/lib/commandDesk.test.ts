@@ -31,9 +31,10 @@ describe("a use of a command", () => {
 		const {use, run, logger} = setup();
 		expect(await use()).toBe("```\nKicked.\n```");
 		expect(run.mock.calls).toEqual([[1, "/kick Bob"]]);
-		expect(logger.audit).toHaveBeenCalledExactlyOnceWith(
-			'[Chat Relay] Discord user "Ada" (300000000000000003) runs /kick on Alpha: /kick Bob',
-		);
+		expect(logger.audit.mock.calls).toEqual([
+			['[Chat Relay] Discord user "Ada" (300000000000000003) runs /kick on Alpha: /kick Bob'],
+			['[Chat Relay] Alpha replied to /kick: "Kicked."'],
+		]);
 	});
 
 	it("needs no choice when there is one server", async () => {
@@ -88,7 +89,9 @@ describe("a use of a command", () => {
 	it("that fails is our error: it is logged as one, and Discord gets no details", async () => {
 		const {use, run, logger} = setup();
 		run.mockRejectedValue(new Error("secret path"));
-		expect(await use()).toBe("The game could not run this command. The controller's log says why.");
+		expect(await use()).toBe(
+			"The game did not answer, so the command may or may not have run. The controller's log says why.",
+		);
 		expect(logger.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("secret path"));
 	});
 });

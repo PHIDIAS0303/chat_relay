@@ -5,6 +5,7 @@ import * as lib from "@clusterio/lib";
 import {
 	ActiveModPackEvent, ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent, packLabel, sanitiseForFactorio,
 } from "./index.js";
+import {RunCommandRequest} from "./lib/commandMessages.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {gameChatLine} from "./lib/gameChat.js";
 import {printCommand, tellCommand} from "./lib/gameCommands.js";
@@ -211,6 +212,9 @@ export default async function(context: InstancePluginContext) {
 			}
 		}
 	});
+
+	// The controller has checked the person and the command. An error goes back to it.
+	instance.handle(RunCommandRequest, ({line}: RunCommandRequest) => instance.sendRcon(line, false, plugin.name));
 
 	instance.handle(InviteNoticeEvent, async (event: InviteNoticeEvent) => {
 		// Read again here: any producer can publish this event, and this is the process

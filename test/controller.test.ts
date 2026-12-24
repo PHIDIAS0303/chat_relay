@@ -92,6 +92,8 @@ describe("What a changed setting does", () => {
 		["chat_relay.separate_maintenance_channel", true, ["channels"]],
 		["chat_relay.default_maintenance_channel_id", OTHER, ["channels"]],
 		["chat_relay.plugin_notifications", {"a.b": {enabled: true, maintenance: false}}, ["notices"]],
+		// Discord already has the command by then. Only the connection may have to open.
+		["chat_relay.discord_commands", {}, []],
 		["chat_relay.message_template", "> {content}", ["settings"]],
 		["chat_relay.player_chat_template", "> {content}", ["settings"]],
 		["chat_relay.detect_transfers", false, []],

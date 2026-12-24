@@ -1,3 +1,4 @@
+import {RunCommandRequest} from "../lib/commandMessages.js";
 import {describe, expect, it, vi} from "vitest";
 import {Check as matches} from "@sinclair/typebox/value";
 import type {InstancePluginContext} from "@clusterio/host";
@@ -134,6 +135,16 @@ describe("Discord chat printed in Factorio", () => {
 			'/relay-tell {"player":"Ada","text":"The \\"Hub\\" • Discord: https://discord.gg/abc"}', true,
 		);
 	});
+});
+
+it("runs a command from the controller and returns the reply or the error", async () => {
+	const {instance} = await setup();
+	const run = instance.handle.mock.calls.find(([event]) => event === RunCommandRequest)![1];
+	instance.sendRcon.mockResolvedValueOnce("Online players (0):");
+	expect(await run(new RunCommandRequest("/players online"))).toBe("Online players (0):");
+	expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith("/players online", false, "chat_relay");
+	instance.sendRcon.mockRejectedValueOnce(new Error("offline"));
+	await expect(run(new RunCommandRequest("/players online"))).rejects.toThrow("offline");
 });
 
 describe("transfer identity", () => {

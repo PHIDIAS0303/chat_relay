@@ -54,14 +54,17 @@ export class CommandDesk {
 		try {
 			const {server, name, line} = this.check(use);
 			this.logger.audit(`[Chat Relay] ${who} runs /${use.name} on ${name}: ${line}`);
-			return answerText(await this.cluster.run(server, line));
+			const reply = await this.cluster.run(server, line);
+			this.logger.audit(`[Chat Relay] ${name} replied to /${use.name}: ${JSON.stringify(reply.slice(0, 200))}`);
+			return answerText(reply);
 		} catch (err) {
 			if (err instanceof Refusal || err instanceof InvalidValue) {
 				this.logger.audit(`[Chat Relay] ${who} was refused /${use.name}: ${err.message}`);
 				return err.message;
 			}
 			this.logger.error(`[Chat Relay] /${use.name} from Discord failed:\n${stackOf(err)}`);
-			return "The game could not run this command. The controller's log says why.";
+			// The game may have run it and lost only the reply.
+			return "The game did not answer, so the command may or may not have run. The controller's log says why.";
 		}
 	}
 

@@ -175,7 +175,7 @@ export interface SendOutcome {
 
 /** The part of the REST client that is used here. discord.js's own fits. */
 export interface RestClient extends RestReader {
-	post(route: `/${string}`, options: {body: unknown, files?: RawFile[]}): Promise<unknown>;
+	post(route: `/${string}`, options: {body: unknown, files?: RawFile[], signal?: AbortSignal}): Promise<unknown>;
 }
 
 function cardPost(content: string, card: NotificationCard, attach: boolean) {
@@ -375,17 +375,23 @@ export class DiscordBot {
 	}
 
 	private async readIntentAgain(): Promise<boolean> {
+		if (this.current.readsMessages !== false || await this.readIntent() !== true) { return false; }
+		this.logger.verbose("[Chat Relay] The bot now has the Message Content intent.");
+		return true;
+	}
+
+	/** Whether the bot has the intent now, also in its status. Null when that is unknown. */
+	private async readIntent(): Promise<boolean | null> {
 		const discord = this.rest;
 		const before = this.current;
-		if (!discord || this.closed || before.state !== "connected" || before.readsMessages !== false) { return false; }
+		if (!discord || this.closed || before.state !== "connected") { return null; }
 
 		const readsMessages = await hasMessageContentIntent(discord);
 		// Another token may have been stored while Discord was asked.
-		if (readsMessages !== true || this.rest !== discord || this.current !== before) { return false; }
+		if (readsMessages === null || this.rest !== discord || this.current !== before) { return null; }
 
-		this.current = new BotStatus("connected", before.name, true, before.userId, before.avatar);
-		this.logger.verbose("[Chat Relay] The bot now has the Message Content intent.");
-		return true;
+		this.current = new BotStatus("connected", before.name, readsMessages, before.userId, before.avatar);
+		return readsMessages;
 	}
 
 	/**
@@ -397,7 +403,11 @@ export class DiscordBot {
 		// Commands arrive without the Message Content intent. A missing one must not stop them too.
 		const readsChat = chat && !(commands && this.current.readsMessages === false);
 		if (this.client && this.readsChat !== readsChat) { await this.closeGateway(); }
-		if (this.wanted) { return this.openGateway(readsChat); }
+		if (this.wanted) {
+			if (await this.openGateway(readsChat)) { return true; }
+			// The intent can be taken away at any time, and Discord does not say so before it refuses.
+			return commands && readsChat && await this.readIntent() === false && this.openGateway(false);
+		}
 
 		await this.closeGateway();
 		return true;
@@ -445,11 +455,11 @@ export class DiscordBot {
 
 	/** Put commands on a Discord server, and take removed ones off it. False while the bot is not connected. */
 	async updateCommands(
-		guild: string, wanted: readonly Registration[], removed: readonly string[],
+		guild: string, wanted: readonly Registration[], removed: readonly string[], signal: AbortSignal,
 	): Promise<boolean> {
 		const discord = this.rest;
 		if (!discord || !this.botUserId || this.closed) { return false; }
-		await syncCommands(discord, this.botUserId, guild, wanted, removed);
+		await syncCommands(discord, this.botUserId, guild, wanted, removed, signal);
 		return true;
 	}
 

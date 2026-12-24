@@ -92,7 +92,7 @@ export default async function(context: ControllerPluginContext) {
 	const operatorId = (src: lib.Address) => {
 		if (src.type !== Address.control) { throw new Error("This requires a control connection"); }
 		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
-		if (!operator) { throw new Error("Missing icon operator"); }
+		if (!operator) { throw new Error("Missing control connection"); }
 		return operator;
 	};
 
@@ -106,16 +106,16 @@ export default async function(context: ControllerPluginContext) {
 		read: () => controller.config.get(DISCORD_COMMANDS),
 		write: commands => { controller.config.set(DISCORD_COMMANDS, commands); },
 		serverExists: id => commandServer(id) !== undefined,
-		publish: (guild, wanted, removed) => {
+		publish: (guild, wanted, removed, signal) => {
 			const names = new Map<number, string>();
 			for (const {id} of controller.instances.values()) {
 				const server = commandServer(id);
 				if (server) { names.set(id, server.name); }
 			}
 			const commands = Object.entries(wanted).map(([name, command]) => registration(name, command, names));
-			return bot.updateCommands(guild, commands, removed);
+			return bot.updateCommands(guild, commands, removed, signal);
 		},
-		warn: message => logger.warn(message),
+		logger,
 	});
 	const desk = new CommandDesk({
 		command: name => book.get(name),
@@ -123,14 +123,9 @@ export default async function(context: ControllerPluginContext) {
 		run: async (instanceId, line) => await controller.sendTo({instanceId}, new RunCommandRequest(line)) as string,
 	}, logger);
 	controller.handle(DiscordCommandsRequest, async () => book.all());
-	controller.handle(SaveDiscordCommandRequest, async (request: SaveDiscordCommandRequest, src: lib.Address) => {
-		const {name, command, expected} = request;
-		const who = `User ${JSON.stringify(operatorId(src))}`;
-		const note = await book.save(name, command, expected);
-		logger.audit(command ? `[Chat Relay] ${who} saved the Discord command /${name}: ${JSON.stringify(command)}`
-			: `[Chat Relay] ${who} deleted the Discord command /${name}`);
-		return note;
-	});
+	controller.handle(SaveDiscordCommandRequest, async (request: SaveDiscordCommandRequest, src: lib.Address) => (
+		book.save(operatorId(src), request.name, request.command, request.expected)
+	));
 
 	const graphics = await connectGraphics(context);
 	const images = exportedIconLookup("static", graphics);

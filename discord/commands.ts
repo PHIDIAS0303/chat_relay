@@ -35,9 +35,9 @@ export type Registration = ReturnType<typeof registration>;
 
 /** The part of the REST client that is used here. discord.js's own fits. */
 export interface CommandRest {
-	get(route: `/${string}`): Promise<unknown>;
-	post(route: `/${string}`, options: {body: unknown}): Promise<unknown>;
-	delete(route: `/${string}`): Promise<unknown>;
+	get(route: `/${string}`, options: {signal: AbortSignal}): Promise<unknown>;
+	post(route: `/${string}`, options: {body: unknown, signal: AbortSignal}): Promise<unknown>;
+	delete(route: `/${string}`, options: {signal: AbortSignal}): Promise<unknown>;
 }
 
 /**
@@ -46,14 +46,18 @@ export interface CommandRest {
  */
 export async function syncCommands(
 	rest: CommandRest, application: string, guild: string,
-	wanted: readonly Registration[], removed: readonly string[],
+	wanted: readonly Registration[], removed: readonly string[], signal: AbortSignal,
 ): Promise<void> {
-	for (const body of wanted) { await rest.post(Routes.applicationGuildCommands(application, guild), {body}); }
-	if (!removed.length) { return; }
 	const route = Routes.applicationGuildCommands(application, guild);
-	const existing = await rest.get(route) as {id: string, name: string}[];
+	for (const body of wanted) { await rest.post(route, {body, signal}); }
+	if (!removed.length) { return; }
+	const existing = await rest.get(route, {signal}) as {id: string, name: string}[];
 	for (const {id, name} of existing) {
-		if (removed.includes(name)) { await rest.delete(Routes.applicationGuildCommand(application, guild, id)); }
+		// Somebody can have added it again by the time a late list arrives.
+		signal.throwIfAborted();
+		if (removed.includes(name)) {
+			await rest.delete(Routes.applicationGuildCommand(application, guild, id), {signal});
+		}
 	}
 }
 

@@ -70,7 +70,9 @@ describe("saving a command", () => {
 	it("puts it in Discord and keeps it", async () => {
 		const {save, list} = await setup();
 		await save(kick);
-		expect(publish.mock.calls).toEqual([[guild, [expect.objectContaining({name: "kick"})], []]]);
+		expect(publish.mock.calls).toEqual([
+			[guild, [expect.objectContaining({name: "kick"})], [], expect.any(AbortSignal)],
+		]);
 		expect(await list()).toEqual({kick});
 	});
 
@@ -149,6 +151,8 @@ describe("saving a command", () => {
 			await stuck;
 			await next;
 			expect(stored()).toEqual({other: kick});
+			// What is late must not change Discord any more.
+			expect(publish.mock.calls.map(([, , , signal]) => signal.aborted)).toEqual([true, false]);
 		} finally { vi.useRealTimers(); }
 	});
 
@@ -161,6 +165,16 @@ describe("saving a command", () => {
 			`[Chat Relay] User "grace" saved the Discord command /kick: ${JSON.stringify(kick)}`,
 			`[Chat Relay] User "grace" saved the Discord command /kick: ${JSON.stringify({...kick, enabled: false})}`,
 			'[Chat Relay] User "grace" deleted the Discord command /kick',
+		]);
+	});
+
+	it("is in the log as soon as it counts, and not when nothing was deleted", async () => {
+		const {save, logger} = await setup({kick});
+		publish.mockReturnValueOnce(new Promise(() => {}));
+		void save(null, kick);
+		await save(null, null, "gone");
+		expect((logger as unknown as {audit: MockInstance}).audit.mock.calls).toEqual([
+			['[Chat Relay] User "grace" deleted the Discord command /kick'],
 		]);
 	});
 });
@@ -183,6 +197,30 @@ describe("taking access away", () => {
 		const {save, stored} = await setup({kick: old});
 		await save({...old, enabled: false}, old);
 		expect(stored()).toEqual({kick: {...old, enabled: false}});
+	});
+
+	it("during another change leaves Discord with what is stored", async () => {
+		const {save, stored} = await setup({kick});
+		const answer = Promise.withResolvers<boolean>();
+		publish.mockReturnValueOnce(answer.promise);
+		const other = "100000000000000009";
+		const moved = {...kick, guild: other, run: "/kick {number}"};
+		const change = expect(save(moved, kick)).rejects.toThrow(/Somebody else/);
+		await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+		const off = {...kick, enabled: false};
+		await save(off, kick);
+		answer.resolve(true);
+		await change;
+		expect(stored()).toEqual({kick: off});
+		// Taken off the server that it was not moved to.
+		expect(publish.mock.calls.slice(1).map(([server, wanted, removed]) => [server, wanted, removed]))
+			.toEqual([[other, [], ["kick"]]]);
+
+		publish.mockImplementationOnce(async () => { await save(kick, off); return true; });
+		await expect(save({...off, run: "/kick {number}"}, off)).rejects.toThrow(/Somebody else/);
+		expect(publish.mock.lastCall!.slice(0, 2)).toEqual([guild, [expect.objectContaining({
+			options: [expect.objectContaining({name: "player"})],
+		})]]);
 	});
 
 	it("does not wait for a save that hangs in Discord", async () => {

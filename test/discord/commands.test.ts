@@ -40,21 +40,33 @@ describe("a command in Discord", () => {
 });
 
 describe("the commands of a Discord server", () => {
+	const {signal} = new AbortController();
+
 	it("are added or replaced by name, and only our own removed ones are deleted", async () => {
 		const rest = {
 			post: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
 			get: vi.fn(async () => [{id: "7", name: "old"}, {id: "8", name: "of-another-tool"}]),
 		} satisfies CommandRest;
 		const online = registration("online", {...kick, run: "/players online", servers: [1]}, names);
-		await syncCommands(rest, "42", guild, [online], ["old", "never-added"]);
-		expect(rest.post.mock.calls).toEqual([[Routes.applicationGuildCommands("42", guild), {body: online}]]);
-		expect(rest.delete.mock.calls).toEqual([[Routes.applicationGuildCommand("42", guild, "7")]]);
+		await syncCommands(rest, "42", guild, [online], ["old", "never-added"], signal);
+		expect(rest.post.mock.calls).toEqual([[Routes.applicationGuildCommands("42", guild), {body: online, signal}]]);
+		expect(rest.delete.mock.calls).toEqual([[Routes.applicationGuildCommand("42", guild, "7"), {signal}]]);
 	});
 
 	it("are not asked for when none was removed", async () => {
 		const rest = {post: vi.fn(), delete: vi.fn(), get: vi.fn()} satisfies CommandRest;
-		await syncCommands(rest, "42", guild, [], []);
+		await syncCommands(rest, "42", guild, [], [], signal);
 		expect(rest.get).not.toHaveBeenCalled();
+	});
+
+	it("are left alone once nobody waits for the change, because it can be out of date", async () => {
+		const stop = new AbortController();
+		const rest = {
+			post: vi.fn(), delete: vi.fn(),
+			get: vi.fn(async () => { stop.abort(); return [{id: "7", name: "old"}]; }),
+		} satisfies CommandRest;
+		await expect(syncCommands(rest, "42", guild, [], ["old"], stop.signal)).rejects.toThrow();
+		expect(rest.delete).not.toHaveBeenCalled();
 	});
 });
 

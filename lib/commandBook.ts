@@ -13,9 +13,12 @@ export interface BookKeeping {
 	write(commands: Commands): void;
 	/** Whether the command can run on this instance. */
 	serverExists(id: number): boolean;
-	/** Add or replace commands on a Discord server and delete others there. False while the bot is not connected. */
-	publish(guild: string, wanted: Commands, removed: readonly string[]): Promise<boolean>;
-	warn(message: string): unknown;
+	/**
+	 * Add or replace commands on a Discord server and delete others there. False while the bot is not connected.
+	 * Nothing more is changed there once the signal is aborted.
+	 */
+	publish(guild: string, wanted: Commands, removed: readonly string[], signal: AbortSignal): Promise<boolean>;
+	readonly logger: {warn(message: string): unknown, audit(message: string): unknown};
 }
 
 /** What Discord is told about a command. It never hears whether one is on, or who may use it. */
@@ -44,7 +47,8 @@ export class CommandBook {
 				if (!(err instanceof InvalidValue)) { throw err; }
 				if (!this.unusable.has(name)) {
 					this.unusable.add(name);
-					this.keep.warn(`[Chat Relay] Ignoring the Discord command ${JSON.stringify(name)}: ${err.message}`);
+					this.keep.logger.warn(
+						`[Chat Relay] Ignoring the Discord command ${JSON.stringify(name)}: ${err.message}`);
 				}
 				return [];
 			}
@@ -59,24 +63,31 @@ export class CommandBook {
 	 * Save a command, or delete it with null. Answers with a note when it is saved but Discord could not follow.
 	 * Whatever takes access away is stored before Discord is asked, so that nothing there can hold it up.
 	 */
-	async save(name: string, raw: DiscordCommand | null, expected: DiscordCommand | null): Promise<string | null> {
+	async save(
+		user: string, name: string, raw: DiscordCommand | null, expected: DiscordCommand | null,
+	): Promise<string | null> {
 		const current = this.unchanged(name, expected);
 		if (!raw) {
 			if (!current) { return null; }
-			this.store(name, null);
+			this.store(user, name, null);
 			return this.publishing.run(() => this.takeOff(current.guild, name));
 		}
 		const next = this.check(name, raw, current);
 		if (current && !same(current, next) && inDiscord(current) === inDiscord(next)) {
-			this.store(name, next);
+			this.store(user, name, next);
 			return null;
 		}
 		return this.publishing.run(async () => {
 			this.unchanged(name, expected);
 			// Discord first. What it refuses is not saved.
 			await this.publish(next.guild, {[name]: next}, []);
-			this.unchanged(name, expected);
-			this.store(name, next);
+			try {
+				this.unchanged(name, expected);
+			} catch (err) {
+				await this.showStored(next.guild, name);
+				throw err;
+			}
+			this.store(user, name, next);
 			return current && current.guild !== next.guild ? this.takeOff(current.guild, name) : null;
 		});
 	}
@@ -108,9 +119,20 @@ export class CommandBook {
 	}
 
 	/** Entries that cannot be used stay, so that somebody can repair them. */
-	private store(name: string, next: DiscordCommand | null) {
+	private store(user: string, name: string, next: DiscordCommand | null) {
 		const others = this.stored().filter(([other]) => other !== name);
 		this.keep.write(Object.fromEntries(next ? [...others, [name, next]] : others) as Commands);
+		const what = next ? `saved the Discord command /${name}: ${JSON.stringify(next)}`
+			: `deleted the Discord command /${name}`;
+		this.keep.logger.audit(`[Chat Relay] User ${JSON.stringify(user)} ${what}`);
+	}
+
+	/** Somebody was faster while Discord took this change. Bring Discord back to what is stored. */
+	private async showStored(guild: string, name: string) {
+		const stored = this.get(name);
+		const here = stored?.guild === guild;
+		// A failure is in the log. The next save of this command repairs it.
+		await this.publish(guild, here ? {[name]: stored} : {}, here ? [] : [name]).catch(() => {});
 	}
 
 	/** What is left there does nothing: the bot does not answer to it any more. */
@@ -124,13 +146,16 @@ export class CommandBook {
 	}
 
 	private async publish(guild: string, wanted: Commands, removed: readonly string[]) {
+		// A late change could undo what somebody saves after this one.
+		const stop = new AbortController();
 		let connected: boolean | "late";
 		try {
 			connected = await timeout<boolean | "late">(
-				this.keep.publish(guild, wanted, removed), DISCORD_PATIENCE_MS, "late");
+				this.keep.publish(guild, wanted, removed, stop.signal), DISCORD_PATIENCE_MS, "late");
 			if (connected === "late") { throw new Error("Discord did not answer in time"); }
 		} catch (err) {
-			this.keep.warn(`[Chat Relay] Discord did not take a change to its commands:\n${stackOf(err)}`);
+			stop.abort();
+			this.keep.logger.warn(`[Chat Relay] Discord did not take a change to its commands:\n${stackOf(err)}`);
 			throw new Error("Discord did not take the command. The controller's log says why.", {cause: err});
 		}
 		if (!connected) { throw new ValidationError("The bot is not connected to Discord. Try again when it is."); }

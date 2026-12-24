@@ -61,6 +61,7 @@ function fakeDiscord() {
 		/** One per gateway that is opened, in order: the login of that one fails with it. */
 		loginErrors: [] as (Error | null)[],
 		flags: ApplicationFlags.GatewayMessageContent as number,
+		flagsError: null as Error | null,
 	};
 
 	const connections: DiscordConnections = {
@@ -73,7 +74,10 @@ function fakeDiscord() {
 						return {id: "42", username: "Relay", avatar: "a1b2"};
 					}
 					if (world.roles && route.endsWith("/roles")) { return world.roles; }
-					if (route === "/applications/@me") { return {flags: world.flags}; }
+					if (route === "/applications/@me") {
+						if (world.flagsError) { throw world.flagsError; }
+						return {flags: world.flags};
+					}
 					throw new Error(`Discord was asked for ${route}`);
 				},
 				post: async (route, {body, files}) => {
@@ -472,6 +476,27 @@ describe("The gateway for commands", () => {
 		expect(world.gateways.map(({readsMessages}) => readsMessages)).toEqual([false]);
 	});
 
+	it.each([
+		["was unknown", new Error("Discord hiccup")],
+		["was taken away later", null],
+	])("opens after all when the intent %s", async (_what, unknown) => {
+		const {bot, world} = setup();
+		world.flagsError = unknown;
+		await bot.connect("token-1");
+		Object.assign(world, {flagsError: null, flags: 0, loginErrors: [new Error("Used disallowed intents")]});
+		expect(await bot.listen(true, true)).toBe(true);
+		expect(world.gateways.map(({readsMessages}) => readsMessages)).toEqual([true, false]);
+		expect(bot.status).toMatchObject({readsMessages: false, inbound: "listening"});
+	});
+
+	it("is asked for again with chat when Discord refused it for another reason", async () => {
+		const {bot, world} = setup();
+		await bot.connect("token-1");
+		world.loginErrors = [new Error("gateway unavailable")];
+		expect(await bot.listen(true, true)).toBe(false);
+		expect(world.gateways).toHaveLength(1);
+	});
+
 	it("is replaced by one that reads messages when chat is wanted", async () => {
 		const {bot, world, onGatewayLost} = setup();
 		await bot.connect("token-1");
@@ -664,7 +689,7 @@ describe("DiscordBot.updateCommands", () => {
 	it("puts them on the Discord server as the bot itself", async () => {
 		const {bot, world} = setup();
 		await bot.connect("token-1");
-		expect(await bot.updateCommands("100000000000000001", [command], [])).toBe(true);
+		expect(await bot.updateCommands("100000000000000001", [command], [], new AbortController().signal)).toBe(true);
 		expect(world.posts).toEqual([{
 			route: Routes.applicationGuildCommands("42", "100000000000000001"), body: command,
 		}]);
@@ -672,7 +697,7 @@ describe("DiscordBot.updateCommands", () => {
 
 	it("does nothing while the bot is not connected", async () => {
 		const {bot, world} = setup();
-		expect(await bot.updateCommands("100000000000000001", [command], [])).toBe(false);
+		expect(await bot.updateCommands("100000000000000001", [command], [], new AbortController().signal)).toBe(false);
 		expect(world.posts).toEqual([]);
 	});
 });

@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from "vitest";
+import {describe, expect, it, onTestFinished, vi} from "vitest";
 
 import {TokenBuckets} from "../../lib/buckets.js";
 
@@ -13,6 +13,26 @@ const setup = () => {
 };
 
 describe("TokenBuckets", () => {
+	it.each([0.5, 1])("refills at %s per second despite changes to the system clock", rate => {
+		vi.useFakeTimers();
+		onTestFinished(() => { vi.useRealTimers(); });
+		const limited = vi.fn();
+		const buckets = new TokenBuckets(5, rate, limited);
+		expect(buckets.take("a")).toBe(true);
+		vi.setSystemTime(Date.now() - 60_000);
+		for (let i = 0; i < 4; i++) { expect(buckets.take("a")).toBe(true); }
+		expect(limited).not.toHaveBeenCalled();
+
+		vi.setSystemTime(Date.now() + 120_000);
+		expect(buckets.take("a")).toBe(false);
+		vi.advanceTimersByTime(1000 / rate - 1);
+		expect(buckets.take("a")).toBe(false);
+		vi.advanceTimersByTime(1);
+		expect(buckets.take("a")).toBe(true);
+		expect(buckets.take("a")).toBe(false);
+		expect(limited).toHaveBeenCalledTimes(1);
+	});
+
 	it("passes as many at once as the bucket holds, and no more", () => {
 		const {take} = setup();
 

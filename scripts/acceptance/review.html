@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Chat Relay · Acceptance review</title>
+<style>
+	* {box-sizing:border-box}
+	:root {color-scheme:dark; font:16px/1.5 system-ui,sans-serif; background:#101217; color:#eff3f9; accent-color:#75e1bd}
+	body {max-width:1140px; margin:auto; padding:0 clamp(14px,3vw,38px) 60px}
+	header,nav,.choices {display:flex; align-items:center; gap:10px 20px; flex-wrap:wrap}
+	header {position:sticky; top:0; background:#101217; padding:14px 0; border-bottom:1px solid #39404b}
+	header strong {margin-right:auto}
+	h1 {font-size:clamp(26px,4vw,36px); margin:28px 0 0}
+	h2 {font-size:22px; margin:0}
+	p {margin:6px 0 18px; color:#bfcbdb; max-width:76ch}
+	a {color:#8fc5ff; text-underline-offset:4px}
+	section {scroll-margin-top:98px; margin-top:28px; border-radius:14px; background:#1b1f27; padding:clamp(12px,2vw,24px)}
+	.grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr)); gap:16px}
+	button,textarea,dialog {background:#11151b; border:1px solid #414a59; border-radius:8px; color:inherit; font:inherit; padding:10px}
+	button,label {cursor:pointer}
+	button:hover,button:focus-visible {border-color:#8fc5ff}
+	.grid button {display:flex; flex-direction:column; align-items:center; gap:12px; text-align:left; font-size:14px}
+	img {display:block; max-width:100%; max-height:430px; object-fit:contain}
+	.grid span {width:100%}
+	.choices {margin:20px 0 10px; border:0; padding:0}
+	textarea {display:block; width:100%; resize:vertical}
+	#approval,output {color:#80eac6}
+	code {display:block; overflow-wrap:anywhere; padding:12px; background:#11151b}
+	dialog {max-width:98vw; max-height:98vh}
+	dialog img {max-height:none; max-width:none}
+	dialog button {position:sticky; top:0; left:0; padding:4px 14px; margin-bottom:8px}
+	dialog::backdrop {background:#000c}
+</style>
+<header><strong>Chat Relay</strong><output id="progress"></output><a href="#results">Review summary</a></header>
+<h1>Dashboard acceptance</h1>
+<p>Offline samples · Select a screenshot to enlarge it. Review each group before sharing. Notes stay on this page. Copy them before closing.</p>
+<nav aria-label="Review groups"></nav>
+<main></main>
+<section id="results">
+	<h2>Review summary</h2>
+	<p>Copy the results to send feedback. This page never posts to Discord.</p>
+	<textarea rows="6" readonly aria-label="Review summary"></textarea>
+	<div id="approval" hidden>
+		<h3>All four groups passed</h3>
+		<p>To post these screenshots and captions to Chat Relay E2E → #change-log, run this command in the original checkout. Your notes stay private.</p>
+		<code></code>
+	</div>
+</section>
+<dialog aria-label="Full size screenshot"><button>Close</button><img alt=""></dialog>
+<script>
+	const {id, sections} = /*PACK*/;
+	const zoom = document.querySelector("dialog");
+	zoom.querySelector("button").onclick = () => zoom.close();
+	const reviews = sections.map(({title, content, images}, i) => {
+		const link = document.createElement("a");
+		link.href = "#group-" + i;
+		link.textContent = title;
+		document.querySelector("nav").append(link);
+		const card = document.createElement("section");
+		card.id = "group-" + i;
+		card.innerHTML = `<h2></h2><p></p><div class="grid"></div>
+			<fieldset class="choices">
+				<label><input type="radio" name="choice${i}" value="Pass"> Pass</label>
+				<label><input type="radio" name="choice${i}" value="Needs changes"> Needs changes</label>
+			</fieldset>
+			<textarea rows="2" placeholder="Optional feedback"></textarea>`;
+		card.querySelector("h2").textContent = (i+1) + ". " + title;
+		card.querySelector("p").textContent = content.split("\n")[1];
+		card.querySelector("fieldset").setAttribute("aria-label", title);
+		card.querySelector("textarea").setAttribute("aria-label", title + " feedback");
+		for (const {src, description} of images) {
+			const button = document.createElement("button");
+			const image = new Image();
+			image.src = src;
+			image.alt = "";
+			const label = document.createElement("span");
+			label.textContent = description;
+			button.append(label, image);
+			button.onclick = () => {
+				const full = zoom.querySelector("img");
+				full.src = src;
+				full.alt = description;
+				zoom.showModal();
+				zoom.scrollTo(0, 0);
+			};
+			card.querySelector(".grid").append(button);
+		}
+		document.querySelector("main").append(card);
+		return card;
+	});
+	function update() {
+		let passed = 0;
+		const lines = reviews.map((card, i) => {
+			const verdict = card.querySelector(":checked")?.value || "Pending";
+			if (verdict === "Pass") { passed++; }
+			const notes = card.querySelector("textarea").value.trim();
+			return [sections[i].title, verdict, notes].filter(Boolean).join(" · ");
+		});
+		document.querySelector("output").textContent = passed + " of " + reviews.length + " passed";
+		document.querySelector("#results textarea").value = ["Chat Relay · " + id, ...lines].join("\n");
+		document.querySelector("#approval").hidden = passed !== reviews.length;
+		document.querySelector("code").textContent = passed === reviews.length ? "pnpm run acceptance:publish --approve " + id : "";
+	}
+	document.querySelector("main").addEventListener("input", update);
+	update();
+</script>
+</html>

@@ -382,6 +382,16 @@ describe("DiscordBot receiving", () => {
 		expect(onMessage).toHaveBeenCalledWith({channelId: CHANNEL, authorName: "Ada", content: "hello"});
 	});
 
+	it("reports a failed inbound handler without repeating the message", async () => {
+		const {world, onMessage, logger} = await listening();
+		onMessage.mockRejectedValueOnce(new Error("Rejected private line"));
+		world.gateways[0].emit("messageCreate", written({content: "private line"}));
+		await vi.waitFor(() => expect(logger.error).toHaveBeenCalled());
+		expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+			"[Chat Relay] Failed to process an incoming Discord message.",
+		);
+	});
+
 	it.each([
 		["a line by a bot, which is how its own lines do not come back", {author: {bot: true, username: "Relay"}}],
 		["a direct message", {inGuild: () => false}],

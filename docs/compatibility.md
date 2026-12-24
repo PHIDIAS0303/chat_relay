@@ -20,6 +20,7 @@ to find the code.
 | The `icon` that `ChatEvent` accepts with an achievement and the controller ignores | Hosts through 2.2, which send their own artwork | The release that drops export artwork (#63) | The next major version. The schema accepts unknown fields, so only the comment and tests refer to it |
 | Plain template strings and v1 seeds | Earlier controllers only stored full messages. The new controller keeps bodies and their layout choice together. | The Templates tab release | Retain while v1 seeds and legacy CLI writes are supported |
 | Original test and plugin notice requests | Earlier dashboards only send one layer and read a closed provider schema | The Templates tab release | Remove after the last supported dashboard can use the newer requests |
+| The request to reload in `verifyExpected` | Tabs of a dashboard from development builds after 2.2.1, left open during an update. Dashboards through 2.2.1 do not send `TemplateSaveRequest` | The release that compares every setting before a save | The next major version can drop the message. A write without its reviewed value must still be refused |
 | Optional `values` in `ChatEvent` and the shared template for a missing value in `MessageTemplate.forEvent` | Hosts through 2.2.1. They send only the sentence | The release that adds `{user}` and `{online}` to join templates | The next major version, with that release as the oldest supported host |
 | Optional `actor` in `ChatEvent` | Hosts through 2.2.1. They do not identify the player, so their joins and leaves stay separate | The release that adds player transfers | The next major version, with that release as the oldest supported host |
 | Default for an absent `chat_relay.detect_transfers` in `valuesOf` | A newer CLI or dashboard reading a controller through 2.2.1 | The release that adds player transfers | The next major version, with that release as the oldest supported controller |
@@ -28,6 +29,9 @@ to find the code.
 Upgrade notes already ask for the controller and hosts to be updated together, but Clusterio only warns
 about a mismatch. `index.ts` also exports the messages. Mixed versions therefore stay supported until
 a major version sets a new minimum in its upgrade notes.
+
+Saving controller settings from the dashboard needs a controller of the same release or a newer one, because
+an older release refuses the save.
 
 Some code looks similar but still serves current versions. Keep it:
 

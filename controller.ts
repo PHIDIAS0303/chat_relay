@@ -419,8 +419,8 @@ export default async function(context: ControllerPluginContext) {
 			if (currentInvite() !== code) { return; }
 			const notice = new InviteNoticeEvent(event.name, inviteUrl(code), name);
 			await controller.sendTo({instanceId: instance.id}, notice);
-		} catch (err) {
-			logger.warn(`[Chat Relay] The invite could not be sent to ${event.name}: ${(err as Error).message}`);
+		} catch {
+			logger.warn(`[Chat Relay] Could not send the Discord invite to instance ${instance.id}.`);
 		}
 	});
 

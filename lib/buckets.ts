@@ -16,7 +16,8 @@ export class TokenBuckets {
 		private readonly refillPerSecond: number,
 		/** Called when a key runs dry, and not again until its bucket was full once more. */
 		private readonly onLimited: (key: string) => void,
-		private readonly now: () => number = Date.now,
+		// Only elapsed time should refill a bucket, even when the system clock is corrected.
+		private readonly now: () => number = () => performance.now(),
 	) {}
 
 	/** Take one token for `key`. False when there is none, and what asked is to be dropped. */

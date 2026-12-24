@@ -26,6 +26,14 @@ describe("Test notifications", () => {
 		expect(bot.send).toHaveBeenCalledTimes(6);
 	});
 
+	it("are logged with their channels once they were sent", async () => {
+		const {call, logger} = await setup();
+		await expect(call(test(null, OTHER))).rejects.toThrow("The saved route is missing or has changed.");
+		expect(logger.info).not.toHaveBeenCalled();
+		await call(test());
+		expect(logger.info.mock.calls).toEqual([[`[Chat Relay] Sent AUTOSAVE test to ${CHAT}`]]);
+	});
+
 	it("count refused attempts too", async () => {
 		const {call} = await setup();
 		for (let i = 0; i < 4; i++) { await expect(call(test(9))).rejects.toThrow("Choose an available instance."); }

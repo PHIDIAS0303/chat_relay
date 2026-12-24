@@ -16,7 +16,7 @@ import {
 
 temporaryCatalog();
 
-describe("Application emoji registry and synchronization", () => {
+describe("Reviewing emojis before an upload", () => {
 	it("plans a single slot for aliases and reuses the installed image for another reference", async () => {
 		const {engine} = setup();
 		const target = {packId: 77};

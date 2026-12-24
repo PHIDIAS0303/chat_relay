@@ -1,3 +1,4 @@
+import type {InstanceRecord} from "@clusterio/controller";
 import {
 	addPluginConfigFields, Address, ControllerConfig, InstanceConfig, PermissionError,
 	type InstanceStatus, type PluginNodeEnvInfo,
@@ -57,6 +58,9 @@ export interface InstanceSetup {
 	id: number;
 	status?: InstanceStatus;
 	settings?: Settings;
+	/** What the host reported about the running game. */
+	factorioVersion?: InstanceRecord["factorioVersion"];
+	gamePort?: number;
 }
 
 export const fromControl = (id = 1) => new Address(Address.control, id);
@@ -75,8 +79,9 @@ export async function startController({settings, instances = [], packs = [], oth
 	const pluginInfos = Object.keys(others).map(name => pluginInfo({name, controllerEntrypoint: "controller"}));
 	addPluginConfigFields(pluginInfos);
 	const loadedPlugins = new Set<PluginNodeEnvInfo>();
-	const records = instances.map(({id, status = "running", settings: own}) => ({
-		id, status, config: instanceConfig({"instance.id": id, "instance.name": `Instance ${id}`, ...own}),
+	const records = instances.map(({id, status = "running", settings: own, ...reported}) => ({
+		id, status, factorioVersion: reported.factorioVersion, gamePort: reported.gamePort,
+		config: instanceConfig({"instance.id": id, "instance.name": `Instance ${id}`, ...own}),
 	}));
 	const hooks = {
 		modPacksUpdated: hook(), playerEvent: hook(), instanceConfigFieldChanged: hook(), instanceStatusChanged: hook(),

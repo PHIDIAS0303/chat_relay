@@ -7,7 +7,7 @@ import {
 
 temporaryCatalog();
 
-describe("Application emoji registry and synchronization", () => {
+describe("Looking up an emoji for a message", () => {
 	it("looks up only the current pack and bot without any Discord requests or registry writes", async () => {
 		const {engine, state, create, list, registry} = setup();
 		const plan = await engine.plan(admin, 1, [plate]);

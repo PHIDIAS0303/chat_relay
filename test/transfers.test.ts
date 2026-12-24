@@ -148,10 +148,14 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, "LEAVE"], [chat, "JOIN"]]);
 	});
 
-	it("flushes immediately on disable, then ignores timers", async () => {
+	it("posts a held departure at once when transfer detection is turned off, then holds nothing", async () => {
 		const {post, lines, controller} = await setup();
 		await post(1, "LEAVE");
+		expect(lines()).toEqual([]);
 		controller.config.set("chat_relay.detect_transfers", false);
+		// The next join would release the departure too.
+		await vi.advanceTimersByTimeAsync(0);
+		expect(lines()).toEqual([[chat, "LEAVE"]]);
 		await post(2, "JOIN");
 		expect(lines()).toEqual([[chat, "LEAVE"], [chat, "JOIN"]]);
 		await vi.advanceTimersByTimeAsync(30000);

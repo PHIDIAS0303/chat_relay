@@ -4,7 +4,7 @@ import {DEFAULT, fakeClock, gameNotices, instance, notices, OTHER, settle, setup
 
 fakeClock();
 
-describe("Independent Discord routing", () => {
+describe("Chat and maintenance channels", () => {
 	const guild = "333333333333333333";
 	const maintenance = {defaultChannel: OTHER, selected: mapNotices(() => true)};
 	it("keeps legacy chat on in both directions and sends notices once", async () => {
@@ -35,7 +35,8 @@ describe("Independent Discord routing", () => {
 		expect(bot.sent).toHaveLength(0);
 	});
 
-	it.each([[true, false], [false, true], [false, false]])("gates chat independently %s %s",
+	it.each([[true, false], [false, true], [false, false]])(
+		"sends chat only in the directions that are on (to Discord: %s, to the game: %s)",
 		async (toDiscord, toGame) => {
 			const {relay, world, bot} = setup(undefined, {toDiscord, toGame});
 			await relay.chat(world.instances[0], 123, "hello");

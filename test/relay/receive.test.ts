@@ -57,6 +57,16 @@ describe("Relay: Discord to game", () => {
 		expect(logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"))).toHaveLength(1);
 	});
 
+	it("still reaches the other servers when one cannot be reached", async () => {
+		const {relay, cluster, logged} = setup([instance(1, "Nauvis"), instance(2, "Vulcanus")]);
+		const print = vi.spyOn(cluster, "print").mockRejectedValueOnce(new Error("host is gone"));
+
+		await relay.receive(message(DEFAULT));
+
+		expect(print.mock.calls).toEqual([[1, "Ada", "hello"], [2, "Ada", "hello"]]);
+		expect(logged("error")).toEqual([expect.stringContaining("Failed to relay Discord chat to Nauvis")]);
+	});
+
 	it("says it again when an instance cannot be reached after it took a line", async () => {
 		const {relay, world, logged} = setup();
 		const failures = () => logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"));

@@ -1,5 +1,6 @@
 import type {Diagnostic} from "./diagnostics.js";
 import type {InstanceDetails} from "./messages.js";
+import type {Target} from "./sides.js";
 
 /** A Discord channel ID that passed `parseChannelSetting`. Nothing else produces one. */
 export type ChannelId = string & {readonly __channelId: true};
@@ -147,7 +148,7 @@ export class ChannelDirectory {
 
 	/** Every channel something is sent to, with the names of what uses it. */
 	usage({host, instanceMaintenance}: {
-		host: "chat" | "maintenance" | "both" | null, instanceMaintenance: boolean,
+		host: Target | null, instanceMaintenance: boolean,
 	}): Map<ChannelId, string[]> {
 		const usage = new Map<ChannelId, string[]>();
 

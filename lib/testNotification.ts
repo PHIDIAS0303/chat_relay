@@ -80,11 +80,17 @@ export async function sendTestNotification(
 	verifyRoute();
 	for (const id of maintenance ? [chat, maintenance] : [chat]) {
 		if (!id) { continue; }
-		const check = await bot.checkChannel(id);
+		const unavailable = "the channel could not be checked";
+		let check;
+		try {
+			check = await bot.checkChannel(id);
+		} catch {
+			return refuse(id, "Check the selected server and the bot’s channel permissions.", {details: unavailable});
+		}
 		if (check.verdict !== "ok" || !sameServer(check.place?.guildId, server)) {
 			refuse(id, "Check the selected server and the bot’s channel permissions.", {
 				details: check.verdict === "ok" ? "it is not on the selected server"
-					: check.brief ?? "the channel could not be checked",
+					: check.brief ?? unavailable,
 				shown: check.brief,
 			});
 		}

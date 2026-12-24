@@ -15,7 +15,7 @@ const CHECK = "Check the selected server and the bot’s channel permissions.";
 const SEND = "Discord did not confirm the test. Check the channel before retrying.";
 
 /** What the admin reads on the dashboard, and what the controller log says. */
-async function attempt(check: ChannelCheck, outcome: SendOutcome = {sent: 1}) {
+async function attempt(check: ChannelCheck | Promise<ChannelCheck>, outcome: SendOutcome = {sent: 1}) {
 	const warn = vi.fn();
 	const bot = {checkChannel: async () => check, send: async () => outcome};
 	const request = new TestNotificationRequest("AUTOSAVE", null, chat, null, server, "{content}");
@@ -27,6 +27,9 @@ async function attempt(check: ChannelCheck, outcome: SendOutcome = {sent: 1}) {
 }
 
 it("shows why the bot cannot use the channel of a test, and keeps Discord responses out of the log", async () => {
+	expect(await attempt(Promise.reject(Object.create(null)))).toEqual({
+		shown: CHECK, logged: ["log: the channel could not be checked"],
+	});
 	const problems = ["the bot cannot see it", "raw details"];
 	expect(await attempt({...ok, verdict: "refused", brief: "no access", problems})).toEqual({
 		shown: `${CHECK} Reason: no access.`, logged: ["log: no access"],

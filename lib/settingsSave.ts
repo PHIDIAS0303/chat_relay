@@ -56,9 +56,10 @@ function readSent<T>(read: (value: unknown) => T, value: unknown): T {
 }
 
 function mergeTemplates(base: unknown, draft: unknown, latest: unknown) {
+	// First, so that damaged stored data is our failure and not blamed on the admin who read the same.
+	const current = pluginTemplates(latest);
 	const before = readSent(pluginTemplates, base);
 	const next = readSent(pluginTemplates, draft);
-	const current = pluginTemplates(latest);
 	for (const key of new Set([...Object.keys(before), ...Object.keys(next)])) {
 		if (JSON.stringify(before[key]) === JSON.stringify(next[key])) { continue; }
 		if (JSON.stringify(before[key]) !== JSON.stringify(current[key])) {

@@ -1,5 +1,5 @@
 import {ValidationError, type ControllerConfigFields} from "@clusterio/lib";
-import {describe, expect, test as base} from "vitest";
+import {describe, expect, test as base, vi} from "vitest";
 import {DEFAULT_TEMPLATE, NOTICES} from "../index.js";
 import {TemplateSaveRequest} from "../lib/templateSave.js";
 import {MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
@@ -101,6 +101,14 @@ describe("A refusal tells the admin why, and is not logged as a failure of the c
 		expect(String(refusal)).toContain(reason);
 		expect(controller.config.toRemote("control")).toEqual(before);
 	});
+});
+
+test("damaged stored templates are our failure, also when the page has read the same", async ({cluster}) => {
+	const {config} = cluster.controller;
+	vi.spyOn(config, "toRemote").mockReturnValue({...config.toRemote("control"), [PLUGIN_TEMPLATES]: "not json"});
+	const failure: unknown = await cluster.openPage()({[PLUGIN_TEMPLATES]: "{}"}).catch((error: unknown) => error);
+	expect(failure).toBeInstanceOf(Error);
+	expect(failure).not.toBeInstanceOf(ValidationError);
 });
 
 test("a tab from before an update, which does not send what was reviewed, is asked to reload", async ({cluster}) => {

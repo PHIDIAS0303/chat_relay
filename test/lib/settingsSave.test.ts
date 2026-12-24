@@ -57,6 +57,14 @@ const verifying = (
 	reviewed: ReturnType<typeof review>, now: ReturnType<typeof latest>, settings = reviewed.pending,
 ) => () => verifyReviewed(reviewed, settings, now, owner => (owner === null ? "Default" : "Nauvis"));
 
+it("leaves plugin events and templates out of the comparison, because each event is merged on its own", () => {
+	const event = JSON.stringify({"a.one": {enabled: true, maintenance: false}});
+	const template = JSON.stringify({"a.one": {text: "Done", layout: true}});
+	expect(review({[PLUGIN_NOTIFICATIONS]: event, [PLUGIN_TEMPLATES]: template}).pending).toEqual(
+		[SEPARATE_MAINTENANCE, TEMPLATE].map(field => ({owner: null, field})),
+	);
+});
+
 describe("affectedFields", () => {
 	it("reviews both chat directions, and joins with leaves, as one choice", () => {
 		expect(affectedFields(null, field => field === TO_GAME)).toEqual([TO_DISCORD, TO_GAME]);

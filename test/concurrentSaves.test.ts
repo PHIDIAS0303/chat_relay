@@ -1,5 +1,6 @@
 import type {ControllerConfigFields} from "@clusterio/lib";
 import {describe, expect, test as base} from "vitest";
+import {DEFAULT_TEMPLATE} from "../index.js";
 import {TemplateSaveRequest} from "../lib/templateSave.js";
 import {PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {templateRequest} from "../lib/settingsSave.js";
@@ -68,9 +69,12 @@ describe("When two admins have the page open", () => {
 	});
 });
 
-test("a write that does not say what was reviewed is refused", async ({cluster: {call, stored}}) => {
-	await expect(call(new TemplateSaveRequest({[GAME_PREFIX]: "[Ours]"}, {}))).rejects.toThrow("In-game prefix");
-	expect(stored(GAME_PREFIX)).toBe("[discord]");
+test("a tab from before an update, which does not send what was reviewed, is asked to reload", async ({cluster}) => {
+	const {call, stored} = cluster;
+	const old = new TemplateSaveRequest({[GAME_PREFIX]: "[Ours]", [TEMPLATE]: "Ours {content}"},
+		{[TEMPLATE]: DEFAULT_TEMPLATE});
+	await expect(call(old)).rejects.toThrow(/^This page is older than the controller\. .*Reload the dashboard\.$/);
+	expect([stored(GAME_PREFIX), stored(TEMPLATE)]).toEqual(["[discord]", DEFAULT_TEMPLATE]);
 });
 
 describe("The bot token", () => {

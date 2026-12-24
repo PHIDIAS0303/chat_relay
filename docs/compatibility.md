@@ -29,6 +29,9 @@ Upgrade notes already ask for the controller and hosts to be updated together, b
 about a mismatch. `index.ts` also exports the messages. Mixed versions therefore stay supported until
 a major version sets a new minimum in its upgrade notes.
 
+Saving controller settings from the dashboard needs a controller of the same release or a newer one, because
+an older release refuses the save.
+
 Some code looks similar but still serves current versions. Keep it:
 
 - `kind` is optional in channel lookups because Discord channels that cannot hold messages have none.

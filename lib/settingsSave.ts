@@ -8,7 +8,8 @@ import {changedChoices, choices, PLUGIN_NOTIFICATIONS, type Choices} from "./plu
 import {
 	CONTROLLER_FIELDS, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN, isChannelField, messageSetting, reviewLabel,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_ROW_NAME, DEFAULT_SERVER, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	NOTICE_FIELDS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, valuesOf, type Edit, type Owner, type Value,
+	NOTICE_FIELDS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, valuesOf, withEdit,
+	type Edit, type Owner, type Value,
 } from "./settings.js";
 
 const templateFields = [TEMPLATE, ...Object.values(TEMPLATES).map(t => t.field), PLUGIN_TEMPLATES];
@@ -24,21 +25,24 @@ export function templateRequest(fields: TemplateSaveRequest["fields"], saved: Re
 	return new TemplateSaveRequest(fields, Object.fromEntries(relied.map(field => [field, saved(null, field)])));
 }
 
+const REVIEW_AGAIN = "Your edits are kept. Review them again.";
+
 /** Refuse a save because of these settings, as the page names them. Never include a value. */
-function refuse(settings: readonly Setting[], nameOf: (owner: Owner) => string): never {
+function refuse(settings: readonly Setting[], nameOf: (owner: Owner) => string, next = REVIEW_AGAIN): never {
 	const names = new Set(settings.map(({owner, field}) => (
 		isChannelField(field) ? `${nameOf(owner)} · ${reviewLabel(field)}` : reviewLabel(field)
 	)));
-	throw new ValidationError(
-		`Changed since your review: ${[...names].join(", ")}. Your edits are kept. Review them again.`,
-	);
+	throw new ValidationError(`Changed since your review: ${[...names].join(", ")}. ${next}`);
 }
 
-/** Throws when a setting that is written, or that the review relied on, is no longer what was reviewed. */
+/** Throws when a setting that the review relied on is no longer what was reviewed. */
 export function verifyExpected({fields, expected}: TemplateSaveRequest, latest: ReadonlyMap<string, Value>) {
-	const compared = [...new Set([...Object.keys(expected), ...Object.keys(fields)])]
-		.filter(field => field !== TOKEN && !mergedFields.includes(field));
-	const changed = compared.filter(field => expected[field] !== latest.get(keyOf(null, field)));
+	// A tab from before an update does not send what was reviewed for every write. Another review cannot help it.
+	if (Object.keys(fields).some(field => field !== TOKEN && !Object.hasOwn(expected, field))) {
+		throw new ValidationError("This page is older than the controller. Nothing was saved. Reload the dashboard.");
+	}
+	const changed = Object.keys(expected)
+		.filter(field => !mergedFields.includes(field) && expected[field] !== latest.get(keyOf(null, field)));
 	if (changed.length) { refuse(changed.map(field => ({owner: null, field})), () => DEFAULT_ROW_NAME); }
 }
 
@@ -139,6 +143,7 @@ export interface ReviewState {
 }
 
 export interface ReviewedSettings {
+	readonly edits: ReadonlyMap<string, Edit>;
 	/** Whether a setting of the controller has an edit. */
 	changed: (field: string) => boolean;
 	/** The settings that must still hold what was reviewed. */
@@ -166,15 +171,33 @@ export function reviewedSettings({saved, edits, base}: ReviewState): ReviewedSet
 		const edit = edits.get(keyOf(owner, field));
 		return edit ? edit.value : savedOf(owner, field);
 	};
-	return {changed, pending, savedOf, get};
+	return {edits, changed, pending, savedOf, get};
+}
+
+/**
+ * The edits, made on `latest` instead of on what was reviewed. A button selects a complete state, so what the
+ * admin saw in the rest of an edited choice stays too. What is stored by now is no edit any more.
+ */
+export function rebaseEdits(
+	edits: ReadonlyMap<string, Edit>, {pending, savedOf}: ReviewedSettings, latest: ReadonlyMap<string, Value>,
+) {
+	return pending.reduce((next, {owner, field}) => {
+		const key = keyOf(owner, field);
+		const chosen = groups.flat().includes(field) ? {owner, field, value: savedOf(owner, field)} : undefined;
+		const edit = edits.get(key) ?? chosen;
+		return edit ? withEdit(next, latest.get(key) ?? null, edit) : next;
+	}, edits);
 }
 
 /** Throws with the names of the settings that are no longer what was reviewed. */
 export function verifyReviewed(
-	{pending, savedOf}: ReviewedSettings, latest: ReadonlyMap<string, Value>, nameOf: (owner: Owner) => string,
+	reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>, nameOf: (owner: Owner) => string,
 ) {
+	const {edits, pending, savedOf} = reviewed;
 	const changed = pending.filter(({owner, field}) => latest.get(keyOf(owner, field)) !== savedOf(owner, field));
-	if (changed.length) { refuse(changed, nameOf); }
+	if (!changed.length) { return; }
+	const left = rebaseEdits(edits, reviewed, latest).size;
+	refuse(changed, nameOf, left ? REVIEW_AGAIN : "What you chose is already saved.");
 }
 
 /**
@@ -233,7 +256,7 @@ function verifyChannel(
 	{savedOf}: ReviewedSettings, values: ReadonlyMap<string, Value>, owner: Owner, field: string,
 ) {
 	if (values.get(keyOf(owner, field)) !== savedOf(owner, field)) {
-		throw new ValidationError("Notification channels changed. Your edits are kept. Review them again.");
+		throw new ValidationError(`Notification channels changed. ${REVIEW_AGAIN}`);
 	}
 }
 

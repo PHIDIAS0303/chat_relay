@@ -10,8 +10,8 @@ import {
 	keyOf, valuesOf, withEdit, type Edit, type Owner, type Value,
 } from "../../lib/settings.js";
 import {
-	affectedFields, controllerUpdate, editsRouting, mergeNotices, reviewedSettings, reviewScopes, verifyDefaultChannels,
-	verifyInstanceChannels, verifyReviewed,
+	affectedFields, controllerUpdate, editsRouting, mergeNotices, rebaseEdits, reviewedSettings, reviewScopes,
+	verifyDefaultChannels, verifyInstanceChannels, verifyReviewed,
 } from "../../lib/settingsSave.js";
 
 type Config = Record<string, unknown>;
@@ -149,13 +149,11 @@ describe("verifyReviewed", () => {
 		expect(verifying(edited, latest())).not.toThrow();
 	});
 
-	it.each([
-		[AUTOSAVE.field, "Autosaves"],
-		[AUTOSAVE.maintenanceField, "Autosaves · Destination"],
-		[AUTOSAVE.bothField, "Autosaves · Destination"],
-	])("stops when another admin changed %s of the edited choice", (field, name) => {
-		expect(verifying(edited, latest({[field]: true}))).toThrow(refusal(name));
-	});
+	it.each([AUTOSAVE.maintenanceField, AUTOSAVE.bothField])(
+		"stops when another admin changed %s of the edited choice", (field) => {
+			expect(verifying(edited, latest({[field]: true}))).toThrow(refusal("Autosaves · Destination"));
+		},
+	);
 
 	it("stops when the other chat direction or the paired notice changed", () => {
 		const chat = review({[TO_GAME]: false});
@@ -187,6 +185,39 @@ describe("verifyReviewed", () => {
 		const now = (own: Config) => new Map(valuesOf(4, own));
 		expect(verifying(reviewed, now({[INSTANCE_CHANNEL]: OTHER}))).toThrow(refusal("Nauvis · Chat channel"));
 		expect(verifying(reviewed, now({[INSTANCE_MAINTENANCE]: OTHER}))).not.toThrow();
+	});
+});
+
+describe("rebaseEdits", () => {
+	const draft = (fields: Record<string, Value>, theirs: Config, config: Config = {}) => {
+		const reviewed = review(fields, {config});
+		const edits = rebaseEdits(reviewed.edits, reviewed, latest({...config, ...theirs}));
+		return Object.fromEntries([...edits.values()].map(({field, value}) => [field, value]));
+	};
+
+	it.each<[string, Record<string, Value>, Config, Config, Record<string, Value>]>([
+		["both chat directions", {[TO_GAME]: false}, {[TO_DISCORD]: false}, {},
+			{[TO_GAME]: false, [TO_DISCORD]: true}],
+		["where an alert goes", {[AUTOSAVE.maintenanceField]: true},
+			{[AUTOSAVE.maintenanceField]: true, [AUTOSAVE.bothField]: true}, {}, {[AUTOSAVE.bothField]: false}],
+		["joins with leaves", {[JOIN.field]: false}, {[LEAVE.field]: false}, {[JOIN.field]: true, [LEAVE.field]: true},
+			{[JOIN.field]: false, [LEAVE.field]: true}],
+		["ping coordinates with maps", {[PING_COORDINATES]: "coordinates"}, {[PING_MAPS]: false},
+			{[PING_COORDINATES]: "off", [PING_MAPS]: true}, {[PING_COORDINATES]: "coordinates", [PING_MAPS]: true}],
+	])("keeps the complete state that was chosen for %s", (_, fields, theirs, config, expected) => {
+		expect(draft(fields, theirs, config)).toEqual(expected);
+	});
+
+	it("keeps an edit without turning back the shared layout or the maintenance switch it was reviewed with", () => {
+		expect(draft({[JOIN.templateField]: "{user}"}, {[TEMPLATE]: "Theirs {content}"}))
+			.toEqual({[JOIN.templateField]: "{user}"});
+		expect(draft({[AUTOSAVE.field]: true}, {[SEPARATE_MAINTENANCE]: false})).toEqual({[AUTOSAVE.field]: true});
+	});
+
+	it("leaves nothing to save when another admin stored the same, and the refusal says so", () => {
+		expect(draft({[TO_GAME]: false}, {[TO_GAME]: false})).toEqual({});
+		expect(verifying(review({[TO_GAME]: false}), latest({[TO_GAME]: false})))
+			.toThrow("Changed since your review: Discord to Factorio. What you chose is already saved.");
 	});
 });
 

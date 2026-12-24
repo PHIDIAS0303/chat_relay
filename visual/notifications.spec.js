@@ -406,6 +406,34 @@ test("a stale destination cannot turn a maintenance-only alert into Both", async
 	await page.getByText("Confirm save").click();
 	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Changed since your review");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+
+	await expect(maintenance).toHaveAttribute("aria-pressed", "true");
+	await expect(routeButton(page, "Research Complete", "Regular")).toHaveAttribute("aria-pressed", "false");
+	await page.getByRole("button", {name: "Apply"}).click();
+	await expect(page.getByRole("dialog").getByRole("row", {name: "Research Complete · Destination Both Maintenance"}))
+		.toBeVisible();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.maintenance_research_finished": "true", "chat_relay.both_research_finished": "false",
+	});
+});
+
+test("two admins who each keep a different chat direction cannot turn off both", async ({page}) => {
+	await openDashboard(page, "chat-conflict");
+	const [game, discord] = ["Game", "Discord"].map(name => page.getByRole("button", {name, exact: true}));
+	await game.click(); // Keeps only this side. The other admin keeps only Discord.
+	await page.getByRole("button", {name: "Apply"}).click();
+	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Factorio to Discord");
+	await expect(game).toHaveAttribute("aria-pressed", "true");
+	await expect(discord).toHaveAttribute("aria-pressed", "false");
+	await page.getByRole("button", {name: "Apply"}).click();
+	await expect(page.getByRole("dialog", {name: "Review 2 changes"})).toBeVisible();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.factorio_to_discord": "true", "chat_relay.discord_to_factorio": "false",
+	});
 });
 
 test("plugin notices limit preserves dormant settings and explains recovery", async ({page}) => {

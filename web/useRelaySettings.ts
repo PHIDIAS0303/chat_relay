@@ -9,7 +9,7 @@ import {
 } from "../lib/settings.js";
 import {
 	templateRequest, affectedFields, controllerUpdate, mergeNotices,
-	reviewedSettings, reviewScopes, verifyDefaultChannels,
+	rebaseEdits, reviewedSettings, reviewScopes, verifyDefaultChannels,
 	verifyInstanceChannels, verifyReviewed,
 } from "../lib/settingsSave.js";
 
@@ -119,9 +119,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		const keys = reviewed.pending.map(({owner, field}) => keyOf(owner, field));
 		setSaved(before => new Map([...before ?? [], ...latest]));
 		setBase(before => new Map([...before, ...keys.map((key): [string, Value] => [key, latest.get(key) ?? null])]));
-		setEdits(before => new Map([...before].filter(([key, edit]) => (
-			!keys.includes(key) || edit.value !== latest.get(key)
-		))));
+		setEdits(before => rebaseEdits(before, reviewed, latest));
 	}
 
 	/** Read again what the save relies on. Throws, before anything is stored, when it is not what was reviewed. */

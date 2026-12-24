@@ -3,7 +3,8 @@ import {DatabaseOutlined, EditOutlined, PlayCircleOutlined} from "@ant-design/ic
 import {useAccount} from "@clusterio/web_ui";
 import {Button, message, Spin, Typography} from "antd";
 import type {DiscordCommand} from "../lib/discordCommands.js";
-import {AccessDialog, AccessSummary, accessOf, useGuilds, type Access} from "./CommandAccess.js";
+import {AccessDialog, AccessSummary, useGuilds} from "./CommandAccess.js";
+import {accessOf, type Access} from "./mergeCommand.js";
 import {CommandEditor, CommandSwitch, instanceName, type Draft} from "./CommandEditor.js";
 import {CommandPicker} from "./CommandPicker.js";
 import {RunDialog} from "./RunDialog.js";
@@ -14,31 +15,41 @@ import "./Commands.css";
 interface Edit {
 	initial: Draft;
 	draft: Draft;
-	expected: DiscordCommand | null;
+	deleted?: boolean;
 }
 
-interface AccessEdit {
-	initial: Access;
-	value: Access;
-	expected: DiscordCommand;
-	name: string;
+function begin(name: string, command: DiscordCommand): Edit {
+	const draft = {name, command};
+	return {initial: draft, draft};
 }
 
-function newCommand(guild: string): Draft {
-	return {name: "", command: {
+const expectedOf = ({initial, deleted}: Edit) => (initial.name && !deleted ? initial.command : null);
+
+function recover(edit: Edit, apply: (next: Edit) => void) {
+	const {name, command} = edit.draft;
+	return {
+		draft: command,
+		update(stored: DiscordCommand | null, merged: DiscordCommand) {
+			if (!stored) { apply({...edit, deleted: true}); return; }
+			apply({initial: {name, command: stored}, draft: {name, command: merged}});
+		},
+	};
+}
+
+function newCommand(guild: string): Edit {
+	return begin("", {
 		enabled: true, description: "", run: "", parameters: [], servers: [], allServers: false,
 		guild, roles: [], people: [],
-	}};
+	});
 }
 
-function Summary({name, command, servers, toggle, children, disabled, onEdit, onDelete, onRun}: {
+function Summary({name, command, servers, toggle, children, disabled, onEdit, onDelete, onRun, editButton}: {
+	editButton: React.RefObject<HTMLButtonElement>,
 	name: string, command: DiscordCommand, servers: readonly CommandServer[], toggle: React.ReactNode,
 	children: React.ReactNode, disabled: boolean, onEdit(): void, onDelete(): void, onRun(): void,
 }) {
-	const title = useRef<HTMLHeadingElement>(null);
-	useEffect(() => { title.current?.focus({preventScroll: true}); }, [name]);
 	return <section className="cr-panel">
-		<div className="cr-between"><h2 tabIndex={-1} ref={title}>/{name}</h2>{toggle}</div>
+		<div className="cr-between"><h2 tabIndex={-1}>/{name}</h2>{toggle}</div>
 		<div className="cr-command-description">{command.description}</div>
 		<div className="cr-command-section">{children}</div>
 		<div className="cr-command-section">
@@ -50,7 +61,9 @@ function Summary({name, command, servers, toggle, children, disabled, onEdit, on
 		</div>
 		<div className="cr-command-section cr-between">
 			<div className="cr-command-inline">
-				<Button icon={<EditOutlined aria-hidden />} disabled={disabled} onClick={onEdit}>Edit command</Button>
+				<Button ref={editButton} icon={<EditOutlined aria-hidden />} disabled={disabled} onClick={onEdit}>
+					Edit command
+				</Button>
 				<Button type="link" danger disabled={disabled} onClick={onDelete}>Delete…</Button>
 			</div>
 			<Button icon={<PlayCircleOutlined aria-hidden />} disabled={disabled} onClick={onRun}>Run…</Button>
@@ -58,28 +71,29 @@ function Summary({name, command, servers, toggle, children, disabled, onEdit, on
 	</section>;
 }
 
-function useCommandEdits(leave: LeaveCommands, active: boolean) {
-	const data = useCommands();
+function useCommandEdits(leave: LeaveCommands, active: boolean, servers: readonly CommandServer[]) {
+	const data = useCommands(servers, active);
 	const [feedback, messages] = message.useMessage({maxCount: 1});
-	const {commands, save, saving, clear, ask, confirmation} = data;
+	const {commands, save, saving, clear, typed, ask, asking} = data;
 	const [selected, setSelected] = useState("");
 	const [edit, setEdit] = useState<Edit>();
-	const [access, setAccess] = useState<AccessEdit>();
+	const [access, setAccess] = useState<Edit>();
+	useEffect(() => { if (!active) { setAccess(undefined); } }, [active]);
 	const maySave = Boolean(useAccount().hasPermission("core.instance.send_rcon"));
 	const disabled = !maySave || saving;
 	const guilds = useGuilds();
 	const names = Object.keys(commands ?? {}).sort((a, b) => a.localeCompare(b));
 	const name = names.includes(selected) ? selected : names[0] ?? "";
 	const current = commands?.[name];
-	const creating = edit?.expected === null;
+	const creating = edit?.initial.name === "";
 	const dirty = edit && JSON.stringify(edit.initial) !== JSON.stringify(edit.draft);
-	const accessDirty = access && JSON.stringify(access.initial) !== JSON.stringify(access.value);
+	const accessDirty = access && JSON.stringify(access.initial) !== JSON.stringify(access.draft);
 	const discard = (target: string) => ask({
 		title: "Discard unsaved changes?", accept: "Discard changes", cancel: "Keep editing",
 		body: `Your changes to ${target ? `/${target}` : "the new command"} will be lost.`,
 	});
 	const close = async () => {
-		if (saving || confirmation) { return false; }
+		if (saving || asking) { return false; }
 		if ((dirty || accessDirty) && !await discard(edit?.initial.name ?? name)) { return false; }
 		setEdit(undefined);
 		setAccess(undefined);
@@ -87,47 +101,48 @@ function useCommandEdits(leave: LeaveCommands, active: boolean) {
 		return true;
 	};
 	useCommandLeave(leave, active && Boolean(edit || access), Boolean(dirty || accessDirty), close);
-	const start = (initial: Draft, expected: DiscordCommand | null) => {
-		clear();
-		setEdit({initial, draft: initial, expected});
-	};
-	const change = (draft: Draft) => { if (edit && !disabled) { clear(); setEdit({...edit, draft}); } };
+	const change = (draft: Draft) => { if (edit && !disabled) { typed(); setEdit({...edit, draft}); } };
 	const submit = async () => {
 		if (!edit || disabled) { return; }
-		const {draft, expected} = edit;
-		const saved = await save(draft.name, draft.command, expected, guilds.label(draft.command.guild),
-			latest => setEdit({...edit, expected: latest}));
+		const {name: target, command} = edit.draft;
+		const saved = await save(target, command, expectedOf(edit), guilds.label(command.guild),
+			recover(edit, setEdit));
 		if (saved) {
-			setSelected(draft.name);
+			setSelected(target);
 			setEdit(undefined);
-			void feedback.success(`/${draft.name} saved`);
+			void feedback.success(`/${target} saved`);
 		}
 	};
 	const grant = async () => {
 		if (!access || disabled) { return; }
-		const {value, expected} = access;
+		const {name: target, command} = access.draft;
 		if (edit) {
-			change({...edit.draft, command: {...edit.draft.command, ...value}});
+			change(access.draft);
 		} else {
-			const saved = await save(access.name, {...expected, ...value}, expected, guilds.label(value.guild),
-				latest => setAccess({...access, expected: latest}));
+			const saved = await save(target, command, expectedOf(access), guilds.label(command.guild),
+				recover(access, setAccess));
 			if (!saved) { return; }
-			void feedback.success(`Access saved for /${access.name}`);
+			setSelected(target);
+			void feedback.success(`Access saved for /${target}`);
 		}
 		setAccess(undefined);
 	};
 	const toggle = async (enabled: boolean) => {
 		if (disabled) { return; }
-		if (edit && creating) { change({...edit.draft, command: {...edit.draft.command, enabled}}); return; }
-		const expected = edit?.expected ?? current;
+		if (edit && !expectedOf(edit)) {
+			change({...edit.draft, command: {...edit.draft.command, enabled}});
+			return;
+		}
+		const expected = edit?.initial.command ?? current;
 		if (!expected) { return; }
 		const next = {...expected, enabled};
 		const target = edit?.initial.name ?? name;
-		if (!await save(target, next, expected, guilds.label(next.guild))) { return; }
+		const recovery = edit && recover(edit, setEdit);
+		if (!await save(target, next, expected, guilds.label(next.guild), recovery)) { return; }
 		void feedback.success(`/${target} is ${enabled ? "on" : "off"} in Discord`);
 		if (edit) {
 			const update = (draft: Draft) => ({...draft, command: {...draft.command, enabled}});
-			setEdit({initial: update(edit.initial), draft: update(edit.draft), expected: next});
+			setEdit({initial: update(edit.initial), draft: update(edit.draft)});
 		}
 	};
 	const remove = async () => {
@@ -143,32 +158,42 @@ function useCommandEdits(leave: LeaveCommands, active: boolean) {
 	const shown = edit?.draft.command ?? current;
 	const editAccess = () => {
 		if (!shown || disabled) { return; }
-		clear();
-		const initial = accessOf(shown);
-		setAccess({initial, value: initial, expected: shown, name: edit?.draft.name ?? name});
+		if (!edit) { clear(); }
+		setAccess(begin(edit?.draft.name ?? name, shown));
 	};
 	const accessDialog = access && {
-		name: access.name, original: access.initial, value: access.value, editing: Boolean(edit),
-		saving: disabled, problem: data.problem, onSave: grant,
-		onChange(value: Access) { if (!disabled) { clear(); setAccess({...access, value}); } },
+		name: access.draft.name, original: accessOf(access.initial.command), value: accessOf(access.draft.command),
+		editing: Boolean(edit), saving: disabled, problem: !edit && data.problem, onSave: grant,
+		onChange(value: Access) {
+			if (disabled) { return; }
+			typed();
+			const draft = {...access.draft, command: {...access.draft.command, ...value}};
+			setAccess({...access, draft});
+		},
 		async onCancel() {
-			if (!saving && (!accessDirty || await discard(access.name))) { setAccess(undefined); clear(); }
+			if (saving || (accessDirty && !await discard(access.draft.name))) { return; }
+			setAccess(undefined);
+			if (!edit) { clear(); }
 		},
 	};
+	const addButton = useRef<HTMLElement | null>(null);
 	const picker = {
 		names, current: creating ? "" : name, disabled,
 		async onPick(next: string) { if (await close()) { setSelected(next); } },
-		async onAdd() { if (await close()) { start(newCommand(guilds.list?.[0]?.id ?? ""), null); } },
+		async onAdd(button: HTMLElement) {
+			addButton.current = button;
+			if (await close()) { setEdit(newCommand(guilds.list?.length === 1 ? guilds.list[0].id : "")); }
+		},
 	};
 	const editor = edit && {
 		draft: edit.draft, creating, example: !names.includes("online"), saving: disabled,
 		problem: access ? "" : data.problem, onChange: change, onSave: submit, onCancel: close,
 	};
 	const summary = current && !edit && {
-		name, command: current, disabled, onEdit: () => start({name, command: current}, current), onDelete: remove,
+		name, command: current, disabled, onEdit() { clear(); setEdit(begin(name, current)); }, onDelete: remove,
 	};
 	return {
-		data, messages, maySave, disabled, picker, editor, summary, accessDialog, shown, editAccess, toggle,
+		data, messages, maySave, disabled, picker, editor, summary, accessDialog, shown, editAccess, toggle, addButton,
 	};
 }
 
@@ -177,8 +202,20 @@ export function CommandsTab({servers, leave, active}: {
 }) {
 	const [running, setRunning] = useState(false);
 	const {
-		data, messages, maySave, disabled, picker, editor, summary, accessDialog, shown, editAccess, toggle,
-	} = useCommandEdits(leave, active);
+		data, messages, maySave, disabled, picker, editor, summary, accessDialog, shown, editAccess, toggle, addButton,
+	} = useCommandEdits(leave, active, servers);
+	const editButton = useRef<HTMLButtonElement>(null);
+	const stack = useRef<HTMLDivElement>(null);
+	const previous = useRef({editing: false, name: ""});
+	useEffect(() => {
+		if (!active) { setRunning(false); }
+		if (active && previous.current.editing && !editor) { (editButton.current ?? addButton.current)?.focus(); }
+		const old = previous.current.name;
+		if (active && old && !editor && !picker.names.includes(old)) {
+			(stack.current?.querySelector("h2") ?? stack.current)?.focus();
+		}
+		previous.current = {editing: Boolean(editor), name: picker.current};
+	}, [active, editor, picker, addButton]);
 	const {commands, loadingError, load, note, problem, confirmation} = data;
 	const switchControl = shown && <CommandSwitch enabled={shown.enabled} disabled={disabled} onChange={toggle} />;
 	const audience = shown && <AccessSummary command={shown} disabled={disabled} onEdit={editAccess} />;
@@ -197,21 +234,21 @@ export function CommandsTab({servers, leave, active}: {
 		{problem && !editor && !accessDialog && <Typography.Text type="danger" role="alert">{problem}</Typography.Text>}
 		<div className="cr-template-grid">
 			<CommandPicker commands={commands} {...picker} />
-			<div className="cr-template-stack cr-command-stack">
+			<div ref={stack} tabIndex={-1} className="cr-template-stack cr-command-stack">
 				{editor && <CommandEditor {...editor} servers={servers} toggle={switchControl}>
 					{audience}
 				</CommandEditor>}
 				{summary && <Summary {...summary} servers={servers} toggle={switchControl}
-					onRun={() => setRunning(true)}>
+					editButton={editButton} onRun={() => setRunning(true)}>
 					{audience}
 				</Summary>}
 				{!shown && <section className="cr-panel">No commands yet.</section>}
 			</div>
 		</div>
-		{running && summary && <RunDialog name={summary.name} command={summary.command}
+		{summary && <RunDialog key={summary.name} open={running} name={summary.name} command={summary.command}
 			onClose={() => setRunning(false)}
 			servers={servers.filter(server => summary.command.servers.includes(server.id))} />}
-		{accessDialog && <AccessDialog {...accessDialog} />}
+		<AccessDialog dialog={accessDialog} />
 		{confirmation}
 		{messages}
 	</div>;

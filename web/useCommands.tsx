@@ -3,6 +3,8 @@ import {ControlContext} from "@clusterio/web_ui";
 import {Modal, Typography} from "antd";
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
 import {readCommand, type Commands, type DiscordCommand} from "../lib/discordCommands.js";
+import {mergeCommand} from "./mergeCommand.js";
+import {CommandConflict} from "./CommandConflict.js";
 
 export interface CommandServer {
 	readonly id: number;
@@ -19,18 +21,21 @@ interface Question {
 	cancel?: string;
 }
 
-function useDecision() {
+function useDecision(active: boolean) {
 	const [question, setQuestion] = useState<Question & {answer(ok: boolean): void}>();
 	const ask = (options: Question) => new Promise<boolean>(resolve => {
 		setQuestion({...options, answer(ok) { setQuestion(undefined); resolve(ok); }});
 	});
-	const confirmation = question && <Modal open title={question.title} width={484}
-		okText={question.accept} cancelText={question.cancel ?? "Cancel"}
-		okButtonProps={{danger: true}} cancelButtonProps={{autoFocus: true}}
-		onOk={() => question.answer(true)} onCancel={() => question.answer(false)}>
-		{question.body}
+	useEffect(() => {
+		if (!active) { question?.answer(false); }
+	}, [active, question]);
+	const confirmation = <Modal open={Boolean(question)} title={question?.title} width={484}
+		okText={question?.accept} cancelText={question?.cancel ?? "Cancel"}
+		okButtonProps={{danger: true}}
+		onOk={() => question?.answer(true)} onCancel={() => question?.answer(false)}>
+		{question?.body}
 	</Modal>;
-	return {ask, confirmation};
+	return {ask, confirmation, asking: Boolean(question)};
 }
 
 function validate(name: string, command: DiscordCommand) {
@@ -41,14 +46,15 @@ function validate(name: string, command: DiscordCommand) {
 }
 
 /** Every write, including a switch or access change, goes through the same conflict check. */
-export function useCommands() {
+export function useCommands(servers: readonly CommandServer[], active: boolean) {
 	const control = useContext(ControlContext);
 	const [commands, setCommands] = useState<Commands>();
 	const [loadingError, setLoadingError] = useState("");
 	const [problem, setProblem] = useState("");
+	const [conflict, setConflict] = useState<React.ReactNode>();
 	const [note, setNote] = useState("");
 	const [saving, setSaving] = useState(false);
-	const {ask, confirmation} = useDecision();
+	const decision = useDecision(active);
 	const load = useCallback(async () => {
 		try {
 			const stored = await control.send(new DiscordCommandsRequest());
@@ -61,9 +67,11 @@ export function useCommands() {
 		}
 	}, [control]);
 	useEffect(() => { void load(); }, [load]);
-	const clear = () => { setProblem(""); setNote(""); };
+	const clear = () => { setProblem(""); setNote(""); setConflict(undefined); };
 	const save = async (name: string, next: DiscordCommand | null, expected: DiscordCommand | null,
-		guildName: string, retry?: (latest: DiscordCommand) => void,
+		guildName: string, recovery?: {
+			draft: DiscordCommand, update(stored: DiscordCommand | null, merged: DiscordCommand): void,
+		},
 	) => {
 		if (saving) { return false; }
 		clear();
@@ -82,7 +90,7 @@ export function useCommands() {
 				control.send(new SaveDiscordCommandRequest(name, next, expected, replace))
 			);
 			let result = await send(false);
-			if (!result.saved && next && await ask({
+			if (!result.saved && next && await decision.ask({
 				title: `Replace /${name}?`, accept: "Replace and save", cancel: "Go back",
 				body: <div className="cr-command-form">
 					<div>Another tool already uses this name for the bot on the Discord server <b>{guildName}</b>.</div>
@@ -105,12 +113,25 @@ export function useCommands() {
 			await load();
 			return true;
 		} catch (err) {
-			setProblem(problemOf(err));
-			// A second, explicit Save can replace the version we learned about after a refusal.
+			// Even a timeout can hide a concurrent change. Only advance the comparison after reviewing the read.
 			const latest = await load();
-			if (expected && latest && Object.hasOwn(latest, name)) { retry?.(latest[name]); }
+			if (!latest || !expected) { setProblem(problemOf(err)); return false; }
+			if (!Object.hasOwn(latest, name)) {
+				setConflict(`Somebody deleted /${name}.${recovery ? " Save to add it again." : ""}`);
+				if (recovery) { recovery.update(null, recovery.draft); }
+				return false;
+			}
+			const stored = latest[name];
+			const result = mergeCommand(expected, recovery?.draft ?? expected, stored);
+			if (result.changed.length) {
+				setConflict(<CommandConflict {...result} stored={stored} servers={servers} />);
+				recovery?.update(stored, result.command);
+			} else { setProblem(problemOf(err)); }
 			return false;
 		} finally { setSaving(false); }
 	};
-	return {commands, loadingError, problem, note, saving, load, save, clear, ask, confirmation};
+	return {
+		commands, loadingError, problem: conflict ?? problem, note, saving, load, save, clear, ...decision,
+		typed: () => setProblem(""),
+	};
 }

@@ -12,14 +12,20 @@ You need `chat_relay.commands.manage` and access to the Chat Relay page with `co
 `chat_relay.channel.check`. Without `core.instance.send_rcon` you can only review commands.
 
 - **Edit access** changes the Discord server, roles and people. Changing servers clears the roles and people.
-  Choose **Save access** to apply the changes.
+  Switching back before saving restores the original choices. Choose **Save access** to apply the changes.
 - **Edit command** changes the description, Factorio RCON command, parameters and instances.
   If you open **Edit access** here, **Done** returns to the draft. **Save command** saves it all together.
-- **On in Discord** and **Off in Discord** take effect immediately for a saved command, even during an edit.
-  **Delete…** asks before removing the command and its settings.
+- For a saved command, **On in Discord** and **Off in Discord** save only the switch immediately. Other edits
+  stay in the draft. If the switch is refused, check the refreshed state and click again if needed.
+  For a new command the switch takes effect with **Save command**. **Delete…** asks before removing a command.
 
 If you leave with unsaved edits, choose **Keep editing** or **Discard changes**.
-If another admin changed the command, check the draft before saving again to replace their version.
+
+If a save fails, Chat Relay checks the stored command. A notice tells you what another admin changed.
+The draft keeps your edits and takes their changes everywhere else. The Discord server, roles and people
+go together. The parameter list is another group, and the instances go with **Allow all at once**.
+If you both edited the same group, check the stored values before saving again. Your choices will replace
+theirs for that group. If they deleted the command, saving the draft again adds it back.
 
 ## Add a command
 
@@ -28,8 +34,8 @@ If another admin changed the command, check the draft before saving again to rep
    `/players online` if the name `/online` is free. The name cannot change after saving.
 3. Add a parameter for each value people should supply. Choose at least one instance. With several, Discord asks for
    `server` automatically. **Allow all at once** adds **All servers** to the choices.
-4. Check the Discord server under **Who can use it**. Use **Edit access** to change it or add roles and people.
-   Discord admins on that server always have access.
+4. Choose the Discord server in **Edit access**. Chat Relay selects it for you only when the bot is on exactly
+   one server. Admins on that server always have access. Add any other roles or people, then choose **Done**.
 5. Check the Discord preview and choose **Save command**. If Discord refuses a new command, it is not saved.
 6. At first, only Discord admins see the command. To show it to others, open **Server Settings → Integrations**
    in Discord and choose your bot.
@@ -39,8 +45,8 @@ The bot does not need the Message Content intent for commands.
 
 ## Try a command
 
-Choose **Run…**, select a running instance and fill in any parameters. **All servers** is available when the
-command allows it and all selected instances are running. Review the line and choose **Run now** to see each reply.
+Choose **Run…**, select one running instance and fill in any parameters.
+Review the line and choose **Run now** to see the reply.
 Clusterio sends it directly to the game, even while the command is off in Discord. This bypasses Discord access
 checks and does not appear in Chat Relay's log. If a reply is missing, check the game before trying again.
 

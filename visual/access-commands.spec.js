@@ -86,6 +86,7 @@ test("without Discord nobody can be added by a guess", async ({page}) => {
 	await click(page, "Edit access");
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Discord did not list the roles");
+	await expect(dialog.getByRole("checkbox", {checked: true})).toBeDisabled();
 	await dialog.getByLabel("Roles and people").pressSequentially("ada");
 	await page.clock.runFor(400);
 	await expect(dialog).toContainText("Discord did not answer. Try again later.");
@@ -175,7 +176,7 @@ test("Run now cannot choose a stopped server, and says that a command without a 
 	await click(page, "Run…");
 	const dialog = page.getByRole("dialog", {name: "Run /online"});
 	await dialog.getByRole("combobox", {name: "Instance"}).press("Enter");
-	await page.getByRole("option", {name: "Dev Two (not running)"}).click();
+	await expect(page.getByRole("option", {name: "Dev Two (not running)"})).toBeDisabled();
 	await page.keyboard.press("Escape");
 	await dialog.getByRole("button", {name: "Run now"}).click();
 	await expect(dialog.getByRole("alert")).toContainText("may or may not have run");
@@ -183,8 +184,8 @@ test("Run now cannot choose a stopped server, and says that a command without a 
 	expect((await sent(page)).instanceId).toBe(1);
 });
 
-test("Allow all at once offers all running instances and reports each reply", async ({page}) => {
-	const tab = await openCommands(page, "commands-running");
+test("Allow all at once affects Discord, but Run only offers individual instances", async ({page}) => {
+	const tab = await openCommands(page);
 	await pick(page, "online");
 	await click(tab, "Edit command");
 	await tab.getByRole("switch", {name: "Allow all at once"}).click();
@@ -193,11 +194,8 @@ test("Allow all at once offers all running instances and reports each reply", as
 	await expect(tab).toContainText("all at once");
 	expect((await saved(page)).command.allServers).toBe(true);
 	await click(tab, "Run…");
-	await choose(page, "Instance", "All servers");
-	await click(page, "Run now");
-	await expect(page.getByLabel("Reply")).toContainText("Dev One");
-	await expect(page.getByLabel("Reply")).toContainText("Dev Two");
-	expect(await page.evaluate(() => window.targets)).toEqual([1, 2]);
+	await page.getByRole("combobox", {name: "Instance"}).press("Enter");
+	await expect(page.getByRole("option")).toHaveText(["Dev One", "Dev Two (not running)"]);
 });
 
 test("an access retry keeps the choices and preserves a concurrent command edit", async ({page}) => {
@@ -206,7 +204,7 @@ test("an access retry keeps the choices and preserves a concurrent command edit"
 	await click(tab, "Edit access");
 	await page.getByLabel("Helpers").check();
 	await click(page, "Save access");
-	await expect(page.getByRole("alert")).toContainText("Somebody else changed");
+	await expect(page.getByRole("alert")).toContainText("Somebody changed the description");
 	await expect(page.getByLabel("Helpers")).toBeChecked();
 	expect((await saved(page)).expected.description).toBe("Show who is online");
 	await click(page, "Save access");

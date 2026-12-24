@@ -32,11 +32,11 @@ export function Member({guild, id}: {guild: string, id: string}) {
 	return <Identity id={id}><span className="cr-gone">No longer on this Discord server</span></Identity>;
 }
 
-export function Choice({id, selected, onChange, children}: {
-	id: string, selected: string[], onChange(ids: string[]): void, children: React.ReactNode,
+export function Choice({id, selected, onChange, children, disabled}: {
+	id: string, selected: string[], disabled?: boolean, onChange(ids: string[]): void, children: React.ReactNode,
 }) {
 	const checked = selected.includes(id);
-	return <Checkbox checked={checked} disabled={!checked && selected.length >= 25}
+	return <Checkbox checked={checked} disabled={disabled || (!checked && selected.length >= 25)}
 		onChange={() => onChange(checked ? selected.filter(item => item !== id) : [...selected, id])}>
 		{children}
 	</Checkbox>;

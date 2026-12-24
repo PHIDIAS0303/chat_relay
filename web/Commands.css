@@ -52,6 +52,7 @@ label.cr-command-inline { font-size: 13px; cursor: pointer; }
 .cr-person .cr-muted { font-variant-numeric: tabular-nums; }
 .cr-gone { color: var(--cr-yellow, #ffc45b); }
 .cr-command-choices { height: min(265px, 32dvh); overflow: auto; }
+.cr-command-form:has(.cr-command-problem) .cr-command-choices { height: auto; max-height: 14dvh; }
 .cr-command-choices b { display: block; padding: 4px; font-size: 12px; }
 .cr-command-choices .ant-checkbox-wrapper {
 	display: flex;
@@ -115,6 +116,8 @@ label.cr-command-inline { font-size: 13px; cursor: pointer; }
 	z-index: 2;
 }
 .cr-command-save .cr-command-inline { justify-content: end; }
+.cr-command-problem { color: #ffaaa4; max-height: 35dvh; overflow: auto; overflow-wrap: anywhere; }
+.cr-command-problem .cr-command-access { margin-block: 4px; gap: 4px 8px; grid-template-columns: 104px 1fr; }
 
 @container (max-width: 830px) {
 	.cr-command-parameter { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }

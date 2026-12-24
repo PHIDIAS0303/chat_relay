@@ -31,6 +31,7 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 	await form.getByLabel("Name of parameter 1").fill("player");
 	await form.getByLabel("Dev One").check();
 	await click(form, "Edit access");
+	await choose(page, "Discord server", "Lunar");
 	await page.getByLabel("Moderators").check();
 	await click(page, "Done");
 	expect(await saved(page)).toBeUndefined();
@@ -39,7 +40,7 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 	const command = {
 		enabled: true, allServers: false, description: "Remove a player", run: "/warn", servers: [1],
 		parameters: [{name: "player", type: "player", description: ""}],
-		guild: "100000000000000001", roles: ["300000000000000001"], people: [],
+		guild: "200000000000000001", roles: ["300000000000000001"], people: [],
 	};
 	expect(await saved(page)).toEqual({name: "warn", command, expected: null, replace: false});
 	await expect(form.getByText("Moderators")).toBeVisible();
@@ -67,7 +68,8 @@ test("a command that cannot work is refused before it is sent, and a refusal kee
 	expect(await saved(page)).toBeUndefined();
 	await form.getByLabel("Factorio RCON command").fill("/players");
 	await click(form, "Save command");
-	await expect(form.getByRole("alert")).toContainText("Somebody else changed this command");
+	await expect(form.getByRole("alert")).toContainText("Somebody changed the description");
+	await expect(form.getByLabel("Description")).toHaveValue("Changed by Bo");
 	expect((await saved(page)).expected.description).toBe("Show who is online");
 	await expect(form.getByLabel("Factorio RCON command")).toHaveValue("/players");
 	await click(form, "Save command");
@@ -114,6 +116,7 @@ test("a new command cannot take the name of another one", async ({page}) => {
 	await form.getByLabel("Factorio RCON command").fill("/players");
 	await form.getByLabel("Dev One").check();
 	await click(form, "Edit access");
+	await choose(page, "Discord server", "Lunar");
 	await page.getByLabel("Moderators").check();
 	await click(page, "Done");
 	expect(await saved(page)).toBeUndefined();
@@ -157,18 +160,27 @@ test("the online example starts with only admins and needs an explicit instance"
 	expect(await saved(page)).toBeUndefined();
 	await tab.getByLabel("Dev One").check();
 	await click(tab, "Save command");
+	await expect(tab.getByRole("alert")).toContainText("Choose a Discord server");
+	expect(await saved(page)).toBeUndefined();
+	await click(tab, "Edit access");
+	await choose(page, "Discord server", "Lunar");
+	await click(page, "Done");
+	await click(tab, "Save command");
 	await expect(tab.getByRole("heading", {name: "/online"})).toBeVisible();
 	expect((await saved(page)).command).toMatchObject({run: "/players online", roles: [], people: [], servers: [1]});
 });
 
 test("a bad name returns focus to the field and can be corrected with the keyboard", async ({page}) => {
-	const tab = await openCommands(page);
+	const tab = await openCommands(page, "commands-one");
 	await click(tab, "Add command");
+	await expect(tab.getByText("Lunar")).toBeVisible();
 	const name = tab.getByLabel("Name in Discord");
 	await name.fill("/teSt");
 	await tab.getByLabel("Description").fill("Try it");
 	await tab.getByLabel("Factorio RCON command").fill("/time");
 	await tab.getByLabel("Dev One").check();
+	await click(tab, "Save command");
+	await expect(name).toBeFocused();
 	await click(tab, "Save command");
 	await expect(name).toBeFocused();
 	expect(await saved(page)).toBeUndefined();

@@ -442,7 +442,10 @@ const commands = {kick: {
 if (outage === "commands-empty") {
 	for (const name of Object.keys(commands)) { delete commands[name]; }
 }
-if (outage === "commands-running") { instances.get(2).status = "running"; }
+// Another admin writes to storage without updating the dashboard's last read.
+window.changeCommand = (name, patch) => {
+	if (patch === null) { delete commands[name]; } else { commands[name] = {...commands[name], ...patch}; }
+};
 if (outage === "commands-missing") { commands.speed.guild = "199999999999999999"; }
 const commandCount = Number(outage?.match(/^commands-(\d+)$/)?.[1]);
 for (let index = 3; index < commandCount; index++) { commands[`test${index}`] = commands.online; }
@@ -451,6 +454,9 @@ const commandAccess = permission => (
 		&& !(outage === "commands-reader" && permission === "core.instance.send_rcon")
 );
 function commandResponse(request) {
+	if (request instanceof ListServersRequest && outage === "commands-one") {
+		return {listed: true, servers: [remote]};
+	}
 	if (request instanceof DiscordCommandsRequest) { return {...commands}; }
 	if (request instanceof FindPeopleRequest) {
 		window.peopleAsked = [...window.peopleAsked ?? [], request.text];
@@ -475,6 +481,13 @@ function commandResponse(request) {
 		window.commandSave = request;
 		if (outage === "commands-refused" && commands.online.description === "Show who is online") {
 			commands.online = {...commands.online, description: "Changed by Bo"};
+		}
+		if (window.failCommand) {
+			window.failCommand = false;
+			throw new Error("Discord did not answer in time");
+		}
+		const stored = Object.hasOwn(commands, request.name) ? commands[request.name] : null;
+		if (JSON.stringify(stored) !== JSON.stringify(request.expected)) {
 			throw new Error("Somebody else changed this command. Save again to replace their version.");
 		}
 		if (outage === "commands-taken" && !request.replace) { return {saved: false, taken: "Status of the shop"}; }
@@ -488,7 +501,6 @@ function commandResponse(request) {
 export const ControlContext = createContext({
 	async sendTo(address, request) {
 		window.sentToGame = {...address, command: request.command};
-		window.targets = [...window.targets ?? [], address.instanceId];
 		if (outage === "commands-refused") { throw new Error("Session closed"); }
 		return "Online players (1):\n  Ada (online)\n";
 	},

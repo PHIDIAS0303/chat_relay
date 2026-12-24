@@ -1,6 +1,6 @@
-import {useEffect, useRef} from "react";
+import {useRef} from "react";
 import {DatabaseOutlined} from "@ant-design/icons";
-import {Button, Checkbox, Input, Switch, Typography} from "antd";
+import {Button, Checkbox, Input, Switch} from "antd";
 import type {DiscordCommand} from "../lib/discordCommands.js";
 import {Example, Parameters} from "./Parameters.js";
 import type {CommandServer} from "./useCommands.js";
@@ -60,19 +60,19 @@ export interface Draft {
 
 export function CommandEditor({draft, creating, example, servers, problem, saving, toggle, children,
 	onChange, onCancel, onSave}: {
-	draft: Draft, creating: boolean, example: boolean, servers: readonly CommandServer[], problem: string,
+	draft: Draft, creating: boolean, example: boolean, servers: readonly CommandServer[], problem: React.ReactNode,
 	saving: boolean, toggle: React.ReactNode, children: React.ReactNode,
 	onChange(draft: Draft): void, onCancel(): void, onSave(): void,
 }) {
 	const group = useRef<HTMLDivElement>(null);
 	const fields = useRef<HTMLElement>(null);
 	const {name, command} = draft;
-	useEffect(() => {
-		if (!problem) { return; }
+	const submit = () => {
+		onSave();
 		const invalid = fields.current?.querySelector<HTMLInputElement>("input:invalid");
 		if (invalid) { invalid.focus(); return; }
 		if (!command.servers.length) { group.current?.querySelector("input")?.focus(); }
-	}, [problem, command.servers.length]);
+	};
 	const update = (patch: Partial<DiscordCommand>) => onChange({name, command: {...command, ...patch}});
 	const start = () => {
 		onChange({name: "online", command: {...command, description: "Show who is online.", run: "/players online"}});
@@ -114,10 +114,10 @@ export function CommandEditor({draft, creating, example, servers, problem, savin
 		<section className="cr-panel">{children}</section>
 		<Example name={name} command={command} instance={instanceName(servers, command.servers[0])} />
 		<div className="cr-panel cr-command-save">
-			{problem && <Typography.Text type="danger" role="alert">{problem}</Typography.Text>}
+			{problem && <div className="cr-command-problem" role="alert">{problem}</div>}
 			<div className="cr-command-inline">
 				<Button disabled={saving} onClick={onCancel}>Cancel</Button>
-				<Button type="primary" loading={saving} onClick={onSave}>Save command</Button>
+				<Button type="primary" loading={saving} onClick={submit}>Save command</Button>
 			</div>
 		</div>
 	</>;

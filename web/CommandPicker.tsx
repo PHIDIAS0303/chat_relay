@@ -6,7 +6,7 @@ import type {Commands} from "../lib/discordCommands.js";
 /** The two pickers share a selection, also when the dashboard sidebar changes width. */
 export function CommandPicker({commands, names, current, disabled, onPick, onAdd}: {
 	commands: Commands, names: string[], current: string, disabled: boolean,
-	onPick(name: string): void, onAdd(): void,
+	onPick(name: string): void, onAdd(button: HTMLElement): void,
 }) {
 	const [query, setQuery] = useState("");
 	const search = names.length > 10;
@@ -14,13 +14,14 @@ export function CommandPicker({commands, names, current, disabled, onPick, onAdd
 		.toLowerCase().includes(query.trim().toLowerCase()));
 	const pick = (name: string) => { setQuery(""); onPick(name); };
 	const add = <Button type="primary" icon={<PlusOutlined aria-hidden />} disabled={disabled || names.length >= 50}
-		onClick={() => { setQuery(""); onAdd(); }}>Add command</Button>;
+		onClick={event => { setQuery(""); onAdd(event.currentTarget); }}>Add command</Button>;
 	const count = names.length >= 45 && <div className="cr-muted">{names.length} of 50 commands</div>;
 	return <>
 		<aside className="cr-panel cr-template-picker cr-command-picker" aria-label="Commands">
 			{add}{count}
 			{search && <Input type="search" allowClear placeholder="Search commands" aria-label="Search commands"
 				prefix={<SearchOutlined />} value={query} onChange={event => setQuery(event.target.value)}
+				onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); } }}
 				onPressEnter={() => { if (matches.length === 1) { pick(matches[0]); } }} />}
 			<div>
 				{matches.map(name => <button type="button" key={name} onClick={() => pick(name)}

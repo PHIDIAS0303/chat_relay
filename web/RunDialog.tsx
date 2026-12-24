@@ -1,79 +1,67 @@
-import {useContext, useState} from "react";
+import {useContext, useRef, useState} from "react";
 import {InstanceSendRconRequest} from "@clusterio/lib";
 import {ControlContext} from "@clusterio/web_ui";
 import {Input, InputNumber, Modal, Select, Typography} from "antd";
-import {commandLine, usageOf, type CommandValues, type DiscordCommand} from "../lib/discordCommands.js";
+import {commandLine, InvalidValue, usageOf, type CommandValues, type DiscordCommand} from "../lib/discordCommands.js";
 import {problemOf, type CommandServer} from "./useCommands.js";
 
 function lineOrUsage(command: DiscordCommand, values: CommandValues) {
 	try { return commandLine(command, values); } catch { return usageOf(command); }
 }
 
-interface Reply {
-	name: string;
-	text: string;
-	failed: boolean;
-}
-
 const placeholders = {player: "Player name", text: "One word", number: "Whole number"};
 
-/** The dashboard sends RCON directly, even for a command that is off in Discord. */
-export function RunDialog({name, command, servers, onClose}: {
-	name: string, command: DiscordCommand, servers: readonly CommandServer[], onClose(): void,
+/** The dashboard sends one RCON request, even for a command that is off in Discord. */
+export function RunDialog({open, name, command, servers, onClose}: {
+	open: boolean, name: string, command: DiscordCommand, servers: readonly CommandServer[], onClose(): void,
 }) {
 	const control = useContext(ControlContext);
-	const [server, setServer] = useState<number | "all" | undefined>(servers.find(item => item.running)?.id);
+	const fields = useRef<HTMLDivElement>(null);
+	const [server, setServer] = useState<number>();
 	const [values, setValues] = useState<CommandValues>({});
-	const [replies, setReplies] = useState<Reply[]>([]);
+	const [reply, setReply] = useState("");
 	const [problem, setProblem] = useState("");
 	const [running, setRunning] = useState(false);
-	const reset = () => { setProblem(""); setReplies([]); };
+	const reset = () => { setProblem(""); setReply(""); };
 	const fill = (parameter: string, value: unknown) => { reset(); setValues({...values, [parameter]: value}); };
-	const offerAll = command.allServers && command.servers.length > 1;
-	const allRunning = command.servers.length === servers.length && servers.every(item => item.running);
-	const targets = servers.filter(item => item.running && (server === "all" || item.id === server));
-	const ready = targets.length > 0 && (server !== "all" || (offerAll && allRunning));
+	const id = server ?? servers.find(item => item.running)?.id;
+	const target = servers.find(item => item.id === id && item.running);
 	const run = async () => {
-		if (running || !ready) { return; }
+		if (running || !target) { return; }
 		reset();
-		let line: string;
-		try { line = commandLine(command, values); } catch (err) { setProblem(problemOf(err)); return; }
 		setRunning(true);
-		const results = await Promise.all(targets.map(async instance => {
-			try {
-				const reply = await control.sendTo({instanceId: instance.id}, new InstanceSendRconRequest(line));
-				return {name: instance.name, text: reply.trim() || "Done. The game sent no reply.", failed: false};
-			} catch (err) {
-				const text = `No reply, so the command may or may not have run. ${problemOf(err)}`;
-				return {name: instance.name, text, failed: true};
-			}
-		}));
-		setReplies(results);
-		setRunning(false);
+		try {
+			const request = new InstanceSendRconRequest(commandLine(command, values));
+			const answer = await control.sendTo({instanceId: target.id}, request);
+			setReply(answer.trim() || "Done. The game sent no reply.");
+		} catch (err) {
+			setProblem(err instanceof InvalidValue ? err.message
+				: `No reply, so the command may or may not have run. ${problemOf(err)}`);
+		} finally { setRunning(false); }
 	};
-	return <Modal open title={`Run /${name}`} width={484} okText="Run now" cancelText="Close" onCancel={onClose}
-		okButtonProps={{loading: running, disabled: !ready}} onOk={run}>
-		<div className="cr-command-form">
+	return <Modal open={open} destroyOnHidden title={`Run /${name}`} width={484} okText="Run now"
+		cancelText="Close" onCancel={onClose} okButtonProps={{loading: running, disabled: !target}} onOk={run}
+		afterOpenChange={visible => {
+			if (!visible) { reset(); setServer(undefined); setValues({}); return; }
+			const inputs = fields.current?.querySelectorAll("input");
+			(inputs?.[1] ?? inputs?.[0])?.focus();
+		}}>
+		<div className="cr-command-form" ref={fields}>
 			<div className="cr-field">
 				<b>Instance</b>
-				<Select aria-label="Instance" virtual={false} value={server} disabled={running}
+				<Select aria-label="Instance" virtual={false} value={id} disabled={running}
 					onChange={next => { reset(); setServer(next); }} placeholder="No instance is running"
-					options={[
-						...servers.map(({id, name: label, running: up}) => (
-							{value: id, label: up ? label : `${label} (not running)`, disabled: !up}
-						)),
-						...offerAll ? [{value: "all", label: "All servers", disabled: !allRunning}] : [],
-					]} />
+					options={servers.map(({id: value, name: label, running: up}) => ({
+						value, label: up ? label : `${label} (not running)`, disabled: !up, "aria-disabled": !up,
+					}))} />
 			</div>
-			{command.parameters.map(({name: key, type, description}, row) => (
+			{command.parameters.map(({name: key, type, description}) => (
 				<div key={key} className="cr-field">
 					<b>{key}</b>
 					{type === "number"
-						? <InputNumber aria-label={key} disabled={running} autoFocus={!row}
-							placeholder={placeholders[type]}
+						? <InputNumber aria-label={key} disabled={running} placeholder={placeholders[type]}
 							onChange={number => fill(key, number)} />
-						: <Input aria-label={key} disabled={running} autoFocus={!row}
-							placeholder={placeholders[type]}
+						: <Input aria-label={key} disabled={running} placeholder={placeholders[type]}
 							onChange={event => fill(key, event.target.value)} />}
 					{description && <span className="cr-muted">{description}</span>}
 				</div>
@@ -83,11 +71,8 @@ export function RunDialog({name, command, servers, onClose}: {
 				{!command.enabled && ", even while off in Discord"}.
 				Discord permissions aren’t checked.</span>
 			{problem && <Typography.Text type="danger" role="alert">{problem}</Typography.Text>}
-			{replies.length > 0 && <div role="status" aria-label="Reply">
-				{replies.map((reply, index) => <div key={index}>
-					<b>Game reply · {reply.name}</b>
-					{reply.failed ? <div role="alert" className="cr-gone">{reply.text}</div> : <pre>{reply.text}</pre>}
-				</div>)}
+			{reply && <div role="status" aria-label="Reply">
+				<b>Game reply · {target?.name}</b><pre>{reply}</pre>
 			</div>}
 		</div>
 	</Modal>;

@@ -357,7 +357,8 @@ export default async function(context: ControllerPluginContext) {
 		};
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
 		const selected = instance();
-		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, async () => {
+		const warn = (text: string) => logger.warn(text);
+		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, warn, async () => {
 			const pack = () => packById(defaultPackId());
 			return request.kind === "ACHIEVEMENT" ? images.icon(pack, "achievement", SAMPLE_ACHIEVEMENT_ID)
 				: images.icon(pack, "technology", SAMPLE_TECHNOLOGY_ID);

@@ -115,7 +115,8 @@ describe("event variables", () => {
 			const request = TestNotificationRequest.fromJSON(JSON.parse(JSON.stringify(
 				new TestNotificationRequest("JOIN", 1, chat, null, server, template, false, custom),
 			)));
-			await sendTestNotification(bot as never, request, "Dev One", () => ({chat, maintenance: null}) as never);
+			const route = () => ({chat, maintenance: null}) as never;
+			await sendTestNotification(bot as never, request, "Dev One", route, vi.fn());
 			return (bot.send.mock.calls as unknown[][])[0][1];
 		};
 		const preview = (base: string, own: string | null) => exampleMessage("JOIN", "Dev One",

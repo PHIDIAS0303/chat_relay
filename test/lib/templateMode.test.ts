@@ -116,7 +116,7 @@ describe("Use shared layout", () => {
 		const request = new LayeredTestRequest("JOIN", 1, channel, null, server, body, false, true, DEFAULT_TEMPLATE);
 		const send = () => sendTestNotification(bot as never, LayeredTestRequest.fromJSON(
 			JSON.parse(JSON.stringify(request)),
-		), "Hub", () => ({chat: channel, maintenance: null}) as never);
+		), "Hub", () => ({chat: channel, maintenance: null}) as never, vi.fn());
 		await send();
 		expect(bot.send).toHaveBeenCalledExactlyOnceWith(channel, "[Hub] Welcome **Ada**! -test");
 		request.layout = "missing content";

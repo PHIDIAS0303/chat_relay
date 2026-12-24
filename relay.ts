@@ -547,16 +547,25 @@ export class Relay {
 	// ------------------------------------------------------------- connection
 
 	private queueGateway(): void {
-		this.serial.run(() => this.syncGateway()).catch((err) => {
-			this.logger.error(`[Chat Relay] Discord gateway sync failed:\n${stackOf(err)}`);
-		});
+		void this.serial.run(() => this.syncGateway());
 	}
 
-	// The gateway is only worth holding open while some instance has a channel.
+	// The gateway is only worth holding open while some instance has a channel. An error that the bot did
+	// not expect counts as a gateway that would not open.
+	private async listen(): Promise<boolean> {
+		try {
+			const wanted = this.cluster.config().toGame !== false && this.directory().hasInstanceChannel();
+			return await this.bot.listen(wanted);
+		} catch (err) {
+			this.logger.error(`[Chat Relay] Discord gateway sync failed:\n${stackOf(err)}`);
+			return false;
+		}
+	}
+
 	private async syncGateway(): Promise<void> {
 		this.gatewayRetry.cancel();
 
-		if (await this.bot.listen(this.cluster.config().toGame !== false && this.directory().hasInstanceChannel())) {
+		if (await this.listen()) {
 			this.gatewayRetry.reset();
 		} else if (this.bot.status.readsMessages === false || this.shuttingDown) {
 			// Without the Message Content intent Discord refuses every time. The gateway is

@@ -371,10 +371,8 @@ off with **Regular** selected does not count.
 When Clusterio loads its config, a saved entry that cannot be used becomes **Off** and the others are kept.
 An event without a saved entry follows its plugin's default. Without a default it is off.
 
-Use [settings export and import](seeding.md) to transfer choices. This entry
-replaces the whole plugin notification map, so start with a current export
-to preserve other providers. An event that is missing from the map follows its plugin's default.
-Omitting the field leaves it unchanged.
+Use [settings export and import](seeding.md) to transfer choices. An import changes only the events
+in this entry. Every other event keeps its saved choice, or follows its plugin's default without one.
 
 ```json
 {

@@ -9,7 +9,9 @@ import {
 	DETECT_TRANSFERS, DEFAULT_SERVER, INSTANCE_CHANNEL, INVITE, PING_COORDINATES, PING_MAPS,
 	isChannelField, messageSetting, fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
-import {choices, type Choices, PLUGIN_NOTIFICATIONS} from "./pluginSettings.js";
+import {
+	changedChoices, choices, type Choices, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, usedPlaces,
+} from "./pluginSettings.js";
 
 type Settings = Record<string, Value | Choices | {body: string}>;
 export interface InstanceRef { id: number; name: string }
@@ -160,4 +162,19 @@ export function parseSeed(input: unknown, instances: InstanceRef[]): Edit[] {
 		edits.push(...parseSettings(owner, row.settings));
 	}
 	return edits;
+}
+
+/**
+ * The plugin events that a seed changes. An event that it does not mention keeps its saved choice, because
+ * without one the default of its plugin applies.
+ */
+export function importedChoices(saved: unknown, seed: unknown): Choices {
+	const merged = {...choices(saved), ...choices(seed)};
+	const places = usedPlaces(merged);
+	if (places > MAX_PLUGIN_NOTICES) {
+		throw new CommandError(
+			`The saved and imported plugin notifications need ${places} places. There are ${MAX_PLUGIN_NOTICES}.`,
+		);
+	}
+	return changedChoices(saved, merged);
 }

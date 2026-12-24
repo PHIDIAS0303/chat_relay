@@ -9,6 +9,33 @@ export type DiagnosticWriter = (diagnostic: Diagnostic) => void;
 /** What went wrong, with where: the stack of an error, and anything else as text. */
 export const stackOf = (err: unknown): string => (err as {stack?: string} | null)?.stack ?? String(err);
 
+const REASON_LIMIT = 300;
+
+function errorText(err: unknown): string {
+	if (!(err instanceof Error)) { return String(err); }
+	// A connection refused on every address has only a code.
+	return err.message || ("code" in err ? String(err.code) : err.name);
+}
+
+/** Why something failed, to end a log line with. The text can be foreign, so it is kept short and on one line. */
+export function reasonOf(err: unknown): string {
+	const cause = err instanceof Error && err.cause ? ` (${errorText(err.cause)})` : "";
+	const chars = [...`${errorText(err)}${cause}`.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()];
+	return chars.length > REASON_LIMIT ? `${chars.slice(0, REASON_LIMIT).join("")}…` : chars.join("");
+}
+
+/**
+ * What broke a request on its way, such as ECONNREFUSED or timeout, or an empty text. For a request whose error
+ * message may hold an address or what was sent.
+ */
+export function networkCode(err: unknown): string {
+	const source = err instanceof Error && err.cause instanceof Error ? err.cause : err;
+	if (!(source instanceof Error)) { return ""; }
+	if (source.name === "AbortError" || source.name === "TimeoutError") { return "timeout"; }
+	const code = "code" in source ? source.code : undefined;
+	return typeof code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? code : "";
+}
+
 /**
  * Writes the state of something that is checked again and again. A line is written when
  * it first appears and not again while it stays true, so a check that runs on every config
@@ -54,5 +81,24 @@ export class OncePerKey<K> {
 
 	reset(): void {
 		this.seen.clear();
+	}
+}
+
+/** Writes what is wrong per key when it changes. For a timer that keeps failing in the same way. */
+export class ChangedText<K> {
+	private readonly last = new Map<K, string>();
+
+	constructor(private readonly write: (text: string) => void) {}
+
+	report(key: K, text: string): void {
+		if (this.last.get(key) === text) { return; }
+
+		this.last.set(key, text);
+		this.write(text);
+	}
+
+	/** It works again, so the next failure is news. */
+	forget(key: K): void {
+		this.last.delete(key);
 	}
 }

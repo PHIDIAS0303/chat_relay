@@ -1073,13 +1073,14 @@ describe("Relay: Discord to game", () => {
 		expect(logged("warn").filter(text => text.includes("Rate limiting"))).toHaveLength(1);
 	});
 
-	it("says once that an instance could not be reached", async () => {
+	it("reports an unreachable instance once without repeating the failed message", async () => {
 		const {relay, world, logged} = setup();
-		world.printError = new Error("instance is stopping");
+		world.printError = new Error("instance is stopping, rejected: private line");
 
-		await relay.receive(message(DEFAULT));
-		await relay.receive(message(DEFAULT));
+		await relay.receive(message(DEFAULT, "private line"));
+		await relay.receive(message(DEFAULT, "private line"));
 
+		expect(logged("error").join(" ")).not.toContain("private line");
 		expect(logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"))).toHaveLength(1);
 	});
 

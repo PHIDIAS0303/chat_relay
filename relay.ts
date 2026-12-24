@@ -536,10 +536,10 @@ export class Relay {
 			if (this.cluster.config().toGame === false) { return; }
 			try {
 				await this.cluster.print(instance.id, message.authorName, message.content);
-			} catch (err) {
+			} catch {
 				// An instance that stops mid-send on a busy channel would otherwise be a log flood.
 				this.unreachableInstances.once(instance.id, () => this.logger.error(
-					`[Chat Relay] Failed to relay Discord chat to ${instance.name}:\n${stackOf(err)}`,
+					`[Chat Relay] Failed to relay Discord chat to ${instance.name}.`,
 				));
 				continue;
 			}

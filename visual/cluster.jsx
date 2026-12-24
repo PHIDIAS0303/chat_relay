@@ -440,6 +440,7 @@ function commandResponse(request) {
 	if (request instanceof DiscordCommandsRequest) { return {...commands}; }
 	if (request instanceof FindPeopleRequest) {
 		window.peopleAsked = [...window.peopleAsked ?? [], request.text];
+		if (outage === "commands-offline") { return {listed: false, people: []}; }
 		const all = [
 			{id: "400000000000000001", name: "Ada", username: "ada_l"},
 			{id: "400000000000000002", name: "Adam", username: "adam"},

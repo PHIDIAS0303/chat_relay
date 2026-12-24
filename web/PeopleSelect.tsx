@@ -29,7 +29,12 @@ export function PeopleSelect({guild, value, onChange, ...rest}: {
 		options.push({value: text, label: `Use the ID ${text}`});
 	}
 	let empty = "Type the start of a name, or a Discord user ID";
-	if (text) { empty = answer?.state === "asking" ? "Searching…" : "Nobody found"; }
+	if (text && answer?.state === "asking") {
+		empty = "Searching…";
+	} else if (text) {
+		empty = answer?.state === "answered" && answer.result.listed ? "Nobody found"
+			: "Discord did not answer. You can enter a Discord user ID.";
+	}
 	return <Select {...rest} mode="multiple" value={value} onChange={onChange} disabled={!guild}
 		filterOption={false} onSearch={setTyped} options={options} notFoundContent={empty}
 		labelRender={({value: id}) => <PersonName guild={guild} id={String(id)} />} />;

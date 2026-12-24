@@ -90,6 +90,14 @@ test("people are found by name or ID, and shown by name", async ({page}) => {
 	await expect(page.getByRole("row", {name: /online/})).toContainText("all at once");
 });
 
+test("the search for people says when Discord cannot be asked", async ({page}) => {
+	await openCommands(page, "commands-offline");
+	await page.getByRole("button", {name: "Edit /online"}).click();
+	await page.getByRole("combobox", {name: "People who can use it"}).pressSequentially("ada");
+	await page.clock.runFor(400);
+	await expect(page.locator(".ant-select-dropdown:visible")).toContainText("Discord did not answer");
+});
+
 test("a new command cannot take the name of another one", async ({page}) => {
 	await openCommands(page);
 	await page.getByRole("button", {name: "Add command"}).click();

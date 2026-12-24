@@ -61,7 +61,8 @@ export class CommandBook {
 
 	/**
 	 * Save a command, or delete it with null. Answers with a note when it is saved but Discord could not follow.
-	 * Whatever takes access away is stored before Discord is asked, so that nothing there can hold it up.
+	 * Turning it off, deleting it, and its roles and people don't wait for Discord, so that nothing there can hold
+	 * them up.
 	 */
 	async save(
 		user: string, name: string, raw: DiscordCommand | null, expected: DiscordCommand | null,

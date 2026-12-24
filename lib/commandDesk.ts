@@ -1,3 +1,4 @@
+import {timeout} from "@clusterio/lib";
 import {TokenBuckets} from "./buckets.js";
 import {
 	InvalidValue, answersText, answerText, commandLine, mayUse,
@@ -35,8 +36,11 @@ export interface CommandLogger {
 const AT_ONCE = 3;
 const PER_SECOND = 0.1;
 
-/** Quoted, because people choose their own name. Without signs that change how the line looks. */
-const quoted = (name: string) => JSON.stringify(name.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " "));
+// Clusterio waits 200 seconds for a game. Somebody in Discord would try again long before that.
+const GAME_PATIENCE_MS = 30_000;
+
+/** A name that somebody chose, without signs that change how the line around it looks. */
+const onOneLine = (name: string) => name.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ");
 
 /** Refused on purpose. The message is what the person in Discord sees. */
 class Refusal extends Error {}
@@ -66,7 +70,7 @@ export class CommandDesk {
 	/** Run the command if this person may. Answers with what they see. */
 	async use(use: CommandUse): Promise<string> {
 		if (!this.uses.take(use.user.id)) { return "Wait a moment before the next command."; }
-		const who = `Discord user ${quoted(use.userName)} (${use.user.id})`;
+		const who = `Discord user ${JSON.stringify(onOneLine(use.userName))} (${use.user.id})`;
 		try {
 			const {line, servers} = this.check(use);
 			const answers = await Promise.all(servers.map(async server => ({
@@ -88,7 +92,8 @@ export class CommandDesk {
 	private async run(who: string, command: string, {id, name}: Target, line: string): Promise<string | null> {
 		this.logger.audit(`[Chat Relay] ${who} runs /${command} on ${name}: ${line}`);
 		try {
-			const reply = await this.cluster.run(id, line);
+			const reply = await timeout<string | null>(this.cluster.run(id, line), GAME_PATIENCE_MS, null);
+			if (reply === null) { throw new Error("The game did not answer in time"); }
 			this.logger.audit(`[Chat Relay] ${name} replied to /${command}: ${JSON.stringify(reply.slice(0, 200))}`);
 			return reply;
 		} catch (err) {
@@ -104,7 +109,7 @@ export class CommandDesk {
 		if (!mayUse(command, user)) { throw new Refusal("You cannot use this command."); }
 		const servers = chosenServers(command, chosen).flatMap(id => {
 			const server = this.cluster.server(id);
-			return server ? [{id, ...server}] : [];
+			return server ? [{id, running: server.running, name: onOneLine(server.name)}] : [];
 		});
 		if (!servers.length) { throw new Refusal("Choose a server."); }
 		if (!servers.some(({running}) => running)) {

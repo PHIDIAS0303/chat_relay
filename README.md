@@ -213,6 +213,8 @@ Permissions
 | `chat_relay.commands.manage` and `core.instance.send_rcon` | Set up [Discord commands](docs/discord-commands.md), which run commands in a game. Not granted by default. |
 | `chat_relay.channel.check` | The bot's status, the dropdowns and the checks. Not granted by default. |
 
+- `chat_relay.commands.manage` alone reveals the saved commands, and the roles and members of the Discord servers
+  the bot is on.
 - `chat_relay.channel.check` reveals the bot's name, its servers, their channels, and where any invite leads.
 - Whoever may edit an instance's config can point it at any channel the bot is in.
 

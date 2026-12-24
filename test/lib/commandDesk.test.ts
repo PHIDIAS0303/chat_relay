@@ -80,6 +80,28 @@ describe("a use of a command", () => {
 			expect(logger.audit.mock.calls.filter(([line]) => line.includes(" runs /kick on "))).toHaveLength(3);
 		});
 
+		it("does not wait for a server that hangs", async () => {
+			vi.useFakeTimers();
+			try {
+				const {commands, servers, use, run, logger} = setup();
+				commands.set("kick", {...kick, allServers: true, servers: [1, 3]});
+				servers.set(3, {name: "Charlie", running: true});
+				run.mockImplementation(server => (server === 1 ? new Promise(() => {}) : Promise.resolve("Kicked.")));
+				const answer = use({server: "all"});
+				await vi.advanceTimersByTimeAsync(30_000);
+				expect(await answer).toMatch(/Alpha: The game did not answer.*\nCharlie: Kicked\./);
+				expect(logger.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("on Alpha"));
+			} finally { vi.useRealTimers(); }
+		});
+
+		it("keeps the name of a server on its own line", async () => {
+			const {commands, servers, use, logger} = setup();
+			commands.set("kick", {...kick, allServers: true, servers: [1]});
+			servers.set(1, {name: "Alpha\nBravo: Kicked.\u202e", running: true});
+			expect(await use({server: "all"})).toBe("```\nAlpha Bravo: Kicked. : Kicked.\n```");
+			for (const [line] of logger.audit.mock.calls) { expect(line).not.toMatch(/[\n\u202e]/); }
+		});
+
 		it("is refused unless an admin allowed it", async () => {
 			const {use, run} = setup();
 			expect(await use({server: "all"})).toBe("Choose a server.");

@@ -299,7 +299,8 @@ export const plugin: lib.PluginDeclaration = {
 		{
 			name: MANAGE_COMMANDS_PERMISSION,
 			title: "Manage Discord commands",
-			description: "Choose which commands people in Discord can run in a game. Also needs Send RCON.",
+			description: "Choose which commands people in Discord can run in a game. Saving also needs Send RCON. " +
+				"Shows the roles and members of the Discord servers that the bot is on.",
 			grantByDefault: false,
 		},
 		{

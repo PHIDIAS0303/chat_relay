@@ -29,7 +29,7 @@ const PNG_BASE64 = /^iVBORw0KGgo/;
 
 beforeEach(async () => {
 	files.directory = await mkdtemp(join(tmpdir(), "chat-relay-controller-"));
-	vi.useFakeTimers({now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"]});
+	vi.useFakeTimers({now: NOW, toFake: ["Date", "performance", "setTimeout", "clearTimeout"]});
 });
 afterEach(async () => {
 	vi.useRealTimers();

@@ -267,11 +267,13 @@ export default async function(context: ControllerPluginContext) {
 			`${scope} (${plan.creates} uploads, plan ${plan.id.slice(0, 8)}).`);
 		return plan;
 	});
-	const jobs = new IconJobs(icons, (operator, job) => {
+	const jobs = new IconJobs(icons, (operator, job, cause) => {
 		const prefix = `[Chat Relay] Icon sync ${job.id.slice(0, 8)} by ${operator}`;
 		const scope = job.serverId ? ` on server ${job.serverId}` : "";
 		const summary = `${prefix}${scope} ${job.state} (${job.created} created).`;
-		if (job.state === "failed") { logger.warn(summary); } else { logger.verbose(summary); }
+		if (job.state === "failed") {
+			logger.warn(`${summary} Reason: ${reasonOf(cause)}`);
+		} else { logger.verbose(summary); }
 	});
 	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => (
 		jobs.start(operatorId(src), request.reviewId)

@@ -1,9 +1,9 @@
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {DiscordBot} from "../discord/index.js";
-import {PackIconDoctorRequest} from "../index.js";
+import {ApplyIconSyncRequest, IconJobRequest, PackIconDoctorRequest} from "../index.js";
 import {IconSync} from "../lib/iconSync.js";
 import {INSTANCE_CHANNEL} from "../lib/settings.js";
-import {startController} from "./controller.js";
+import {operator, startController} from "./controller.js";
 
 const channel = "222222222222222222";
 const guild = "333333333333333333";
@@ -69,3 +69,20 @@ it.each(["application", `server ${guild}`, "servers"])(
 		await hooks.shutdown.invoke();
 	},
 );
+
+it("logs why an icon sync failed and does not send the reason to the dashboard", async () => {
+	vi.stubEnv("CHAT_RELAY_ICON_RECONCILE", "false");
+	vi.spyOn(IconSync.prototype, "pending").mockReturnValue(
+		{packId: 42, total: 1, serverId: undefined, serverName: undefined});
+	vi.spyOn(IconSync.prototype, "apply").mockRejectedValue(new Error("Stale icon review"));
+	const {controller, logger, call} = await startController();
+	const ada = operator("ada");
+	controller.users.set(ada.id, ada);
+	controller.wsServer.controlConnections.set(1, {user: ada});
+	await call(new ApplyIconSyncRequest("a1b2c3d4-0000-4000-8000-000000000000"));
+	await vi.waitFor(() => expect(logger.warn.mock.calls.flat()).toContain(
+		"[Chat Relay] Icon sync a1b2c3d4 by ada failed (0 created). Reason: Stale icon review"));
+	const {job} = await call(new IconJobRequest());
+	expect(job?.state).toBe("failed");
+	expect(JSON.stringify(job)).not.toContain("Stale");
+});

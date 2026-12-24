@@ -43,7 +43,7 @@ describe("Saved plugin templates after a restart", () => {
 		expect(logged()).toEqual([]);
 	});
 
-	it("names each dropped template once with the reason, and never logs its wording", () => {
+	it("names each dropped template with the reason until the config is saved, and never logs its wording", () => {
 		const config = start(JSON.stringify({
 			...good,
 			"mike.long": {schema, override: `private ${"x".repeat(200)}`},
@@ -59,6 +59,7 @@ describe("Saved plugin templates after a restart", () => {
 		expect(lines.find(line => line.includes("mike.extra"))).toContain("Expected plugin.event");
 		expect(lines.join()).not.toContain("private");
 
+		// Until Clusterio saves the repaired config, each start names them again.
 		logger.warn.mockClear();
 		lib.ControllerConfig.fromJSON(config.toJSON(), "controller");
 		expect(logged()).toEqual([]);
@@ -110,6 +111,19 @@ describe("A dashboard draft of plugin templates", () => {
 	it("keeps every row the editor can show, unfinished ones too, beside one it cannot read", () => {
 		const draft = JSON.stringify({...good, ...typing, ...unreadable});
 		expect(storedTemplates(draft, true)).toEqual({...good, ...typing});
+	});
+
+	it("is refused while one message is unfinished, so the saved wording of that message stays", async () => {
+		const saved = JSON.stringify(good);
+		const {controller, call, hooks} = await startController({settings: {[PLUGIN_TEMPLATES]: saved}});
+		const expected = {[TEMPLATE]: controller.config.get(TEMPLATE), [PLUGIN_TEMPLATES]: saved};
+		const draft = {
+			"alpha.report": {schema, override: "New {plugin.item}"}, "zulu.report": {schema, override: "typing"},
+		};
+		await expect(call(new TemplateSaveRequest({[PLUGIN_TEMPLATES]: JSON.stringify(draft)}, expected)))
+			.rejects.toThrow("Include {content} or a variable from this plugin event.");
+		expect(controller.config.get(PLUGIN_TEMPLATES)).toBe(saved);
+		await hooks.shutdown.invoke();
 	});
 
 	it("is refused, not saved without the row, when it began from a row that cannot be read", async () => {

@@ -35,6 +35,7 @@ Some code looks similar but still serves current versions. Keep it:
 - The prefix editor accepts long labels because the Clusterio CLI can still save them.
 - `storedChoices` drops invalid plugin notifications because Clusterio loads an edited config file without
   validating it.
-- `recoverTemplates` drops invalid plugin templates one by one, and the migration logs them, for the same reason.
+- `recoverTemplates` drops only the invalid plugin templates, for the same reason. The migration logs them at each
+  start until Clusterio saves the repaired config.
 
 When you add compatibility code, add a row and a comment that points here.

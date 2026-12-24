@@ -107,8 +107,10 @@ describe("saving a command", () => {
 
 	it("does not overwrite what somebody else saved in the meantime", async () => {
 		const {save, stored} = await setup();
-		const results = await Promise.allSettled([save(kick), save({...kick, description: "Mine"})]);
-		expect(results.map(({status}) => status)).toEqual(["fulfilled", "rejected"]);
+		const results = await Promise.all([save(kick), save({...kick, description: "Mine"})]);
+		expect(results).toEqual([{saved: true, note: null}, {saved: false, stored: kick}]);
+		expect(await save(null, {...kick, enabled: false})).toEqual({saved: false, stored: kick});
+		expect(await save(kick, kick, "gone")).toEqual({saved: false, stored: null});
 		expect(stored()).toEqual({kick});
 	});
 
@@ -261,19 +263,19 @@ describe("taking access away", () => {
 		publish.mockReturnValueOnce(answer.promise);
 		const other = "100000000000000009";
 		const moved = {...kick, guild: other, run: "/kick", parameters: byId};
-		const change = expect(save(moved, kick)).rejects.toThrow(/Somebody else/);
+		const change = save(moved, kick);
 		await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
 		const off = {...kick, enabled: false};
 		await save(off, kick);
 		answer.resolve(true);
-		await change;
+		expect(await change).toEqual({saved: false, stored: off});
 		expect(stored()).toEqual({kick: off});
 		// Taken off the server that it was not moved to.
 		expect(publish.mock.calls.slice(1).map(([server, wanted, removed]) => [server, wanted, removed]))
 			.toEqual([[other, [], ["kick"]]]);
 
 		publish.mockImplementationOnce(async () => { await save(kick, off); return true; });
-		await expect(save({...off, run: "/kick", parameters: byId}, off)).rejects.toThrow(/Somebody else/);
+		expect(await save({...off, run: "/kick", parameters: byId}, off)).toEqual({saved: false, stored: kick});
 		expect(publish.mock.lastCall!.slice(0, 2)).toEqual([guild, [expect.objectContaining({
 			options: [expect.objectContaining({name: "player"})],
 		})]]);

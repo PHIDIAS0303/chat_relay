@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {Avatar, Checkbox} from "antd";
 import {discordImageUrl} from "../index.js";
+import {MAX_GRANTS} from "../lib/discordCommands.js";
 import type {PeopleResult} from "../lib/lookupMessages.js";
 import {useLookups} from "./DiscordLookupContext.js";
 import {useLookup} from "./SelectById.js";
@@ -36,7 +37,7 @@ export function Choice({id, selected, onChange, children, disabled}: {
 	id: string, selected: string[], disabled?: boolean, onChange(ids: string[]): void, children: React.ReactNode,
 }) {
 	const checked = selected.includes(id);
-	return <Checkbox checked={checked} disabled={disabled || (!checked && selected.length >= 25)}
+	return <Checkbox checked={checked} disabled={disabled || (!checked && selected.length >= MAX_GRANTS)}
 		onChange={() => onChange(checked ? selected.filter(item => item !== id) : [...selected, id])}>
 		{children}
 	</Checkbox>;

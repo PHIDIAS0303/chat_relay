@@ -5,7 +5,10 @@ import type {DiscordCommand} from "../lib/discordCommands.js";
 import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
 import {Choice, Member, People} from "./People.js";
 import {useLookup} from "./SelectById.js";
-import type {Access} from "./mergeCommand.js";
+import {FindPeopleRequest} from "../lib/lookupMessages.js";
+
+type Access = Pick<DiscordCommand, "guild" | "roles" | "people">;
+export const accessOf = ({guild, roles, people}: Access): Access => ({guild, roles, people});
 
 export function useGuilds() {
 	const answer = useLookup(useLookups().servers, ALL_SERVERS);
@@ -77,9 +80,10 @@ interface AccessProps {
 export function AccessDialog({dialog}: {dialog?: AccessProps}) {
 	const input = useRef<InputRef>(null);
 	const name = dialog?.name;
+	const accept = dialog?.editing ? "Done" : "Save access";
 	return <Modal open={Boolean(dialog)} width={484} centered
 		title={name ? `Who can use /${name}?` : "Who can use this command?"}
-		onCancel={dialog?.onCancel} onOk={dialog?.onSave} okText={dialog?.editing ? "Done" : "Save access"}
+		onCancel={dialog?.onCancel} onOk={dialog?.onSave} okText={accept} okButtonProps={{"aria-label": accept}}
 		confirmLoading={dialog?.saving} cancelButtonProps={{disabled: dialog?.saving}}
 		afterOpenChange={open => {
 			if (open && !document.activeElement?.matches("input")) { input.current?.focus(); }
@@ -118,19 +122,21 @@ function AccessFields({original, value, saving, problem, onChange, input}: Acces
 		<label className="cr-field"><b>Roles and people</b>
 			<Input ref={input} type="search" autoComplete="off"
 				placeholder="Search by role, username or ID"
-				value={text} maxLength={100} disabled={!guild || saving}
+				value={text} maxLength={FindPeopleRequest.jsonSchema.properties.text.maxLength}
+				disabled={!guild || saving}
 				onChange={event => setText(event.target.value)} />
 		</label>
 		<div className="cr-command-choices" key={guild}>
 			{unavailable && <span className="cr-muted">Discord did not list the roles. Try again later.</span>}
 			{matches.length > 0 && <b className="cr-muted">Roles</b>}
-			{matches.map(role => <Choice key={role.id} id={role.id} selected={roles} disabled={!listed}
+			{matches.map(role => <Choice key={role.id} id={role.id} selected={roles}
+				disabled={!listed && !roles.includes(role.id)}
 				onChange={next => onChange({...value, roles: next})}>{role.name}</Choice>)}
 			<People guild={guild} query={query} selected={people} matchingRoles={matches.length > 0}
 				onChange={next => onChange({...value, people: next})} />
 		</div>
 		<span className="cr-muted">Access follows the user ID. To make the command visible in Discord,
 			check Server Settings → Integrations.</span>
-		{problem && <div role="alert" className="cr-command-problem">{problem}</div>}
+		{problem}
 	</div>;
 }

@@ -3,13 +3,18 @@ import {InstanceSendRconRequest} from "@clusterio/lib";
 import {ControlContext} from "@clusterio/web_ui";
 import {Input, InputNumber, Modal, Select, Typography} from "antd";
 import {commandLine, InvalidValue, usageOf, type CommandValues, type DiscordCommand} from "../lib/discordCommands.js";
-import {problemOf, type CommandServer} from "./useCommands.js";
+import {explain, type CommandServer} from "./useCommands.js";
 
 function lineOrUsage(command: DiscordCommand, values: CommandValues) {
-	try { return commandLine(command, values); } catch { return usageOf(command); }
+	try { return commandLine(command, values); } catch (err) {
+		if (err instanceof InvalidValue) { return usageOf(command); }
+		return explain(err, "Couldn't preview this command. Check its parameters.");
+	}
 }
 
 const placeholders = {player: "Player name", text: "One word", number: "Whole number"};
+
+type Outcome = {kind: "sending"} | {kind: "reply", name: string, text: string} | {kind: "error", text: string};
 
 /** The dashboard sends one RCON request, even for a command that is off in Discord. */
 export function RunDialog({open, name, command, servers, onClose}: {
@@ -19,28 +24,30 @@ export function RunDialog({open, name, command, servers, onClose}: {
 	const fields = useRef<HTMLDivElement>(null);
 	const [server, setServer] = useState<number>();
 	const [values, setValues] = useState<CommandValues>({});
-	const [reply, setReply] = useState("");
-	const [problem, setProblem] = useState("");
-	const [running, setRunning] = useState(false);
-	const reset = () => { setProblem(""); setReply(""); };
+	const [outcome, setOutcome] = useState<Outcome>();
+	const running = outcome?.kind === "sending";
+	const reset = () => setOutcome(undefined);
 	const fill = (parameter: string, value: unknown) => { reset(); setValues({...values, [parameter]: value}); };
 	const id = server ?? servers.find(item => item.running)?.id;
 	const target = servers.find(item => item.id === id && item.running);
 	const run = async () => {
 		if (running || !target) { return; }
-		reset();
-		setRunning(true);
+		// Closing the dialog clears the pending request. A later run has its own identity.
+		const pending: Outcome = {kind: "sending"};
+		setOutcome(pending);
+		const finish = (result: Outcome) => setOutcome(current => (current === pending ? result : current));
 		try {
 			const request = new InstanceSendRconRequest(commandLine(command, values));
 			const answer = await control.sendTo({instanceId: target.id}, request);
-			setReply(answer.trim() || "Done. The game sent no reply.");
+			finish({kind: "reply", name: target.name, text: answer.trim() || "Done. The game sent no reply."});
 		} catch (err) {
-			setProblem(err instanceof InvalidValue ? err.message
-				: `No reply, so the command may or may not have run. ${problemOf(err)}`);
-		} finally { setRunning(false); }
+			finish({kind: "error", text: explain(err,
+				"No reply, so the command may or may not have run. Check the game before trying again.")});
+		}
 	};
 	return <Modal open={open} destroyOnHidden title={`Run /${name}`} width={484} okText="Run now"
-		cancelText="Close" onCancel={onClose} okButtonProps={{loading: running, disabled: !target}} onOk={run}
+		cancelText="Close" onCancel={() => { reset(); onClose(); }}
+		okButtonProps={{"aria-label": "Run now", loading: running, disabled: !target}} onOk={run}
 		afterOpenChange={visible => {
 			if (!visible) { reset(); setServer(undefined); setValues({}); return; }
 			const inputs = fields.current?.querySelectorAll("input");
@@ -70,9 +77,9 @@ export function RunDialog({open, name, command, servers, onClose}: {
 			<span className="cr-muted">This runs directly in the game
 				{!command.enabled && ", even while off in Discord"}.
 				Discord permissions aren’t checked.</span>
-			{problem && <Typography.Text type="danger" role="alert">{problem}</Typography.Text>}
-			{reply && <div role="status" aria-label="Reply">
-				<b>Game reply · {target?.name}</b><pre>{reply}</pre>
+			{outcome?.kind === "error" && <Typography.Text type="danger" role="alert">{outcome.text}</Typography.Text>}
+			{outcome?.kind === "reply" && <div role="status" aria-label="Reply">
+				<b>Game reply · {outcome.name}</b><pre>{outcome.text}</pre>
 			</div>}
 		</div>
 	</Modal>;

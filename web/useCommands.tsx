@@ -1,10 +1,10 @@
 import {useCallback, useContext, useEffect, useState} from "react";
+import {logger, ValidationError} from "@clusterio/lib";
 import {ControlContext} from "@clusterio/web_ui";
-import {Modal, Typography} from "antd";
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
-import {readCommand, type Commands, type DiscordCommand} from "../lib/discordCommands.js";
-import {mergeCommand} from "./mergeCommand.js";
-import {CommandConflict} from "./CommandConflict.js";
+import {InvalidValue, readCommand, type Commands, type DiscordCommand} from "../lib/discordCommands.js";
+import {stackOf} from "../lib/diagnostics.js";
+import type {Question} from "./CommandQuestion.js";
 
 export interface CommandServer {
 	readonly id: number;
@@ -12,49 +12,41 @@ export interface CommandServer {
 	readonly running: boolean;
 }
 
-export const problemOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-interface Question {
-	title: string;
-	body: React.ReactNode;
-	accept: string;
-	cancel?: string;
+export function explain(err: unknown, message: string) {
+	if (err instanceof InvalidValue || err instanceof ValidationError) { return err.message; }
+	logger.error(`[Chat Relay] ${message}\n${stackOf(err)}`);
+	return message;
 }
 
-function useDecision(active: boolean) {
+export type Result =
+	| {kind: "saved", note: string | null}
+	| {kind: "conflict", stored: DiscordCommand | null, error?: string}
+	| {kind: "error", error: string}
+	| {kind: "cancelled"};
+
+type Change = {name: string, draft: DiscordCommand | null, stored: DiscordCommand | null};
+
+export function existing(commands: Commands, name: string) {
+	return Object.hasOwn(commands, name) ? commands[name] : null;
+}
+
+function validate(name: string, command: DiscordCommand) {
+	if (!command.description.trim()) { throw new InvalidValue("Describe what people can do with this command."); }
+	if (!command.servers.length) { throw new InvalidValue("Select at least one instance."); }
+	if (!command.guild) { throw new InvalidValue("Choose a Discord server in Edit access."); }
+	readCommand(name, command);
+}
+
+export function useCommands(active: boolean) {
+	const control = useContext(ControlContext);
+	const [commands, setCommands] = useState<Commands>();
+	const [loadingError, setLoadingError] = useState("");
+	const [saving, setSaving] = useState(false);
 	const [question, setQuestion] = useState<Question & {answer(ok: boolean): void}>();
 	const ask = (options: Question) => new Promise<boolean>(resolve => {
 		setQuestion({...options, answer(ok) { setQuestion(undefined); resolve(ok); }});
 	});
-	useEffect(() => {
-		if (!active) { question?.answer(false); }
-	}, [active, question]);
-	const confirmation = <Modal open={Boolean(question)} title={question?.title} width={484}
-		okText={question?.accept} cancelText={question?.cancel ?? "Cancel"}
-		okButtonProps={{danger: true}}
-		onOk={() => question?.answer(true)} onCancel={() => question?.answer(false)}>
-		{question?.body}
-	</Modal>;
-	return {ask, confirmation, asking: Boolean(question)};
-}
-
-function validate(name: string, command: DiscordCommand) {
-	if (!command.description.trim()) { throw new Error("Describe what people can do with this command."); }
-	if (!command.servers.length) { throw new Error("Select at least one instance."); }
-	if (!command.guild) { throw new Error("Choose a Discord server in Edit access."); }
-	readCommand(name, command);
-}
-
-/** Every write, including a switch or access change, goes through the same conflict check. */
-export function useCommands(servers: readonly CommandServer[], active: boolean) {
-	const control = useContext(ControlContext);
-	const [commands, setCommands] = useState<Commands>();
-	const [loadingError, setLoadingError] = useState("");
-	const [problem, setProblem] = useState("");
-	const [conflict, setConflict] = useState<React.ReactNode>();
-	const [note, setNote] = useState("");
-	const [saving, setSaving] = useState(false);
-	const decision = useDecision(active);
+	useEffect(() => { if (!active) { question?.answer(false); } }, [active, question]);
 	const load = useCallback(async () => {
 		try {
 			const stored = await control.send(new DiscordCommandsRequest());
@@ -62,76 +54,52 @@ export function useCommands(servers: readonly CommandServer[], active: boolean) 
 			setLoadingError("");
 			return stored;
 		} catch (err) {
-			setLoadingError(problemOf(err));
+			setLoadingError(explain(err, "Couldn't read the commands."));
 			return undefined;
 		}
 	}, [control]);
 	useEffect(() => { void load(); }, [load]);
-	const clear = () => { setProblem(""); setNote(""); setConflict(undefined); };
-	const save = async (name: string, next: DiscordCommand | null, expected: DiscordCommand | null,
-		guildName: string, recovery?: {
-			draft: DiscordCommand, update(stored: DiscordCommand | null, merged: DiscordCommand): void,
-		},
-	) => {
-		if (saving) { return false; }
-		clear();
+
+	const update = (name: string, command: DiscordCommand | null) => setCommands(previous => {
+		const next = {...previous};
+		if (command) { return {...next, [name]: command}; }
+		delete next[name];
+		return next;
+	});
+	const save = async ({name, draft, stored}: Change): Promise<Result> => {
+		if (saving) { return {kind: "cancelled"}; }
 		try {
-			if (next) { validate(name, next); }
-			if (!expected && commands && Object.hasOwn(commands, name)) {
-				throw new Error(`/${name} exists already. Edit that one instead.`);
-			}
-		} catch (err) {
-			setProblem(problemOf(err));
-			return false;
-		}
+			if (draft) { validate(name, draft); }
+		} catch (err) { return {kind: "error", error: explain(err, "Couldn't check the command. Try again.")}; }
 		setSaving(true);
 		try {
 			const send = (replace: boolean) => (
-				control.send(new SaveDiscordCommandRequest(name, next, expected, replace))
+				control.send(new SaveDiscordCommandRequest(name, draft, stored, replace))
 			);
 			let result = await send(false);
-			if (!result.saved && next && await decision.ask({
-				title: `Replace /${name}?`, accept: "Replace and save", cancel: "Go back",
-				body: <div className="cr-command-form">
-					<div>Another tool already uses this name for the bot on the Discord server <b>{guildName}</b>.</div>
-					<div><small>Existing command</small><div>{result.taken}</div></div>
-					<div><small>Your command</small><div>{next.description}</div></div>
-					<Typography.Text type="warning">
-						Nothing has been saved. Replacing the existing command removes it from Discord.
-					</Typography.Text>
-				</div>,
-			})) { result = await send(true); }
-			if (!result.saved) { return false; }
-			setNote(result.note ?? "");
-			// Keep a successful write visible even if the follow-up read fails.
-			setCommands(previous => {
-				if (next) { return {...previous, [name]: next}; }
-				const updated = {...previous};
-				delete updated[name];
-				return updated;
-			});
-			await load();
-			return true;
-		} catch (err) {
-			// Even a timeout can hide a concurrent change. Only advance the comparison after reviewing the read.
-			const latest = await load();
-			if (!latest || !expected) { setProblem(problemOf(err)); return false; }
-			if (!Object.hasOwn(latest, name)) {
-				setConflict(`Somebody deleted /${name}.${recovery ? " Save to add it again." : ""}`);
-				if (recovery) { recovery.update(null, recovery.draft); }
-				return false;
+			if (!result.saved && "taken" in result && draft) {
+				if (!await ask({kind: "replace", name, draft, taken: result.taken})) { return {kind: "cancelled"}; }
+				result = await send(true);
 			}
-			const stored = latest[name];
-			const result = mergeCommand(expected, recovery?.draft ?? expected, stored);
-			if (result.changed.length) {
-				setConflict(<CommandConflict {...result} stored={stored} servers={servers} />);
-				recovery?.update(stored, result.command);
-			} else { setProblem(problemOf(err)); }
-			return false;
+			if (result.saved) {
+				update(name, draft);
+				await load();
+				return {kind: "saved", note: result.note};
+			}
+			if ("stored" in result) {
+				update(name, result.stored);
+				return {kind: "conflict", stored: result.stored};
+			}
+			return {kind: "error", error: "Discord still has another command with this name. Try another name."};
+		} catch (err) {
+			const error = explain(err, "Couldn't save the command. Check the controller log and try again.");
+			// A real failure and a concurrent change can happen together.
+			const latest = await load();
+			if (!latest) { return {kind: "error", error}; }
+			const current = existing(latest, name);
+			if (JSON.stringify(current) === JSON.stringify(stored)) { return {kind: "error", error}; }
+			return {kind: "conflict", stored: current, error};
 		} finally { setSaving(false); }
 	};
-	return {
-		commands, loadingError, problem: conflict ?? problem, note, saving, load, save, clear, ...decision,
-		typed: () => setProblem(""),
-	};
+	return {commands, loadingError, load, saving, save, ask, question};
 }

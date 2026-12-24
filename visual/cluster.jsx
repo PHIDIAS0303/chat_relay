@@ -488,7 +488,7 @@ function commandResponse(request) {
 		}
 		const stored = Object.hasOwn(commands, request.name) ? commands[request.name] : null;
 		if (JSON.stringify(stored) !== JSON.stringify(request.expected)) {
-			throw new Error("Somebody else changed this command. Save again to replace their version.");
+			return {saved: false, stored};
 		}
 		if (outage === "commands-taken" && !request.replace) { return {saved: false, taken: "Status of the shop"}; }
 		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
@@ -502,6 +502,9 @@ export const ControlContext = createContext({
 	async sendTo(address, request) {
 		window.sentToGame = {...address, command: request.command};
 		if (outage === "commands-refused") { throw new Error("Session closed"); }
+		if (outage === "commands-late") {
+			return new Promise(resolve => { window.gameReply = resolve; });
+		}
 		return "Online players (1):\n  Ada (online)\n";
 	},
 	async send(request) {
@@ -594,6 +597,13 @@ export function useAccount() {
 }
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
+	useEffect(() => {
+		if (outage === "commands-late") {
+			window.moveGame = () => setCurrent(new Map(instances)
+				.set(1, {...instances.get(1), status: "stopped"})
+				.set(2, {...instances.get(2), status: "running"}));
+		}
+	}, []);
 	useEffect(() => {
 		if (outage?.startsWith("provider-route-")) {
 			const reroute = () => {

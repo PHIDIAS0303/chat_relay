@@ -1,20 +1,7 @@
 import {test, expect} from "@playwright/test";
-import {mergeCommand} from "../web/mergeCommand.ts";
 import {choose, click, openCommands, pick, saved} from "./commands.js";
 
 const restricted = {roles: [], enabled: false, servers: [1]};
-
-test("a merge keeps access and instance choices whole and does not mutate the stored version", () => {
-	const initial = {
-		enabled: true, description: "List players", run: "/players", parameters: [],
-		guild: "100000000000000001", roles: ["300000000000000001"], people: [], servers: [1, 2], allServers: false,
-	};
-	const draft = {...initial, people: ["400000000000000002"], allServers: true};
-	const stored = {...initial, ...restricted, guild: "200000000000000001", description: "New description"};
-	const {command, replaced} = mergeCommand(initial, draft, Object.freeze(stored));
-	expect(command).toEqual({...draft, description: stored.description, enabled: false});
-	expect(replaced).toEqual(["who can use it", "the instances"]);
-});
 
 for (const timeout of [false, true]) {
 	test(`a description edit preserves a revocation after a ${timeout ? "timeout" : "conflict"}`, async ({page}) => {

@@ -86,11 +86,15 @@ test("without Discord nobody can be added by a guess", async ({page}) => {
 	await click(page, "Edit access");
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Discord did not list the roles");
-	await expect(dialog.getByRole("checkbox", {checked: true})).toBeDisabled();
+	await dialog.getByRole("checkbox", {checked: true}).click();
+	await expect(dialog.getByRole("checkbox")).toHaveCount(0);
 	await dialog.getByLabel("Roles and people").pressSequentially("ada");
 	await page.clock.runFor(400);
 	await expect(dialog).toContainText("Discord did not answer. Try again later.");
 	await expect(dialog.getByRole("checkbox", {checked: false})).toHaveCount(0);
+	await click(dialog, "Save access");
+	await expect(dialog).toBeHidden();
+	expect((await saved(page)).command.roles).toEqual([]);
 });
 
 test("missing server and unverified access stay identifiable on a phone", async ({page}) => {
@@ -180,7 +184,7 @@ test("Run now cannot choose a stopped server, and says that a command without a 
 	await page.keyboard.press("Escape");
 	await dialog.getByRole("button", {name: "Run now"}).click();
 	await expect(dialog.getByRole("alert")).toContainText("may or may not have run");
-	await expect(dialog.getByRole("alert")).toContainText("Session closed");
+	await expect(dialog.getByRole("alert")).toContainText("Check the game");
 	expect((await sent(page)).instanceId).toBe(1);
 });
 

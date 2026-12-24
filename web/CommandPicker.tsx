@@ -1,7 +1,7 @@
 import {useState} from "react";
 import {PlusOutlined, SearchOutlined} from "@ant-design/icons";
 import {Button, Input} from "antd";
-import type {Commands} from "../lib/discordCommands.js";
+import {MAX_COMMANDS, type Commands} from "../lib/discordCommands.js";
 
 /** The two pickers share a selection, also when the dashboard sidebar changes width. */
 export function CommandPicker({commands, names, current, disabled, onPick, onAdd}: {
@@ -13,9 +13,11 @@ export function CommandPicker({commands, names, current, disabled, onPick, onAdd
 	const matches = names.filter(name => !search || `/${name} ${commands[name].description}`
 		.toLowerCase().includes(query.trim().toLowerCase()));
 	const pick = (name: string) => { setQuery(""); onPick(name); };
-	const add = <Button type="primary" icon={<PlusOutlined aria-hidden />} disabled={disabled || names.length >= 50}
+	const add = <Button type="primary" icon={<PlusOutlined aria-hidden />}
+		disabled={disabled || names.length >= MAX_COMMANDS}
 		onClick={event => { setQuery(""); onAdd(event.currentTarget); }}>Add command</Button>;
-	const count = names.length >= 45 && <div className="cr-muted">{names.length} of 50 commands</div>;
+	const count = names.length >= MAX_COMMANDS - 5
+		&& <div className="cr-muted">{names.length} of {MAX_COMMANDS} commands</div>;
 	return <>
 		<aside className="cr-panel cr-template-picker cr-command-picker" aria-label="Commands">
 			{add}{count}

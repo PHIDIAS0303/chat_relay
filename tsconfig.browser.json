@@ -10,7 +10,7 @@
 		"outDir": "dist/browser"
 	},
 	"include": [
-		"lib/commandMessages.ts", "lib/discordCommands.ts",
+		"lib/commandEdit.ts", "lib/commandMessages.ts", "lib/discordCommands.ts",
 		"lib/pluginSettings.ts", "lib/permissions.ts", "lib/chatMessages.ts", "lib/iconMessages.ts",
 		"lib/lookupMessages.ts", "lib/botStatus.ts", "lib/notices.ts", "lib/templates.ts",
 		"web/**/*.tsx", "web/**/*.ts", "index.ts", "lib/channels.ts", "lib/diagnostics.ts", "lib/messages.ts",

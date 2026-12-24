@@ -5,13 +5,24 @@ import {isDiscordId} from "./channels.js";
 // Commands that somebody in Discord may run in a game. An admin writes the command and names its parameters. The game
 // gets the values after the command, in the order of the parameters. None can hold a space, a quote or a new line.
 
+export const MAX_COMMANDS = 50;
+export const MAX_PARAMETERS = 10;
+export const MAX_INSTANCES = 24;
+export const MAX_GRANTS = 25;
+export const MAX_DESCRIPTION = 100;
+export const MAX_RUN = 500;
+export const MAX_NAME = 32;
+export const NAME_PATTERN = `^[a-z0-9_\\-]{1,${MAX_NAME}}$`;
+const NAME = new RegExp(NAME_PATTERN);
+export const CommandName = Type.String({pattern: NAME_PATTERN});
+
 const ParameterSchema = Type.Object({
 	/** Shown in Discord, where people fill it in. */
 	name: Type.String(),
 	/** For a player, Discord suggests names while somebody types. */
 	type: Type.Union([Type.Literal("player"), Type.Literal("text"), Type.Literal("number")]),
 	/** A hint, shown in Discord. */
-	description: Type.String({maxLength: 100}),
+	description: Type.String({maxLength: MAX_DESCRIPTION}),
 }, {additionalProperties: false});
 export type CommandParameter = Static<typeof ParameterSchema>;
 /** The parameter that Chat Relay adds itself when there is more than one game server to choose from. */
@@ -20,18 +31,18 @@ export const SERVER = "server";
 export const CommandSchema = Type.Object({
 	enabled: Type.Boolean(),
 	/** Shown in Discord. */
-	description: Type.String({minLength: 1, maxLength: 100}),
+	description: Type.String({minLength: 1, maxLength: MAX_DESCRIPTION}),
 	/** What the game runs, such as `/players online`. The values of the parameters follow it. */
-	run: Type.String({maxLength: 500}),
-	parameters: Type.Array(ParameterSchema, {maxItems: 10}),
+	run: Type.String({maxLength: MAX_RUN}),
+	parameters: Type.Array(ParameterSchema, {maxItems: MAX_PARAMETERS}),
 	/** The IDs of the instances it can run on. Discord shows 25 choices, and one of them can be all servers. */
-	servers: Type.Array(Type.Integer(), {minItems: 1, maxItems: 24}),
+	servers: Type.Array(Type.Integer(), {minItems: 1, maxItems: MAX_INSTANCES}),
 	/** Whether one use can run it on all of them. */
 	allServers: Type.Boolean(),
 	/** The Discord server that the roles belong to. */
 	guild: Type.String(),
-	roles: Type.Array(Type.String(), {maxItems: 25}),
-	people: Type.Array(Type.String(), {maxItems: 25}),
+	roles: Type.Array(Type.String(), {maxItems: MAX_GRANTS}),
+	people: Type.Array(Type.String(), {maxItems: MAX_GRANTS}),
 }, {additionalProperties: false});
 export type DiscordCommand = Static<typeof CommandSchema>;
 
@@ -64,7 +75,6 @@ export type CommandValues = Readonly<Record<string, unknown>>;
 /** Refused on purpose: a command or a value that cannot be used. The message is for whoever wrote it. */
 export class InvalidValue extends Error {}
 
-const NAME = /^[a-z0-9_-]{1,32}$/;
 const ONE_LINE_COMMAND = /^\/[^\s\p{C}]+(?: [^\p{C}\p{Zl}\p{Zp}]*)?$/u;
 // The last one is from ExpCluster. Other plugins can have their own.
 const LUA = /^\/(?:c|command|sc|silent-command|mc|measured-command|_rcon)(?:\s|$)/i;

@@ -1,4 +1,6 @@
+import {Check as matches} from "@sinclair/typebox/value";
 import {describe, expect, it} from "vitest";
+import {SaveDiscordCommandRequest} from "../../lib/commandMessages.js";
 import {answerText, commandLine, mayUse, readCommand, usageOf, type DiscordCommand} from "../../lib/discordCommands.js";
 
 const guild = "100000000000000001";
@@ -20,6 +22,18 @@ const moderator = {guild, id: "400000000000000004", roles: [moderators], bot: fa
 const stranger = {guild, id: "500000000000000005", roles: [], bot: false, admin: false};
 
 describe("a command that an admin prepared", () => {
+	it("has the same rule for its name and the names of its parameters, and says which rule", () => {
+		const schema = SaveDiscordCommandRequest.jsonSchema;
+		for (const [name, allowed] of [
+			["a".repeat(32), true], ["a".repeat(33), false],
+			["UPPER", false], ["bad name", false], ["valid-name_2", true],
+		] as const) {
+			expect(matches(schema, new SaveDiscordCommandRequest(name, online, null, false))).toBe(allowed);
+			const read = () => readCommand("list", {...online, parameters: [text(name)]});
+			if (allowed) { expect(read).not.toThrow(); } else { expect(read).toThrow(/parameter names of lowercase/); }
+		}
+	});
+
 	it("is read as it was saved", () => {
 		expect(readCommand("online", online)).toEqual(online);
 		expect(readCommand("move", move)).toEqual(move);

@@ -1,0 +1,150 @@
+import {test, expect} from "@playwright/test";
+import {button, click, openCommands, pick, saved} from "./commands.js";
+
+async function editAudience(page) {
+	const tab = await openCommands(page);
+	await pick(page, "online");
+	await click(tab, "Edit command");
+	await click(tab, "Edit access");
+	await page.getByLabel("Helpers").check();
+	await click(page, "Done");
+	await page.evaluate(() => window.changeCommand("online", {roles: []}));
+	await click(tab, "Save command");
+	await expect(tab.getByRole("alert")).toContainText("replace");
+	return tab;
+}
+
+for (const action of ["switch", "invalid field", "second refusal"]) {
+	test(`a revocation warning survives ${action} until the draft agrees`, async ({page}) => {
+		const tab = await editAudience(page);
+		if (action === "switch") {
+			await tab.getByRole("switch", {name: /in Discord/}).click();
+			await expect(tab.getByRole("switch", {name: "Off in Discord"})).toBeVisible();
+			expect((await saved(page)).command.roles).toEqual([]);
+		} else {
+			const invalid = action === "invalid field";
+			if (invalid) {
+				await tab.getByLabel("Description").fill("");
+			} else { await page.evaluate(() => window.changeCommand("online", {servers: [1]})); }
+			await click(tab, "Save command");
+			if (invalid) {
+				await expect(tab.getByRole("alert")).toContainText("Describe");
+			} else { await expect(tab.getByLabel("Dev Two")).not.toBeChecked(); }
+		}
+		const warning = tab.getByRole("alert");
+		await expect(warning).toContainText("replace");
+		await expect(warning).toContainText("Discord admins only");
+		await click(tab, "Edit access");
+		await page.getByLabel("Helpers").uncheck();
+		await page.getByLabel("Moderators").uncheck();
+		await click(page, "Done");
+		await expect(tab.getByRole("alert")).not.toContainText("replace");
+	});
+}
+
+test("a Discord failure and a concurrent access change are both explained", async ({page}) => {
+	const tab = await openCommands(page);
+	await click(tab, "Edit command");
+	await tab.getByLabel("Description").fill("My change");
+	await page.evaluate(() => {
+		window.changeCommand("kick", {roles: []});
+		window.failCommand = true;
+	});
+	await click(tab, "Save command");
+	const alert = tab.getByRole("alert");
+	await expect(alert).toContainText("who can use it");
+	await expect(alert).toContainText(/couldn.t save/i);
+	await expect(alert).toContainText(/try again/i);
+	expect(await page.evaluate(() => window.commandError)).toContain("Discord did not answer in time");
+});
+
+test("after deletion and recreation the editor can save without restoring stale access", async ({page}) => {
+	const tab = await openCommands(page);
+	await click(tab, "Edit command");
+	await tab.getByLabel("Description").fill("My kick");
+	await page.evaluate(() => window.changeCommand("kick", null));
+	await click(tab, "Save command");
+	await expect(tab.getByRole("alert")).toContainText("deleted");
+	await page.evaluate(() => window.changeCommand("kick", {...window.commandSave.expected, roles: []}));
+	await click(tab, "Save command");
+	await expect(tab.getByRole("alert")).toContainText("added");
+	await expect(tab.getByText("Discord admins only")).toBeVisible();
+	await click(tab, "Save command");
+	await expect(tab.getByText("My kick")).toBeVisible();
+	expect((await saved(page)).command.roles).toEqual([]);
+});
+
+test("a newly taken name needs a different name and never replaces the other command", async ({page}) => {
+	const tab = await openCommands(page, "commands-one");
+	await click(tab, "Add command");
+	await tab.getByLabel("Name in Discord").fill("list");
+	await tab.getByLabel("Description").fill("My list");
+	await tab.getByLabel("Factorio RCON command").fill("/players");
+	await tab.getByLabel("Dev One").check();
+	await page.evaluate(() => window.changeCommand("list", {
+		enabled: false, allServers: false, guild: "200000000000000001", roles: [], people: [],
+		parameters: [], servers: [1], description: "Other list", run: "/list",
+	}));
+	await click(tab, "Save command");
+	await expect(tab.getByRole("alert")).toContainText("another name");
+	await tab.getByLabel("Name in Discord").fill("mylist");
+	await click(tab, "Save command");
+	await expect(tab.getByText("My list")).toBeVisible();
+	expect((await saved(page)).expected).toBeNull();
+});
+
+test("reselecting the same instances can be cancelled without a discard question", async ({page}) => {
+	const tab = await openCommands(page);
+	await pick(page, "online");
+	await click(tab, "Edit command");
+	await tab.getByLabel("Dev One").uncheck();
+	await tab.getByLabel("Dev One").check();
+	await click(tab, "Cancel");
+	await expect(button(tab, "Edit command")).toBeFocused();
+});
+
+test("a deleted command leaves focus inside the open access dialog", async ({page}) => {
+	const tab = await openCommands(page);
+	await click(tab, "Edit access");
+	const dialog = page.getByRole("dialog");
+	await dialog.getByLabel("Helpers").check();
+	await page.evaluate(() => window.changeCommand("kick", null));
+	await click(dialog, "Save access");
+	await expect(dialog.getByRole("alert")).toContainText("deleted");
+	await expect.poll(() => dialog.evaluate(node => node.contains(document.activeElement))).toBe(true);
+});
+
+test("picking a command from an editor leaves keyboard focus on the picker", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 900});
+	const tab = await openCommands(page);
+	await click(tab, "Edit command");
+	const picker = tab.getByLabel("Choose a command");
+	await picker.press("ArrowDown");
+	await expect(tab.getByRole("heading", {name: "/online"})).toBeVisible();
+	await expect(picker).toBeFocused();
+});
+
+for (const close of [true, false]) {
+	test(close ? "an old reply cannot appear in a reopened Run" : "a reply keeps the original instance name",
+		async ({page}) => {
+			const tab = await openCommands(page, "commands-late");
+			await pick(page, "online");
+			await click(tab, "Run…");
+			const dialog = page.getByRole("dialog");
+			await click(dialog, "Run now");
+			await expect.poll(() => page.evaluate(() => Boolean(window.gameReply))).toBe(true);
+			if (close) {
+				await button(dialog, "Close").last().click();
+				await expect(dialog).toBeHidden();
+				await click(tab, "Run…");
+			} else { await page.evaluate(() => window.moveGame()); }
+			await page.evaluate(() => window.gameReply("Old answer"));
+			if (close) {
+				await expect(button(dialog, "Run now")).toBeEnabled();
+				await expect(dialog.getByLabel("Reply")).toHaveCount(0);
+			} else {
+				await expect(dialog.getByLabel("Reply")).toContainText("Old answer");
+				await expect(dialog.getByLabel("Reply")).toContainText("Dev One");
+			}
+		});
+}

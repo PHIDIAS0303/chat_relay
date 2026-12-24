@@ -1,7 +1,9 @@
 import {useRef} from "react";
 import {DatabaseOutlined} from "@ant-design/icons";
 import {Button, Checkbox, Input, Switch} from "antd";
-import type {DiscordCommand} from "../lib/discordCommands.js";
+import {
+	MAX_INSTANCES, MAX_DESCRIPTION, MAX_NAME, MAX_RUN, NAME_PATTERN, type DiscordCommand,
+} from "../lib/discordCommands.js";
 import {Example, Parameters} from "./Parameters.js";
 import type {CommandServer} from "./useCommands.js";
 
@@ -45,7 +47,7 @@ function Instances({command, servers, update, group}: {
 					const next = chosen ? command.servers.filter(one => one !== id) : [...command.servers, id];
 					update({servers: next, allServers: next.length > 1 && command.allServers});
 				};
-				return <Checkbox key={id} checked={chosen} disabled={!chosen && command.servers.length >= 24}
+				return <Checkbox key={id} checked={chosen} disabled={!chosen && command.servers.length >= MAX_INSTANCES}
 					onChange={toggle}>{instanceName(servers, id)}</Checkbox>;
 			})}
 		</div>
@@ -90,13 +92,14 @@ export function CommandEditor({draft, creating, example, servers, problem, savin
 			<div className={creating ? "cr-command-pair" : undefined}>
 				{creating && <label className="cr-field"><b>Name in Discord</b>
 					<Input aria-label="Name in Discord" autoFocus prefix="/" value={name} placeholder="online"
-						required pattern="[a-z0-9_\-]{1,32}"
-						autoComplete="off" maxLength={33} onChange={event => onChange({
-							command, name: event.target.value.replace(/^\//, "").slice(0, 32),
+						required pattern={NAME_PATTERN}
+						autoComplete="off" maxLength={MAX_NAME + 1} onChange={event => onChange({
+							command, name: event.target.value.replace(/^\//, "").slice(0, MAX_NAME),
 						})} />
 				</label>}
 				<label className="cr-field"><b>Description</b>
-					<Input aria-label="Description" autoFocus={!creating} value={command.description} maxLength={100}
+					<Input aria-label="Description" autoFocus={!creating} value={command.description}
+						maxLength={MAX_DESCRIPTION}
 						required pattern=".*\S.*"
 						placeholder="Show who is online"
 						onChange={event => update({description: event.target.value})} />
@@ -104,7 +107,7 @@ export function CommandEditor({draft, creating, example, servers, problem, savin
 			</div>
 			{creating && <div className="cr-muted">The name can’t change after saving.</div>}
 			<label className="cr-field"><b>Factorio RCON command</b>
-				<Input aria-label="Factorio RCON command" className="cr-code" value={command.run} maxLength={500}
+				<Input aria-label="Factorio RCON command" className="cr-code" value={command.run} maxLength={MAX_RUN}
 					placeholder="/players online" spellCheck={false} required pattern="/\S.*"
 					onChange={event => update({run: event.target.value})} />
 			</label>
@@ -114,10 +117,10 @@ export function CommandEditor({draft, creating, example, servers, problem, savin
 		<section className="cr-panel">{children}</section>
 		<Example name={name} command={command} instance={instanceName(servers, command.servers[0])} />
 		<div className="cr-panel cr-command-save">
-			{problem && <div className="cr-command-problem" role="alert">{problem}</div>}
+			{problem}
 			<div className="cr-command-inline">
 				<Button disabled={saving} onClick={onCancel}>Cancel</Button>
-				<Button type="primary" loading={saving} onClick={submit}>Save command</Button>
+				<Button type="primary" aria-label="Save command" loading={saving} onClick={submit}>Save command</Button>
 			</div>
 		</div>
 	</>;

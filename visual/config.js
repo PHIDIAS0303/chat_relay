@@ -7,3 +7,7 @@ export class ControllerConfigSetRequest {
 }
 export class InstanceConfigSetRequest {}
 export class InstanceSendRconRequest { constructor(command) { this.command = command; } }
+
+export class ValidationError extends Error {}
+
+export const logger = {error(message) { window.commandError = message; }};

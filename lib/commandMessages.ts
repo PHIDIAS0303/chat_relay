@@ -1,10 +1,12 @@
 import type {IUser} from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
-import {CommandSchema, type DiscordCommand} from "./discordCommands.js";
+import {CommandName, CommandSchema, type DiscordCommand} from "./discordCommands.js";
 import {MANAGE_COMMANDS_PERMISSION} from "./permissions.js";
 
 const Saved = Type.Union([CommandSchema, Type.Null()]);
 const SaveOutcomeSchema = Type.Union([
+	/** The name changed hands, was edited or was deleted while the admin was working. */
+	Type.Object({saved: Type.Literal(false), stored: Saved}),
 	/** The note is for the admin, when Discord could not follow. */
 	Type.Object({saved: Type.Literal(true), note: Type.Union([Type.String(), Type.Null()])}),
 	/** The description of a command with this name that the bot already has there, and that is not ours. */
@@ -47,14 +49,14 @@ export class SaveDiscordCommandRequest {
 		public name: string,
 		/** Null deletes the command. */
 		public command: DiscordCommand | null,
-		/** The command as it was when the edit began, or null for a new one. */
+		/** The last version reviewed by the admin, or null when the name should be free. */
 		public expected: DiscordCommand | null,
 		/** Whether the admin agreed to replace what the bot already has under this name. */
 		public replace: boolean,
 	) {}
 
 	static jsonSchema = Type.Object({
-		name: Type.String(), command: Saved, expected: Saved, replace: Type.Boolean(),
+		name: CommandName, command: Saved, expected: Saved, replace: Type.Boolean(),
 	});
 
 	static fromJSON(json: Static<typeof SaveDiscordCommandRequest.jsonSchema>) {

@@ -13,7 +13,9 @@ function Sidebar() {
 }
 
 createRoot(document.getElementById("app")).render(
-	<ConfigProvider theme={{algorithm: theme.darkAlgorithm, token: {motion: false, fontFamily: "Arial"}}}>
+	<ConfigProvider theme={{algorithm: theme.darkAlgorithm, token: {
+		motion: location.search.includes("motion=on"), fontFamily: "Arial",
+	}}}>
 		<BrowserRouter>
 			{location.search.includes("commands-sidebar") && <Sidebar />}
 			<RelayPage />

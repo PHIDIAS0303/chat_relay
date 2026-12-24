@@ -12,7 +12,8 @@ You need `chat_relay.commands.manage` and access to the Chat Relay page with `co
 `chat_relay.channel.check`. Without `core.instance.send_rcon` you can only review commands.
 
 - **Edit access** changes the Discord server, roles and people. Changing servers clears the roles and people.
-  Switching back before saving restores the original choices. Choose **Save access** to apply the changes.
+  Switching back before saving restores the original choices. If Discord cannot list roles, you can still
+  remove a role that has access. Choose **Save access** to apply the changes.
 - **Edit command** changes the description, Factorio RCON command, parameters and instances.
   If you open **Edit access** here, **Done** returns to the draft. **Save command** saves it all together.
 - For a saved command, **On in Discord** and **Off in Discord** save only the switch immediately. Other edits
@@ -24,8 +25,9 @@ If you leave with unsaved edits, choose **Keep editing** or **Discard changes**.
 If a save fails, Chat Relay checks the stored command. A notice tells you what another admin changed.
 The draft keeps your edits and takes their changes everywhere else. The Discord server, roles and people
 go together. The parameter list is another group, and the instances go with **Allow all at once**.
-If you both edited the same group, check the stored values before saving again. Your choices will replace
-theirs for that group. If they deleted the command, saving the draft again adds it back.
+If your choices would replace another admin's changes, the warning stays until you match their choices
+or finish editing. Changing the switch saves only the switch. If they deleted the command, saving the
+draft again adds it back. If they added it back first, review their changes before saving.
 
 ## Add a command
 

@@ -1,11 +1,9 @@
 import {timeout, ValidationError} from "@clusterio/lib";
 import type {SaveOutcome} from "./commandMessages.js";
 import {stackOf} from "./diagnostics.js";
-import {InvalidValue, readCommand, type Commands, type DiscordCommand} from "./discordCommands.js";
+import {InvalidValue, MAX_COMMANDS, readCommand, type Commands, type DiscordCommand} from "./discordCommands.js";
 import {Serial} from "./serial.js";
 
-// Discord takes 100 for each server.
-const MAX_COMMANDS = 50;
 /** discord.js can wait for an hour when Discord asks it to. */
 const DISCORD_PATIENCE_MS = 15_000;
 
@@ -73,7 +71,8 @@ export class CommandBook {
 		user: string, name: string, raw: DiscordCommand | null, expected: DiscordCommand | null,
 		replace = false,
 	): Promise<SaveOutcome> {
-		const current = this.unchanged(name, expected);
+		const current = this.get(name) ?? null;
+		if (!same(current, expected)) { return {saved: false, stored: current}; }
 		if (!raw) {
 			if (!current) { return saved(); }
 			this.store(user, name, null);
@@ -85,16 +84,16 @@ export class CommandBook {
 			return saved();
 		}
 		return this.publishing.run(async () => {
-			this.unchanged(name, expected);
+			const before = this.get(name) ?? null;
+			if (!same(before, expected)) { return {saved: false, stored: before}; }
 			const taken = replace ? null : await this.taken(next.guild, name, current);
 			if (taken !== null) { return {saved: false, taken}; }
 			// Discord first. What it refuses is not saved.
 			await this.publish(next.guild, {[name]: next}, []);
-			try {
-				this.unchanged(name, expected);
-			} catch (err) {
+			const stored = this.get(name) ?? null;
+			if (!same(stored, expected)) {
 				await this.showStored(next.guild, name);
-				throw err;
+				return {saved: false, stored};
 			}
 			this.store(user, name, next);
 			return saved(current && current.guild !== next.guild ? await this.takeOff(current.guild, name) : null);
@@ -109,15 +108,6 @@ export class CommandBook {
 		const description = (await this.ask(signal => this.keep.existing(guild, signal))).get(name);
 		if (description === undefined) { return null; }
 		return current?.guild === guild && current.description.trim() === description.trim() ? null : description;
-	}
-
-	/** The command as it is now. Throws when that is not what the admin was looking at. */
-	private unchanged(name: string, expected: DiscordCommand | null) {
-		const current = this.get(name) ?? null;
-		if (!same(current, expected)) {
-			throw new ValidationError("Somebody else changed this command. Save again to replace their version.");
-		}
-		return current;
 	}
 
 	private check(name: string, raw: DiscordCommand, current: DiscordCommand | null) {

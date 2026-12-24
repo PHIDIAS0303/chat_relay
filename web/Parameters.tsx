@@ -1,7 +1,9 @@
 import {useLayoutEffect, useRef} from "react";
 import {ArrowDownOutlined, ArrowUpOutlined, CloseOutlined, MessageOutlined, PlusOutlined} from "@ant-design/icons";
 import {Button, Input, Select, type InputRef} from "antd";
-import {commandLine, type CommandParameter, type DiscordCommand} from "../lib/discordCommands.js";
+import {
+	commandLine, MAX_DESCRIPTION, MAX_NAME, MAX_PARAMETERS, NAME_PATTERN, type CommandParameter, type DiscordCommand,
+} from "../lib/discordCommands.js";
 
 const TYPES: {value: CommandParameter["type"], label: string}[] = [
 	{value: "player", label: "Player"}, {value: "number", label: "Number"}, {value: "text", label: "Text (one word)"},
@@ -40,7 +42,7 @@ export function Parameters({value, onChange}: {
 		{value.map(({name, type, description}, row) => <div key={row} className="cr-command-parameter">
 			<label className="cr-field"><b>Name</b>
 				<Input ref={field => { fields.current[row] = field; }} aria-label={`Name of parameter ${row + 1}`}
-					maxLength={32} placeholder="player" value={name} required pattern="[a-z0-9_\-]{1,32}"
+					maxLength={MAX_NAME} placeholder="player" value={name} required pattern={NAME_PATTERN}
 					onChange={event => update(row, {name: event.target.value})} />
 			</label>
 			<div className="cr-field"><b>Type</b>
@@ -48,7 +50,7 @@ export function Parameters({value, onChange}: {
 					onChange={next => update(row, {type: next})} />
 			</div>
 			<label className="cr-field"><b>Hint in Discord</b>
-				<Input aria-label={`Hint for parameter ${row + 1}`} value={description} maxLength={100}
+				<Input aria-label={`Hint for parameter ${row + 1}`} value={description} maxLength={MAX_DESCRIPTION}
 					placeholder="Choose a player" onChange={event => update(row, {description: event.target.value})} />
 			</label>
 			<div className="cr-command-tools">
@@ -62,10 +64,10 @@ export function Parameters({value, onChange}: {
 					onClick={() => onChange(value.filter((_item, index) => row !== index))} />
 			</div>
 		</div>)}
-		{value.length < 10 ? <div className="cr-command-inline">
+		{value.length < MAX_PARAMETERS ? <div className="cr-command-inline">
 			<Button type="link" icon={<PlusOutlined aria-hidden />} onClick={add}>Add parameter</Button>
 			{!value.length && <span className="cr-muted">For a value someone fills in</span>}
-		</div> : <span className="cr-muted">10 of 10 parameters</span>}
+		</div> : <span className="cr-muted">{value.length} of {MAX_PARAMETERS} parameters</span>}
 	</div>;
 }
 

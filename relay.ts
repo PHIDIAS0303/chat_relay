@@ -606,6 +606,7 @@ export class Relay {
 		}
 
 		this.reconnect.reset();
+		this.gatewayErrors.reset();
 		// Application emojis need the authenticated REST session, even without a gateway.
 		if (this.shuttingDown) { return; }
 		this.cluster.refreshIcons();

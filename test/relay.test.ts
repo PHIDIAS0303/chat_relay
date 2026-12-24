@@ -1517,6 +1517,18 @@ describe("Relay: a gateway that fails with an unexpected error", () => {
 		expect(logged("error")).toHaveLength(2);
 	});
 
+	it("is logged again for a new token, because the new bot can fail the same way", async () => {
+		const {bot, relay, logged} = setup();
+		bot.listens = [crash, crash];
+		await relay.start();
+		expect(logged("error")).toHaveLength(1);
+
+		relay.tokenChanged();
+		await settle();
+
+		expect(logged("error")).toHaveLength(2);
+	});
+
 	it("is logged again when the next attempt fails with a different error", async () => {
 		const {bot, relay, logged} = setup();
 		const other = new Error("out of memory");

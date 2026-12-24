@@ -5,4 +5,7 @@ export class InstanceConfigGetRequest {
 export class ControllerConfigSetRequest {
 	constructor(fields) { this.fields = fields; }
 }
-export class InstanceConfigSetRequest {}
+export class InstanceConfigSetRequest {
+	constructor(id, fields) { this.id = id; this.fields = fields; }
+}
+export class ValidationError extends Error {}

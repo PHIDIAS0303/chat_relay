@@ -2,7 +2,7 @@ import {PLUGIN_TEMPLATES, pluginTemplates} from "./pluginTemplates.js";
 import {DEFAULT_PING_MODE, parsePingMode, PING_LABELS} from "./pings.js";
 import {validateTemplateOverride, validateTemplate} from "./messages.js";
 import {decodeOverride} from "./templateMode.js";
-import {TEMPLATES, templateKind} from "./templates.js";
+import {TEMPLATES, templateForField, templateKind} from "./templates.js";
 import {validateGamePrefix} from "./gameChat.js";
 import {DEFAULT_GAME_PREFIX, NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
@@ -73,6 +73,34 @@ export function batches(edits: Iterable<Edit>) {
 		groups.set(edit.owner, fields);
 	}
 	return groups;
+}
+
+/** The row on the page with the channels that the other rows fall back on. */
+export const DEFAULT_ROW_NAME = "Default";
+
+/** What the page calls a setting. */
+export function reviewLabel(field: string) {
+	if (field === PLUGIN_TEMPLATES) { return "Plugin templates"; }
+	if (field === DETECT_TRANSFERS) { return "Detect transfers and reconnects"; }
+	if (field === TOKEN) { return "Bot token"; }
+	if (field === INVITE) { return "Player invite"; }
+	if (field === GAME_PREFIX) { return "In-game prefix"; }
+	if (field === PING_COORDINATES) { return "Ping coordinates"; }
+	if (field === PING_MAPS) { return "Ping maps"; }
+	if (field === TEMPLATE) { return "Message template"; }
+	const template = templateForField(field);
+	if (template) { return `${template.label} template`; }
+	if (field === SEPARATE_MAINTENANCE) { return "Separate maintenance channel"; }
+	if (field === DEFAULT_SERVER) { return "Default Discord server"; }
+	if (field === TO_GAME) { return "Discord to Factorio"; }
+	if (field === TO_DISCORD) { return "Factorio to Discord"; }
+	if (field === DEFAULT_CHANNEL || field === INSTANCE_CHANNEL) { return "Chat channel"; }
+	if (field === DEFAULT_MAINTENANCE || field === INSTANCE_MAINTENANCE) { return "Maintenance channel"; }
+	for (const item of Object.values(NOTICES)) {
+		if (item.field === field) { return item.label; }
+		if (item.maintenanceField === field || item.bothField === field) { return `${item.label} · Destination`; }
+	}
+	return field;
 }
 
 /** An event's own wording and whether the shared layout goes around it. */

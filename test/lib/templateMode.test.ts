@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {LayeredTestRequest, DEFAULT_TEMPLATE} from "../../index.js";
 import {MessageTemplate, validateTemplateOverride} from "../../lib/messages.js";
-import {auditChange, TEMPLATE, wireOf} from "../../lib/settings.js";
+import {auditChange, keyOf, TEMPLATE, valuesOf, wireOf} from "../../lib/settings.js";
 import {applyTemplateSave, templateRequest} from "../../lib/settingsSave.js";
 import {TEMPLATES} from "../../lib/templates.js";
 import {decodeOverride, encodeOverride} from "../../lib/templateMode.js";
@@ -93,15 +93,16 @@ describe("Use shared layout", () => {
 	});
 
 	it("requires controller read and write access and rejects stale layout or text before any writes", () => {
+		const reviewed = new Map(valuesOf(null, controllerConfig().toJSON()));
 		const request = templateRequest({[field]: wrapped, "chat_relay.detect_transfers": "false"},
-			(_, key) => (key === TEMPLATE ? DEFAULT_TEMPLATE : null))!;
+			(owner, key) => reviewed.get(keyOf(owner, key)) ?? null)!;
 		for (const permission of ["get_config", "update_config"]) {
 			const user = operator("limited", [`core.controller.${permission}`]);
 			expect(() => TemplateSaveRequest.permission(user as never)).toThrow();
 		}
 		for (const changed of [{[TEMPLATE]: "{content}"}, {[field]: body}]) {
 			const config = controllerConfig(changed);
-			expect(() => applyTemplateSave(config, request)).toThrow(/changed/);
+			expect(() => applyTemplateSave(config, request)).toThrow(/Changed since/);
 			expect(config.get("chat_relay.detect_transfers")).toBe(true);
 		}
 	});

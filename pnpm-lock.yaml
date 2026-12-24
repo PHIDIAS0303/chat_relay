@@ -260,8 +260,8 @@ importers:
         version: 2.9.1
     optionalDependencies:
       '@solarcloud7/clusterio-asset-library':
-        specifier: 0.5.0
-        version: 0.5.0(@types/node@24.19.5)
+        specifier: 0.9.0
+        version: 0.9.0(@types/node@24.19.5)
 
 packages:
 
@@ -973,8 +973,8 @@ packages:
   '@so-ric/colorspace@1.1.6':
     resolution: {integrity: sha512-/KiKkpHNOBgkFJwu9sh48LkHSMYGyuTcSFK/qMBdnOAlrRJzRSXAOFB5qwzaVQuDl8wAvHVMkaASQDReTahxuw==}
 
-  '@solarcloud7/clusterio-asset-library@0.5.0':
-    resolution: {integrity: sha512-lScyh0OvCSd1j5Bls01gjLgpohaQ5Z7KK4XF1RdyIIdtUT6Bttw6ub+S97D958/Z95isjYekZq57jmi4oAjPQw==}
+  '@solarcloud7/clusterio-asset-library@0.9.0':
+    resolution: {integrity: sha512-uKewh1Eb1mKIkHY7osT4a1CKMCQDBEaOqqINZUAL0t2cNbxh+46ADQ9CVpegSy7NyD7t9xNgPXzKrzakhROiVQ==}
     engines: {node: '>=24'}
 
   '@stylistic/eslint-plugin@6.1.0':
@@ -3707,7 +3707,7 @@ snapshots:
       color: 5.0.3
       text-hex: 1.0.0
 
-  '@solarcloud7/clusterio-asset-library@0.5.0(@types/node@24.19.5)':
+  '@solarcloud7/clusterio-asset-library@0.9.0(@types/node@24.19.5)':
     dependencies:
       pngjs: 7.0.0
       yauzl: 3.4.0

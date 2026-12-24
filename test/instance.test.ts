@@ -100,7 +100,7 @@ describe("Discord chat printed in Factorio", () => {
 		const {instance} = await setup();
 		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
 		await receive(new ChatFromDiscordEvent(name, "𝖍𝖎"));
-		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${expected}: 𝖍𝖎`));
+		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${expected}: 𝖍𝖎`), false);
 	});
 
 	it("keeps the name, prefix and message separate when printing to the game", async () => {
@@ -110,9 +110,29 @@ describe("Discord chat printed in Factorio", () => {
 		await receive(new ChatFromDiscordEvent("［color=red", "] hi", ""));
 		await receive(new ChatFromDiscordEvent("Ada", "[item=iron-plate]", "[Team]"));
 		expect(instance.sendRcon.mock.calls).toEqual([
-			['/sc game.print("[Team] n0t49a1n: hi")'],
-			['/sc game.print("Discord user: ] hi")'],
+			['/sc game.print("[Team] n0t49a1n: hi")', false],
+			['/sc game.print("Discord user: ] hi")', false],
 		]);
+	});
+
+	it("sends Discord text to a patched save as a parameter and reports any answer as a failure", async () => {
+		const {instance} = await setup(true, true);
+		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
+		await receive(new ChatFromDiscordEvent("Eve", '") game.players[1].admin = true --'));
+		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(
+			'/relay-print [discord] Eve: ") game.players[1].admin = true --', true,
+		);
+	});
+
+	it("sends an invite to a patched save as data", async () => {
+		const {instance} = await setup(true, true);
+		const receive = instance.handle.mock.calls.find(([event]) => event === InviteNoticeEvent)![1];
+		await receive(InviteNoticeEvent.fromJSON({
+			player_name: "Ada", invite: "https://discord.gg/abc", server_name: 'The "Hub"',
+		}));
+		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(
+			'/relay-tell {"player":"Ada","text":"The \\"Hub\\" • Discord: https://discord.gg/abc"}', true,
+		);
 	});
 });
 
@@ -368,7 +388,7 @@ const codeOf = (raw: string): InviteCode => {
 
 describe("inviteNoticeCommand", () => {
 	it("prints the short link to the one player, if they are still there", () => {
-		expect(inviteNoticeCommand("Ada", codeOf("https://discord.com/invite/abc123"), "Nauvis"))
+		expect(inviteNoticeCommand("Ada", codeOf("https://discord.com/invite/abc123"), "Nauvis", false))
 			.toBe(
 				'/sc local player = game.get_player("Ada") ' +
 				'if player and player.connected then player.print("Nauvis • Discord: https://discord.gg/abc123") end',
@@ -377,7 +397,7 @@ describe("inviteNoticeCommand", () => {
 
 	it("strips Factorio tags and escapes quotes in a server name", () => {
 		const name = '[color=red]Test[/color]\n"Hub"';
-		expect(inviteNoticeCommand("Ada", codeOf("abc"), name))
+		expect(inviteNoticeCommand("Ada", codeOf("abc"), name, false))
 			.toContain('player.print("Test \\"Hub\\" • Discord: https://discord.gg/abc")');
 	});
 
@@ -388,12 +408,12 @@ describe("inviteNoticeCommand", () => {
 	});
 
 	it("keeps a quote or a backslash in a name inside the Lua string", () => {
-		expect(inviteNoticeCommand('a"b\\c', codeOf("discord.gg/x1"), "Discord Server"))
+		expect(inviteNoticeCommand('a"b\\c', codeOf("discord.gg/x1"), "Discord Server", false))
 			.toContain('game.get_player("a\\"b\\\\c")');
 	});
 
 	it("keeps an apostrophe or a line break in a name inside the Lua string", () => {
-		expect(inviteNoticeCommand("a'b\nc", codeOf("discord.gg/x1"), "Discord Server"))
+		expect(inviteNoticeCommand("a'b\nc", codeOf("discord.gg/x1"), "Discord Server", false))
 			.toContain('game.get_player("a\\\'b\\nc")');
 	});
 });

@@ -1,26 +1,29 @@
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useState} from "react";
 
 const STEP = 100;
 
 /**
- * The first rows of a long list, and a button that adds more. It presses itself once it scrolls into view.
+ * The first rows of a long list, and a button that adds more. It presses itself shortly before it scrolls into view.
  * A mod pack can have thousands of rows, and building all of them makes every click and letter slow.
- * `key` says what is listed. Another list starts at its first rows again.
+ * `key` says what is listed. Whenever it changes, the list starts at its first rows again.
  */
 export function useGrowingList<T>(rows: readonly T[], key: string) {
-	const [grown, setGrown] = useState({key, count: STEP});
-	const count = grown.key === key ? grown.count : STEP;
-	const button = useRef<HTMLButtonElement>(null);
-	const left = rows.length - count;
+	const [count, setCount] = useState(STEP);
+	const [listed, setListed] = useState(key);
+	if (listed !== key) { setListed(key); setCount(STEP); }
+	// Not a ref, because the list can hide and come back with another button.
+	const [button, setButton] = useState<HTMLButtonElement | null>(null);
 	useEffect(() => {
-		if (!button.current) { return undefined; }
+		if (!button) { return undefined; }
 		const observer = new IntersectionObserver(entries => {
-			if (entries.some(entry => entry.isIntersecting)) { setGrown({key, count: count + STEP}); }
-		});
-		observer.observe(button.current);
+			if (entries.some(entry => entry.isIntersecting)) { setCount(count + STEP); }
+			// Early enough that the Tab key finds the next row and not the button.
+		}, {root: button.parentElement, rootMargin: "400px 0px"});
+		observer.observe(button);
 		return () => observer.disconnect();
-	}, [key, count, left > 0]);
-	const more = left > 0 && <button ref={button} className="ir-more"
-		onClick={() => setGrown({key, count: count + STEP})}>Show more ({left.toLocaleString()})</button>;
+	}, [button, count, key]);
+	const left = rows.length - count;
+	const more = left > 0 && <button ref={setButton} className="ir-more"
+		onClick={() => setCount(count + STEP)}>Show more ({left.toLocaleString()} left)</button>;
 	return {shown: rows.slice(0, count), more};
 }

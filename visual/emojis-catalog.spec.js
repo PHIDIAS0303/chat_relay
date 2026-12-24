@@ -394,14 +394,46 @@ test("a long list shows its first rows, adds more on scrolling, and still search
 	const tab = await openIcons(page, "many-emojis");
 	const rows = tab.getByRole("table", {name: "Factorio emojis"}).locator("tbody tr");
 	await expect(rows).toHaveCount(100);
-	await tab.getByRole("button", {name: /Show more/}).scrollIntoViewIfNeeded();
+	await tab.getByRole("button", {name: /Show more/}).first().scrollIntoViewIfNeeded();
 	await expect(rows).toHaveCount(200);
 	await tab.getByRole("searchbox").fill("sample 24");
 	await expect(rows).toHaveCount(100);
 	await tab.getByRole("searchbox").fill("sample 2499");
 	await expect(rows).toHaveCount(1);
-	await expect(tab.getByRole("button", {name: /Show more/})).toHaveCount(0);
+	await expect(tab.locator(".ir-list").getByRole("button", {name: /Show more/})).toHaveCount(0);
 	await tab.getByRole("searchbox").fill("sample 24");
 	await tab.getByRole("checkbox", {name: /Select all matching/}).check();
 	await expect(tab).toContainText("111 selected");
+});
+
+test("a long list starts short again when the user comes back to it", async ({page}) => {
+	const tab = await openIcons(page, "many-emojis");
+	const rows = tab.getByRole("table", {name: "Factorio emojis"}).locator("tbody tr");
+	await tab.getByRole("button", {name: /Show more/}).first().scrollIntoViewIfNeeded();
+	await expect(rows).toHaveCount(200);
+	await tab.getByRole("searchbox").fill("sample 2499");
+	await expect(rows).toHaveCount(1);
+	await tab.getByRole("searchbox").fill("");
+	await expect(rows).toHaveCount(100);
+});
+
+test("the Tab key goes through the rows of a long list in order", async ({page}) => {
+	const tab = await openIcons(page, "many-emojis");
+	const rows = tab.getByRole("table", {name: "Factorio emojis"}).locator("tbody tr");
+	await rows.last().getByRole("button").focus();
+	await expect(rows).toHaveCount(200);
+	await page.keyboard.press("Tab");
+	await expect(rows.nth(100).getByRole("checkbox")).toBeFocused();
+});
+
+test("a long list of unlinked emojis still grows after another filter hid it", async ({page}) => {
+	const tab = await openIcons(page, "many-emojis");
+	const rows = tab.locator(".ir-other-list .ir-line");
+	const shared = tab.getByRole("button", {name: "Shared", exact: true});
+	await expect(rows).toHaveCount(100);
+	await shared.click();
+	await expect(rows).toHaveCount(0);
+	await shared.click();
+	await rows.last().scrollIntoViewIfNeeded();
+	await expect(rows).toHaveCount(200);
 });

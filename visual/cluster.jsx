@@ -300,6 +300,9 @@ function otherResponse(request) {
 			otherEmojis.set(scope, [
 				{id: "300000000000000001", name},
 				{id: "300000000000000002", name: "wink"},
+				...Array.from({length: outage === "many-emojis" ? 250 : 0}, (_, n) => (
+					{id: String(310000000000000000n + BigInt(n)), name: `other_${n}`}
+				)),
 			]);
 		}
 		return {applicationId: server.id, serverId: request.serverId, canRename: outage !== "cannot-rename",

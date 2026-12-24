@@ -8,6 +8,7 @@ import {
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {gameChatLine} from "./lib/gameChat.js";
 import {oneLine} from "./lib/oneLine.js";
+import {printCommand, tellCommand} from "./lib/gameCommands.js";
 import {
 	OutboundQueue, achievementLine, actionActor, actionLine, autosaveLine, deathLine, presenceLine, researchLine,
 	rocketLine, type OutboundLine,
@@ -71,12 +72,12 @@ function attachAutosaveFinished(
 	});
 }
 
-/** The command that prints the invite to one player, and to nobody when they have left again. */
-export function inviteNoticeCommand(playerName: string, code: InviteCode, serverName: string): string {
+/** The command that prints the invite to one player. */
+export function inviteNoticeCommand(
+	playerName: string, code: InviteCode, serverName: string, patched: boolean,
+): string {
 	const name = sanitiseForFactorio(serverName, 100);
-	const line = `${name ? `${name} • ` : ""}Discord: ${inviteUrl(code)}`;
-	return `/sc local player = game.get_player("${lib.escapeString(playerName)}") ` +
-		`if player and player.connected then player.print("${lib.escapeString(line)}") end`;
+	return tellCommand(playerName, `${name ? `${name} • ` : ""}Discord: ${inviteUrl(code)}`, patched);
 }
 
 export default async function(context: InstancePluginContext) {
@@ -207,7 +208,8 @@ export default async function(context: InstancePluginContext) {
 		try {
 			// game.print reaches every player and does NOT fire on_console_chat,
 			// so this cannot echo back out through the outbound half.
-			await instance.sendRcon(`/sc game.print("${lib.escapeString(line)}")`);
+			// Our own command answers nothing. An answer means that the save does not have it.
+			await instance.sendRcon(printCommand(line, patched), patched);
 			logger.verbose(`[Chat Relay] ${line}`);
 		} catch (err) {
 			if (!warnedPrintFail.has(instance.name)) {
@@ -225,7 +227,8 @@ export default async function(context: InstancePluginContext) {
 		if (setting.kind !== "invite" || !player) { return; }
 
 		try {
-			await instance.sendRcon(inviteNoticeCommand(player, setting.code, event.server_name || instance.name));
+			const command = inviteNoticeCommand(player, setting.code, event.server_name || instance.name, patched);
+			await instance.sendRcon(command, patched);
 		} catch (err) {
 			logger.warn(`[Chat Relay] Failed to print the Discord invite to ${player}: ${(err as Error).message}`);
 		}

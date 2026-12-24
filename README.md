@@ -109,6 +109,10 @@ Achievements depend on Factorio raising [on_achievement_gained](https://lua-api.
 Clusterio's `factorio.enable_script_commands` can disable achievements for a save. A test card works
 independently of game eligibility.
 
+With save patching, a Discord message reaches the game as the parameter of the `/relay-print` command, so Factorio
+never reads it as Lua code. Only the server can use this command. Without save patching, Chat Relay places the escaped
+text in a Lua command.
+
 **Player joins and leaves** shares one set of buttons for both events.
 If the individual CLI settings differ, a dash marks a channel used by just one event.
 The dashboard preserves those values until you change the shared control. Join, leave and kick messages show how many

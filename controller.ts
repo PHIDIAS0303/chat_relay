@@ -2,6 +2,7 @@ import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controlle
 import type * as lib from "@clusterio/lib";
 import {Address, ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
+import {registration} from "./discord/commands.js";
 import {ChannelDirectory, type InstanceView} from "./lib/channels.js";
 import {
 	ActiveModPackEvent, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
@@ -35,6 +36,11 @@ import {mapTemplates, TEMPLATES} from "./lib/templates.js";
 import {TemplateSaveRequest} from "./lib/templateSave.js";
 import {applyTemplateSave} from "./lib/settingsSave.js";
 import {TokenBuckets} from "./lib/buckets.js";
+import {CommandBook} from "./lib/commandBook.js";
+import {CommandDesk} from "./lib/commandDesk.js";
+import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "./lib/commandMessages.js";
+import {DISCORD_COMMANDS} from "./lib/discordCommands.js";
+import {FindPeopleRequest, ListRolesRequest, PeopleResult, RoleListResult} from "./lib/lookupMessages.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
@@ -77,7 +83,56 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	// The connection to Discord. A line that is written there arrives at the relay.
-	const bot = new DiscordBot(logger, message => relay.receive(message), () => relay.gatewayLost());
+	const bot = new DiscordBot(
+		logger, message => relay.receive(message), () => relay.gatewayLost(), undefined, {
+			ours: (name, guild) => book.get(name)?.guild === guild,
+			use: use => desk.use(use),
+			suggest: request => desk.suggest(request),
+		},
+	);
+
+	const operatorId = (src: lib.Address) => {
+		if (src.type !== Address.control) { throw new Error("This requires a control connection"); }
+		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
+		if (!operator) { throw new Error("Missing control connection"); }
+		return operator;
+	};
+
+	// The commands that people in Discord can run in a game.
+	const commandServer = (id: number) => {
+		const instance = controller.instances.get(id);
+		return !instance || instance.status === "deleted" || instance.config.get("instance.is_template") ? undefined
+			: {name: instance.config.get("instance.name"), running: instance.status === "running"};
+	};
+	const book = new CommandBook({
+		read: () => controller.config.get(DISCORD_COMMANDS),
+		write: commands => { controller.config.set(DISCORD_COMMANDS, commands); },
+		serverExists: id => commandServer(id) !== undefined,
+		session: () => bot.commandSession,
+		existing: (guild, signal) => bot.listCommands(guild, signal),
+		publish: (guild, wanted, removed, signal) => {
+			const names = new Map<number, string>();
+			for (const {id} of controller.instances.values()) {
+				const server = commandServer(id);
+				if (server) { names.set(id, server.name); }
+			}
+			const commands = Object.entries(wanted).map(([name, command]) => registration(name, command, names));
+			return bot.updateCommands(guild, commands, removed, signal);
+		},
+		logger,
+	});
+	const desk = new CommandDesk({
+		command: name => book.get(name),
+		server: commandServer,
+		players: () => [...controller.users.values()].map(({name, instances, instanceStats}) => (
+			{name, online: instances, known: instanceStats}
+		)),
+		run: async (instanceId, line) => await controller.sendTo({instanceId}, new RunCommandRequest(line)) as string,
+	}, logger);
+	controller.handle(DiscordCommandsRequest, async () => book.all());
+	controller.handle(SaveDiscordCommandRequest, async (request: SaveDiscordCommandRequest, src: lib.Address) => (
+		book.save(operatorId(src), request.name, request.command, request.expected, request.replace)
+	));
 
 	const graphics = await connectGraphics(context);
 	const images = exportedIconLookup("static", graphics, text => logger.warn(text));
@@ -128,6 +183,7 @@ export default async function(context: ControllerPluginContext) {
 			defaultServer: controller.config.get(DEFAULT_SERVER),
 			toGame: controller.config.get(TO_GAME),
 			toDiscord: controller.config.get(TO_DISCORD),
+			commands: Object.keys(controller.config.get(DISCORD_COMMANDS)).length > 0,
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
 			maintenance: controller.config.get(SEPARATE_MAINTENANCE) ? {
 				defaultChannel: controller.config.get(DEFAULT_MAINTENANCE),
@@ -232,12 +288,6 @@ export default async function(context: ControllerPluginContext) {
 		controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconsChanged());
 		images.onChange(iconsChanged);
 	}
-	const operatorId = (src: lib.Address) => {
-		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
-		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
-		if (!operator) { throw new Error("Missing icon operator"); }
-		return operator;
-	};
 	const emojiAccess = (src: lib.Address, check: typeof checkEmojiRename, serverId?: string) => {
 		const operator = operatorId(src);
 		return () => {
@@ -390,6 +440,16 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	// The dashboard's channel dropdowns: the channels of one server that the bot can use.
+	controller.handle(FindPeopleRequest, async ({server, text}: FindPeopleRequest) => {
+		const people = await bot.findPeople(server, text);
+		return new PeopleResult(people !== null, people ?? []);
+	});
+
+	controller.handle(ListRolesRequest, async ({server}: ListRolesRequest) => {
+		const roles = await bot.listRoles(server);
+		return new RoleListResult(roles !== null, roles ?? []);
+	});
+
 	controller.handle(ListChannelsRequest, async (request: ListChannelsRequest) => {
 		const channels = await bot.listChannels(request.server);
 		return new ChannelListResult(channels !== null, channels ?? []);
@@ -444,6 +504,8 @@ export default async function(context: ControllerPluginContext) {
 		} else if (NOTICE_FIELDS.includes(field) || field === PLUGIN_NOTIFICATIONS) {
 			if (field === PLUGIN_NOTIFICATIONS) { pluginNotices = storedChoices(curr); }
 			relay.noticesChanged();
+		} else if (field === DISCORD_COMMANDS) {
+			relay.commandsChanged();
 		} else if (field === PLUGIN_TEMPLATES) {
 			pluginTemplates = storedTemplates(curr);
 		} else if (SETTINGS_CHECKED.has(field)) {

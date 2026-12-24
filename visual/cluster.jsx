@@ -14,6 +14,8 @@ import {
 } from "../index";
 import {AtlasShareRequest} from "../lib/pings";
 import {TemplateSaveRequest} from "../lib/templateSave";
+import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages";
+import {FindPeopleRequest, ListRolesRequest} from "../lib/lookupMessages";
 import * as fields from "../lib/settings";
 import {verifyExpected} from "../lib/settingsSave";
 import fixture from "../test/fixtures/chat-relay-v1.json";
@@ -34,7 +36,9 @@ const lunarChat = {id: "200000000000000002", name: "lunar-chat", category: null}
 const lunarOps = {id: "200000000000000003", name: "lunar-ops", category: null};
 const remoteChannels = [lunarChat, lunarOps];
 const instanceOverrides = new Map([[2, {[fields.INSTANCE_CHANNEL]: second.id}]]);
-const instances = new Map([[1, {id: 1, name: "Dev One"}], [2, {id: 2, name: "Dev Two"}]]);
+const instances = new Map([
+	[1, {id: 1, name: "Dev One", status: "running"}], [2, {id: 2, name: "Dev Two", status: "stopped"}],
+]);
 const config = {
 	[fields.DEFAULT_CHANNEL]: chat.id,
 	[fields.TEMPLATE]: DEFAULT_TEMPLATE,
@@ -126,6 +130,8 @@ const guardEvents = [
 	initial: {enabled: true, maintenance: separate, ...outage === "provider-defaults-full-single" && {both: true}},
 }));
 function previewResponse(request) {
+	const command = commandResponse(request);
+	if (command !== undefined) { return command; }
 	if (request instanceof AtlasShareRequest) { return outage !== "no-atlas"; }
 	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest) {
 		const events = outage?.startsWith("provider") ? [{
@@ -423,6 +429,85 @@ function listedServer() {
 	return outage === "changed-server" && statusChecks > 1 ? {...server, name: "Solar Two"} : server;
 }
 
+const moderators = {id: "300000000000000001", name: "Moderators"};
+const commands = {kick: {
+	enabled: false, allServers: false,
+	description: "Remove a player", run: "/kick", servers: [1], guild: server.id,
+	parameters: [{name: "player", type: "player", description: "Who to remove"}],
+	roles: [moderators.id], people: [],
+}, online: {
+	enabled: true, allServers: false,
+	description: "Show who is online", run: "/players online", servers: [1, 2], guild: server.id, parameters: [],
+	roles: [moderators.id], people: [],
+}, speed: {
+	enabled: true, allServers: false,
+	description: "Change the game speed", run: "/set-speed", servers: [1], guild: server.id,
+	parameters: [{name: "speed", type: "number", description: ""}],
+	// Both are gone from Discord.
+	roles: ["399999999999999999"], people: ["499999999999999999"],
+}};
+if (outage === "commands-empty") {
+	for (const name of Object.keys(commands)) { delete commands[name]; }
+}
+// Another admin writes to storage without updating the dashboard's last read.
+window.changeCommand = (name, patch) => {
+	if (patch === null) { delete commands[name]; } else { commands[name] = {...commands[name], ...patch}; }
+};
+if (outage === "commands-missing") { commands.speed.guild = "199999999999999999"; }
+const commandCount = Number(outage?.match(/^commands-(\d+)$/)?.[1]);
+for (let index = 3; index < commandCount; index++) { commands[`test${index}`] = commands.online; }
+const commandAccess = permission => (
+	(outage?.startsWith("commands") || permission !== "chat_relay.commands.manage")
+		&& !(outage === "commands-reader" && permission === "core.instance.send_rcon")
+);
+function commandResponse(request) {
+	if (request instanceof ListServersRequest && outage === "commands-one") {
+		return {listed: true, servers: [remote]};
+	}
+	if (request instanceof DiscordCommandsRequest) { return {...commands}; }
+	if (request instanceof FindPeopleRequest) {
+		window.peopleAsked = [...window.peopleAsked ?? [], request.text];
+		if (outage === "commands-offline" || outage === "commands-missing") {
+			return {listed: false, people: []};
+		}
+		const all = [
+			{id: "400000000000000001", username: "ada_l", avatar: "a1b2"},
+			{id: "400000000000000002", username: "adam", avatar: null},
+		];
+		return {listed: true, people: all.filter(({id, username}) => (
+			id === request.text || username.startsWith(request.text.toLowerCase())
+		))};
+	}
+	if (request instanceof ListRolesRequest) {
+		if (outage === "commands-offline" || outage === "commands-missing") {
+			return {listed: false, roles: []};
+		}
+		return {listed: true, roles: [moderators, {id: "300000000000000002", name: "Helpers"}]};
+	}
+	if (request instanceof SaveDiscordCommandRequest) {
+		window.commandSave = request;
+		if (outage === "commands-refused" && commands.online.description === "Show who is online") {
+			commands.online = {...commands.online, description: "Changed by Bo"};
+		}
+		if (window.failCommand) {
+			window.failCommand = false;
+			throw new Error("Discord did not answer in time");
+		}
+		const stored = Object.hasOwn(commands, request.name) ? commands[request.name] : null;
+		if (JSON.stringify(stored) !== JSON.stringify(request.expected)) {
+			return {saved: false, stored};
+		}
+		if (outage === "commands-taken" && !request.replace) {
+			return {saved: false, taken: "Status of the shop", session: "bot"};
+		}
+		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
+		// The Discord server that no longer has the command was not told.
+		const offline = outage === "commands-offline" && request.command?.guild !== stored?.guild;
+		return {saved: true, note: offline ? "Saved. Discord could not be told." : null};
+	}
+	return undefined;
+}
+
 // Clusterio stores a switch as a boolean and patches the plugin events.
 function store(written) {
 	for (const [field, value] of Object.entries(written)) {
@@ -437,6 +522,14 @@ function instanceConfig(id) {
 }
 
 export const ControlContext = createContext({
+	async sendTo(address, request) {
+		window.sentToGame = {...address, command: request.command};
+		if (outage === "commands-refused") { throw new Error("Session closed"); }
+		if (outage === "commands-late") {
+			return new Promise(resolve => { window.gameReply = resolve; });
+		}
+		return "Online players (1):\n  Ada (online)\n";
+	},
 	async send(request) {
 		const response = previewResponse(request);
 		if (response !== undefined) { return response; }
@@ -514,7 +607,8 @@ export function useAccount() {
 		return () => window.removeEventListener("remove-access", change);
 	}, []);
 	return {
-		hasPermission: permission => !(outage === "reader" && permission === "chat_relay.icons.manage")
+		hasPermission: permission => commandAccess(permission)
+			&& !(outage === "reader" && permission === "chat_relay.icons.manage")
 			&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
 			&& (canRemove || permission !== "chat_relay.emojis.remove")
 			&& ((canRemove && outage !== "no-app-remove") || permission !== "chat_relay.icons.remove")
@@ -529,6 +623,13 @@ export function useAccount() {
 }
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
+	useEffect(() => {
+		if (outage === "commands-late") {
+			window.moveGame = () => setCurrent(new Map(instances)
+				.set(1, {...instances.get(1), status: "stopped"})
+				.set(2, {...instances.get(2), status: "running"}));
+		}
+	}, []);
 	useEffect(() => {
 		if (outage?.startsWith("provider-route-")) {
 			const reroute = () => {

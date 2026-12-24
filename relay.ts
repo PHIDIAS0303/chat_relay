@@ -62,7 +62,7 @@ export interface RelayBot {
 	markConnecting(): void;
 	connect(token: string | undefined): Promise<boolean>;
 	refreshIntent(): Promise<boolean>;
-	listen(wanted: boolean): Promise<boolean>;
+	listen(chat: boolean, commands: boolean): Promise<boolean>;
 	send(channelId: ChannelId, message: string, card?: NotificationCard, current?: () => boolean): Promise<SendOutcome>;
 	inspector(): ((channelId: ChannelId) => Promise<ChannelAccess>) | null;
 	close(): Promise<void>;
@@ -563,26 +563,29 @@ export class Relay {
 		void this.serial.run(() => this.syncGateway());
 	}
 
-	// The gateway is only worth holding open while some instance has a channel. An error that the bot did
-	// not expect counts as a gateway that would not open.
+	// The gateway is only worth holding open while some instance has a channel, or for commands. An error
+	// that the bot did not expect counts as a gateway that would not open.
 	private async listen(): Promise<boolean> {
 		try {
-			const wanted = this.cluster.config().toGame !== false && this.directory().hasInstanceChannel();
-			return await this.bot.listen(wanted);
+			const {toGame, commands} = this.cluster.config();
+			const chat = toGame !== false && this.directory().hasInstanceChannel();
+			return await this.bot.listen(chat, Boolean(commands));
 		} catch (err) {
 			// The stack also says who asked, so the same error can come with another stack.
 			this.gatewayErrors.once(String(err), () => this.logger.error(
-				"[Chat Relay] Messages from Discord do not reach the game. Sending to Discord still works." +
+				"[Chat Relay] Messages and commands from Discord do not reach the game." +
+				" Sending to Discord still works." +
 				`${this.gatewayCanRecover ? " Trying again until it works." : ""} Reason:\n${stackOf(err)}`,
 			));
 			return false;
 		}
 	}
 
-	// Without the Message Content intent Discord refuses every time. The gateway is asked for again
-	// when the dashboard finds that the intent was turned on.
+	// Without the Message Content intent Discord refuses chat every time, but not commands. The gateway is
+	// asked for again when the dashboard finds that the intent was turned on.
 	private get gatewayCanRecover(): boolean {
-		return this.bot.status.readsMessages !== false && !this.shuttingDown;
+		if (this.shuttingDown) { return false; }
+		return this.bot.status.readsMessages !== false || Boolean(this.cluster.config().commands);
 	}
 
 	private async syncGateway(): Promise<void> {
@@ -596,6 +599,11 @@ export class Relay {
 		} else {
 			this.gatewayRetry.schedule();
 		}
+	}
+
+	/** The first command was added or the last one removed. */
+	commandsChanged(): void {
+		this.queueGateway();
 	}
 
 	/** An open gateway is gone, and discord.js will not open it again. */

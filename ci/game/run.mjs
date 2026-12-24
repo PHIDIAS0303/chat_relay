@@ -276,6 +276,39 @@ async function checkRestart(controller, start) {
 	process.stdout.write("Verified that Off outlives a restart, and a variable of another plugin\n");
 }
 
+const moderators = "200000000000000002";
+const place = {guild: "123456789012345678", roles: [moderators], people: [], servers: [1, 2],
+	enabled: true, allServers: true, parameters: []};
+const commands = {
+	online: {...place, description: "Show who is online", run: "/players online"},
+	allow: {...place, description: "Add a player to the whitelist", run: "/whitelist add",
+		parameters: [{name: "player", type: "player", description: "Who to add"}]},
+};
+
+// Two people, because one can only use three commands in a row.
+const moderator = {id: "300000000000000003", roles: [moderators]};
+const stranger = {id: "300000000000000004", roles: []};
+
+/** Somebody uses a command in Discord. Resolves with what they see. */
+async function useCommand(controller, server, name, values = {}, person = moderator) {
+	const first = events.length;
+	const user = {guild: place.guild, bot: false, ...person};
+	controller.send({command: {name, user, userName: "Ada", server, values}});
+	const answer = () => events.slice(first).find(event => event.answer);
+	await until(`the answer to /${name}`, answer, 20);
+	return answer().answer;
+}
+
+async function checkCommands(controller) {
+	assert.match(await useCommand(controller, 1, "online"), /^```\nOnline players \(0\)/);
+	assert.equal(await useCommand(controller, 1, "online", {}, stranger), "You cannot use this command.");
+	assert.match(await useCommand(controller, "all", "online"), /Alpha:[^]*players \(0\)[^]*Bravo:[^]*players \(0\)/);
+	await useCommand(controller, 1, "allow", {player: "Bob"});
+	assert.match(await instance("send-rcon", "1", "/whitelist get"), /Bob/);
+	assert.doesNotMatch(await instance("send-rcon", "2", "/whitelist get"), /Bob/);
+	process.stdout.write("Verified commands from Discord\n");
+}
+
 async function run() {
 	await setup(directory);
 	await command("controller", "--create-config", "bootstrap", "create-admin", "tester");
@@ -285,6 +318,7 @@ async function run() {
 	const path = `${directory}/config-controller.json`;
 	const config = JSON.parse(await readFile(path));
 	config["chat_relay.ping_coordinates"] = false;
+	config["chat_relay.discord_commands"] = commands;
 	await writeFile(path, JSON.stringify(config));
 	const startController = () => {
 		const child = launch("controller", directory, ["--import", "/suite/discord.mjs"]);
@@ -312,6 +346,7 @@ async function run() {
 		await sendChat(controller, game, "Ada", `route-${game.name}`);
 		await checkInjection(game, controller);
 	}
+	await checkCommands(controller);
 	await checkProvider();
 	await checkPings();
 	await checkMilestones();

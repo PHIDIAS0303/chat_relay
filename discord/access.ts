@@ -15,7 +15,7 @@ import type {ChannelEntry, ChannelKind, ChannelPlace, CheckVerdict, ServerEntry}
 
 /** The part of the REST client that is used here. */
 export interface RestReader {
-	get(route: `/${string}`, options?: {query?: URLSearchParams}): Promise<unknown>;
+	get(route: `/${string}`, options?: {query?: URLSearchParams, signal?: AbortSignal}): Promise<unknown>;
 }
 
 /** What was found out about one channel. No problems means the bot can read and send there. */

@@ -7,7 +7,7 @@ import {exportSettings} from "../../lib/transfer.js";
 describe("built-in event templates", () => {
 	it("keeps the registered fields and the order of exported overrides", () => {
 		const fields = Object.keys(plugin.controllerConfigFields!);
-		expect(fields).toHaveLength(58);
+		expect(fields).toHaveLength(59);
 		expect(fields.filter(key => key.includes("template"))).toHaveLength(15);
 		const keys = Object.keys(exportSettings(null, {}));
 		expect(keys).toHaveLength(52);

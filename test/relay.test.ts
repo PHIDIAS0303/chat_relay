@@ -53,8 +53,8 @@ class FakeBot implements RelayBot {
 		return this.intentChanged;
 	}
 
-	async listen(wanted: boolean): Promise<boolean> {
-		this.calls.push(`listen ${wanted}`);
+	async listen(chat: boolean, commands: boolean): Promise<boolean> {
+		this.calls.push(`listen ${chat}${commands ? " with commands" : ""}`);
 		const answer = this.next(this.listens);
 		if (answer instanceof Error) { throw answer; }
 		return answer;
@@ -1537,7 +1537,7 @@ describe("Relay: a gateway that fails with an unexpected error", () => {
 		expect(listen.mock.calls.length).toBeGreaterThan(90);
 		expect(logged("error")).toHaveLength(1);
 		const [line] = logged("error");
-		expect(line).toContain("Messages from Discord do not reach the game");
+		expect(line).toContain("Messages and commands from Discord do not reach the game");
 		expect(line).toContain("Sending to Discord still works");
 		expect(line).toContain("Trying again until it works");
 		expect(line).toMatch(/Reason:\nError: no client\n\s+at /);
@@ -1592,6 +1592,18 @@ describe("Relay: a gateway that fails with an unexpected error", () => {
 		expect(bot.count("listen true")).toBe(1);
 		expect(logged("error")).toEqual([expect.stringContaining(crash.stack!)]);
 		expect(logged("error")[0]).not.toContain("Trying again");
+	});
+
+	it("is followed by another attempt for commands, also while the Message Content intent is missing", async () => {
+		const {bot, relay, logged} = setup(undefined, {commands: true});
+		bot.status = NO_INTENT;
+		bot.listens = [crash, true];
+
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(30_000);
+
+		expect(bot.count("listen true with commands")).toBe(2);
+		expect(logged("error")).toEqual([expect.stringContaining("Trying again until it works")]);
 	});
 
 	it("still tells the dashboard how the bot stands", async () => {
@@ -1695,5 +1707,40 @@ describe("Relay: what is wrong with the settings", () => {
 		await settle();
 
 		expect(logged("warn").some(text => text.includes("the bot may not send messages there"))).toBe(true);
+	});
+});
+
+describe("the gateway for commands", () => {
+	it.each([
+		["no chat goes to the game", {toGame: false}],
+		["no instance has a channel", {defaultChannel: ""}],
+	])("is open when %s, and only with commands", async (_what, config) => {
+		const withCommands = setup(undefined, {...config, commands: true});
+		await withCommands.relay.start();
+		expect(withCommands.bot.calls).toContain("listen false with commands");
+
+		const without = setup(undefined, config);
+		await without.relay.start();
+		expect(without.bot.calls).toContain("listen false");
+	});
+
+	it("follows the first command and the last one", async () => {
+		const {world, relay, bot} = setup(undefined, {toGame: false});
+		await relay.start();
+		world.config = {...world.config, commands: true};
+		relay.commandsChanged();
+		await vi.waitFor(() => expect(bot.calls.at(-1)).toBe("listen false with commands"));
+	});
+
+	it("is tried again without the Message Content intent, which commands do not need", async () => {
+		vi.useFakeTimers();
+		try {
+			const {relay, bot} = setup(undefined, {toGame: false, commands: true});
+			bot.status = NO_INTENT;
+			bot.listens = [false, true];
+			await relay.start();
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(bot.count("listen false with commands")).toBe(2);
+		} finally { vi.useRealTimers(); }
 	});
 });

@@ -52,7 +52,9 @@ function tabOf(field: string): Tab {
 	return own || templateForField(field) ? "templates" : "settings";
 }
 
-const TAB_NAMES: Record<Tab, string> = {settings: "Settings", templates: "Templates", emojis: "Emojis"};
+const TAB_NAMES: Record<Tab, string> = {
+	settings: "Settings", templates: "Templates", emojis: "Emojis", commands: "Commands",
+};
 
 function reviewValue(field: string, value: Value, {channels, servers}: Lookups) {
 	if (field === DEFAULT_SERVER && value) {

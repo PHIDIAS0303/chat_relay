@@ -269,7 +269,7 @@ for (const width of [1040, 390]) {
 	test(`Graphics thumbnails request only visible base icons at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 850});
 		const dialog = await openIcons(page, "graphics");
-		await expect(dialog.locator(".ir-footer")).toContainText("Graphics");
+		await expect(dialog.locator(".ir-footer")).toContainText("Asset Library");
 		const item = dialog.getByRole("checkbox", {name: "Iron plate"});
 		const icon = dialog.locator("label").filter({hasText: "Iron plate"}).locator(".ir-sprite img");
 		await expect(icon).toHaveAttribute("src", /^data:image\/png;base64,/);

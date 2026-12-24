@@ -21,6 +21,8 @@ Message template
 
 Include `{content}` in the shared layout and player chat. Clearing the field restores the default on save. If an older configuration contains a template without `{content}` or longer than 200 characters, the relay and CLI export use the default. Unknown placeholders appear as typed, including `{user}` and `{online}` in the shared template or for an event that does not offer them.
 
+Select text or place the cursor inside a variable and choose **Inline code** beside Bold and Italic. The button adds a backtick on each side. For example, `` `{ship_name}` arrived at {destination_instance} `` shades just the ship name. Click inside the code and choose **Inline code** again to remove the backticks.
+
 Use `**[{instance_name}]** {content}` to bold the instance name. Use `**{content}**` to bold the whole message.
 
 For example, choose **Templates → Instance status**, enter the following text and turn off **Use shared layout**

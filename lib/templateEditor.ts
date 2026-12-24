@@ -155,6 +155,36 @@ interface Mark { from: number; to: number; char: string; opens: boolean; closes:
 // Escaped characters, code, placeholders and links are matched first, so nothing in them is a mark.
 const TOKEN = /\\[^]|`[^`]*`|\{[\w.]+(?::\w)?\}|https?:\/\/\S*[^\s*_]|\*+|_+/g;
 
+/** Toggle one complete code span. Never split a field or create a multi-backtick delimiter. */
+export function inlineCode(text: string, start: number, end: number) {
+	const range = text.slice(start, end);
+	let from = start + range.length - range.trimStart().length;
+	let to = Math.max(from, end - (range.length - range.trimEnd().length));
+	for (const {0: token, index} of text.matchAll(TOKEN)) {
+		const after = index + token.length;
+		if (token.startsWith("`") && index <= from && to <= after) {
+			const plain = token.slice(1, -1);
+			return {text: text.slice(0, index) + plain + text.slice(after), caret: index + plain.length};
+		}
+		if (!token.startsWith("{")) { continue; }
+		if (from === to && (index === from || from === after)) {
+			from = index;
+			to = after;
+		}
+		if (index < from && from < after) { from = index; }
+		if (index < to && to < after) { to = after; }
+	}
+	const left = text.slice(0, from);
+	const right = text.slice(to);
+	const value = text.slice(from, to);
+	const unescaped = left.replace(/\\[^]/g, "");
+	if (/[`\r\n]/.test(value) || left.endsWith("`") || right.startsWith("`")
+		|| unescaped.endsWith("\\") || unescaped.split("`").length % 2 === 0) {
+		return null;
+	}
+	return {text: `${left}\`${value}\`${right}`, caret: value ? to + 2 : from + 1};
+}
+
 /** The marks of one style. `***` holds both a bold and an italic mark. */
 function marksOf(text: string, style: Style) {
 	const marks: Mark[] = [];

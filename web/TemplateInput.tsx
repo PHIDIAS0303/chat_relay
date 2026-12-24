@@ -1,5 +1,7 @@
 import {useLayoutEffect, useRef, useState} from "react";
-import {ArrowLeftOutlined, BoldOutlined, InfoCircleOutlined, ItalicOutlined, UndoOutlined} from "@ant-design/icons";
+import {
+	ArrowLeftOutlined, BoldOutlined, CodeOutlined, InfoCircleOutlined, ItalicOutlined, UndoOutlined,
+} from "@ant-design/icons";
 import {Button, Flex, Input, Modal, Radio, Switch, Tooltip, Typography} from "antd";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, NOTICES, type BotStatus} from "../index.js";
 import {GuidePopup} from "./ImageExport.js";
@@ -218,6 +220,8 @@ function TextTools({editor, disabled}: {editor: Editor, disabled: boolean}) {
 		<Button size="small" aria-label="Italicize content" title="Italicize selection or content"
 			icon={<ItalicOutlined />}
 			disabled={disabled} onClick={() => editor.emphasize("_")} />
+		<Button size="small" aria-label="Inline code" title="Inline code (backticks)" icon={<CodeOutlined />}
+			disabled={disabled} onClick={() => editor.emphasize("`")} />
 		<span className="cr-muted">{editor.text.length} / {MAX_TEMPLATE_LENGTH}</span>
 	</Flex>;
 }

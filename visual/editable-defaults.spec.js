@@ -70,3 +70,30 @@ test("editable defaults keep the source on a content-only layout and isolate cha
 	await expect(await hoverField(page, "status")).toHaveText("STARTED");
 	await expect(await editEvent(page, "Host connections")).toHaveValue("**HOST {host_name} {status}**");
 });
+
+test("Inline code styles a selected field, toggles off and leaves drafts recoverable", async ({page}) => {
+	await openDashboard(page, "provider-variables");
+	await openTemplates(page);
+	const field = await editEvent(page, "Session ended");
+	const code = page.getByRole("button", {name: "Inline code", exact: true});
+	await expect(code).toBeVisible();
+	await field.focus();
+	await field.evaluate(area => area.setSelectionRange(1, 7));
+	await code.click();
+	await expect(field).toHaveValue("`{player}` built {built} (score {score})");
+	await expect(page.locator(".cr-preview-card .cr-message code")).toHaveText("Ada");
+	await expect(await hoverField(page, "player")).toHaveText("Ada");
+	await code.press("Enter");
+	await expect(field).toHaveValue("{player} built {built} (score {score})");
+	await field.fill("x".repeat(199));
+	await field.selectText();
+	await code.click();
+	await expect(page.getByText(/would exceed the 200-character limit/)).toBeVisible();
+	await field.fill("Try {player}");
+	await field.press("End");
+	await code.click();
+	await expect(field).toHaveValue("Try `{player}`");
+	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(field).toHaveValue("{player} built {built} (score {score})");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});

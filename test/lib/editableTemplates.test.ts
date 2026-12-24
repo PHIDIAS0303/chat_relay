@@ -3,7 +3,7 @@ import {MessageTemplate, validateTemplate} from "../../lib/messages.js";
 import {autosaveLine, researchLine, rocketLine} from "../../lib/outbound.js";
 import {encodeOverride} from "../../lib/templateMode.js";
 import {TEMPLATE_KINDS, DEFAULT_BODIES} from "../../lib/templates.js";
-import {togglePlaceholder} from "../../lib/templateEditor.js";
+import {inlineCode, togglePlaceholder} from "../../lib/templateEditor.js";
 import {exampleMessage, sampleValues} from "../../lib/samples.js";
 
 it("keeps a raw filename separate from the default autosave sentence", () => {
@@ -52,4 +52,16 @@ it.each([
 	["{plugin.user} {action}", "{user}"],
 ])("inserts at the cursor and preserves unrelated fields in %s", (text, word) => {
 	expect(togglePlaceholder(text, word, text.length, text.length).next).toBe(`${text} ${word}`);
+});
+
+it("styles whole fields and avoids broken or overlapping inline code", () => {
+	const message = "{ship_name} arrived";
+	const styled = "`{ship_name}` arrived";
+	expect(inlineCode(message, 1, 10)).toEqual({text: styled, caret: 13});
+	expect(inlineCode(styled, 13, 13)).toEqual({text: message, caret: 11});
+	expect(inlineCode("Ship ", 5, 5)).toEqual({text: "Ship ``", caret: 6});
+	expect(inlineCode("**{user}**", 3, 3)?.text).toBe("**`{user}`**");
+	expect(inlineCode(styled, 3, styled.length)).toBeNull();
+	expect(inlineCode("a\nb", 0, 3)).toBeNull();
+	expect(inlineCode("`abc", 2, 2)).toBeNull();
 });

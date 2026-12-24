@@ -3,7 +3,8 @@ import {Input, message} from "antd";
 import {MAX_TEMPLATE_LENGTH} from "../index.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {
-	analyzeTemplate, insertPlaceholder, normalizeBold, styleContent, styleText, togglePlaceholder, type ClockMode,
+	analyzeTemplate, inlineCode, insertPlaceholder, normalizeBold, styleContent, styleText,
+	togglePlaceholder, type ClockMode,
 } from "../lib/templateEditor.js";
 
 export function useTemplateEditor(
@@ -53,10 +54,17 @@ export function useTemplateEditor(
 		}
 	};
 
-	function emphasize(mark: "**" | "_") {
+	function emphasize(mark: "**" | "_" | "`") {
 		const field = input.current?.resizableTextArea?.textArea;
 		if (!field) { return; }
 		const {selectionStart: start, selectionEnd: end} = field;
+		if (mark === "`") {
+			const styled = inlineCode(text, start, end);
+			if (styled) {
+				apply(styled.text, styled.caret);
+			} else { setHint("Select text on one line without overlapping other backticks."); }
+			return;
+		}
 		if (start === end && (!text || text.includes("{content}"))) {
 			apply(styleContent(text || "{content}", mark));
 			return;

@@ -492,7 +492,9 @@ current base-icon policy. No quality artwork is provisioned.
 - Chat Relay validates the source and escapes the text, disables Discord
   mentions and applies its own template, routing and rate limit. A provider
   can burst up to five events and earns one more per second. Excess events
-  are dropped. Delivery is best effort. A completed call is not a receipt.
+  are dropped. The controller log says so once per burst. It also says,
+  once per event until a restart, that a message was too long or did not match
+  its sample. Delivery is best effort. A completed call is not a receipt.
 - Only the enabled provider's controller API receives its emitter. The control
   link exposes display data only. There is no generic remote emit endpoint.
   The emitter accepts a running, non-template instance record and checks the

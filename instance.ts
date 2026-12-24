@@ -111,7 +111,7 @@ export default async function(context: InstancePluginContext) {
 	);
 
 	// Log-once guard: a busy channel plus a stopped instance or dead RCON would
-	// otherwise write one error per message. Re-armed on controller connect.
+	// otherwise write one error per message. Re-armed by a printed line and on controller connect.
 	const warnedPrintFail = new Set<string>();
 
 	const flush = async () => {
@@ -203,6 +203,7 @@ export default async function(context: InstancePluginContext) {
 			// so this cannot echo back out through the outbound half.
 			// Our own command answers nothing. An answer means that the save does not have it.
 			await instance.sendRcon(printCommand(line, patched), patched);
+			warnedPrintFail.delete(instance.name);
 			logger.verbose(`[Chat Relay] ${line}`);
 		} catch (err) {
 			if (!warnedPrintFail.has(instance.name)) {

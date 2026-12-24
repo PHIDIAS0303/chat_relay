@@ -1,10 +1,11 @@
 import {useCallback, useContext, useEffect, useState} from "react";
-import {logger, ValidationError} from "@clusterio/lib";
+import {ValidationError} from "@clusterio/lib";
 import {ControlContext} from "@clusterio/web_ui";
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
 import {InvalidValue, readCommand, type Commands, type DiscordCommand} from "../lib/discordCommands.js";
 import {stackOf} from "../lib/diagnostics.js";
 import type {Question} from "./CommandQuestion.js";
+import {useLogger} from "./LoggerContext.js";
 
 export interface CommandServer {
 	readonly id: number;
@@ -12,7 +13,7 @@ export interface CommandServer {
 	readonly running: boolean;
 }
 
-export function explain(err: unknown, message: string) {
+export function explain(logger: ReturnType<typeof useLogger>, err: unknown, message: string) {
 	if (err instanceof InvalidValue || err instanceof ValidationError) { return err.message; }
 	logger.error(`[Chat Relay] ${message}\n${stackOf(err)}`);
 	return message;
@@ -39,6 +40,7 @@ function validate(name: string, command: DiscordCommand) {
 
 export function useCommands(active: boolean) {
 	const control = useContext(ControlContext);
+	const logger = useLogger();
 	const [commands, setCommands] = useState<Commands>();
 	const [loadingError, setLoadingError] = useState("");
 	const [saving, setSaving] = useState(false);
@@ -54,10 +56,10 @@ export function useCommands(active: boolean) {
 			setLoadingError("");
 			return stored;
 		} catch (err) {
-			setLoadingError(explain(err, "Couldn't read the commands."));
+			setLoadingError(explain(logger, err, "Couldn't read the commands."));
 			return undefined;
 		}
-	}, [control]);
+	}, [control, logger]);
 	useEffect(() => { void load(); }, [load]);
 
 	const update = (name: string, command: DiscordCommand | null) => setCommands(previous => {
@@ -70,7 +72,7 @@ export function useCommands(active: boolean) {
 		if (saving) { return {kind: "cancelled"}; }
 		try {
 			if (draft) { validate(name, draft); }
-		} catch (err) { return {kind: "error", error: explain(err, "Couldn't check the command. Try again.")}; }
+		} catch (err) { return {kind: "error", error: explain(logger, err, "Couldn't check the command. Try again.")}; }
 		setSaving(true);
 		try {
 			const send = (replace: boolean) => (
@@ -92,7 +94,7 @@ export function useCommands(active: boolean) {
 			}
 			return {kind: "error", error: "Discord still has another command with this name. Try another name."};
 		} catch (err) {
-			const error = explain(err, "Couldn't save the command. Check the controller log and try again.");
+			const error = explain(logger, err, "Couldn't save the command. Check the controller log and try again.");
 			// A real failure and a concurrent change can happen together.
 			const latest = await load();
 			if (!latest) { return {kind: "error", error}; }

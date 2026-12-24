@@ -43,6 +43,8 @@ for (const action of ["switch", "invalid field", "second refusal"]) {
 }
 
 test("a Discord failure and a concurrent access change are both explained", async ({page}) => {
+	const logged = [];
+	page.on("console", line => { if (line.type() === "error") { logged.push(line.text()); } });
 	const tab = await openCommands(page);
 	await click(tab, "Edit command");
 	await tab.getByLabel("Description").fill("My change");
@@ -55,7 +57,7 @@ test("a Discord failure and a concurrent access change are both explained", asyn
 	await expect(alert).toContainText("who can use it");
 	await expect(alert).toContainText(/couldn.t save/i);
 	await expect(alert).toContainText(/try again/i);
-	expect(await page.evaluate(() => window.commandError)).toContain("Discord did not answer in time");
+	expect(logged.join("\n")).toContain("Discord did not answer in time");
 });
 
 for (const edit of [false, true]) {
@@ -71,6 +73,19 @@ for (const edit of [false, true]) {
 		await expect(page.getByText(edit ? "/online saved" : "Access saved for /online")).toBeVisible();
 	});
 }
+
+test("a switch that works after a refusal clears the message in the editor", async ({page}) => {
+	const tab = await openCommands(page);
+	await pick(page, "online");
+	await click(tab, "Edit command");
+	await page.evaluate(() => window.changeCommand("online", {servers: [2, 1]}));
+	const toggle = tab.getByRole("switch", {name: /in Discord/});
+	await toggle.click();
+	await expect(tab.getByRole("alert")).toContainText("Try once more.");
+	await toggle.click();
+	await expect(tab.getByRole("switch", {name: "Off in Discord"})).toBeVisible();
+	await expect(tab.getByRole("alert")).toBeHidden();
+});
 
 for (const edit of [false, true]) {
 	test(`a refusal without a visible change is explained in the ${edit ? "editor" : "summary"}`, async ({page}) => {

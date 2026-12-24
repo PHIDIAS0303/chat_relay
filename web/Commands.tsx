@@ -71,7 +71,11 @@ function useSavedCommand(data: Data, editor: Editor, name: string, current?: Dis
 		const target = edit?.name ?? name;
 		const result = await data.save({name: target, draft, stored});
 		if (result.kind === "saved") {
-			if (edit) { editor.set({...edit, stored: draft, draft: {...edit.draft, enabled}, error: undefined}); }
+			if (edit) {
+				editor.set({
+					...edit, stored: draft, draft: {...edit.draft, enabled}, error: undefined, notice: undefined,
+				});
+			}
 			success(`/${target} is ${enabled ? "on" : "off"} in Discord`, result.note);
 		} else if (edit) { editor.set(refused(edit, result)); } else { report(result); }
 	};

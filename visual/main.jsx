@@ -2,6 +2,7 @@ import {createRoot} from "react-dom/client";
 import {ConfigProvider, Menu, theme} from "antd";
 import {BrowserRouter, Link, useNavigate} from "react-router-dom";
 import RelayPage from "../web/RelayPage";
+import {LoggerContext} from "../web/LoggerContext";
 import "../web/style.css";
 
 // SiteLayout wraps a link in a menu item whose own Enter handler also navigates.
@@ -18,7 +19,7 @@ createRoot(document.getElementById("app")).render(
 	}}}>
 		<BrowserRouter>
 			{location.search.includes("commands-sidebar") && <Sidebar />}
-			<RelayPage />
+			<LoggerContext.Provider value={console}><RelayPage /></LoggerContext.Provider>
 		</BrowserRouter>
 	</ConfigProvider>,
 );

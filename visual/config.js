@@ -10,4 +10,3 @@ export class InstanceConfigSetRequest {
 }
 export class ValidationError extends Error {}
 export class InstanceSendRconRequest { constructor(command) { this.command = command; } }
-export const logger = {error(message) { window.commandError = message; }};

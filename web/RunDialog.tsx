@@ -3,12 +3,13 @@ import {InstanceSendRconRequest} from "@clusterio/lib";
 import {ControlContext} from "@clusterio/web_ui";
 import {Input, InputNumber, Modal, Select, Typography} from "antd";
 import {commandLine, InvalidValue, usageOf, type CommandValues, type DiscordCommand} from "../lib/discordCommands.js";
+import {useLogger} from "./LoggerContext.js";
 import {explain, type CommandServer} from "./useCommands.js";
 
-function lineOrUsage(command: DiscordCommand, values: CommandValues) {
+function lineOrUsage(logger: ReturnType<typeof useLogger>, command: DiscordCommand, values: CommandValues) {
 	try { return commandLine(command, values); } catch (err) {
 		if (err instanceof InvalidValue) { return usageOf(command); }
-		return explain(err, "Couldn't preview this command. Check its parameters.");
+		return explain(logger, err, "Couldn't preview this command. Check its parameters.");
 	}
 }
 
@@ -21,6 +22,7 @@ export function RunDialog({open, name, command, servers, onClose}: {
 	open: boolean, name: string, command: DiscordCommand, servers: readonly CommandServer[], onClose(): void,
 }) {
 	const control = useContext(ControlContext);
+	const logger = useLogger();
 	const fields = useRef<HTMLDivElement>(null);
 	const [server, setServer] = useState<number>();
 	const [values, setValues] = useState<CommandValues>({});
@@ -41,7 +43,7 @@ export function RunDialog({open, name, command, servers, onClose}: {
 			const answer = await control.sendTo({instanceId: target.id}, request);
 			finish({kind: "reply", name: target.name, text: answer.trim() || "Done. The game sent no reply."});
 		} catch (err) {
-			finish({kind: "error", text: explain(err,
+			finish({kind: "error", text: explain(logger, err,
 				"No reply, so the command may or may not have run. Check the game before trying again.")});
 		}
 	};
@@ -73,7 +75,7 @@ export function RunDialog({open, name, command, servers, onClose}: {
 					{description && <span className="cr-muted">{description}</span>}
 				</div>
 			))}
-			<div><b>Factorio RCON command</b><pre>{lineOrUsage(command, values)}</pre></div>
+			<div><b>Factorio RCON command</b><pre>{lineOrUsage(logger, command, values)}</pre></div>
 			<span className="cr-muted">This runs directly in the game
 				{!command.enabled && ", even while off in Discord"}.
 				Discord permissions aren’t checked.</span>

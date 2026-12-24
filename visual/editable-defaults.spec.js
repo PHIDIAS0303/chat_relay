@@ -58,7 +58,9 @@ test("editable defaults keep the source on a content-only layout and isolate cha
 	await openDashboard(page);
 	await openTemplates(page);
 	await page.getByLabel("Message template", {exact: true}).fill("{content}");
-	await editEvent(page, "Player chat");
+	// Both screens contain {content}. Wait for the shared editor to be replaced before measuring it.
+	const chat = await editEvent(page, "Player chat");
+	await expect(chat).toHaveValue("**`{user}`**: {content}");
 	const body = await hoverField(page, "content");
 	await expect(body.first()).toContainText("Copper is running low");
 	expect((await body.allTextContents()).join("")).not.toContain("Ada");

@@ -203,14 +203,15 @@ export default async function(context: InstancePluginContext) {
 			// so this cannot echo back out through the outbound half.
 			// Our own command answers nothing. An answer means that the save does not have it.
 			await instance.sendRcon(printCommand(line, patched), patched);
-			warnedPrintFail.delete(instance.name);
 			logger.verbose(`[Chat Relay] ${line}`);
 		} catch (err) {
 			if (!warnedPrintFail.has(instance.name)) {
 				warnedPrintFail.add(instance.name);
 				logger.error(`[Chat Relay] Failed to print Discord message in game:\n${(err as Error).stack}`);
 			}
+			return;
 		}
+		warnedPrintFail.delete(instance.name);
 	});
 
 	instance.handle(InviteNoticeEvent, async (event: InviteNoticeEvent) => {

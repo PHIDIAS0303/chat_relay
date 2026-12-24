@@ -1047,6 +1047,15 @@ describe("Relay: Discord to game", () => {
 		]);
 	});
 
+	it("still prints on the next instance when the first one is unreachable", async () => {
+		const {relay, cluster, world} = setup([instance(1, "Nauvis"), instance(2, "Gleba")]);
+		vi.spyOn(cluster, "print").mockRejectedValueOnce(new Error("offline"));
+
+		await relay.receive(message(DEFAULT));
+
+		expect(world.printed).toEqual([{instanceId: 2, authorName: "Ada", message: "hello"}]);
+	});
+
 	it("prints nothing for a channel no instance uses", async () => {
 		const {relay, world} = setup();
 

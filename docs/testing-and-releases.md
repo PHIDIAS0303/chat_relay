@@ -23,6 +23,7 @@ pnpm install --frozen-lockfile
 pnpm run docs:check
 pnpm run lint
 lua5.2 test/player-events.lua
+lua5.2 test/print-commands.lua
 pnpm run test:package
 pnpm test --coverage
 ```

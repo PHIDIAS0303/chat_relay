@@ -11,6 +11,7 @@
 - Factorio artwork is an optional feature that needs the Asset Library service and its Clusterio plugin, and covers the controller's default mod pack. Chat, notifications, settings and unlinked emoji management work the same without it. Without them, you no longer see images that came from an ordinary Clusterio export or installed game files: achievement and research thumbnails and the Factorio icons in the Emojis tab, where you add, check and remove registered emojis. Instances using another mod pack also get announcements without thumbnails. #63
 - Emojis already added to Discord stay registered and keep appearing in chat without a catalog. Once you set one up, entries with different artwork show **Changed** and use text until you sync them. You can remove a **Changed** or **Unused** entry to reuse its emoji slot. #63
 - Chat Relay installs `@solarcloud7/clusterio-asset-library` 0.5.0. It remains optional and the relay starts without it. Update Chat Relay before you replace the Clusterio Graphics 0.4.0 plugin with the 0.5.0 service. #63
+- Text from Discord reaches a patched save as the parameter of a Chat Relay command, so Factorio never reads it as Lua code. A save without save patching keeps the escaped Lua command.
 
 ### Fixes
 

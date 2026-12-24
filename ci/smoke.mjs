@@ -15,8 +15,9 @@ assert.equal(info.version, source.version);
 const modules = await loadModules([info]);
 const relay = modules.get("chat_relay");
 assert.ok(relay, "Missing Chat Relay save module");
-assert.deepEqual(relay.info.load, ["events.lua"]);
+assert.deepEqual(relay.info.load, ["events.lua", "commands.lua"]);
 assert.ok(relay.files.get("modules/chat_relay/events.lua")?.length, "Missing player event handlers");
+assert.ok(relay.files.get("modules/chat_relay/commands.lua")?.length, "Missing print commands");
 for (const key of ["controllerEntrypoint", "instanceEntrypoint", "ctlEntrypoint"]) {
 	const entry = await import(pathToFileURL(join(root, info[key])).href);
 	assert.equal(typeof entry.default, "function", key);

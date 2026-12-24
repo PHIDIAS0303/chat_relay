@@ -34,6 +34,7 @@ it("names a network failure without the message of the error", () => {
 });
 
 it("shortens a long reason without splitting a character", () => {
+	expect(reasonOf(`${" ".repeat(601)}🚀`)).toBe("…");
 	expect(reasonOf(new Error("x".repeat(300)))).toBe("x".repeat(300));
 	expect(reasonOf(new Error(`${"x".repeat(299)}🚀🚀`))).toBe(`${"x".repeat(299)}🚀…`);
 });

@@ -23,7 +23,7 @@ export function reasonOf(err: unknown): string {
 		const cause = err instanceof Error ? err.cause : undefined;
 		const text = cause ? `${errorText(err)} (${errorText(cause)})` : errorText(err);
 		// Bound the work before cleaning foreign text, even if it consists mostly of whitespace.
-		const prefix = text.slice(0, 2 * (REASON_LIMIT + 1));
+		const prefix = text.slice(0, 2 * (REASON_LIMIT + 1)).replace(/[\uD800-\uDBFF]$/, "");
 		const chars = [...prefix.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()];
 		const truncated = prefix.length < text.length || chars.length > REASON_LIMIT;
 		return chars.slice(0, REASON_LIMIT).join("") + (truncated ? "…" : "");

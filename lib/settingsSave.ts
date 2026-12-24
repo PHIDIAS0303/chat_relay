@@ -6,9 +6,9 @@ import {NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS, type Choices} from "./pluginSettings.js";
 import {
-	CONTROLLER_FIELDS, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN, isChannelField, messageSetting, reviewLabel,
+	CONTROLLER_FIELDS, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN, fieldsOf, isChannelField, messageSetting,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_ROW_NAME, DEFAULT_SERVER, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	NOTICE_FIELDS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, valuesOf, withEdit,
+	NOTICE_FIELDS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, reviewLabel, valuesOf, withEdit,
 	type Edit, type Owner, type Value,
 } from "./settings.js";
 
@@ -19,8 +19,7 @@ const mergedFields: readonly string[] = [PLUGIN_NOTIFICATIONS, PLUGIN_TEMPLATES]
 
 /** The controller write with what was reviewed for it. Null for a token alone: nobody can read one to compare. */
 export function templateRequest(fields: TemplateSaveRequest["fields"], saved: ReviewedSettings["savedOf"]) {
-	const written = (field: string) => Object.hasOwn(fields, field);
-	const relied = [...affectedFields(written), ...mergedFields.filter(written)];
+	const relied = affectedFields(null, field => Object.hasOwn(fields, field));
 	if (!relied.length) { return null; }
 	return new TemplateSaveRequest(fields, Object.fromEntries(relied.map(field => [field, saved(null, field)])));
 }
@@ -37,7 +36,8 @@ function refuse(settings: readonly Setting[], nameOf: (owner: Owner) => string, 
 
 /** Throws when a setting that the review relied on is no longer what was reviewed. */
 export function verifyExpected({fields, expected}: TemplateSaveRequest, latest: ReadonlyMap<string, Value>) {
-	// A tab from before an update does not send what was reviewed for every write. Another review cannot help it.
+	// A dashboard through 2.2.1 never sends this request. Only a tab of a development build after it can leave out
+	// what was reviewed, and another review cannot help it. See docs/compatibility.md.
 	if (Object.keys(fields).some(field => field !== TOKEN && !Object.hasOwn(expected, field))) {
 		throw new ValidationError("This page is older than the controller. Nothing was saved. Reload the dashboard.");
 	}
@@ -46,9 +46,18 @@ export function verifyExpected({fields, expected}: TemplateSaveRequest, latest: 
 	if (changed.length) { refuse(changed.map(field => ({owner: null, field})), () => DEFAULT_ROW_NAME); }
 }
 
+/** What cannot be used of a value that an admin sent is a refusal, and not a failure of the controller. */
+function readSent<T>(read: (value: unknown) => T, value: unknown): T {
+	try {
+		return read(value);
+	} catch (error) {
+		throw new ValidationError(error instanceof Error ? error.message : "Invalid setting", {cause: error});
+	}
+}
+
 function mergeTemplates(base: unknown, draft: unknown, latest: unknown) {
-	const before = pluginTemplates(base);
-	const next = pluginTemplates(draft);
+	const before = readSent(pluginTemplates, base);
+	const next = readSent(pluginTemplates, draft);
 	const current = pluginTemplates(latest);
 	for (const key of new Set([...Object.keys(before), ...Object.keys(next)])) {
 		if (JSON.stringify(before[key]) === JSON.stringify(next[key])) { continue; }
@@ -57,23 +66,22 @@ function mergeTemplates(base: unknown, draft: unknown, latest: unknown) {
 		}
 		if (next[key]) { current[key] = next[key]; } else { delete current[key]; }
 	}
-	return Object.keys(current).length ? JSON.stringify(pluginTemplates(current)) : "";
+	return Object.keys(current).length ? JSON.stringify(readSent(pluginTemplates, current)) : "";
 }
 
 /** Same staging rules and control access as Clusterio's controller settings, limited to this dashboard. */
 export function applyTemplateSave(config: ControllerConfig, request: TemplateSaveRequest) {
 	const fields = {...request.fields};
 	if (Object.keys(fields).some(name => !CONTROLLER_FIELDS.includes(name) && name !== TOKEN)) {
-		throw new Error("Unexpected setting");
+		throw new ValidationError("Unexpected setting");
 	}
 	const latest = new Map(valuesOf(null, config.toRemote("control")));
 	verifyExpected(request, latest);
 	const before = (field: string) => request.expected[field] ?? null;
 	const current = (field: string) => latest.get(keyOf(null, field)) ?? null;
 	if (PLUGIN_NOTIFICATIONS in fields) {
-		mergeNotices(
-			before(PLUGIN_NOTIFICATIONS), current(PLUGIN_NOTIFICATIONS), choices(fields[PLUGIN_NOTIFICATIONS]),
-		);
+		const patch = readSent(choices, fields[PLUGIN_NOTIFICATIONS]);
+		mergeNotices(before(PLUGIN_NOTIFICATIONS), current(PLUGIN_NOTIFICATIONS), patch);
 	}
 	if (PLUGIN_TEMPLATES in fields) {
 		fields[PLUGIN_TEMPLATES] = mergeTemplates(
@@ -82,7 +90,7 @@ export function applyTemplateSave(config: ControllerConfig, request: TemplateSav
 	}
 	for (const [name, value] of Object.entries(fields)) {
 		const problem = messageSetting(name, value)?.problem;
-		if (problem) { throw new Error(problem); }
+		if (problem) { throw new ValidationError(problem); }
 	}
 
 	try {
@@ -94,7 +102,7 @@ export function applyTemplateSave(config: ControllerConfig, request: TemplateSav
 				for (const [prop, choice] of Object.entries(value)) {
 					config.stageProp(field, prop, choice, "control");
 				}
-			} else { throw new Error("Expected a setting value"); }
+			} else { throw new ValidationError("Expected a setting value"); }
 		}
 		config.commitStaging();
 	} finally {
@@ -107,45 +115,51 @@ export function applyTemplateSave(config: ControllerConfig, request: TemplateSav
 const routingFields = [SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS];
 const routePairs = Object.values(NOTICES).map(({maintenanceField, bothField}) => [maintenanceField, bothField]);
 
-const fieldsOf = (notice: typeof NOTICES[keyof typeof NOTICES]): string[] => [
-	notice.field, notice.maintenanceField, notice.bothField,
-];
-// Settings that are reviewed together. `shownWithEdit` says which of them a refused draft keeps.
-const groups = [
-	[TO_DISCORD, TO_GAME],
-	[PING_COORDINATES, PING_MAPS],
-	[...fieldsOf(NOTICES.JOIN), ...fieldsOf(NOTICES.LEAVE)],
-	...Object.values(NOTICES).filter(n => n !== NOTICES.JOIN && n !== NOTICES.LEAVE).map(fieldsOf),
-];
+type Notice = typeof NOTICES[keyof typeof NOTICES];
+const routeFields = (notice: Notice): string[] => [notice.field, notice.maintenanceField, notice.bothField];
 
-/**
- * Whether the review of an edit in the same group also showed the value of this field as chosen. One control sets
- * both chat directions, and one sets an alert with its destination. A destination shows only while it is in use.
- * Ping coordinates and maps have a control each, so an edit of one says nothing about the other.
- */
-function shownWithEdit(field: string, get: ReviewedSettings["get"]) {
-	if (field === TO_DISCORD || field === TO_GAME) { return true; }
-	const notice = Object.values(NOTICES).find(item => fieldsOf(item).includes(field));
-	if (!notice) { return false; }
-	return field === notice.field || (get(null, notice.field) === true && get(null, SEPARATE_MAINTENANCE) === true);
+/** Settings that are reviewed together. */
+interface Group {
+	readonly fields: readonly string[];
+	/** Whether the review of an edit in the group also showed this value as chosen. A refused draft keeps it then. */
+	readonly keeps: (field: string, get: ReviewedSettings["get"]) => boolean;
 }
 
-export const editsRouting = (changed: (field: string) => boolean) => routingFields.some(changed);
+/** One control sets these alerts with their destination, but the destination shows only while it is in use. */
+const alerts = (...notices: readonly Notice[]): Group => ({
+	fields: notices.flatMap(routeFields),
+	keeps: (field, get) => notices.some(notice => field === notice.field || (
+		routeFields(notice).includes(field) && get(null, notice.field) === true
+			&& get(null, SEPARATE_MAINTENANCE) === true
+	)),
+});
+
+const groups: readonly Group[] = [
+	// One control sets both directions.
+	{fields: [TO_DISCORD, TO_GAME], keeps: () => true},
+	// Each has its own control, so an edit of one says nothing about the other.
+	{fields: [PING_COORDINATES, PING_MAPS], keeps: () => false},
+	alerts(NOTICES.JOIN, NOTICES.LEAVE),
+	...Object.values(NOTICES).filter(n => n !== NOTICES.JOIN && n !== NOTICES.LEAVE).map(notice => alerts(notice)),
+];
 
 /**
- * Every controller setting that a save with these changes relies on: the changed ones, and what
- * is reviewed with them. An unrelated setting is never among them, so it cannot stop the save.
+ * Every setting of one config whose reviewed value a save with these changes needs: the changed ones, and what is
+ * reviewed with them. An unrelated setting is never among them, so it cannot stop the save. Neither is the token,
+ * which nobody can read.
  */
-export function affectedFields(changed: (field: string) => boolean): string[] {
+export function affectedFields(owner: Owner, changed: (field: string) => boolean): string[] {
+	const edited = fieldsOf(owner).filter(changed);
+	if (owner !== null) { return edited; }
 	return [...new Set([
-		...editsRouting(changed) ? [SEPARATE_MAINTENANCE] : [],
+		...routingFields.some(changed) ? [SEPARATE_MAINTENANCE] : [],
 		...templateFields.some(changed) ? [TEMPLATE] : [],
-		...groups.filter(group => group.some(changed)).flat(),
-		...CONTROLLER_FIELDS.filter(field => changed(field) && !mergedFields.includes(field)),
+		...groups.flatMap(({fields}) => (fields.some(changed) ? fields : [])),
+		...edited,
 	])];
 }
 
-type Setting = Pick<Edit, "owner" | "field">;
+export type Setting = Pick<Edit, "owner" | "field">;
 
 /** The edits, what was read last, and the stored values that the edits were made on. */
 export interface ReviewState {
@@ -169,11 +183,12 @@ export interface ReviewedSettings {
 /** The settings as the page shows them. A save compares these with what is stored by then. */
 export function reviewedSettings({saved, edits, base}: ReviewState): ReviewedSettings {
 	const changed = (field: string) => edits.has(keyOf(null, field));
-	const pending: Setting[] = [
-		...affectedFields(changed).map(field => ({owner: null, field})),
-		...[...edits.values()].filter(edit => edit.owner !== null),
-	];
-	const relied = new Set([...edits.keys(), ...pending.map(({owner, field}) => keyOf(owner, field))]);
+	const owners = new Set([...edits.values()].map(edit => edit.owner));
+	const affected = [...owners].flatMap(owner => (
+		affectedFields(owner, field => edits.has(keyOf(owner, field))).map((field): Setting => ({owner, field}))
+	));
+	const pending = affected.filter(({field}) => !mergedFields.includes(field));
+	const relied = new Set(affected.map(({owner, field}) => keyOf(owner, field)));
 
 	const savedOf = (owner: Owner, field: string): Value => {
 		const key = keyOf(owner, field);
@@ -196,18 +211,19 @@ export function rebaseEdits(
 ) {
 	return pending.reduce((next, {owner, field}) => {
 		const key = keyOf(owner, field);
-		const shown = shownWithEdit(field, get) ? {owner, field, value: savedOf(owner, field)} : undefined;
-		const edit = edits.get(key) ?? shown;
+		const shown = groups.some(({fields, keeps}) => fields.includes(field) && keeps(field, get));
+		const edit = edits.get(key) ?? (shown && {owner, field, value: savedOf(owner, field)});
 		return edit ? withEdit(next, latest.get(key) ?? null, edit) : next;
 	}, edits);
 }
 
-/** Throws with the names of the settings that are no longer what was reviewed. */
+/** Throws with the names of the `settings` that are no longer what was reviewed. */
 export function verifyReviewed(
-	reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>, nameOf: (owner: Owner) => string,
+	reviewed: ReviewedSettings, settings: readonly Setting[], latest: ReadonlyMap<string, Value>,
+	nameOf: (owner: Owner) => string,
 ) {
-	const {edits, pending, savedOf} = reviewed;
-	const changed = pending.filter(({owner, field}) => latest.get(keyOf(owner, field)) !== savedOf(owner, field));
+	const {edits, savedOf} = reviewed;
+	const changed = settings.filter(({owner, field}) => latest.get(keyOf(owner, field)) !== savedOf(owner, field));
 	if (!changed.length) { return; }
 	const left = rebaseEdits(edits, reviewed, latest).size;
 	refuse(changed, nameOf, left ? REVIEW_AGAIN : "Nothing is left to save.");
@@ -226,7 +242,7 @@ export function mergeNotices(base: Value, latest: unknown, patch: Choices): stri
 			`Plugin notifications changed: ${both.join(", ")}. Reload the dashboard and review again.`,
 		);
 	}
-	return JSON.stringify(choices({...current, ...patch}));
+	return JSON.stringify(readSent(choices, {...current, ...patch}));
 }
 
 /** One controller write: only the reviewed changes, their paired routing bits and the changed plugin notices. */
@@ -253,7 +269,7 @@ export function reviewScopes({changed, get}: ReviewedSettings, plugins?: Choices
 		scopes.set(scope, scopes.get(scope) === true || (separate && maintenance));
 	}
 	for (const item of Object.values(NOTICES)) {
-		if (fieldsOf(item).some(changed) && get(null, item.field)) {
+		if (routeFields(item).some(changed) && get(null, item.field)) {
 			include(item === NOTICES.HOST ? "host" : "instance", get(null, item.maintenanceField) === true);
 		}
 	}
@@ -265,45 +281,38 @@ export function reviewScopes({changed, get}: ReviewedSettings, plugins?: Choices
 	return scopes;
 }
 
-function verifyChannel(
-	{savedOf}: ReviewedSettings, values: ReadonlyMap<string, Value>, owner: Owner, field: string,
-) {
-	if (values.get(keyOf(owner, field)) !== savedOf(owner, field)) {
-		throw new ValidationError(`Notification channels changed. ${REVIEW_AGAIN}`);
-	}
-}
+const ofController = (...fields: string[]): Setting[] => fields.map(field => ({owner: null, field}));
+const isUnset = ({get}: ReviewedSettings, owner: Owner, field: string) => (
+	parseChannelSetting(get(owner, field)).kind === "unset"
+);
 
-function verifyDefaultChannel(
-	reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>, maintenance: boolean,
-) {
-	verifyChannel(reviewed, latest, null, DEFAULT_CHANNEL);
-	if (maintenance && parseChannelSetting(reviewed.get(null, DEFAULT_CHANNEL)).kind === "unset") {
-		verifyChannel(reviewed, latest, null, DEFAULT_SERVER);
-	}
-}
-
-/** The default channels, for host notices and for a cluster without instances. */
-export function verifyDefaultChannels(
-	reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>, scopes: ChannelScopes, hasInstances: boolean,
-) {
-	for (const [scope, maintenance] of scopes) {
-		if (scope === "instance" && hasInstances) { continue; }
-		verifyDefaultChannel(reviewed, latest, maintenance);
-		if (maintenance) { verifyChannel(reviewed, latest, null, DEFAULT_MAINTENANCE); }
-	}
+function defaultChannel(reviewed: ReviewedSettings, maintenance: boolean) {
+	return maintenance && isUnset(reviewed, null, DEFAULT_CHANNEL)
+		? ofController(DEFAULT_CHANNEL, DEFAULT_SERVER) : ofController(DEFAULT_CHANNEL);
 }
 
 /** The channels of one instance, and the defaults only where it inherits them. */
-export function verifyInstanceChannels(
-	reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>, maintenance: boolean, id: number, config: unknown,
-) {
-	const current = new Map(valuesOf(id, config));
-	verifyChannel(reviewed, current, id, INSTANCE_CHANNEL);
-	const regular = parseChannelSetting(reviewed.get(id, INSTANCE_CHANNEL));
-	if (regular.kind === "unset") { verifyDefaultChannel(reviewed, latest, maintenance); }
-	if (!maintenance || regular.kind === "off") { return; }
-	verifyChannel(reviewed, current, id, INSTANCE_MAINTENANCE);
-	if (parseChannelSetting(reviewed.get(id, INSTANCE_MAINTENANCE)).kind === "unset") {
-		verifyChannel(reviewed, latest, null, DEFAULT_MAINTENANCE);
-	}
+function instanceChannels(reviewed: ReviewedSettings, maintenance: boolean, owner: number): Setting[] {
+	const regular = [
+		{owner, field: INSTANCE_CHANNEL},
+		...isUnset(reviewed, owner, INSTANCE_CHANNEL) ? defaultChannel(reviewed, maintenance) : [],
+	];
+	const off = parseChannelSetting(reviewed.get(owner, INSTANCE_CHANNEL)).kind === "off";
+	if (!maintenance || off) { return regular; }
+	return [
+		...regular, {owner, field: INSTANCE_MAINTENANCE},
+		...isUnset(reviewed, owner, INSTANCE_MAINTENANCE) ? ofController(DEFAULT_MAINTENANCE) : [],
+	];
+}
+
+/** The channels that the save sends alerts to: of each instance, or the defaults for a host or without instances. */
+export function reviewedChannels(
+	reviewed: ReviewedSettings, scopes: ChannelScopes, instanceIds: readonly number[],
+): Setting[] {
+	return [...scopes].flatMap(([scope, maintenance]) => {
+		if (scope === "instance" && instanceIds.length) {
+			return instanceIds.flatMap(id => instanceChannels(reviewed, maintenance, id));
+		}
+		return [...defaultChannel(reviewed, maintenance), ...maintenance ? ofController(DEFAULT_MAINTENANCE) : []];
+	});
 }

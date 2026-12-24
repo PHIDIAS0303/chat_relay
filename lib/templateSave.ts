@@ -1,6 +1,8 @@
 import type {IUser} from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
 
+type Payload = Static<typeof TemplateSaveRequest.jsonSchema>;
+
 // The controller compares the reviewed values and stages the complete controller batch
 // synchronously. A stale review cannot overwrite a concurrent edit between two network requests.
 export class TemplateSaveRequest {
@@ -15,8 +17,8 @@ export class TemplateSaveRequest {
 	}
 
 	constructor(
-		public fields: Record<string, string | Record<string, unknown>>,
-		public expected: Record<string, string | boolean | null>,
+		public fields: Payload["fields"],
+		public expected: Payload["expected"],
 	) {}
 
 	static jsonSchema = Type.Object({
@@ -24,7 +26,7 @@ export class TemplateSaveRequest {
 		expected: Type.Record(Type.String(), Type.Union([Type.String(), Type.Boolean(), Type.Null()])),
 	}, {additionalProperties: false});
 
-	static fromJSON(json: Static<typeof TemplateSaveRequest.jsonSchema>) {
+	static fromJSON(json: Payload) {
 		return new this(json.fields, json.expected);
 	}
 

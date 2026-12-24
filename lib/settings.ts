@@ -81,7 +81,7 @@ export const DEFAULT_ROW_NAME = "Default";
 /** What the page calls a setting. */
 export function reviewLabel(field: string) {
 	if (field === PLUGIN_TEMPLATES) { return "Plugin templates"; }
-	if (field === DETECT_TRANSFERS) { return "Combine transfers and reconnects"; }
+	if (field === DETECT_TRANSFERS) { return "Detect transfers and reconnects"; }
 	if (field === TOKEN) { return "Bot token"; }
 	if (field === INVITE) { return "Player invite"; }
 	if (field === GAME_PREFIX) { return "In-game prefix"; }

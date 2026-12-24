@@ -1,8 +1,9 @@
-import type {ControllerConfigFields} from "@clusterio/lib";
+import {ValidationError, type ControllerConfigFields} from "@clusterio/lib";
 import {describe, expect, test as base} from "vitest";
-import {DEFAULT_TEMPLATE} from "../index.js";
+import {DEFAULT_TEMPLATE, NOTICES} from "../index.js";
 import {TemplateSaveRequest} from "../lib/templateSave.js";
-import {PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
+import {MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
+import {PLUGIN_TEMPLATES} from "../lib/pluginTemplates.js";
 import {templateRequest} from "../lib/settingsSave.js";
 import {
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, DETECT_TRANSFERS, GAME_PREFIX, INVITE, PING_COORDINATES,
@@ -12,6 +13,8 @@ import {startController} from "./controller.js";
 
 const OURS = "100000000000000010";
 const THEIRS = "100000000000000020";
+const AUTOSAVES = NOTICES.AUTOSAVE.field;
+const on = {enabled: true, maintenance: false};
 
 const test = base.extend("cluster", async ({}, {onCleanup}) => {
 	const cluster = await startController();
@@ -36,23 +39,23 @@ describe("When two admins have the page open", () => {
 		[DEFAULT_MAINTENANCE, THEIRS, OURS, "Default · Maintenance channel"],
 		[TO_DISCORD, "false", "false", "Factorio to Discord"],
 		[PING_COORDINATES, "off", "map-preview", "Ping coordinates"],
+		[DETECT_TRANSFERS, "false", "false", "Detect transfers and reconnects"],
 		[TEMPLATE, "Theirs {content}", "Ours {content}", "Message template"],
 	])("the second save of %s is refused by its name on the page", async (
 		[field, theirs, ours, name], {cluster: {openPage, stored}},
 	) => {
 		const [first, second] = [openPage(), openPage()];
 		await first({[field]: theirs});
-		const kept = stored(field);
-		await expect(second({[field]: ours, [DETECT_TRANSFERS]: "false"})).rejects.toThrow(
+		const [kept, alert] = [stored(field), stored(AUTOSAVES)];
+		await expect(second({[field]: ours, [AUTOSAVES]: String(!alert)})).rejects.toThrow(
 			`Changed since your review: ${name}. Your edits are kept. Review them again.`,
 		);
 		expect(stored(field)).toBe(kept);
-		expect(stored(DETECT_TRANSFERS)).toBe(true);
+		expect(stored(AUTOSAVES)).toBe(alert);
 	});
 
 	test("the second save of the same plugin event is refused, and another event is kept", async ({cluster}) => {
 		const {openPage, stored} = cluster;
-		const on = {enabled: true, maintenance: false};
 		const [first, second, third] = [openPage(), openPage(), openPage()];
 		await first({[PLUGIN_NOTIFICATIONS]: {"a.one": on}});
 		await expect(second({[PLUGIN_NOTIFICATIONS]: {"a.one": {...on, maintenance: true}}}))
@@ -69,11 +72,44 @@ describe("When two admins have the page open", () => {
 	});
 });
 
+describe("A refusal tells the admin why, and is not logged as a failure of the controller", () => {
+	const events = (from: number, count: number) => Object.fromEntries(
+		Array.from({length: count}, (_, i) => [`a.event_${from + i}`, on]),
+	);
+	const wording = (override: string) => JSON.stringify({"a.one": {schema: "", override}});
+
+	test.for<[string, TemplateSaveRequest["fields"], TemplateSaveRequest["fields"], string]>([
+		["a changed setting", {[GAME_PREFIX]: "[Theirs]"}, {[GAME_PREFIX]: "[Ours]"}, "In-game prefix"],
+		["a changed plugin event", {[PLUGIN_NOTIFICATIONS]: {"a.one": on}},
+			{[PLUGIN_NOTIFICATIONS]: {"a.one": {...on, maintenance: true}}}, "a.one"],
+		["a changed plugin template", {[PLUGIN_TEMPLATES]: wording("Theirs")},
+			{[PLUGIN_TEMPLATES]: wording("Ours")}, "a.one"],
+		["an invalid prefix", {}, {[GAME_PREFIX]: "[gps=1,2]"}, "plain text"],
+		["an unfinished plugin template", {}, {[PLUGIN_TEMPLATES]: wording(" ")}, "Enter a message"],
+		["an invalid plugin event", {}, {[PLUGIN_NOTIFICATIONS]: {unnamed: on}}, "Expected plugin.event"],
+		["more plugin events than fit, with those of another admin", {[PLUGIN_NOTIFICATIONS]: events(0, 200)},
+			{[PLUGIN_NOTIFICATIONS]: events(200, 200)}, `Expected up to ${MAX_PLUGIN_NOTICES}`],
+		["a setting that this page does not have", {}, {"controller.name": "Ours", [GAME_PREFIX]: "[Ours]"},
+			"Unexpected setting"],
+		["a value of the wrong kind", {}, {[DEFAULT_SERVER]: {}}, "Expected a setting value"],
+	])("%s", async ([, theirs, ours, reason], {cluster: {openPage, controller}}) => {
+		const [first, second] = [openPage(), openPage()];
+		if (Object.keys(theirs).length) { await first(theirs); }
+		const before = controller.config.toRemote("control");
+		const refusal: unknown = await second(ours).catch((error: unknown) => error);
+		expect(refusal).toBeInstanceOf(ValidationError);
+		expect(String(refusal)).toContain(reason);
+		expect(controller.config.toRemote("control")).toEqual(before);
+	});
+});
+
 test("a tab from before an update, which does not send what was reviewed, is asked to reload", async ({cluster}) => {
 	const {call, stored} = cluster;
 	const old = new TemplateSaveRequest({[GAME_PREFIX]: "[Ours]", [TEMPLATE]: "Ours {content}"},
 		{[TEMPLATE]: DEFAULT_TEMPLATE});
-	await expect(call(old)).rejects.toThrow(/^This page is older than the controller\. .*Reload the dashboard\.$/);
+	const refusal: unknown = await call(old).catch((error: unknown) => error);
+	expect(refusal).toBeInstanceOf(ValidationError);
+	expect(String(refusal)).toMatch(/This page is older than the controller\. .*Reload the dashboard\.$/);
 	expect([stored(GAME_PREFIX), stored(TEMPLATE)]).toEqual(["[discord]", DEFAULT_TEMPLATE]);
 });
 

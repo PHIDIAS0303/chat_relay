@@ -33,14 +33,14 @@ for (const [outage, label, side] of [
 	});
 }
 
-for (const [route, label, side, blocked] of [
-	["default", "Autosaves", "Maintenance", true],
-	["spaces-default", "Autosaves", "Maintenance", true],
-	["instance", "Autosaves", "Regular", true],
-	["aux", "Surface export finished", "Maintenance", true],
-	["default", "Host connections", "Regular", true], // Adds Regular to Maintenance.
-	["aux", "Autosaves", "Regular", false],
-	["instance", "Host connections", "Regular", false],
+for (const [route, label, side, changed] of [
+	["default", "Autosaves", "Maintenance", "Default · Maintenance channel"],
+	["spaces-default", "Autosaves", "Maintenance", "Default · Maintenance channel"],
+	["instance", "Autosaves", "Regular", "Dev One · Chat channel"],
+	["aux", "Surface export finished", "Maintenance", "Dev One · Maintenance channel"],
+	["default", "Host connections", "Regular", "Default · Maintenance channel"], // Adds Regular to Maintenance.
+	["aux", "Autosaves", "Regular"],
+	["instance", "Host connections", "Regular"],
 ]) {
 	test(`confirm ${label} ${side} after ${route} route changes`, async ({page}) => {
 		await openDashboard(page, `provider-route-${route}`);
@@ -50,10 +50,10 @@ for (const [route, label, side, blocked] of [
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
 		await expect.poll(() => page.evaluate(() => window.saveError ?? (window.controllerWrites ? "wrote" : "")))
-			.toMatch(blocked ? /[Cc]hanged|wrote/ : /^wrote$/);
-		if (blocked) {
+			.toMatch(changed ? /[Cc]hanged|wrote/ : /^wrote$/);
+		if (changed) {
 			expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
-			expect(await page.evaluate(() => window.saveError)).toContain("Notification channels changed");
+			expect(await page.evaluate(() => window.saveError)).toContain(`Changed since your review: ${changed}.`);
 			await expect(page.getByRole("button", {name: "Revert"})).toBeEnabled();
 			await expect(routeButton(page, label, side)).toHaveAttribute("aria-pressed", "true");
 		} else {

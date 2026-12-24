@@ -2,15 +2,14 @@ import {useCallback, useContext, useEffect, useState, type ContextType} from "re
 import * as lib from "@clusterio/lib";
 import {ControlContext, notifyErrorHandler} from "@clusterio/web_ui";
 import {PLUGIN_TEMPLATES} from "../lib/pluginTemplates.js";
-import {changedChoices, PLUGIN_NOTIFICATIONS, type Choices} from "../lib/pluginSettings.js";
+import {changedChoices, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {
 	TOKEN, batches, keyOf, valuesOf, withEdit, withoutStored,
 	type Edit, type Owner, type Value,
 } from "../lib/settings.js";
 import {
-	templateRequest, affectedFields, controllerUpdate, mergeNotices,
-	rebaseEdits, reviewedSettings, reviewScopes, verifyDefaultChannels,
-	verifyInstanceChannels, verifyReviewed,
+	templateRequest, affectedFields, controllerUpdate, mergeNotices, rebaseEdits, reviewedChannels, reviewedSettings,
+	reviewScopes, verifyReviewed, type Setting,
 } from "../lib/settingsSave.js";
 
 /** What a save is told by the page that asks for it. */
@@ -105,10 +104,9 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	}, [control, ids, readController, asked]);
 
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
-		const relied = [...Object.keys(fields), ...owner === null ? affectedFields(field => field in fields) : []];
-		setBase(before => new Map([
-			...before, ...relied.map((field): [string, Value] => [keyOf(owner, field), savedOf(owner, field)]),
-		]));
+		setBase(before => new Map([...before, ...affectedFields(owner, field => field in fields).map(
+			(field): [string, Value] => [keyOf(owner, field), savedOf(owner, field)],
+		)]));
 		setEdits(before => Object.entries(fields).reduce(
 			(next, [field, value]) => withEdit(next, savedOf(owner, field), {owner, field, value}), before,
 		));
@@ -122,26 +120,11 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		setEdits(before => rebaseEdits(before, reviewed, latest));
 	}
 
-	/** Read again what the save relies on. Throws, before anything is stored, when it is not what was reviewed. */
-	async function verify(nameOf: SaveOptions["nameOf"], plugins?: Choices) {
-		const scopes = reviewScopes(reviewed, plugins);
-		const maintenance = scopes.get("instance");
-		const routed = maintenance === undefined ? [] : instanceIds;
-		const owners = new Set([...reviewed.pending.map(({owner}) => owner), ...routed]);
-		const configs = new Map(await Promise.all([...owners].map(
-			async owner => [owner, await readConfig(control, owner)] as const,
-		)));
-		const latest = new Map([...configs].flatMap(([owner, config]) => valuesOf(owner, config)));
-		rebase(latest);
-		verifyReviewed(reviewed, latest, nameOf);
-		const notices = plugins && mergeNotices(
-			savedOf(null, PLUGIN_NOTIFICATIONS), latest.get(keyOf(null, PLUGIN_NOTIFICATIONS)), plugins,
-		);
-		verifyDefaultChannels(reviewed, latest, scopes, instanceIds.length > 0);
-		for (const id of routed) {
-			verifyInstanceChannels(reviewed, latest, maintenance === true, id, configs.get(id));
-		}
-		return notices;
+	/** Read every config again that has one of these settings. */
+	async function readAgain(settings: readonly Setting[]) {
+		const owners = [...new Set(settings.map(({owner}) => owner))];
+		const configs = await Promise.all(owners.map(async owner => valuesOf(owner, await readConfig(control, owner))));
+		return new Map(configs.flat());
 	}
 
 	/**
@@ -162,7 +145,15 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			const writes = batches(edits.values());
 			const noticeDraft = writes.get(null)?.[PLUGIN_NOTIFICATIONS];
 			const patch = noticeDraft ? changedChoices(savedOf(null, PLUGIN_NOTIFICATIONS), noticeDraft) : undefined;
-			const mergedNotices = await verify(nameOf, patch);
+			const relied = [
+				...reviewed.pending, ...reviewedChannels(reviewed, reviewScopes(reviewed, patch), instanceIds),
+			];
+			const latest = await readAgain(relied);
+			rebase(latest);
+			verifyReviewed(reviewed, relied, latest, nameOf);
+			const mergedNotices = patch && mergeNotices(
+				savedOf(null, PLUGIN_NOTIFICATIONS), latest.get(keyOf(null, PLUGIN_NOTIFICATIONS)), patch,
+			);
 			// The controller can still refuse its settings, so they go before any per-instance writes.
 			const ordered = [...writes].sort(([a], [b]) => Number(b === null) - Number(a === null));
 			for (const [owner, fields] of ordered) {
@@ -196,7 +187,9 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			const error = err instanceof Error ? err : new Error(String(err));
 			notifyErrorHandler("Error saving the Chat Relay settings")(error);
 		} finally {
-			// A setting that was edited again meanwhile is now an edit of what this save stored.
+			// A setting that was edited again meanwhile is now an edit of what this save stored. Not so for plugin
+			// notifications: other admins' events are stored with them, and the newer draft would turn those off.
+			// Plugin templates are stored the same way, but cannot be edited while a save runs.
 			setBase(before => new Map([
 				...before, ...[...stored].filter(([key]) => key !== keyOf(null, PLUGIN_NOTIFICATIONS)),
 			]));

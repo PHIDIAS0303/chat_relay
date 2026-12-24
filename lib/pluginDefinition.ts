@@ -99,6 +99,8 @@ const NOT_IN_A_TEMPLATE: readonly (readonly [what: string, pattern: RegExp])[] =
 	// A value is escaped, but a backslash before it would undo that.
 	["a variable after < or a backslash", /<(?:a|id?)?\{|\\\{/],
 	["a control character", /\p{Cc}/u],
+	// They make it unclear where code ends, and a value in code is not escaped.
+	["doubled backticks", /``/],
 	// Emojis and some scripts need the ones that are left out here, but never many in a row.
 	["a hidden character", /(?![\u200c-\u200f\ufe0e\ufe0f])[\p{Cf}\p{DI}\u2800]/u],
 	["a row of joining characters", /[\u200c-\u200f\ufe0e\ufe0f]{3}/u],
@@ -115,8 +117,12 @@ function templateNames(template: unknown) {
 		throw new DefinitionError(`has a template over ${LIMITS.template} characters`);
 	}
 	const checked = template.replace(REGION_FLAG, "\u{1f3f4}");
+	// An admin's bold wording around the text takes its own stars out.
+	const plainText = checked.replaceAll("**", "");
 	for (const [what, pattern] of NOT_IN_A_TEMPLATE) {
-		if (pattern.test(checked)) { throw new DefinitionError(`has ${what} in its template`); }
+		if (pattern.test(checked) || pattern.test(plainText)) {
+			throw new DefinitionError(`has ${what} in its template`);
+		}
 	}
 	const words = [...template.matchAll(/\{([^{}]*)\}/g)];
 	if (words.length > LIMITS.variables) {

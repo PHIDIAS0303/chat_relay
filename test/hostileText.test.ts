@@ -147,6 +147,12 @@ describe("The wording of another plugin", () => {
 		["a mention", "{a} <#1>"],
 		["a mention", "{a} <:x:1>"],
 		["a mention", "{a} <a:x:1>"],
+		// An admin's own bold wording takes these stars out again.
+		["a link", "{a} https:/**/evil.example"],
+		["a link", "{a} discord**.gg/abc"],
+		["a mention", "{a} <**@9>"],
+		["a variable after < or a backslash", "<**{a}>"],
+		["doubled backticks", "``x`{a}`"],
 		["a variable after < or a backslash", "<{a}>"],
 		["a variable after < or a backslash", "<a{a}>"],
 		["a variable after < or a backslash", "<i{a}>"],
@@ -186,6 +192,36 @@ describe("A link that a plugin builds from pieces", () => {
 		const text = sent(template, values);
 		expect(text).not.toMatch(/https?:\/\/|discord\.gg|discord\.com\/invite/i);
 		expect(parseMarkup(text)).toEqual([shown]);
+	});
+
+	it.each([
+		["https:**{a}**/evil.example", {a: "/"}],
+		["ht**tps:/**{a}", {a: "/1.1.1.1"}],
+		["discord**.{a}**", {a: "gg/abc"}],
+		["discord.g**{a}**", {a: "g/abc"}],
+	])("stays text in an admin's bold wording: %s", (template, values) => {
+		const text = MessageTemplate.renderEvent("**{content}**", eventMessage({template}, values), {
+			instanceName: "Nauvis", seconds: 0,
+		});
+		expect(text).not.toMatch(/:\/\/|(?<!\\)\.gg|\*\*.*\*\*.*\*\*/);
+	});
+
+	it.each([
+		["{plugin.a}/{plugin.b}", {a: "https:", b: "/1evil.example"}],
+		["{plugin.a}{plugin.b}{plugin.c}", {a: "https:", b: "/", c: "/1evil.example"}],
+	])("stays text in an admin's wording: %s", (wording, values) => {
+		const text = MessageTemplate.renderEvent("{content}", eventMessage({template: "x"}, values, wording), {
+			instanceName: "Nauvis", seconds: 0,
+		});
+		expect(text).not.toContain("://");
+		expect(parseMarkup(text)).toEqual(["https://1evil.example"]);
+	});
+
+	it("does not become the address of words in brackets", () => {
+		expect(sent("[x]{a}https:{b}{b}evil.example)", {a: "(", b: "/"})).not.toContain("](");
+		expect(MessageTemplate.renderEvent("[{instance_name}]{content}", eventMessage({template: "(x) y"}, {}), {
+			instanceName: "Nauvis", seconds: 0,
+		})).toBe("[Nauvis]\\(x) y");
 	});
 
 	it("does not touch an admin's own link", () => {

@@ -64,11 +64,12 @@ const invited = (guildName: string): InviteCheckResult => ({
 
 async function setup(
 	settings: Record<string, unknown> = {}, instances: InstanceSetup[] = [{id: 1}], packs: IconPack[] = [],
+	others: Record<string, unknown> = {},
 ) {
 	const bot = stubBot();
 	const cluster = await startController({
 		settings: {"chat_relay.default_channel_id": CHAT, "chat_relay.message_template": "{content}", ...settings},
-		instances, packs,
+		instances, packs, others,
 	});
 	const logged = () => Object.values(cluster.logger).flatMap(({mock}) => mock.calls.flat());
 	return {...cluster, bot, logged};
@@ -185,6 +186,53 @@ describe("What a changed setting does", () => {
 		controller.config.set("chat_relay.plugin_notifications", choice);
 		await effects();
 		expect(bot.inspect.mock.calls.slice(1)).toEqual([[CHAT], [OTHER]]);
+	});
+
+	it("checks the channel that only the default of another plugin needs, once at startup", async () => {
+		const quiet = Object.fromEntries(events.map(event => [`chat_relay.maintenance_${event}`, false]));
+		const defaults = {enabled: true, channel: "maintenance"};
+		const {bot} = await setup({
+			...quiet, "chat_relay.separate_maintenance_channel": true,
+			"chat_relay.default_maintenance_channel_id": OTHER,
+		}, undefined, undefined, {
+			demo: {chatRelay: {events: {found: {trigger: () => {}, template: "Found it", defaults}}}},
+		});
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(bot.inspect.mock.calls.flat()).toContain(OTHER);
+	});
+
+	it("posts what another plugin sends by its default, unless an admin saved a choice", async () => {
+		const on = {enabled: true, maintenance: false};
+		for (const [defaults, saved, posts] of [
+			[undefined, undefined, 0], [{enabled: true}, undefined, 1],
+			[{enabled: true}, {...on, enabled: false}, 0], [undefined, on, 1],
+		] as const) {
+			let send!: (instance: unknown) => void;
+			const trigger = (given: typeof send) => { send = given; };
+			const {bot, controller} = await setup({
+				...saved && {"chat_relay.plugin_notifications": {"demo.found": saved}},
+			}, undefined, undefined, {demo: {chatRelay: {events: {found: {trigger, template: "Found it", defaults}}}}});
+			send(controller.instances.get(1));
+			await vi.advanceTimersByTimeAsync(10);
+			expect(bot.send.mock.calls.map(([channel, text]) => [channel, text]))
+				.toEqual(Array(posts).fill([CHAT, "Found it"]));
+			vi.restoreAllMocks();
+		}
+	});
+
+	it("does not let an event that is off use up the messages of the others", async () => {
+		const send: Record<string, (instance: unknown) => void> = {};
+		const event = (name: string, enabled: boolean) => ({
+			trigger: (given: (instance: unknown) => void) => { send[name] = given; },
+			template: name, defaults: {enabled},
+		});
+		const {bot, controller} = await setup({}, undefined, undefined, {
+			demo: {chatRelay: {events: {quiet: event("quiet", false), found: event("found", true)}}},
+		});
+		for (let i = 0; i < 10; i++) { send.quiet(controller.instances.get(1)); }
+		send.found(controller.instances.get(1));
+		await vi.advanceTimersByTimeAsync(10);
+		expect(bot.send.mock.calls.map(([, text]) => text)).toEqual(["found"]);
 	});
 
 	it("reads the inventory when mod packs change, unless scheduled checks are turned off", async () => {

@@ -34,9 +34,10 @@ export async function load(
 	};
 	const relay = new Relay(bot as unknown as RelayBot, cluster as unknown as Cluster, logger);
 	const stop = new AbortController();
+	const loadedPlugins = new Set<typeof plugin>();
 	const context = {
 		controller: {
-			config: {get: () => true}, pluginInfos: [plugin], loadedPlugins: new Set([plugin]),
+			config: {get: () => true}, pluginInfos: [plugin], loadedPlugins,
 			instances: instances ?? new Map([[1, source]]),
 		},
 		plugins: {checkEnabled: () => true, waitFor: async () => api(ref)}, logger,
@@ -44,6 +45,9 @@ export async function load(
 	const list = discoverNotices(context, (_source, key, message, active) => (
 		relay.pluginNotice(instance, key, message, active)
 	), stop.signal, () => overrides, isOn);
+	await list.ready;
+	// Clusterio marks plugins as loaded only when all of them are.
+	loadedPlugins.add(plugin);
 	const rows = await list.templates();
 	// Clusterio refuses the whole list when one row is over a limit.
 	expect(matches(PluginTemplatesRequest.Response.jsonSchema, await list.offers())).toBe(true);

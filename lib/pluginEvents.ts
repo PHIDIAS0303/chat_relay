@@ -8,6 +8,7 @@ import {emojiText, type EmojiLookup} from "./items.js";
 import {
 	fitsEvent, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
 } from "./pluginTemplates.js";
+import type {ChatRelay} from "./pluginApi.js";
 import {initialChoices, MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
 import {
 	eventMessage, LIMITS, plain, pluginEvents, pluginVariables, readVariables, type PluginEvent,
@@ -146,8 +147,27 @@ function firstForm(owner: string, provider: Provider): Offers {
 	};
 }
 
-function currentForm(owner: string, raw: unknown, report: (problem: string) => void): Offers {
-	const events = pluginEvents(raw, report);
+/** A copy or a stale record looks right here. The relay compares it with the cluster's own record later. */
+function isServer(value: unknown) {
+	try {
+		const {id, config} = value as Source;
+		return typeof id === "number" && typeof config.get === "function";
+	} catch { return false; }
+}
+
+/** The current form, `chatRelay`. The contract kit for other plugins reads it with this too. */
+export function readOffers(owner: string, raw: unknown, report: (problem: string) => void): Offers {
+	let events: ReturnType<typeof pluginEvents> = new Map();
+	let variables: Offers["variables"] = new Map();
+	try {
+		events = pluginEvents(raw, report);
+		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+			variables = pluginVariables(owner, raw, report);
+			const {events: named, variables: shared} = raw as ChatRelay;
+			// A misspelled `events` would otherwise look like a plugin that has nothing to say.
+			if (named === undefined && shared === undefined) { report("chatRelay offers no events or variables"); }
+		}
+	} catch { report("chatRelay could not be read"); }
 	const offer = (name: string, event: PluginEvent): Offer => ({
 		schema: pluginSchema(event.examples),
 		preview: () => ({
@@ -160,18 +180,34 @@ function currentForm(owner: string, raw: unknown, report: (problem: string) => v
 	});
 	return {
 		events: new Map([...events].map(([name, event]) => [name, offer(name, event)])),
-		variables: raw && typeof raw === "object" ? pluginVariables(owner, raw, report) : new Map(),
+		variables,
 		start(emit) {
 			const stops: unknown[] = [];
+			const state: {phase: "register" | "execute" | "stopped"} = {phase: "register"};
 			for (const [name, {trigger}] of events) {
 				const failed = () => report(`the trigger of ${name} failed`);
 				try {
-					const stop = trigger((instance, data) => { void emit(instance, name, data); });
+					const stop = trigger((instance, data) => {
+						if (state.phase === "stopped") { return; }
+						if (state.phase === "register") {
+							report(`${name} was sent inside its trigger, before anything can be posted`);
+						} else if (isServer(instance)) {
+							void emit(instance, name, data);
+						} else {
+							report(`${name} was sent without the server's record from controller.instances`);
+						}
+					});
 					if (typeof stop === "function") { stops.push(stop); }
 					void Promise.resolve(stop).catch(failed);
 				} catch { failed(); }
 			}
-			return () => Promise.all(stops.map(async stop => (stop as () => unknown)()));
+			state.phase = "execute";
+			return async () => {
+				state.phase = "stopped";
+				// One that fails must not hide that another is still busy.
+				const ended = await Promise.allSettled(stops.map(async stop => (stop as () => unknown)()));
+				if (ended.some(({status}) => status === "rejected")) { throw new Error("A cleanup failed"); }
+			};
 		},
 	};
 }
@@ -206,7 +242,13 @@ export function discoverNotices(
 	getTemplates: () => PluginTemplates = () => ({}), isOn: (key: string) => boolean = () => true,
 ) {
 	const {controller, plugins, logger} = context;
-	const groups = new Map<string, {active: () => boolean; events: Offer[]; variables: Offers["variables"]}>();
+	const groups = new Map<string, {
+		active: () => boolean;
+		/** Active, or about to be. Clusterio marks plugins as loaded only when all of them are. */
+		offering: () => boolean;
+		events: Offer[];
+		variables: Offers["variables"];
+	}>();
 	const limit = new TokenBuckets(LIMITS.burst, LIMITS.perSecond, () => {});
 	const warn = (owner: string) => logger.warn(`[Chat Relay] Cannot use notifications from ${owner}.`);
 	const reported = new Set<string>();
@@ -228,7 +270,7 @@ export function discoverNotices(
 			// A plugin can offer both, so that an older Chat Relay still finds the first form.
 			const offered = api?.chatRelay;
 			let offers = offered === undefined ? undefined
-				: currentForm(owner, offered, problem => report(owner, problem));
+				: readOffers(owner, offered, problem => report(owner, problem));
 			if (!offers?.events.size && api?.chatRelayV1) {
 				offers = {...firstForm(owner, api.chatRelayV1), ...offers && {variables: offers.variables}};
 			}
@@ -238,8 +280,8 @@ export function discoverNotices(
 				throw new Error("Invalid provider or capacity");
 			}
 			const field = `${owner}.load_plugin` as const;
-			const active = () => !signal.aborted && groups.has(owner) && controller.loadedPlugins.has(info)
-				&& controller.config.get(field) === true;
+			const offering = () => !signal.aborted && groups.has(owner) && controller.config.get(field) === true;
+			const active = () => offering() && controller.loadedPlugins.has(info);
 			const stop = start(async (instance, name, payload, icons) => {
 				try {
 					const event = events.get(name);
@@ -256,7 +298,7 @@ export function discoverNotices(
 				} catch { warn(owner); }
 			});
 			total += events.size;
-			groups.set(owner, {active, events: [...events.values()], variables});
+			groups.set(owner, {active, offering, events: [...events.values()], variables});
 			signal.addEventListener("abort", () => {
 				try { void Promise.resolve((stop as () => unknown)()).catch(() => warn(owner)); } catch { warn(owner); }
 			}, {once: true});
@@ -281,7 +323,7 @@ export function discoverNotices(
 		return {events, variables};
 	};
 	/** What the authors chose, for events that no admin has decided about. */
-	const defaults = () => initialChoices([...groups.values()].filter(group => group.active())
+	const defaults = () => initialChoices([...groups.values()].filter(group => group.offering())
 		.flatMap(group => group.events.map(event => event.preview())));
 	/** The value of `{owner.name}` for one server. */
 	const shared = (name: string, instance: Source) => {

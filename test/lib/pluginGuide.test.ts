@@ -1,5 +1,7 @@
+import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {beforeAll, describe, expect, it} from "vitest";
+import {connect} from "../../contract.js";
 import type {ChatRelay, Instance, Send} from "../../lib/pluginApi.js";
 import {load} from "../pluginHost.js";
 
@@ -26,7 +28,7 @@ describe("The code in the guide", () => {
 	it("is all covered here", () => {
 		expect(blocks.map(block => block.trimStart().split("\n")[0].trim())).toEqual([
 			"// controller.js", "session_ended: {", 'defaults: {enabled: true, channel: "maintenance"},',
-			"chatRelay: {", "return {", "// Add this declaration to `events`.",
+			"chatRelay: {", "// contract.test.js", "return {", "// Add this declaration to `events`.",
 		]);
 	});
 
@@ -60,6 +62,30 @@ describe("The code in the guide", () => {
 		(send as Send)(source, session);
 		await settled();
 		expect(sent).toEqual(["[Nauvis] Ada built 1,250 and removed 50"]);
+	});
+
+	it("tests both phases of its own first example with the kit", async () => {
+		const run: [string, () => Promise<void>][] = [];
+		const startPlugin = async () => {
+			const {default: start} = await use("// controller.js", `const SessionEnded = {};
+				const saveSession = async () => {}; CODE`);
+			let end!: (data: unknown, src: {id: number}) => Promise<void>;
+			const plugin = await start({controller: {
+				instances: new Map([[1, source]]), handle: (_: unknown, handler: typeof end) => { end = handler; },
+			}});
+			return {plugin, server: source, endSession: (data: unknown) => end(data, {id: 1})};
+		};
+		const test = (name: string, body: () => Promise<void>) => { run.push([name, body]); };
+		Object.assign(globalThis, {guide: {assert, connect, startPlugin, test}});
+		const file = blocks.find(block => block.startsWith("// contract.test.js"))!;
+		expect(file).toContain('from "@phidias0303/chat_relay/dist/node/contract.js"');
+		const body = file.replace(/^import .*$/gm, "");
+		await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(
+			`const {assert, connect, startPlugin, test} = globalThis.guide; ${body.replace(/^\/\/.*$/m, "")}`,
+		)}`);
+		Reflect.deleteProperty(globalThis, "guide");
+		expect(run).toHaveLength(2);
+		for (const [, check] of run) { await check(); }
 	});
 
 	it("offers a variable with the author's own fallback", async () => {

@@ -21,15 +21,16 @@ async function offer(chatRelay: unknown, name = "demo") {
 	const logger = mockLogger();
 	const warn = vi.spyOn(logger, "warn");
 	const loaded = new Set([plugin]);
+	let enabled = true;
 	const notices = discoverNotices({
-		controller: {config: {get: () => true}, pluginInfos: [plugin], loadedPlugins: loaded, instances: new Map()},
+		controller: {config: {get: () => enabled}, pluginInfos: [plugin], loadedPlugins: loaded, instances: new Map()},
 		plugins: {checkEnabled: () => true, waitFor: async () => ({chatRelay})}, logger,
 	} as unknown as ControllerPluginContext, async () => {}, new AbortController().signal);
 	const offers = await notices.offers();
 	expect(matches(PluginTemplatesRequest.Response.jsonSchema, offers)).toBe(true);
 	expect(matches(PluginNoticesRequest.Response.jsonSchema, await notices())).toBe(true);
 	const warnings = () => warn.mock.calls.map(([text]) => String(text));
-	return {notices, offers, unload: () => loaded.clear(), warnings};
+	return {notices, offers, unload: () => loaded.clear(), turnOff: () => { enabled = false; }, warnings};
 }
 const event = (defaults?: unknown) => ({events: {found: {trigger: () => {}, template: "Found it", defaults}}});
 
@@ -120,8 +121,9 @@ describe("the default choice of an event", () => {
 	});
 
 	it("ends with its plugin", async () => {
-		const {notices, unload} = await offer(event({enabled: true}));
-		unload();
+		const {notices, turnOff} = await offer(event({enabled: true}));
+		expect(notices.defaults()).toEqual({"demo.found": chat});
+		turnOff();
 		expect(notices.defaults()).toEqual({});
 	});
 });

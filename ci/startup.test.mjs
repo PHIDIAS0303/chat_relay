@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {realpath} from "node:fs/promises";
+import {readFile, realpath} from "node:fs/promises";
 import {createRequire} from "node:module";
 import {join} from "node:path";
 import {test} from "node:test";
@@ -141,4 +141,27 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 	assert.equal(send.mock.calls.at(-1).arguments[1],
 		"2.0.60 34197 Whitelist Only Synthetic **INSTANCE Synthetic STARTED** -test");
 	assert.deepEqual(problems, ["[Chat Relay] Discord bot token not configured."]);
+});
+
+test("the packed contract kit reads another plugin without Discord or a controller", async () => {
+	const {connect} = await import("@phidias0303/chat_relay/dist/node/contract.js");
+	let send;
+	const chatRelay = {events: {session_ended: {trigger: given => { send = given; }, template: "{player} left"}}};
+	const {events, calls, problems} = connect("statistics", {chatRelay});
+	assert.deepEqual(events, ["session_ended"]);
+	const instance = {id: 1, config: new lib.InstanceConfig("controller")};
+	send(instance, {player: "Ada"});
+	assert.deepEqual(calls.map(call => [call.event, call.instance === instance, call.data]), [
+		["session_ended", true, {player: "Ada"}],
+	]);
+	assert.deepEqual(problems, []);
+	send(1);
+	assert.equal(calls.length, 1);
+	assert.equal(problems.length, 1);
+	assert.equal(connect("statistics", {chatRelay: {event: {}}}).problems.length, 1);
+	// The types of the kit, and the only file they need.
+	const root = await realpath(join(import.meta.dirname, "node_modules/@phidias0303/chat_relay/dist/node"));
+	const types = await readFile(join(root, "contract.d.ts"), "utf8");
+	assert.deepEqual([...types.matchAll(/from "(.*?)"/g)].map(match => match[1]), ["./lib/pluginApi.js"]);
+	assert.match(await readFile(join(root, "lib/pluginApi.d.ts"), "utf8"), /interface ChatRelay/);
 });

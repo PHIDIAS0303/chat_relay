@@ -72,7 +72,8 @@ describe("actionLine", () => {
 	] as const)("counts %s once on either side of the roster update", (kind, text, count) => {
 		for (const roster of [new Set<string>(), new Set(["Ada"])]) {
 			expect(actionLine(kind, `Ada ${text}`, roster)).toEqual({
-				kind, message: `**\`Ada\`** ${text} · ${count} online`, values: {player: "Ada", online: count},
+				kind, message: `**\`Ada\`** ${text} · ${count} online`,
+				values: {player: "Ada", online: count, action: text},
 			});
 		}
 	});
@@ -84,12 +85,12 @@ describe("actionLine", () => {
 
 describe("autosaveLine", () => {
 	it("names the completed save from either version of the host", () => {
-		expect(autosaveLine("_autosave3")).toBe("💾 `_autosave3.zip`");
-		expect(autosaveLine("_autosave_po12.zip")).toBe("💾 `_autosave_po12.zip`");
+		expect(autosaveLine("_autosave3")).toBe("Autosave complete · `_autosave3.zip`");
+		expect(autosaveLine("_autosave_po12.zip")).toBe("Autosave complete · `_autosave_po12.zip`");
 	});
 
 	it("omits directories and prevents a file name breaking out of its code span", () => {
-		expect(autosaveLine("saves/World`\n1.zip")).toBe("💾 `World1.zip`");
+		expect(autosaveLine("saves/World`\n1.zip")).toBe("Autosave complete · `World1.zip`");
 	});
 });
 

@@ -65,6 +65,44 @@ export function analyzeTemplate(raw: string, kind?: TemplateKind) {
 	return {...validation, fields, repeated, unknown, clocks: templateClocks(text)};
 }
 
+/** Use the same field identity for highlighting, button state and removal. */
+export function variableKey(word: string) {
+	const key = word.slice(1, -1);
+	if (/^(datetime|utctime|utc)(:|$)/.test(key)) {
+		const clock = WHOLE_PLACEHOLDER.exec(word)?.[2];
+		return clock === "utc" ? "utctime" : clock;
+	}
+	if (key.startsWith("plugin.") && !isBaseVariable(key.slice(7))) { return key.slice(7); }
+	return key;
+}
+
+export function togglePlaceholder(text: string, word: string, start: number, end: number) {
+	const key = variableKey(word);
+	const matches = [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].filter(m => variableKey(m[0]) === key);
+	if (!matches.length) { return insertPlaceholder(text, word, start, end); }
+	let next = text;
+	let caret = start;
+	for (const match of matches.reverse()) {
+		let from = match.index;
+		let to = from + match[0].length;
+		// Remove only wrappers that enclose this field alone, including the generated clock prefix.
+		for (const [open, close] of [["`", "`"], ["**", "**"], ["_", "_"], ["[", "]"], ["(", ")"]]) {
+			if (next.slice(0, from).endsWith(open) && next.startsWith(close, to)) {
+				from -= open.length;
+				to += close.length;
+			}
+		}
+		if (from === 0 && match[0].length === to && `${match[0]} - ` === CLOCK_PREFIX.exec(next)?.[0]) {
+			to += 3;
+		}
+		if ((!from || next[from - 1] === " ") && next[to] === " ") { to += 1; }
+		if (to === next.length && next[from - 1] === " ") { from -= 1; }
+		next = next.slice(0, from) + next.slice(to);
+		if (caret > from) { caret -= Math.min(caret, to) - from; }
+	}
+	return {next, caret};
+}
+
 /** A selected range is intentional. Otherwise, guard against duplicate fields and broken placeholders. */
 export function insertPlaceholder(text: string, word: string, start: number, end: number) {
 	if (start !== end) {

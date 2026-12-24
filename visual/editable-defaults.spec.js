@@ -1,0 +1,52 @@
+import {test, expect} from "@playwright/test";
+import {editEvent, openDashboard, openTemplates} from "./helpers.js";
+
+async function hoverField(page, name) {
+	const token = page.locator(`.cr-template-mirror [data-field="${name}"]`).first();
+	const box = await token.boundingBox();
+	expect(box).toBeTruthy();
+	await page.mouse.move(box.x + 5, box.y + box.height / 2);
+	return page.locator(".cr-preview-card .cr-message mark");
+}
+
+for (const width of [1040, 390]) {
+	test(`defaults stay inherited and hover follows the actual field at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 940});
+		await openDashboard(page);
+		await openTemplates(page);
+		const field = page.getByLabel("Message template", {exact: true});
+		const button = page.getByRole("button", {name: "{instance_name}", exact: true});
+		await expect(button).toHaveAttribute("aria-pressed", "true");
+		await expect(await hoverField(page, "instance_name")).toHaveText("Nauvis Hub");
+		await field.fill("Nauvis Hub {instance_name} {instance_name} {content}");
+		await expect(await hoverField(page, "instance_name")).toHaveText(["Nauvis Hub", "Nauvis Hub"]);
+		await button.click();
+		await expect(field).toHaveValue("Nauvis Hub {content}");
+		await expect(button).toHaveAttribute("aria-pressed", "false");
+		await field.press("Home");
+		await button.press("Enter");
+		await expect(field).toHaveValue("{instance_name} Nauvis Hub {content}");
+		await page.getByRole("button", {name: "Revert"}).click();
+		const save = await editEvent(page, "Autosaves");
+		await expect(save).toHaveValue("Autosave complete · {filename}");
+		await expect(await hoverField(page, "filename")).toHaveText("_autosave2.zip");
+		await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+		await save.fill("Saved {filename}");
+		await expect(page.locator(".cr-preview-card .cr-message")).toContainText("[Gleba] Saved _autosave2.zip");
+		await page.getByRole("button", {name: "Restore default"}).click();
+		await expect(save).toHaveValue("Autosave complete · {filename}");
+		await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	});
+}
+
+test("a plugin’s inherited template uses field names and highlights its example", async ({page}) => {
+	await openDashboard(page, "provider-variables");
+	await openTemplates(page);
+	const field = await editEvent(page, "Session ended");
+	await expect(field).toHaveValue("{player} built {built} (score {score})");
+	await expect(await hoverField(page, "built")).toHaveText("1,250");
+	await field.fill("{plugin.built} and {built} by {player}");
+	await page.getByRole("button", {name: "Insert {built} in session ended"}).click();
+	await expect(field).toHaveValue("and by {player}");
+});

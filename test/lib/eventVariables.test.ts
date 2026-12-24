@@ -69,7 +69,7 @@ describe("event variables", () => {
 		const problem = (event: string, text: string) => messageSetting(`chat_relay.${event}`, text)?.problem;
 		expect(problem("template_player_joins", "Welcome {user}!")).toBeUndefined();
 		expect(problem("template_player_kicks", "{online} left")).toBeUndefined();
-		expect(problem("template_player_joins", "Welcome!")).toBe("Include {content}, {user} or {online}.");
+		expect(problem("template_player_joins", "Welcome!")).toBe("Include {content}, {user}, {online} or {action}.");
 		expect(problem("template_player_deaths", "{online} died")).toMatch(/\{content\}/);
 		expect(problem("player_chat_template", "{user}")).toMatch(/\{content\}/);
 		expect(problem("message_template", "{user}")).toMatch(/\{content\}/);
@@ -86,7 +86,8 @@ describe("event variables", () => {
 
 	it("offers the variables in the editor of these events only", () => {
 		expect(analyzeTemplate("{user} {online}", "JOIN")).toMatchObject({problem: undefined, unknown: []});
-		expect(analyzeTemplate("{user}", "JOIN").fields.slice(0, 3)).toEqual(["{user}", "{online}", "{content}"]);
+		expect(analyzeTemplate("{user}", "JOIN").fields.slice(0, 4))
+			.toEqual(["{user}", "{online}", "{action}", "{content}"]);
 		expect(analyzeTemplate("{online} {content}", "CHAT").unknown).toEqual(["{online}"]);
 		expect(analyzeTemplate("{online} {content}").unknown).toEqual(["{online}"]);
 	});
@@ -121,7 +122,7 @@ describe("event variables", () => {
 		expect(await send("Welcome {user}! ({online})", true)).toBe("Welcome Ada! (3) -test");
 		expect(preview(shared, "Welcome {user}! ({online})")).toBe("Welcome Ada! (3)");
 		expect(await send("{user} {content}")).toBe(`${preview("{user} {content}", null)} -test`);
-		await expect(send("Welcome!", true)).rejects.toThrow("Include {content}, {user} or {online}.");
+		await expect(send("Welcome!", true)).rejects.toThrow("Include {content}, {user}, {online} or {action}.");
 	});
 });
 
@@ -147,7 +148,8 @@ describe("the variables of deaths, achievements, rockets and research", () => {
 		expect(analyzeTemplate("{technology}, level {level}", "RESEARCH").unknown).toEqual(["{level}"]);
 		expect(post(researchLine("mining-productivity-4", 6), "{technology}, level {level}"))
 			.toBe("Mining productivity 6, level {level}");
-		expect(analyzeTemplate("Level {level}", "RESEARCH").problem).toBe("Include {content} or {technology}.");
+		expect(analyzeTemplate("Level {level}", "RESEARCH").problem)
+			.toBe("Include {content}, {technology} or {research}.");
 	});
 
 	it("keeps the original sentence when the game gives no usable value", () => {

@@ -1,16 +1,17 @@
-import {useState} from "react";
+import {useLayoutEffect, useRef, useState} from "react";
 import {ArrowLeftOutlined, BoldOutlined, InfoCircleOutlined, ItalicOutlined, UndoOutlined} from "@ant-design/icons";
 import {Button, Flex, Input, Modal, Radio, Switch, Tooltip, Typography} from "antd";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, NOTICES, type BotStatus} from "../index.js";
 import {GuidePopup} from "./ImageExport.js";
 import {PING_LABELS, PING_MODES, showsCoordinates, type PingMode} from "../lib/pings.js";
 import {BASE_VARIABLES} from "../lib/baseVariables.js";
+import {variableKey} from "../lib/templateEditor.js";
 import {validateTemplate} from "../lib/messages.js";
 import {
 	fitsEvent, ownVariables, PLUGIN_TEMPLATES, pluginSchema, pluginValues, validatePluginTemplate, variableName,
 } from "../lib/pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
-import type {TemplateKind} from "../lib/templates.js";
+import {DEFAULT_BODIES, type TemplateKind} from "../lib/templates.js";
 import {DiscordLine} from "./DiscordLine.js";
 import {previewLine, sampleValue} from "./PreviewMessage.js";
 import {ExtendedPreview} from "./ExtendedPreview.js";
@@ -71,11 +72,80 @@ interface HighlightProps {
 	highlight: (key?: string) => void;
 }
 
+function tokens(text: string, current: EditorItem, shared: PreviewProps["variables"]) {
+	const allowed = new Set([...BASE_VARIABLES.keys(), ...current.fields, ...shared.map(item => item.name)]);
+	return [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].flatMap(match => {
+		const key = variableKey(match[0]);
+		if (!key || !allowed.has(key) || (match[0].startsWith("{plugin.") && !current.plugin)) { return []; }
+		return [{word: match[0], start: match.index, key}];
+	});
+}
+
+/** Mirror the native textarea so typing, selection, IME and undo stay browser-owned. */
+function TemplateText({editor, current, shared, focus, disabled, invalid, highlight}: {
+	editor: Editor, current: EditorItem, shared: PreviewProps["variables"], focus: boolean, disabled: boolean,
+	invalid: boolean, highlight: HighlightProps["highlight"],
+}) {
+	const mirror = useRef<HTMLDivElement>(null);
+	const {text, input} = editor;
+	useLayoutEffect(() => {
+		const area = input.current?.resizableTextArea?.textArea;
+		const copy = mirror.current;
+		if (!area || !copy) { return; }
+		const sync = () => {
+			copy.style.width = `${area.clientWidth}px`;
+			copy.style.height = `${area.clientHeight}px`;
+			copy.scrollTop = area.scrollTop;
+			copy.scrollLeft = area.scrollLeft;
+		};
+		sync();
+		const resize = new ResizeObserver(sync);
+		resize.observe(area);
+		area.addEventListener("scroll", sync);
+		return () => { resize.disconnect(); area.removeEventListener("scroll", sync); };
+	}, [input, text]);
+	const parts = [];
+	let end = 0;
+	for (const {word, start, key} of tokens(text, current, shared)) {
+		parts.push(text.slice(end, start), <span key={start} data-field={key}>{word}</span>);
+		end = start + word.length;
+	}
+	parts.push(text.slice(end), "\u200b");
+	const hovered = useRef<string | undefined>(undefined);
+	function hover(key?: string) {
+		if (hovered.current !== key) { hovered.current = key; highlight(key); }
+	}
+	return <div className="cr-template-text">
+		<Input.TextArea rows={3} spellCheck={false} autoFocus={focus} ref={input} id="cr-template"
+			aria-label={current.id ? `${current.label} template` : "Message template"}
+			value={text} placeholder={current.id ? "Use the default message" : DEFAULT_TEMPLATE}
+			maxLength={MAX_TEMPLATE_LENGTH} disabled={disabled} aria-invalid={invalid}
+			status={invalid ? "error" : undefined} onFocus={editor.clearHint}
+			onChange={e => { hover(); editor.typeText(e.target.value); }}
+			onMouseLeave={() => hover()} onScroll={() => hover()}
+			onMouseMove={({clientX, clientY}) => {
+				for (const span of mirror.current?.querySelectorAll("span") ?? []) {
+					for (const rect of span.getClientRects()) {
+						if (clientX >= rect.left && clientX < rect.right
+							&& clientY >= rect.top && clientY < rect.bottom) {
+							hover(span.dataset.field);
+							return;
+						}
+					}
+				}
+				hover();
+			}} />
+		<div className="cr-template-mirror" ref={mirror} aria-hidden="true">{parts}</div>
+	</div>;
+}
+
 function Variables({current, editor, disabled, unused, content, highlight, shared}: HighlightProps & {
 	current: EditorItem, editor: Editor, disabled: boolean, shared: PreviewProps["variables"],
 }) {
 	const event = current.plugin ?? current.kind ?? "JOIN";
+	const used = new Set(tokens(editor.text, current, shared).map(token => token.key));
 	const show = (key: string) => ({
+		"aria-pressed": used.has(key),
 		onMouseEnter: () => highlight(key), onMouseLeave: () => highlight(),
 		onFocus: () => highlight(key), onBlur: () => highlight(),
 	});
@@ -87,20 +157,20 @@ function Variables({current, editor, disabled, unused, content, highlight, share
 		.filter(item => !words.includes(item.name));
 	const name = (word: string) => (current.id ? `Insert ${word} in ${current.label.toLowerCase()}` : word);
 	return <Flex align="center" wrap gap={7} className="cr-variables">
-		<span className="cr-muted">{disabled ? "Variables" : "Insert"}</span>
+		<span className="cr-muted">Variables</span>
 		{words.map(key => {
 			const word = `{${key}}`;
 			const value = sampleValue(event, key) ?? BASE_VARIABLES.get(key)?.example;
 			const tip = key === "content" && content ? <DiscordLine text={content} /> : String(value ?? "");
 			return <Tooltip key={word} open={unused === key} title={tip}>
 				<Button size="small" disabled={disabled} {...show(key)}
-					aria-label={name(word)} onClick={() => editor.insert(word)}>{word}</Button>
+					aria-label={name(word)} onClick={() => editor.insert(word, true)}>{word}</Button>
 			</Tooltip>;
 		})}
 		<Button type="link" size="small" onClick={() => setMore(true)}>More variables…</Button>
 		<Modal title="More variables" open={more} onCancel={() => { highlight(); setMore(false); }}
 			footer={null} focusTriggerAfterClose={false}
-			afterClose={() => { if (selected) { editor.insert(selected); setSelected(""); } }}>
+			afterClose={() => { if (selected) { editor.insert(selected, true); setSelected(""); } }}>
 			{others.map(({name: key, example}) => {
 				const word = `{${key}}`;
 				return <Button key={word} type="text" block className="cr-variable-choice" {...show(key)}
@@ -200,6 +270,11 @@ function useLayoutChoice({text, wrapped}: {text: string, wrapped: boolean}, edit
 	return {original: text, wrapped: text ? wrapped : cleared, keepChoice};
 }
 
+function defaultBody(current: EditorItem, cleared: boolean) {
+	if (cleared) { return ""; }
+	return current.kind ? DEFAULT_BODIES[current.kind] : current.plugin?.template ?? "";
+}
+
 function MessageEditor({current, props, editLayout, back, focus, highlight, unused, content}: HighlightProps & {
 	current: EditorItem, props: TemplateFieldProps, editLayout: () => void, back?: () => void, focus: boolean,
 }) {
@@ -208,20 +283,23 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 	const disabled = props.disabled || Boolean(plugin && props.state !== "ready");
 	const saved = props.preview.pluginOverrides?.[id];
 	const changed = plugin && saved && !fitsEvent(saved, pluginSchema(plugin.fields));
+	const [cleared, setCleared] = useState(false);
 	const update = (value: string, wrap = wrapped) => {
 		if (disabled) { return; }
+		setCleared(!value);
 		keepChoice(value, wrap);
 		updateOverride(props, current, value, wrap);
 	};
-	const editor = useTemplateEditor(original, update, current.kind);
+	const displayed = original || defaultBody(current, cleared);
+	const editor = useTemplateEditor(displayed, update, current.kind);
 	const {text, clocks} = editor;
 	const problem = problemOf(current, props);
 	return <section className="cr-panel cr-template">
 		<div className="cr-between">
 			<h3><TemplateIcon id={id} />{label}</h3>
 			{!props.disabled && <Button size="small" type="link" icon={<UndoOutlined />}
-				disabled={disabled || (id ? !text : text === DEFAULT_TEMPLATE)}
-				onClick={() => update(id ? "" : DEFAULT_TEMPLATE, true)}>
+				disabled={disabled || (id ? !original && !cleared : text === DEFAULT_TEMPLATE)}
+				onClick={() => { update(id ? "" : DEFAULT_TEMPLATE, true); setCleared(false); }}>
 				{id ? "Restore default" : "Reset layout"}
 			</Button>}
 		</div>
@@ -249,12 +327,8 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 				<label htmlFor="cr-template">{id ? "Message" : "Message template"}</label>
 				<TextTools editor={editor} disabled={disabled} />
 			</div>
-			<Input.TextArea rows={3} spellCheck={false} autoFocus={focus} ref={editor.input} id="cr-template"
-				aria-label={id ? `${label} template` : "Message template"}
-				value={text} placeholder={id ? "Use the default message" : DEFAULT_TEMPLATE}
-				maxLength={MAX_TEMPLATE_LENGTH} disabled={disabled} aria-invalid={Boolean(problem)}
-				status={problem ? "error" : undefined} onFocus={editor.clearHint}
-				onChange={e => editor.typeText(e.target.value)} />
+			<TemplateText editor={editor} current={current} shared={props.preview.variables} focus={focus}
+				disabled={disabled} invalid={Boolean(problem)} highlight={highlight} />
 		</div>
 		<EditorWarnings editor={editor} current={current} problem={problem}
 			shared={props.state === "ready" ? props.preview.variables : undefined} />

@@ -46,7 +46,7 @@ import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
 import {TransferBuffer} from "./lib/transferBuffer.js";
 import {discoverNotices} from "./lib/pluginEvents.js";
-import {PluginTemplatesRequest} from "./lib/notices.js";
+import {PluginTemplatesRequest, PluginTemplateSourcesRequest} from "./lib/notices.js";
 import {PLUGIN_TEMPLATES, storedTemplates} from "./lib/pluginTemplates.js";
 import {PLUGIN_NOTIFICATIONS, storedChoices, withDefaults} from "./lib/pluginSettings.js";
 
@@ -560,6 +560,7 @@ export default async function(context: ControllerPluginContext) {
 	notices = offered;
 	controller.handle(PluginNoticesRequest, () => offered());
 	controller.handle(PluginTemplatesRequest, () => offered.offers());
+	controller.handle(PluginTemplateSourcesRequest, () => offered.offers(true));
 	// A default can need the maintenance channels, which were checked without it.
 	void offered.ready.then(() => { if (Object.keys(offered.defaults()).length) { relay.noticesChanged(); } });
 }

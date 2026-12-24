@@ -53,21 +53,25 @@ Choose an event in **Templates**. Search by name or variable, or use the shortcu
 
 | Message field | Use shared layout | Result with the standard layout |
 | --- | --- | --- |
-| Empty | On, inactive | [Dev One] Ada joined the game · 5 online |
+| Inherited default | On | [Dev One] Ada joined the game · 5 online |
 | `Welcome {user}!` | On | [Dev One] Welcome Ada! |
 | `Welcome {user}!` | Off | Welcome Ada! |
 
-New edits start with the switch on. An existing custom message keeps its full wording. **Restore default** clears both the text and its layout preference. **Edit layout** changes the prefix and clock for every inherited or wrapped message. **Back to event** returns to the previous draft. Use **Apply** to review changes from both Settings and Templates.
+The editor shows the default message until you save your own. Merely opening an event leaves it inherited. A variable such as `{status}` changes with the event, so one template covers starts, stops and failed starts.
+
+New edits start with the switch on. An existing custom message keeps its full wording. **Restore default** brings back the current default wording and layout, including future changes when you upgrade. **Edit layout** changes the prefix and clock for every inherited or wrapped message. **Back to event** returns to the previous draft. Use **Apply** to review changes from both Settings and Templates.
 
 Each layer accepts up to 200 characters. Use `{content}` for the original sentence, including any leave or kick reason. A built-in event can omit it if the template uses at least one variable from its row below. Player chat always needs `{content}`. If a required value is missing, such as the cause of an unexplained death or a count from an older host, Chat Relay uses the shared layout with the original sentence.
 
 | Event | Additional variables |
 | --- | --- |
-| Joins, leaves, kicks | `{user}`, `{online}` |
-| Player deaths | `{user}`, `{cause}` |
+| Joins, leaves, kicks | `{user}`, `{online}`, `{action}` including any reason |
+| Instance status, host connections | `{status}` |
+| Autosaves | `{filename}`, the completed save name without its folder |
+| Player deaths | `{user}`, `{cause}`, `{death_action}` including the cause when known |
 | Achievements | `{user}`, `{achievement}` |
-| Rocket launched | `{count}` |
-| Research Complete | `{technology}`, with the level when it has several |
+| Rocket launched | `{count}`, `{rocket_noun}` for rocket or rockets |
+| Research Complete | `{technology}`, with the level when it has several, or `{research}` for the name and “at level” wording |
 | Player transfer | `{user}`, `{from_instance}`, `{to_instance}`, `{online}` |
 | Player reconnect | `{user}`, `{to_instance}`, `{online}` |
 
@@ -88,7 +92,7 @@ Press Enter to put part of a message on a new line. Internal line breaks and bla
 
 Open **Chat Relay → Templates** to insert placeholders, adjust time and pings or use **Reset layout** to restore the default in the draft. Switching tabs keeps your edits. Review and save to apply them.
 
-With no text selected, the placeholder buttons insert a missing field with spacing or move the cursor to the existing field. Selecting text replaces it. You can still type repeated fields deliberately. The editor warns when a value will appear more than once.
+Variables turn green in the text and on their buttons when used. Hover over a variable in the text to highlight its value in the Discord preview. Select an unused variable to insert it at the cursor or replace the selection. Select an active one to remove every occurrence from this field. The timestamp format controls still change the style. You can type repeated fields deliberately.
 
 **Time** changes the shared template. To include a timestamp in a separate player chat template, type a time placeholder there. Choose **Discord** for local time, **UTC** for fixed time, or **Off** to remove the standard prefix. Existing two-clock templates still work. To show both clocks manually, enter
 
@@ -108,7 +112,7 @@ Hover over or focus the info icon beside **Time** to see both sets of formats. I
 
 Both clocks accept every style below and default to `t`. Discord renders `{datetime}` in each reader's time zone and language. UTC is fixed text in 24-hour English (UK) format. Relative time (`R`) uses a live Discord timestamp for both clocks. See [Discord's reference](https://docs.discord.com/developers/reference#message-formatting).
 
-For a shared reference, try `[{instance_name}] {utctime:T} UTC • {datetime:R} {content}`. When Autosaves is on, the content includes the completed save filename, for example `_autosave2.zip`. The time comes from the completion event even if Discord delivery is delayed.
+For a shared reference, try `[{instance_name}] {utctime:T} UTC • {datetime:R} {content}`. The default autosave message is `Autosave complete · {filename}`. Use `{filename}` alone for a name like `_autosave2.zip`, or `💾 {filename}` to keep the earlier look. On older hosts, a missing filename variable falls back to the original sentence. The time comes from the completion event even if Discord delivery is delayed.
 
 | Style | Example |
 |---|---|

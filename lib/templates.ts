@@ -5,6 +5,19 @@ import {formatCount} from "./outbound.js";
 
 /** Read what the game server reported. A variable without a value is undefined. */
 const VARIABLES = {
+	filename: ({filename}: EventValues) => filename || undefined,
+	action: ({action}: EventValues) => action || undefined,
+	research: ({research}: EventValues) => research || undefined,
+	rocket_noun: ({count}: EventValues) => {
+		if (count === undefined) { return undefined; }
+		return count === 1 ? "rocket" : "rockets";
+	},
+	death_action: ({player, cause}: EventValues) => {
+		if (!player) { return undefined; }
+		return cause ? `was killed by ${cause}` : "died";
+	},
+	// Status is determined only when the controller renders a state transition.
+	status: ({status}: EventValues) => status,
 	user: ({player}: EventValues) => player || undefined,
 	online: ({online}: EventValues) => online,
 	from_instance: ({fromInstance}: EventValues) => fromInstance,
@@ -32,6 +45,23 @@ export const TEMPLATES = {
 
 export type TemplateKind = keyof typeof TEMPLATES;
 type Template = typeof TEMPLATES[TemplateKind];
+
+/** Editable message bodies. Keep the shared layout outside the message editor. */
+export const DEFAULT_BODIES: Record<TemplateKind, string> = {
+	CHAT: "**`{user}`**: {content}",
+	JOIN: "**`{user}`** {action} · {online} online",
+	LEAVE: "**`{user}`** {action} · {online} online",
+	KICK: "**`{user}`** {action} · {online} online",
+	TRANSFER: "**`{user}`** moved from {from_instance} to {to_instance} · {online} online",
+	RECONNECT: "**`{user}`** reconnected to {to_instance} · {online} online",
+	DEATH: "**`{user}`** {death_action}. 💀",
+	ACHIEVEMENT: "**`{user}`** unlocked an achievement! 🏆",
+	ROCKET: "{count} {rocket_noun} launched",
+	RESEARCH: "{research} has been researched",
+	INSTANCE: "**INSTANCE {status}**",
+	HOST: "**HOST {status}**",
+	AUTOSAVE: "Autosave complete · {filename}",
+};
 export const TEMPLATE_KINDS = Object.keys(TEMPLATES) as readonly TemplateKind[];
 export const EVENT_PLACEHOLDERS: ReadonlySet<string> = new Set(
 	Object.values(TEMPLATES).flatMap(item => item.placeholders),

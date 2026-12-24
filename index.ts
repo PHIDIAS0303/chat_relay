@@ -17,7 +17,8 @@ import {pluginTemplates} from "./lib/pluginTemplates.js";
 import {transferFields} from "./lib/templates.js";
 import {TemplateSaveRequest} from "./lib/templateSave.js";
 import {
-	noticeFields, LayeredTestRequest, PluginTemplatesRequest, PluginNoticesRequest, TestNotificationRequest,
+	noticeFields, LayeredTestRequest, PluginTemplatesRequest,
+	PluginTemplateSourcesRequest, PluginNoticesRequest, TestNotificationRequest,
 	type NoticeFields,
 } from "./lib/notices.js";
 import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "./lib/commandMessages.js";
@@ -56,7 +57,8 @@ export {
 } from "./lib/lookupMessages.js";
 export {
 	MAINTENANCE_FIELDS, MAX_TEMPLATE_LENGTH, NOTICE_KINDS, NOTICES, PluginNoticesRequest, TestNotificationRequest,
-	mapNotices, LayeredTestRequest, PluginTemplatesRequest, type PluginTemplateNotice, type SharedVariable,
+	mapNotices, LayeredTestRequest, PluginTemplatesRequest,
+	PluginTemplateSourcesRequest, type PluginTemplateNotice, type SharedVariable,
 	type NoticeKind, type PluginNotice, type TestKind,
 } from "./lib/notices.js";
 export {
@@ -265,7 +267,8 @@ export const plugin: lib.PluginDeclaration = {
 		},
 	},
 	messages: [
-		PluginNoticesRequest, PluginTemplatesRequest, TemplateSaveRequest, LayeredTestRequest,
+		PluginNoticesRequest, PluginTemplatesRequest,
+		PluginTemplateSourcesRequest, TemplateSaveRequest, LayeredTestRequest,
 		DiscordCommandsRequest, SaveDiscordCommandRequest, RunCommandRequest,
 		IconDoctorRequest,
 		IconPacksRequest,

@@ -6,6 +6,7 @@ import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
 	CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION, MANAGE_ICONS_PERMISSION, PluginTemplatesRequest,
+	PluginTemplateSourcesRequest,
 	SERVER_EMOJI_PERMISSION,
 } from "../index.js";
 import {DirectionButtons} from "./DirectionButtons.js";
@@ -87,7 +88,8 @@ function usePluginNotices(read: boolean) {
 			generation += 1;
 			const request = generation;
 			try {
-				const result = await control.send(new PluginTemplatesRequest());
+				const result = await control.send(new PluginTemplateSourcesRequest())
+					.catch(() => control.send(new PluginTemplatesRequest()));
 				if (request === generation) { setOffers(result); setState("ready"); }
 			} catch {
 				if (request === generation) { setState("failed"); }

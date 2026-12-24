@@ -8,7 +8,7 @@ import {
 	RemoveServerIconRequest, PlanIconSyncRequest,
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
-	PluginNoticesRequest, PluginTemplatesRequest, TestNotificationRequest,
+	PluginNoticesRequest, PluginTemplatesRequest, PluginTemplateSourcesRequest, TestNotificationRequest,
 	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
@@ -133,7 +133,8 @@ function previewResponse(request) {
 	const command = commandResponse(request);
 	if (command !== undefined) { return command; }
 	if (request instanceof AtlasShareRequest) { return outage !== "no-atlas"; }
-	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest) {
+	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest
+		|| request instanceof PluginTemplateSourcesRequest) {
 		const events = outage?.startsWith("provider") ? [{
 			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
 			fields: {}, description: "Announce completed exports.",
@@ -141,6 +142,7 @@ function previewResponse(request) {
 		}, ...outage === "provider-variables" ? [{
 			key: "statistics.session_ended", owner: "statistics", label: "Session ended", description: "",
 			fields: {player: "Ada", built: "1,250", score: "1,200"}, sample: "Ada built 1,250 (score 1,200)",
+			template: "{player} built {built} (score {score})",
 		}] : [], ...outage?.startsWith("provider-defaults") ? guardEvents : []] : [];
 		if (request instanceof PluginNoticesRequest) { return events; }
 		const variables = outage?.startsWith("provider-defaults")

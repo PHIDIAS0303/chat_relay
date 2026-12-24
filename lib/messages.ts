@@ -120,6 +120,9 @@ export interface EventMessage {
 }
 
 function variableText(value: string | PluginValue, code: boolean, name = "") {
+	if (name === "filename" && typeof value === "string" && !code) {
+		return `\`${value.replace(/[`\r\n]/g, "")}\``;
+	}
 	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, ""); }
 	if (typeof value === "string") { return SERVER_NAMES.has(name) ? escapeServerName(value) : escapeMarkup(value); }
 	const label = pluginText(value.label);
@@ -181,7 +184,7 @@ export class MessageTemplate {
 		const {text, wrapped, problem} = validateTemplateOverride(override, kind);
 		const variables = eventVariables(kind, options.values);
 		const missing = TEMPLATES[kind].placeholders.some(name => (
-			text.includes(`{${name}}`) && !Object.hasOwn(variables, name)
+			text.includes(`{${name}}`) && name !== "status" && !Object.hasOwn(variables, name)
 		));
 		if (!text || problem || missing) { return MessageTemplate.parse(shared, options); }
 		return new MessageTemplate(text, false, options.hostName, "", options.instance, undefined, variables,
@@ -244,8 +247,8 @@ export class MessageTemplate {
 	}
 
 	private compose(name: string, content: string, seconds: number, host = this.hostName,
-		instance: InstanceDetails | null | undefined = this.instance) {
-		const body = this.interpolate(this.text, name, content, seconds, this.variables, host, instance);
+		instance: InstanceDetails | null | undefined = this.instance, values = this.variables) {
+		const body = this.interpolate(this.text, name, content, seconds, values, host, instance);
 		// Treat the result as an opaque value. The layout cannot read event-specific variables.
 		return this.layout ? this.interpolate(this.layout, name, body, seconds, {}, host, instance) : body;
 	}
@@ -287,7 +290,8 @@ export class MessageTemplate {
 		));
 		const source = named ? kind : `${kind} ${escapeServerName(oneLine(name))}`;
 		return this.compose(name, `**${source} ${status}**`, seconds,
-			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance);
+			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance,
+			this.variables && {...this.variables, status});
 	}
 
 	instanceNotice(

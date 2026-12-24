@@ -72,7 +72,7 @@ test("default event fields and formatted clocks light up without editing", async
 	const field = await editEvent(page, "Achievements");
 	await page.getByRole("button", {name: "Insert {achievement} in achievements"}).hover();
 	await expect(card.locator("mark")).toHaveText(["Getting on track"]);
-	await expect(field).toHaveValue("");
+	await expect(field).toHaveValue("**`{user}`** unlocked an achievement! 🏆");
 });
 
 test("unused variables show examples and nested content highlights only the original message", async ({page}) => {

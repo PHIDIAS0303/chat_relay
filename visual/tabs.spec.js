@@ -88,7 +88,7 @@ for (const width of [1040, 390]) {
 		await page.getByRole("button", {name: "Revert"}).click();
 		await expect(bar).toHaveCount(0);
 		await openTemplates(page);
-		await expect(chat).toHaveValue("");
+		await expect(chat).toHaveValue("**`{user}`**: {content}");
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	});

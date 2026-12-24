@@ -55,7 +55,7 @@ describe("Test notifications", () => {
 		const {call, bot} = await setup({}, [{id: 1, settings: {"chat_relay.channel_id": OTHER}}]);
 		await expect(call(test(1))).rejects.toThrow("The saved route is missing or has changed.");
 		await call(test(1, OTHER));
-		expect(bot.send.mock.calls).toEqual([[OTHER, "[Instance 1] 💾 `_autosave2.zip` -test"]]);
+		expect(bot.send.mock.calls).toEqual([[OTHER, "[Instance 1] Autosave complete · `_autosave2.zip` -test"]]);
 	});
 
 	type Listed = Awaited<ReturnType<typeof startController>>["records"][number];

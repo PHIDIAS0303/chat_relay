@@ -3,7 +3,7 @@ import {Input, message} from "antd";
 import {MAX_TEMPLATE_LENGTH} from "../index.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {
-	analyzeTemplate, insertPlaceholder, normalizeBold, styleContent, styleText, type ClockMode,
+	analyzeTemplate, insertPlaceholder, normalizeBold, styleContent, styleText, togglePlaceholder, type ClockMode,
 } from "../lib/templateEditor.js";
 
 export function useTemplateEditor(value: string, onChange: (next: string) => void, kind?: TemplateKind) {
@@ -35,10 +35,11 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 		onChange(next);
 	};
 
-	const insert = (word: string) => {
+	const insert = (word: string, toggle = false) => {
 		const field = input.current?.resizableTextArea?.textArea;
 		if (!field) { return; }
-		const {next, caret} = insertPlaceholder(text, word, field.selectionStart, field.selectionEnd);
+		const edit = toggle ? togglePlaceholder : insertPlaceholder;
+		const {next, caret} = edit(text, word, field.selectionStart, field.selectionEnd);
 		if (next !== text) {
 			apply(next, caret);
 			return;

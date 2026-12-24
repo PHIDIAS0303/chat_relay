@@ -2,14 +2,17 @@ import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controlle
 import {Type, type Static} from "@sinclair/typebox";
 import {Check as matches} from "@sinclair/typebox/value";
 import {decodeOverride} from "./templateMode.js";
-import type {PluginNotice, PluginTemplateNotice} from "./notices.js";
+import type {PluginNotice, PluginTemplateNotice, SharedVariable} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
 import {emojiText, type EmojiLookup} from "./items.js";
 import {
 	fitsEvent, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
 } from "./pluginTemplates.js";
-import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
-import {eventMessage, plain, pluginEvents, readVariables, type PluginEvent} from "./pluginDefinition.js";
+import type {ChatRelay} from "./pluginApi.js";
+import {initialChoices, INVALID_PLUGIN_NAME, MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
+import {
+	eventMessage, LIMITS, plain, pluginEvents, pluginVariables, readVariables, type PluginEvent,
+} from "./pluginDefinition.js";
 import type {EventMessage} from "./messages.js";
 
 const MAX_CONTENT = 512;
@@ -41,12 +44,16 @@ interface Provider {
 }
 /** One event, whichever form its plugin offers it in. */
 interface Offer {
+	key: string;
 	schema: string;
+	/** The author's choice. It is read for every message, so it is apart from the preview. */
+	initial?: PluginTemplateNotice["initial"];
 	preview: () => PluginTemplateNotice;
 	message: (data: unknown, override?: string, icons?: Icons) => PluginMessage | undefined;
 }
 interface Offers {
 	events: ReadonlyMap<string, Offer>;
+	variables: ReturnType<typeof pluginVariables>;
 	/** Start listening. A returned function stops it. */
 	start: (emit: Emit) => unknown;
 }
@@ -132,6 +139,7 @@ export function withIcons(message: Extract<PluginMessage, {icons: unknown}>, loo
 function firstForm(owner: string, provider: Provider): Offers {
 	return {
 		events: definitions(owner, provider.events),
+		variables: new Map(),
 		start(emit) {
 			const stop = provider.subscribe(emit);
 			if (typeof stop === "function") { return stop; }
@@ -142,13 +150,37 @@ function firstForm(owner: string, provider: Provider): Offers {
 	};
 }
 
-function currentForm(owner: string, raw: unknown, report: (problem: string) => void): Offers {
-	const events = pluginEvents(raw, report);
+/** A copy or a stale record looks right here. The relay compares it with the cluster's own record later. */
+function isServer(value: unknown) {
+	try {
+		const {id, config} = value as Source;
+		return typeof id === "number" && typeof config.get === "function";
+	} catch { return false; }
+}
+
+/** The current form, `chatRelay`. The contract kit for other plugins reads it with this too. */
+export function readOffers(owner: string, raw: unknown, report: (problem: string) => void): Offers {
+	let events: ReturnType<typeof pluginEvents> = new Map();
+	let variables: Offers["variables"] = new Map();
+	try {
+		events = pluginEvents(raw, report);
+		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+			variables = pluginVariables(owner, raw, report);
+			const {events: named, serverVariables} = raw as ChatRelay<object>;
+			if ("variables" in raw) {
+				report("chatRelay.variables is not used. Server variables belong in chatRelay.serverVariables");
+			}
+			// A misspelled `events` would otherwise look like a plugin that has nothing to say.
+			if (named === undefined && serverVariables === undefined) {
+				report("chatRelay offers no events or server variables");
+			}
+		}
+	} catch { report("chatRelay could not be read"); }
 	const offer = (name: string, event: PluginEvent): Offer => ({
-		schema: pluginSchema(event.examples),
+		key: `${owner}.${name}`, schema: pluginSchema(event.examples), initial: event.initial,
 		preview: () => ({
 			owner, key: `${owner}.${name}`, label: event.label, description: event.description,
-			sample: event.sample, fields: event.examples,
+			sample: event.sample(), fields: event.examples, ...event.initial && {initial: event.initial},
 		}),
 		message: (data, override) => eventMessage(event, readVariables(event, data, variable => (
 			report(`${name} has no usable value for {${variable}}, so it was left blank`)
@@ -156,17 +188,38 @@ function currentForm(owner: string, raw: unknown, report: (problem: string) => v
 	});
 	return {
 		events: new Map([...events].map(([name, event]) => [name, offer(name, event)])),
+		variables,
 		start(emit) {
 			const stops: unknown[] = [];
-			for (const [name, {trigger}] of events) {
-				const failed = () => report(`the trigger of ${name} failed`);
+			const state: {phase: "register" | "execute" | "stopped"} = {phase: "register"};
+			for (const [name, {subscribe}] of events) {
+				const failed = () => report(`subscribing to ${name} failed`);
 				try {
-					const stop = trigger((instance, data) => { void emit(instance, name, data); });
+					const stop = subscribe((instance, data) => {
+						if (state.phase === "stopped") { return; }
+						if (state.phase === "register") {
+							report(`${name} was sent inside subscribe, before anything can be posted`);
+						} else if (isServer(instance)) {
+							void emit(instance, name, data);
+						} else {
+							report(`${name} was sent without the server's record from controller.instances`);
+						}
+					});
 					if (typeof stop === "function") { stops.push(stop); }
-					void Promise.resolve(stop).catch(failed);
+					if (stop && typeof (stop as {then?: unknown}).then === "function") {
+						// Its cleanup arrives too late to be used, and what it sends early is lost.
+						report(`${name} has an async subscribe function`);
+						Promise.resolve(stop).catch(() => {});
+					}
 				} catch { failed(); }
 			}
-			return () => Promise.all(stops.map(async stop => (stop as () => unknown)()));
+			state.phase = "execute";
+			return async () => {
+				state.phase = "stopped";
+				// One that fails must not hide that another is still busy.
+				const ended = await Promise.allSettled(stops.map(async stop => (stop as () => unknown)()));
+				if (ended.some(({status}) => status === "rejected")) { throw new Error("A cleanup failed"); }
+			};
 		},
 	};
 }
@@ -187,7 +240,7 @@ function definitions(owner: string, raw: unknown) {
 			throw new Error("Invalid or duplicate event");
 		}
 		events.set(name, {
-			schema: pluginSchema(event.sample),
+			key: `${owner}.${name}`, schema: pluginSchema(event.sample),
 			preview: () => ({owner, key: `${owner}.${name}`, label, description, sample, fields: event.sample}),
 			message: (data, override, icons) => render(event, data, icons, override),
 		});
@@ -201,9 +254,14 @@ export function discoverNotices(
 	getTemplates: () => PluginTemplates = () => ({}), isOn: (key: string) => boolean = () => true,
 ) {
 	const {controller, plugins, logger} = context;
-	const groups = new Map<string, {active: () => boolean; events: Offer[]}>();
-	const limit = new TokenBuckets(5, 1, () => {});
-	const warn = (owner: string) => logger.warn(`[Chat Relay] Cannot use notifications from ${owner}.`);
+	const groups = new Map<string, {
+		active: () => boolean;
+		/** Active, or about to be. Clusterio marks plugins as loaded only when all of them are. */
+		offering: () => boolean;
+		events: Offer[];
+		variables: Offers["variables"];
+	}>();
+	const limit = new TokenBuckets(LIMITS.burst, LIMITS.perSecond, () => {});
 	const reported = new Set<string>();
 	// A busy event can repeat the same mistake. Its author needs to read it once.
 	const report = (owner: string, problem: string) => {
@@ -211,49 +269,68 @@ export function discoverNotices(
 		if (!reported.has(text)) { reported.add(text); logger.warn(text); }
 	};
 	const owners = (controller.pluginInfos ?? []).filter(info => (
-		info.controllerEntrypoint && validName(info.name) && plugins.checkEnabled(info.name)
+		info.controllerEntrypoint && info.name !== "chat_relay" && plugins.checkEnabled(info.name)
 	));
 	let total = 0;
 	// Do not hold up plugin loading or create a dependency cycle with a waiting provider.
 	const ready = Promise.all(owners.map(async info => {
 		const owner = info.name;
+		// The error itself is not logged, because the other plugin wrote it. This says what we were doing.
+		let failure = "chatRelay could not be read";
 		try {
-			const api = await plugins.waitFor<{chatRelay?: unknown, chatRelayV1?: Provider}>(owner);
+			// Clusterio logs a plugin that did not load, and gives nothing here.
+			const api = await plugins.waitFor<{chatRelay?: unknown, chatRelayV1?: Provider} | undefined>(owner);
 			if (signal.aborted) { return; }
 			// A plugin can offer both, so that an older Chat Relay still finds the first form.
 			const offered = api?.chatRelay;
+			if (!validName(owner)) {
+				if (offered !== undefined || api?.chatRelayV1) { report(owner, INVALID_PLUGIN_NAME); }
+				return;
+			}
 			let offers = offered === undefined ? undefined
-				: currentForm(owner, offered, problem => report(owner, problem));
-			if (!offers?.events.size && api?.chatRelayV1) { offers = firstForm(owner, api.chatRelayV1); }
-			if (!offers?.events.size) { return; }
-			const {events, start} = offers;
-			if (groups.has(owner) || events.size + total > MAX_PLUGIN_NOTICES) {
-				throw new Error("Invalid provider or capacity");
+				: readOffers(owner, offered, problem => report(owner, problem));
+			failure = "chatRelayV1 cannot be used";
+			if (!offers?.events.size && api?.chatRelayV1) {
+				offers = {...firstForm(owner, api.chatRelayV1), ...offers && {variables: offers.variables}};
+			}
+			if (!offers || !(offers.events.size || offers.variables.size)) { return; }
+			const {events, variables, start} = offers;
+			if (groups.has(owner)) { report(owner, "another plugin has the same name"); return; }
+			if (events.size + total > MAX_PLUGIN_NOTICES) {
+				report(owner, `there is no room for its events, because all plugins share ${MAX_PLUGIN_NOTICES}`);
+				return;
 			}
 			const field = `${owner}.load_plugin` as const;
-			const active = () => !signal.aborted && groups.has(owner) && controller.loadedPlugins.has(info)
-				&& controller.config.get(field) === true;
+			const offering = () => !signal.aborted && groups.has(owner) && controller.config.get(field) === true;
+			const active = () => offering() && controller.loadedPlugins.has(info);
 			const stop = start(async (instance, name, payload, icons) => {
+				const event = events.get(name);
+				// The first form passes any name. Never log one that the plugin did not offer.
+				if (!event) { return; }
 				try {
-					const event = events.get(name);
+					const own = instance && controller.instances.get(instance.id);
+					if (own && own !== instance && active()) {
+						report(owner, `${name} was sent with a copy of the server's record from controller.instances`);
+					}
 					const current = () => active() && controller.instances.get(instance.id) === instance
 						&& instance.status === "running" && !instance.config.get("instance.is_template")
 						&& (!info.instanceEntrypoint || instance.config.get(field) === true);
 					const key = `${owner}.${name}`;
-					if (!event || !instance || !current() || !isOn(key) || !limit.take(owner)) { return; }
+					if (!instance || !current() || !isOn(key) || !limit.take(owner)) { return; }
 					const saved = getTemplates()[key];
 					const message = event.message(
 						payload, saved && fitsEvent(saved, event.schema) ? saved.override : undefined, icons,
 					);
 					if (message) { await deliver(instance, key, message, current); }
-				} catch { warn(owner); }
+				} catch { report(owner, `a message of ${name} could not be prepared or sent`); }
 			});
 			total += events.size;
-			groups.set(owner, {active, events: [...events.values()]});
+			groups.set(owner, {active, offering, events: [...events.values()], variables});
 			signal.addEventListener("abort", () => {
-				try { void Promise.resolve((stop as () => unknown)()).catch(() => warn(owner)); } catch { warn(owner); }
+				const failed = () => report(owner, "its cleanup failed");
+				try { void Promise.resolve((stop as () => unknown)()).catch(failed); } catch { failed(); }
 			}, {once: true});
-		} catch { warn(owner); }
+		} catch { report(owner, failure); }
 	}));
 	const templates = async () => {
 		await ready;
@@ -261,6 +338,26 @@ export function discoverNotices(
 			.flatMap(group => group.events.map(event => event.preview()))
 			.sort((a, b) => a.key.localeCompare(b.key));
 	};
-	const list = async (): Promise<PluginNotice[]> => (await templates()).map(({fields: _fields, ...notice}) => notice);
-	return Object.assign(list, {templates});
+	// The response of 2.2.0 is closed, so its rows have only what a dashboard of that version knows.
+	const list = async (): Promise<PluginNotice[]> => (await templates()).map((
+		{fields: _fields, initial: _initial, ...notice},
+	) => notice);
+	const offers = async () => {
+		const events = await templates();
+		const variables: SharedVariable[] = [...groups].filter(([, group]) => group.active())
+			.flatMap(([owner, group]) => [...group.variables.keys()].map(name => (
+				{name: `${owner}.${name}`, example: name.replaceAll("_", " ")}
+			))).sort((a, b) => a.name.localeCompare(b.name)).slice(0, MAX_PLUGIN_NOTICES);
+		return {events, variables};
+	};
+	/** What the authors chose, for events that no admin has decided about. */
+	const defaults = () => initialChoices([...groups.values()].filter(group => group.offering())
+		.flatMap(group => group.events));
+	/** The value of `{owner.name}` for one server. */
+	const shared = (name: string, instance: Source) => {
+		const [owner, variable] = name.split(".");
+		const group = groups.get(owner);
+		return group?.active() ? group.variables.get(variable)?.(instance) : undefined;
+	};
+	return Object.assign(list, {ready, templates, offers, defaults, shared});
 }

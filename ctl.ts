@@ -6,7 +6,10 @@ import {AppEmojiNamesRequest, MAX_TOKEN_LENGTH, NAME_BATCH, cleanTokenInput} fro
 import {isDiscordId} from "./lib/channels.js";
 import {formatDoctor, IconDoctorRequest} from "./lib/iconReport.js";
 import {TOKEN, batches, keyOf, valuesOf, type Edit, type Owner} from "./lib/settings.js";
-import {seedVersion, exportSettings, parseSeed, parseSettings, resolveOwner, type Seed} from "./lib/transfer.js";
+import {PLUGIN_NOTIFICATIONS, type Choices} from "./lib/pluginSettings.js";
+import {
+	seedVersion, exportSettings, importedChoices, parseSeed, parseSettings, resolveOwner, type Seed,
+} from "./lib/transfer.js";
 
 export const commands = new lib.CommandTree({
 	name: "chat-relay", alias: ["chat_relay"], description: "Chat Relay settings",
@@ -63,18 +66,29 @@ async function config(ctl: Ctl, owner: Owner) {
 		: ctl.send(new lib.InstanceConfigGetRequest(owner));
 }
 
-async function apply(ctl: Ctl, edits: Edit[], dryRun = false) {
+/** A seed changes only the plugin events that it mentions. `set` replaces them all, so it can also clear them. */
+async function apply(ctl: Ctl, edits: Edit[], {dryRun = false, seed = false} = {}) {
 	const pending: Edit[] = [];
+	let events: Choices | undefined;
 	for (const owner of new Set(edits.map(edit => edit.owner))) {
 		const saved = new Map(valuesOf(owner, await config(ctl, owner)));
 		for (const edit of edits) {
-			if (edit.owner === owner && saved.get(keyOf(owner, edit.field)) !== edit.value) { pending.push(edit); }
+			if (edit.owner !== owner) { continue; }
+			const current = saved.get(keyOf(owner, edit.field));
+			if (seed && edit.field === PLUGIN_NOTIFICATIONS) {
+				const patch = importedChoices(current, edit.value);
+				if (!Object.keys(patch).length) { continue; }
+				events = patch;
+				pending.push(edit);
+			} else if (current !== edit.value) { pending.push(edit); }
 		}
 	}
 	if (!dryRun) {
 		for (const [owner, fields] of batches(pending)) {
 			if (owner === null) {
-				await ctl.send(new lib.ControllerConfigSetRequest(fields));
+				// Clusterio sets only these events, so one that another admin saves meanwhile stays.
+				const patch = events && {[PLUGIN_NOTIFICATIONS]: events};
+				await ctl.send(new lib.ControllerConfigSetRequest({...fields, ...patch}));
 			} else {
 				await ctl.send(new lib.InstanceConfigSetRequest(owner, fields));
 			}
@@ -127,7 +141,7 @@ commands.add(new lib.Command({
 			throw new lib.CommandError("Invalid Chat Relay JSON");
 		}
 		const rows = data && typeof data === "object" && "instances" in data ? await instances(ctl) : [];
-		await apply(ctl, parseSeed(data, rows), dryRun);
+		await apply(ctl, parseSeed(data, rows), {dryRun, seed: true});
 	},
 }));
 
@@ -145,7 +159,7 @@ commands.add(new lib.Command({
 			owner = /^\d+$/.test(args.instance) ? resolveOwner(rows, undefined, Number(args.instance))
 				: resolveOwner(rows, args.instance);
 		}
-		await apply(ctl, parseSettings(owner, {[args.field]: args.value}, true), args.dryRun);
+		await apply(ctl, parseSettings(owner, {[args.field]: args.value}, true), {dryRun: args.dryRun});
 	},
 }));
 

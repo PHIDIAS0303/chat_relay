@@ -190,6 +190,8 @@ export function reviewScopes({changed, get}: ReviewedSettings, plugins?: Choices
 			include(item === NOTICES.HOST ? "host" : "instance", get(null, item.maintenanceField) === true);
 		}
 	}
+	// The mode moves plugin events that nobody edited, and the review names their channels.
+	if (changed(SEPARATE_MAINTENANCE)) { include("instance", true); }
 	for (const option of Object.values(plugins ?? {})) {
 		if (option.enabled) { include("instance", option.maintenance); }
 	}

@@ -322,7 +322,9 @@ export class Relay {
 	// ---------------------------------------------------------------- notices
 
 	pluginNotice(instance: InstanceView, key: string, message: PluginMessage, active: () => boolean) {
-		return this.dispatch({kind: "PLUGIN", instance, key, message, active, seconds: Math.floor(Date.now() / 1000)});
+		return this.dispatch({kind: "PLUGIN", instance, key, message, active, seconds: Math.floor(Date.now() / 1000)})
+			// The message was fine. Do not let its plugin take the blame.
+			.catch(this.logNoticeFailure);
 	}
 
 	// Notices are not awaited: the controller should not wait on Discord to finish a

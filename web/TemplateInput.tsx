@@ -71,8 +71,8 @@ interface HighlightProps {
 	highlight: (key?: string) => void;
 }
 
-function Variables({current, editor, disabled, unused, content, highlight}: HighlightProps & {
-	current: EditorItem, editor: Editor, disabled: boolean,
+function Variables({current, editor, disabled, unused, content, highlight, shared}: HighlightProps & {
+	current: EditorItem, editor: Editor, disabled: boolean, shared: PreviewProps["variables"],
 }) {
 	const event = current.plugin ?? current.kind ?? "JOIN";
 	const show = (key: string) => ({
@@ -83,6 +83,8 @@ function Variables({current, editor, disabled, unused, content, highlight}: High
 	const [selected, setSelected] = useState("");
 	const words = [...current.fields, "content"];
 	if (!current.id) { words.push("instance_name", "datetime"); }
+	const others = [...BASE_VARIABLES].map(([key, {example}]) => ({name: key, example})).concat(shared)
+		.filter(item => !words.includes(item.name));
 	const name = (word: string) => (current.id ? `Insert ${word} in ${current.label.toLowerCase()}` : word);
 	return <Flex align="center" wrap gap={7} className="cr-variables">
 		<span className="cr-muted">{disabled ? "Variables" : "Insert"}</span>
@@ -99,7 +101,7 @@ function Variables({current, editor, disabled, unused, content, highlight}: High
 		<Modal title="More variables" open={more} onCancel={() => { highlight(); setMore(false); }}
 			footer={null} focusTriggerAfterClose={false}
 			afterClose={() => { if (selected) { editor.insert(selected); setSelected(""); } }}>
-			{[...BASE_VARIABLES].filter(([key]) => !words.includes(key)).map(([key, {example}]) => {
+			{others.map(({name: key, example}) => {
 				const word = `{${key}}`;
 				return <Button key={word} type="text" block className="cr-variable-choice" {...show(key)}
 					aria-label={name(word)} disabled={disabled}
@@ -150,12 +152,16 @@ function TextTools({editor, disabled}: {editor: Editor, disabled: boolean}) {
 	</Flex>;
 }
 
-function EditorWarnings({editor, current, problem}: {editor: Editor, current: EditorItem, problem?: string}) {
+function EditorWarnings({editor, current, problem, shared}: {
+	editor: Editor, current: EditorItem, problem?: string, shared?: PreviewProps["variables"],
+}) {
 	const {text, repeated, unknown, hint} = editor;
 	const {label, plugin} = current;
 	// A saved template can still name a plugin's variable in full.
 	const known = plugin ? current.fields.flatMap(name => [name, `plugin.${name}`]) : current.fields;
 	const missing = unknown.filter(word => !known.includes(word.slice(1, -1)));
+	const absent = shared ? [...new Set(text.match(/\{(?!plugin\.)[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\}/g) ?? [])]
+		.filter(word => !shared.some(item => word === `{${item.name}}`)) : [];
 	const own = plugin ? ownVariables(text, pluginValues(plugin.fields)) : text;
 	const duplicates = plugin ? Object.keys(plugin.fields).filter(name => own.split(`{plugin.${name}}`).length > 2)
 		.map(name => `{${variableName(name)}}`) : [];
@@ -166,6 +172,9 @@ function EditorWarnings({editor, current, problem}: {editor: Editor, current: Ed
 			Repeated placeholders will repeat their values in Discord. Check {repeatedFields.join(", ")}.
 		</Text>}
 		{missing.length > 0 && <Text type="warning">Unknown placeholders appear as typed: {missing.join(", ")}</Text>}
+		{absent.length > 0 && <Text type="warning">
+			No loaded plugin offers {absent.join(", ")}. Discord shows a blank.
+		</Text>}
 		{hint && <Text role="status" type="secondary">{hint}</Text>}
 	</>;
 }
@@ -247,8 +256,9 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 				status={problem ? "error" : undefined} onFocus={editor.clearHint}
 				onChange={e => editor.typeText(e.target.value)} />
 		</div>
-		<EditorWarnings editor={editor} current={current} problem={problem} />
-		<Variables current={current} editor={editor} disabled={disabled}
+		<EditorWarnings editor={editor} current={current} problem={problem}
+			shared={props.state === "ready" ? props.preview.variables : undefined} />
+		<Variables current={current} editor={editor} disabled={disabled} shared={props.preview.variables}
 			unused={unused} content={content} highlight={highlight} />
 		<TemplateHelp id={id} />
 		{!id && <div className="cr-modes"><TimestampGuide disabled={disabled} insert={editor.insert}

@@ -581,3 +581,20 @@ test("a plugin event uses its own short variable names beside the base variables
 		await expect(page.getByText("Unknown placeholders appear as typed: {plyer}")).toBeVisible();
 	}
 });
+
+test("a variable that a plugin offers works in every template", async ({page}) => {
+	for (const width of [1040, 390]) {
+		await page.setViewportSize({width, height: 900});
+		await openDashboard(page, "provider-defaults");
+		await page.getByRole("button", {name: "Edit Player joins template"}).click();
+		const field = page.getByLabel(/^Player joins? template$/i);
+		await field.fill("{user} is on ");
+		await page.getByRole("button", {name: "More variables…"}).click();
+		await page.getByRole("dialog").getByRole("button", {name: /exp_server_list\.display_name/}).click();
+		await expect(field).toHaveValue(/\{exp_server_list\.display_name\}/);
+		await expect(page.locator(".cr-preview-card")).toContainText("is on display name");
+		await expect(page.getByText(/No loaded plugin offers/)).toHaveCount(0);
+		await field.fill("{user} {gone.name}");
+		await expect(page.getByText("No loaded plugin offers {gone.name}. Discord shows a blank.")).toBeVisible();
+	}
+});

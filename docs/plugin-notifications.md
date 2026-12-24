@@ -27,7 +27,7 @@ export default async function({controller}) {
         chatRelay: {
             events: {
                 session_ended: {
-                    trigger: send => { announce = send; },
+                    subscribe: send => { announce = send; },
                     template: "{player} built {built} and removed {removed} (score {score})",
                     variables: {score: session => session.built - session.removed},
                 },
@@ -45,28 +45,68 @@ If every variable is a field, an event is two lines:
 
 ```js
 session_ended: {
-    trigger: send => { announce = send; },
+    subscribe: send => { announce = send; },
     template: "{player} built {built} and removed {removed}",
 },
 ```
 
 | You write | Chat Relay does the rest |
 | --- | --- |
-| **`trigger`**: setup that runs once, when Chat Relay finds your plugin. Keep the `send` it gives you, and call `send(instance, data)` each time the event happens | Finds your plugin, starts and stops listening, and drops events of a server that is stopped, a template or has your plugin turned off |
+| **`subscribe`**: Chat Relay calls it once, when it finds your plugin. Keep the `send` it gives you, and call `send(instance, data)` each time the event happens | Finds your plugin, starts and stops listening, and drops events of a server that is stopped, a template or has your plugin turned off |
 | **`variables`**, only for calculated values: a name and a function that gets your `data` | Escapes, shortens and formats the values, and leaves a blank if a function fails. Only variables in your template or in `variables` can be shown. The rest of `data` is ignored |
-| **`template`**: the default wording | The dashboard's editor and preview, and the admin's own wording |
+| **`template`**: the default wording, with fields of your `data` in braces | The dashboard's editor and preview, and the admin's own wording |
 | | The switch, the channels, permissions and rate limits |
 
 `send` returns nothing, never throws and never makes you wait. After Chat Relay stops, it does nothing. You need no
 error handling, no cleanup and no check for whether Chat Relay is installed.
 
-### Optional settings
+### The two phases
 
-| Setting | Without it |
-| --- | --- |
-| `label` | The event name: `session_ended` becomes "Session ended" |
-| `description` | No text above the preview |
-| `example`: one object like the `data` you send, such as `{player: "Ada", built: 1250, removed: 50}` | The preview shows each variable's name |
+There is one line between the plugins. You keep your half, and Chat Relay keeps the other.
+
+| | Your plugin | Chat Relay |
+| --- | --- | --- |
+| **1. Register**, once when the controller starts | Has a `chatRelay` object. Its `subscribe` keeps `send` and does nothing else | Waits up to 30 seconds for your plugin to load, checks each event and subscribes to it once. A bad event is refused with its reason in the log, and the others still work |
+| **2. Execute**, each time it happens | Finishes its own work, then calls `send(instance, data)` with the server's record from `controller.instances` | Decides whether the event is on, which channels it goes to and how it looks |
+
+After you call `send`, your part is finished. You never learn whether, where or how often something was posted.
+
+Do not call `send` inside `subscribe`. The controller is still starting, so nothing can be posted, and Chat Relay logs
+it as a mistake. Do not make `subscribe` async either, because its cleanup would never run. That is logged too. What
+happens before your plugin is registered is not announced later.
+
+### Options of an event
+
+<!-- generated: event options -->
+| Option | Type | What it does |
+| --- | --- | --- |
+| `subscribe` (required) | `(send: Send<Data>) => void \| (() => void)` | Chat Relay subscribes once, when it finds your plugin. Keep the `send` it gives you for later. You can return a function that ends the subscription. |
+| `template` (required) | `string` | The default wording, such as `{player} built {built}`. A name in braces is a field of your data. |
+| `variables` | `Record<string, (data: Data) => Shown>` | Calculated values, by name. Each function gets your data. |
+| `label` | `string` | The name in the dashboard. Without it, `session_ended` becomes "Session ended". |
+| `description` | `string` | One line of help above the preview. |
+| `example` | `Data` | One object like your data, for the preview. Without it, the preview shows each variable's name. |
+| `defaults` | `EventDefaults` | What applies until an admin chooses. Without it, the event starts off, set to regular chat. |
+<!-- end: event options -->
+
+### Start an event switched on
+
+Events start off. If yours is useful to everyone, choose what applies until an admin decides:
+
+```js
+defaults: {enabled: true, channel: "maintenance"},
+```
+
+<!-- generated: event defaults -->
+| Option | Type | What it does |
+| --- | --- | --- |
+| `enabled` | `boolean` | Whether the event starts on. Without it, the event starts off. |
+| `channel` | `"chat" \| "maintenance" \| "both"` | Where it goes. Without it, the regular chat channel only. An event for `maintenance` alone stays off until the admin has turned on separate maintenance channels, so it never starts in public chat. |
+<!-- end: event defaults -->
+
+An admin's saved choice always wins, including **Off**, and it survives restarts. Turn an event on by default only if
+nobody would mind seeing it after they install your plugin. Chat Relay 2.2.1 and older did not save **Off**, so an event
+that was only turned off there follows your default after an upgrade.
 
 ### Variables
 
@@ -79,17 +119,77 @@ can also use `{content}`, which stands for your default wording.
   `NaN` and `Infinity`, for example after dividing by zero, become a blank.
 - Text over 100 characters is shortened. Links and full file paths become a blank. `5/10` and `AC/DC` are fine,
   so a relative path such as `saves/a.zip` is not caught. Do not send one.
+- Colour and font codes of the game, such as `[color=red]`, are left out.
 - Chat Relay shows your text as it is. Send a readable name such as "Iron plate" rather than `iron-plate`.
+
+### Offer a variable to every template
+
+An event's variables work in that event. If your plugin knows something about a server that is useful in any message,
+offer it by name:
+
+```js
+chatRelay: {
+    serverVariables: {
+        display_name: instance => instance.config.get("server_list.display_name") || instance.config.get("instance.name"),
+    },
+},
+```
+
+A plugin named `server_list` then gives every template `{server_list.display_name}`, for chat, joins and all other
+events. The admin finds it under **More variables**. Without your plugin it is a blank, so choose your own fallback as
+above. The same rules apply as for [an event's variables](#variables).
+
+### Everything you can return
+
+<!-- generated: chatRelay options -->
+| Option | Type | What it does |
+| --- | --- | --- |
+| `events` | `EventDefinitions<Events>` | What your plugin can announce, by name. |
+| `serverVariables` | `Record<string, (instance: InstanceRecord) => Shown>` | Facts about a server that every template can use, by name. An admin writes `{your_plugin.name}`. Each function gets the server's instance record. |
+<!-- end: chatRelay options -->
+
+If you use TypeScript, check the object against the published types. They come with the
+[development dependency](#install-chat-relay-for-development), and `import type` is gone from the compiled JavaScript, so
+your plugin still runs without Chat Relay:
+
+```ts
+import type {ChatRelay, Send} from "@phidias0303/chat_relay/dist/node/contract.js";
+
+interface Events {
+    session_ended: Session; // What you pass to `send`. Use `undefined` for an event without data.
+}
+
+let announce: Send<Session> | undefined;
+
+const chatRelay = {
+    events: {
+        session_ended: {subscribe: send => { announce = send; }, template: "{player} left"},
+    },
+} satisfies ChatRelay<Events>;
+```
+
+A misspelled event, option or field of your data is then a compile error. The names inside `template` are text, so only
+Chat Relay checks those. Write `session_ended?: Session` for an event that you do not always offer. If your plugin
+offers only server variables, use `ChatRelay` without `Events`. If you publish `.d.ts` files, they can mention Chat Relay. That
+only matters to someone who type-checks against them, and never when your plugin runs.
+
+If you do not want the package, copy
+[`plugin-api.d.ts`](plugin-api.d.ts) into your plugin instead. A copy does not notice when the interface changes.
 
 ### Limits
 
+<!-- generated: limits -->
 | What | Limit |
 | --- | --- |
 | Events of one plugin | 32 |
-| Variables of one event, and places a template uses one | 8 |
-| Template | 200 characters |
+| Variables that one plugin offers to every template | 16 |
+| Variables of one event, and places its template uses one | 8 |
+| Default template | 200 characters |
+| Text of one variable | 100 characters, then it is shortened |
+| Label and description | 64 and 200 characters |
 | Names | `lower_snake_case`, up to 64 characters. `core`, `chat_relay`, `constructor` and `prototype` are reserved |
-| Messages | Five at once, then one per second, for all enabled events of your plugin together. The rest are dropped |
+| Messages | 5 at once, then 1 per second, for all enabled events of your plugin together. The rest are dropped |
+<!-- end: limits -->
 
 If your event can repeat quickly, combine or skip repeats in your plugin.
 
@@ -99,7 +199,9 @@ With an `example`, a misspelled variable is reported as soon as your plugin load
 
 ## Rules
 
-1. **Keep it optional.** Leave Chat Relay out of `package.json`. Never import it or `require` its Lua module.
+1. **Keep it optional.** Your users must never need Chat Relay. Leave it out of `dependencies`, `peerDependencies` and
+   `optionalDependencies`, and never `require` its Lua module. Use it only
+   [for development](#install-chat-relay-for-development): in your tests, and with `import type` in your plugin.
 2. **Do your own work first.** Save your data, then announce it. If you must note something before saving, such as
    where the data came from, skip that when `announce` is not set. A failed lookup for an announcement must not stop the
    save.
@@ -138,16 +240,101 @@ nothing when its service is missing: [`lib/graphics.ts`](../lib/graphics.ts) for
 To add another service, write an adapter in the same shape. Load a package only through `optionalDependencies` and a
 guarded import. Keep features that belong to another plugin in that plugin, and let it announce them as above.
 
-## Check both cases
+## Install Chat Relay for development
 
-Before you release, confirm that:
+Your plugin and Chat Relay are coupled while you develop and separate when they run. Add Chat Relay to
+`devDependencies`. You get its types and test kit, and your users do not have to install it:
 
-- without Chat Relay installed, your plugin loads and its own work succeeds
-- with Chat Relay installed and the event off, nothing is sent
-- with the event on, the message arrives once in the chosen channel
+| | Installed for you | Installed for your users |
+| --- | --- | --- |
+| `devDependencies` | Yes | **No** |
+| `optionalDependencies` | Yes | Yes, by default. "Optional" only means that a failed install is tolerated |
+| Optional peer dependency | No, it needs a development dependency too | No, but it can cause version conflicts |
 
-In your own tests, call `chatRelay.events.session_ended.trigger(send)` with a function that records its calls, and call
-your variable functions directly. The dashboard's preview shows the finished text without sending anything.
+With `optionalDependencies`, your users would also download Chat Relay and its Discord library, possibly as a second
+copy beside the one they run.
+
+Pin one exact version, without `^` or `~`, and commit your lockfile:
+
+```sh
+npm install --save-dev --save-exact @phidias0303/chat_relay@X.Y.Z
+```
+
+The pin fixes what you build and test against. It does not limit which version your users run. When you update it and
+something no longer fits, your compiler or tests fail before your users notice.
+
+### Let Dependabot propose updates
+
+A pin catches a change only when someone updates it. On GitHub, Dependabot can open a pull request for each new version:
+
+1. Add this to `.github/dependabot.yml` on your default branch. If the file has an npm entry for the same directory
+   already, extend that entry instead of adding a second one, and leave out `allow`, which would stop its other updates.
+
+   ```yaml
+   version: 2
+   updates:
+     - package-ecosystem: npm
+       # The folder with your package.json and lockfile.
+       directory: "/"
+       schedule:
+         interval: weekly
+       # Without this, Dependabot updates your other packages too.
+       allow:
+         - dependency-name: "@phidias0303/chat_relay"
+   ```
+
+2. Make sure that your CI runs on `pull_request`, installs with `npm ci`, and runs the type check and the
+   [contract tests](#test-your-plugin).
+3. Require those checks in your branch rules, so that an update that does not fit cannot be merged.
+
+If such a pull request fails, your users are not affected yet. Read the [changelog](../CHANGELOG.md), then change your
+plugin in the same pull request. Dependabot proposes stable releases only, unless you pinned a prerelease.
+
+## Test your plugin
+
+Test your half of the [two phases](#the-two-phases). Chat Relay has a small kit for this, which reads your plugin with
+its own code. It comes with the [development dependency](#install-chat-relay-for-development).
+
+```js
+// contract.test.js
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {connect} from "@phidias0303/chat_relay/dist/node/contract.js";
+
+test("registering: Chat Relay accepts the event", async () => {
+    const {plugin} = await startPlugin();
+    const {events, problems} = connect("statistics", plugin);
+    assert.deepEqual(events, ["session_ended"]);
+    assert.deepEqual(problems, []);
+});
+
+test("executing: a finished session is reported for its server", async () => {
+    const {plugin, server, endSession} = await startPlugin();
+    const {calls, problems} = connect("statistics", plugin);
+    const session = {player: "Ada", built: 1250, removed: 50};
+    await endSession(session);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].instance, server);
+    assert.deepEqual(calls[0].data, session);
+    assert.deepEqual(problems, []);
+});
+```
+
+`startPlugin` stands for your own setup. It returns what your controller entrypoint returns, a server's record and a way
+to make the event happen.
+
+| `connect(name, plugin)` returns | |
+| --- | --- |
+| `events` | The names of the events that Chat Relay accepts |
+| `calls` | Each time your plugin called `send`, as `{event, instance, data}` |
+| `problems` | What your plugin did wrong in either phase |
+| `stop()` | Disconnects your plugin, as when the controller stops. Call it at the end of a test if your `subscribe` starts something, such as a timer, and returns a function that ends it |
+
+Do not test channels, defaults, wording or how many messages appear. Those are Chat Relay's half, and its own tests cover
+them. Also run your tests without connecting anything, because your plugin must work the same without Chat Relay.
+
+The kit comes with its types. It reads only `chatRelay`, so test the [first form](#support-older-versions) yourself
+while you offer both.
 
 ## Where this design comes from
 
@@ -165,7 +352,7 @@ inversion. Your plugin offers the object, and Chat Relay reads it if it is there
 ## Admin controls
 
 1. Load both controller plugins and open **Chat Relay → Settings → Notifications**. Each plugin has its own group.
-   The example above is **Session ended** under **statistics**. New events start off.
+   The example above is **Session ended** under **statistics**. Events start off unless their plugin chose otherwise.
 2. Open **Templates** and select the plugin event to edit and preview its message. Use `{content}` for the original text or insert one of the event's variables. Events without variables can use fixed wording. The shared layout switch works like it does for built-in notifications. There is no live test button for plugin events.
    Viewing the sample does not contact Discord or emit an event.
 3. Return to **Settings** and enable the event. With separate routing, choose **Regular**, **Maintenance**
@@ -179,13 +366,13 @@ available for a later reinstall. Disabling the controller or instance provider
 stops delivery. Enabling a previously unloaded plugin requires a restart.
 The dashboard saves only the changed event keys. With single-channel routing,
 enabled events use chat and the maintenance preference is remembered.
-To free one of the 256 saved slots, disable the event and select **Regular**
-or remove an obsolete entry from a fresh settings export and import it again.
-Invalid saved maps are reset to all off when Clusterio loads its config.
+Up to 256 plugin events can be on or have a saved maintenance route. An event that is
+off with **Regular** selected does not count.
+When Clusterio loads its config, a saved entry that cannot be used becomes **Off** and the others are kept.
+An event without a saved entry follows its plugin's default. Without a default it is off.
 
-Use [settings export and import](seeding.md) to transfer choices. This entry
-replaces the whole plugin notification map, so start with a current export
-to preserve other providers. Omitting the field leaves it unchanged.
+Use [settings export and import](seeding.md) to transfer choices. An import changes only the events
+in this entry. Every other event keeps its saved choice, or follows its plugin's default without one.
 
 ```json
 {
@@ -204,6 +391,16 @@ A saved template stays available when its provider returns. It is used
 while every variable in it still exists. If you drop one, Chat Relay sends your default message until an admin reviews
 the template. A variable exists when it is in your default template or in `variables`, so list the ones that admins may
 use even if your own wording does not. Fixed wording needs a review once the event has variables.
+
+## What will not break
+
+- A plugin written for one version of Chat Relay keeps working in every later one until a new major version. New
+  options are always optional, and none is renamed or changes its meaning.
+- A plugin written for a newer version works on an older one that has `chatRelay`. Options it does not know are ignored,
+  and an event with an unknown `defaults` value starts off.
+- [`plugin-api.d.ts`](plugin-api.d.ts) and the tables on this page are generated from the code. A change to the public
+  interface that is not in them fails the checks of a pull request.
+- The tests include frozen plugins for each form, and those must keep giving exactly the same messages.
 
 ## Support older versions
 

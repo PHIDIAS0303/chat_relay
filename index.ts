@@ -52,7 +52,7 @@ export {
 } from "./lib/lookupMessages.js";
 export {
 	MAINTENANCE_FIELDS, MAX_TEMPLATE_LENGTH, NOTICE_KINDS, NOTICES, PluginNoticesRequest, TestNotificationRequest,
-	mapNotices, LayeredTestRequest, PluginTemplatesRequest, type PluginTemplateNotice,
+	mapNotices, LayeredTestRequest, PluginTemplatesRequest, type PluginTemplateNotice, type SharedVariable,
 	type NoticeKind, type PluginNotice, type TestKind,
 } from "./lib/notices.js";
 export {

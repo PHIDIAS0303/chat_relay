@@ -2,6 +2,7 @@ import {Check as matches} from "@sinclair/typebox/value";
 import {PermissionFlagsBits, RateLimitError} from "discord.js";
 import {describe, expect, it, vi} from "vitest";
 import {applicationEmojis, EmojiRateLimit} from "../../discord/emojis.js";
+import {checkedUser} from "../fakes.js";
 import {IconDoctorRequest} from "../../lib/iconReport.js";
 import {
 	ApplyIconSyncRequest, IconJobRequest, PlanIconSyncRequest, MANAGE_ICONS_PERMISSION, plugin,
@@ -174,7 +175,9 @@ describe("Discord emoji edits", () => {
 
 	it("rejects invalid scopes and emoji IDs before DELETE", async () => {
 		const {client, session} = setup();
-		for (const invalid of ["", "../", "1".repeat(16), "1".repeat(20), Number(id) as unknown as string]) {
+		// @ts-expect-error A number, as untyped code can pass it.
+		const refused: string[] = ["", "../", "1".repeat(16), "1".repeat(20), Number(id)];
+		for (const invalid of refused) {
 			const other = applicationEmojis(invalid, "fake", client);
 			await expect(other.remove!(emoji.id)).rejects.toThrow("Invalid");
 			await expect(session.remove!(invalid)).rejects.toThrow("Invalid");
@@ -308,7 +311,7 @@ describe("Discord application icons", () => {
 	});
 
 	it("allows only prototype selections for review and a review ID for apply", () => {
-		const item = {category: "item", id: "iron-plate"};
+		const item = {category: "item", id: "iron-plate"} as const;
 		const plan = new PlanIconSyncRequest(1, [item]);
 		expect(matches(PlanIconSyncRequest.jsonSchema, plan)).toBe(true);
 		expect(matches(PlanIconSyncRequest.jsonSchema, {...plan, selection: [{...item, url: "file"}]})).toBe(false);
@@ -319,7 +322,7 @@ describe("Discord application icons", () => {
 
 	it("allows inspection with config read and channel check access only", () => {
 		const checkPermission = vi.fn();
-		IconDoctorRequest.permission({checkPermission} as Parameters<typeof IconDoctorRequest.permission>[0]);
+		IconDoctorRequest.permission(checkedUser({checkPermission}));
 		expect(plugin.messages).toContain(IconDoctorRequest);
 		expect(checkPermission.mock.calls).toEqual([
 			["core.controller.get_config"], ["core.instance.get_config"], ["chat_relay.channel.check"],
@@ -335,7 +338,7 @@ describe("Discord application icons", () => {
 			expect(plugin.messages).toContain(request);
 			expect(request.src).toBe("control");
 			const checkPermission = vi.fn();
-			request.permission({checkPermission} as Parameters<typeof request.permission>[0]);
+			request.permission(checkedUser({checkPermission}));
 			expect(checkPermission.mock.calls).toEqual([["core.controller.update_config"], [MANAGE_ICONS_PERMISSION]]);
 		}
 	});

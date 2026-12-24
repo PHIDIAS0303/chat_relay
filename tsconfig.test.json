@@ -7,11 +7,8 @@
 		"declarationMap": false,
 		"noEmit": true
 	},
-	// Without its own list, this file inherits one that leaves out every test. These still have type errors.
-	"exclude": [
-		"dist", "test/controller.test.ts", "test/controllerArtwork.test.ts", "test/ctl.test.ts",
-		"test/relay.test.ts", "test/discord/emojis.test.ts", "test/lib/graphicsContract.test.ts",
-		"test/lib/iconReview.test.ts", "test/lib/pluginEvents.test.ts"
-	],
-	"include": ["test/**/*.ts", "lib/**/*.ts", "discord/**/*.ts", "*.ts"]
+	// Without its own list, this file inherits one that leaves out every test.
+	// Everything that no other project checks, so that a new file cannot be missed.
+	"exclude": ["dist", "docs", "scripts", "web"],
+	"include": ["**/*.ts", "**/*.tsx", "**/*.mts"]
 }

@@ -6,10 +6,11 @@ import {AssetLibrary, type AssetSnapshot} from "@solarcloud7/clusterio-asset-lib
 import {PNG} from "pngjs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
+import {checkedUser} from "../fakes.js";
 import type {ApplicationEmoji} from "../../discord/index.js";
 import {IconThumbnailsRequest, plugin, THUMBNAIL_BATCH} from "../../index.js";
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
-import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
+import {formatDoctor, IconReportSchema} from "../../lib/iconReport.js";
 import {IconSync} from "../../lib/iconSync.js";
 import {pixelDigest} from "../../lib/iconTiles.js";
 import {
@@ -301,7 +302,7 @@ describe("Graphics inventory and operator approval", () => {
 	it("restricts previews to bounded, authorized prototype lookups against one revision", async () => {
 		const {engine, session} = harness();
 		const checkPermission = vi.fn();
-		IconThumbnailsRequest.permission({checkPermission} as Parameters<typeof IconDoctorRequest.permission>[0]);
+		IconThumbnailsRequest.permission(checkedUser({checkPermission}));
 		expect(checkPermission.mock.calls).toEqual([
 			["core.controller.get_config"], ["core.instance.get_config"], ["chat_relay.channel.check"],
 		]);

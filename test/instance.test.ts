@@ -1,11 +1,11 @@
 import {RunCommandRequest} from "../lib/commandMessages.js";
 import {describe, expect, it, vi} from "vitest";
 import {Check as matches} from "@sinclair/typebox/value";
-import type {InstancePluginContext} from "@clusterio/host";
 
 import {ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent} from "../index.js";
 import loadInstance, {inviteNoticeCommand} from "../instance.js";
 import {parseInviteSetting, type InviteCode} from "../lib/invites.js";
+import {instanceContext} from "./fakes.js";
 import {mockLogger} from "./logger.js";
 
 async function setup(modern = true, patched = false, scriptCommands = true) {
@@ -28,9 +28,9 @@ async function setup(modern = true, patched = false, scriptCommands = true) {
 		hooks: {start, output, controllerConnectionEvent: connection, autosaveFinished: modern ? hook : undefined},
 	};
 	const logger = mockLogger();
-	await loadInstance({
+	await loadInstance(instanceContext({
 		instance, plugin: {name: "chat_relay"}, host: {connector}, logger,
-	} as unknown as InstancePluginContext);
+	}));
 	const listener = modern ? hook.attach : server.on;
 	return {
 		instance, connector, sendTo, logger, start: start.attach.mock.calls[0]?.[1],

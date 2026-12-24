@@ -1,8 +1,7 @@
 import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import type {ControllerPluginContext} from "@clusterio/controller";
-import {Address, ControllerConfig, InstanceConfig, addPluginConfigFields} from "@clusterio/lib";
+import {Address, ControllerConfig, InstanceConfig, addPluginConfigFields, type PluginNodeEnvInfo} from "@clusterio/lib";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {Check as matches} from "@sinclair/typebox/value";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
@@ -14,7 +13,9 @@ import {
 } from "../index.js";
 import {IconDoctorRequest} from "../lib/iconReport.js";
 import fixture from "./fixtures/chat-relay-v1.json" with {type: "json"};
-import {decode, pack, publishing} from "./lib/graphicsFixture.js";
+import {connectTo, decode, pack, publishing} from "./lib/graphicsFixture.js";
+import {writeInDiscord} from "./controller.js";
+import {controllerContext} from "./fakes.js";
 import {mockLogger} from "./logger.js";
 
 const library = vi.hoisted(() => ({state: "installed"}));
@@ -26,7 +27,7 @@ vi.mock("../lib/assetLibrary.js", async importOriginal => {
 	};
 });
 
-addPluginConfigFields([plugin] as never);
+addPluginConfigFields([plugin as PluginNodeEnvInfo]);
 const CHANNEL = "111111111111111111";
 const GUILD = "222222222222222222";
 const APP = "333333333333333333";
@@ -34,6 +35,7 @@ const datetime = "2026-12-12T00:00:00.000Z";
 const other = {...pack, id: 43};
 const art = (name: string) => fixture.icons.find(icon => icon.name === name)!.png;
 let directory: string;
+type Handler = (request: unknown, src: object) => Promise<unknown>;
 
 beforeEach(async () => {
 	vi.useFakeTimers();
@@ -54,12 +56,13 @@ async function start(plugins?: object) {
 		generation: Symbol("bot"), applicationId: APP, remove,
 		list: async () => inventory, create: vi.fn(), rename: vi.fn(),
 	};
-	const access = {label: "#chat", problems: [], place: {guildId: GUILD}};
+	const place = {guildId: GUILD, guildName: "Factory", guildIcon: null, channelName: "chat"};
+	const access = {label: "#chat", problems: [], place};
 	const proto = DiscordBot.prototype;
 	vi.spyOn(proto, "connect").mockResolvedValue(true);
 	vi.spyOn(proto, "listen").mockResolvedValue(true);
-	vi.spyOn(proto, "inspector").mockReturnValue(async () => access as never);
-	vi.spyOn(proto, "checkChannel").mockResolvedValue({verdict: "ok", place: {guildId: GUILD}} as never);
+	vi.spyOn(proto, "inspector").mockReturnValue(async () => access);
+	vi.spyOn(proto, "checkChannel").mockResolvedValue({...access, verdict: "ok", brief: null});
 	vi.spyOn(proto, "emojiSession").mockReturnValue(session);
 	const send = vi.spyOn(proto, "send").mockResolvedValue({sent: 1});
 	const config = new ControllerConfig("controller");
@@ -73,7 +76,7 @@ async function start(plugins?: object) {
 		settings.set("factorio.mod_pack_id", packId);
 		return [id, {id, status: "running", config: settings}];
 	}));
-	const handlers = new Map<unknown, (request: unknown, src: object) => Promise<unknown>>();
+	const handlers = new Map<unknown, Handler>();
 	const hook = {attach: vi.fn(), detach: vi.fn()};
 	const shutdown = {attach: vi.fn(), detach: vi.fn()};
 	const operator = {id: "operator", checkPermission() {}};
@@ -86,11 +89,11 @@ async function start(plugins?: object) {
 			modPacksUpdated: hook, playerEvent: hook, instanceConfigFieldChanged: hook, instanceStatusChanged: hook,
 			hostConnectionEvent: hook, shutdown,
 		},
-		handle: (type: unknown, handler: never) => handlers.set(type, handler),
+		handle: (type: unknown, handler: Handler) => handlers.set(type, handler),
 	};
 	const logger = mockLogger();
-	const context = {controller, plugins, plugin: {name: "chat_relay"}, logger};
-	await loadController(context as unknown as ControllerPluginContext);
+	const context = controllerContext({controller, plugins, plugin: {name: "chat_relay"}, logger});
+	await loadController(context);
 	return {
 		send, sendTo, inventory, remove, session,
 		problems: () => [...logger.warn.mock.calls, ...logger.error.mock.calls].flat(),
@@ -146,8 +149,7 @@ describe.each(scenarios)("when $name", ({library: state, connect, plugins, warni
 
 		// Discord to the game.
 		const bot = send.mock.contexts[0] ?? (await say("Ada: hello", "CHAT"), send.mock.contexts[0]);
-		await (bot as unknown as {onMessage(message: object): Promise<void>})
-			.onMessage({channelId: CHANNEL, authorName: "Bob", content: "hi"});
+		await writeInDiscord(bot, {channelId: CHANNEL, authorName: "Bob", content: "hi"});
 		expect(world.sendTo.mock.calls.map(([, event]) => event)).toEqual(
 			[expect.any(ChatFromDiscordEvent), expect.any(ChatFromDiscordEvent)]);
 
@@ -207,7 +209,7 @@ describe.each(scenarios)("when $name", ({library: state, connect, plugins, warni
 });
 
 it("keeps a game on another mod pack working while the default pack has a catalog", async () => {
-	vi.spyOn(AssetLibrary, "connect").mockResolvedValue(publishing().provider);
+	connectTo(publishing().provider);
 	const {file, saved} = await writeRegistry();
 	const {say, request, stop} = await start();
 	const report = await request(PackIconDoctorRequest, {packId: pack.id}) as {counts: object};
@@ -226,7 +228,7 @@ it("keeps a game on another mod pack working while the default pack has a catalo
 });
 
 it("announces an achievement from a 2.2 host using only the default catalog’s artwork", async () => {
-	vi.spyOn(AssetLibrary, "connect").mockResolvedValue(publishing().provider);
+	connectTo(publishing().provider);
 	const {say, request, problems, stop} = await start();
 	expect(await request(IconPacksRequest)).toEqual([{id: pack.id, name: undefined}]);
 	const announce = async (id: string, instance: number) => {
@@ -252,7 +254,7 @@ it("announces without artwork when the asset service hangs, and uses it once it 
 	let answer = () => {};
 	const snapshot = await open();
 	open.mockImplementation(() => new Promise(resolve => { answer = () => resolve(snapshot); }));
-	vi.spyOn(AssetLibrary, "connect").mockResolvedValue(assets);
+	connectTo(assets);
 	const {send, say, problems, stop} = await start();
 	const achievement = {id: "first-step", title: "First step"};
 	const pending = [
@@ -280,7 +282,7 @@ it("announces without artwork when the asset service hangs, and uses it once it 
 it.each(["RESEARCH", "ACHIEVEMENT"] as const)("sends a %s test when the asset service hangs", async kind => {
 	const {provider: assets, open} = publishing();
 	open.mockImplementation(() => new Promise(() => {}));
-	vi.spyOn(AssetLibrary, "connect").mockResolvedValue(assets);
+	connectTo(assets);
 	const {send, request, stop} = await start();
 	const pending = request(TestNotificationRequest,
 		new TestNotificationRequest(kind, null, CHANNEL, null, GUILD, "{content}"));

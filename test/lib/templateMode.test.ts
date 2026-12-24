@@ -8,8 +8,10 @@ import {decodeOverride, encodeOverride} from "../../lib/templateMode.js";
 import {exportSettings, parseSeed, parseSettings, seedVersion} from "../../lib/transfer.js";
 import {exampleMessage, sampleValues} from "../../lib/samples.js";
 import {sendTestNotification} from "../../lib/testNotification.js";
-import {controllerConfig, operator} from "../controller.js";
 import {TemplateSaveRequest} from "../../lib/templateSave.js";
+import {controllerConfig, operator} from "../controller.js";
+import {checkedUser} from "../fakes.js";
+import {chatRoute, testBot} from "./testBot.js";
 
 const field = TEMPLATES.JOIN.field;
 const body = "Welcome **{user}**!";
@@ -98,7 +100,7 @@ describe("Use shared layout", () => {
 			(owner, key) => reviewed.get(keyOf(owner, key)) ?? null)!;
 		for (const permission of ["get_config", "update_config"]) {
 			const user = operator("limited", [`core.controller.${permission}`]);
-			expect(() => TemplateSaveRequest.permission(user as never)).toThrow();
+			expect(() => TemplateSaveRequest.permission(checkedUser(user))).toThrow();
 		}
 		for (const changed of [{[TEMPLATE]: "{content}"}, {[field]: body}]) {
 			const config = controllerConfig(changed);
@@ -110,14 +112,11 @@ describe("Use shared layout", () => {
 	it("sends the preview with both layers, refusing invalid layouts before Discord access", async () => {
 		const channel = "123456789012345678";
 		const server = "111111111111111111";
-		const bot = {
-			checkChannel: vi.fn(async () => ({verdict: "ok", place: {guildId: server}})),
-			send: vi.fn(async () => ({sent: 1})),
-		};
+		const bot = testBot(server);
 		const request = new LayeredTestRequest("JOIN", 1, channel, null, server, body, false, true, DEFAULT_TEMPLATE);
-		const send = () => sendTestNotification(bot as never, LayeredTestRequest.fromJSON(
+		const send = () => sendTestNotification(bot, LayeredTestRequest.fromJSON(
 			JSON.parse(JSON.stringify(request)),
-		), "Hub", () => ({chat: channel, maintenance: null}) as never, vi.fn());
+		), "Hub", chatRoute(channel, server), vi.fn());
 		await send();
 		expect(bot.send).toHaveBeenCalledExactlyOnceWith(channel, "[Hub] Welcome **Ada**! -test");
 		request.layout = "missing content";

@@ -1,11 +1,10 @@
-import type {ControllerPluginContext} from "@clusterio/controller";
 import {Check as matches} from "@sinclair/typebox/value";
 import {expect, vi} from "vitest";
 import {PluginNoticesRequest, PluginTemplatesRequest} from "../lib/notices.js";
 import {discoverNotices} from "../lib/pluginEvents.js";
 import type {Send} from "../lib/pluginApi.js";
 import type {PluginTemplates} from "../lib/pluginTemplates.js";
-import {Relay, type Cluster, type RelayBot} from "../relay.js";
+import {controllerContext, postingRelay, runningInstance} from "./fakes.js";
 import {mockLogger} from "./logger.js";
 
 /** Load one other plugin, named demo, against the real relay. Only Discord is replaced. */
@@ -17,7 +16,7 @@ export async function load(
 	const sent: string[] = [];
 	const ref: {current?: Send<unknown>} = {};
 	const plugin = {name: owner, controllerEntrypoint: "controller"};
-	const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Parameters<Send<unknown>>[0];
+	const source = runningInstance();
 	const instance = {id: 1, running: true, name: "Nauvis", channel: null, details: {version: "2.1.0"}};
 	const logger = mockLogger();
 	const warn = vi.spyOn(logger, "warn");
@@ -33,16 +32,16 @@ export async function load(
 			name === "iron-plate" ? {id: "222222222222222222", name: "iron_plate"} : undefined
 		),
 	};
-	const relay = new Relay(bot as unknown as RelayBot, cluster as unknown as Cluster, logger);
+	const relay = postingRelay(bot, cluster, logger);
 	const stop = new AbortController();
 	const loadedPlugins = new Set<typeof plugin>();
-	const context = {
+	const context = controllerContext({
 		controller: {
 			config: {get: () => true}, pluginInfos: [plugin], loadedPlugins,
 			instances: instances ?? new Map([[1, source]]),
 		},
 		plugins: {checkEnabled: () => true, waitFor: async () => api(ref)}, logger,
-	} as unknown as ControllerPluginContext;
+	});
 	const list = discoverNotices(context, (_source, key, message, active) => (
 		relay.pluginNotice(instance, key, message, active)
 	), stop.signal, () => overrides, isOn);

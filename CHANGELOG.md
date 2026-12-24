@@ -26,6 +26,7 @@
 - One invalid saved template for a plugin event no longer erases the others when the controller starts. The controller log names each template that was dropped and why.
 - When two admins edit the settings at the same time, the second save no longer replaces the first without a word. It stops and names what changed. Most drafts stay for another review. Two edits to the same plugin event or plugin template still ask for a reload.
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
+- Chat Relay no longer writes incoming Discord chat to the verbose log or repeats chat and invite links in errors when sending them to Factorio.
 
 ### Meta
 

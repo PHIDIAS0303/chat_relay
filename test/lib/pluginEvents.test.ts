@@ -270,7 +270,7 @@ describe("Controller plugin notifications v1", () => {
 	});
 
 	it("names a plugin that sends too fast once, and again when it does so after a pause", async () => {
-		vi.useFakeTimers({toFake: ["Date"]});
+		vi.useFakeTimers({toFake: ["Date", "performance"]});
 		onTestFinished(() => { vi.useRealTimers(); });
 		// All events of a plugin share one limit.
 		const names = [event.name, "import_finished"];
@@ -286,7 +286,7 @@ describe("Controller plugin notifications v1", () => {
 		expect(deliver).toHaveBeenCalledTimes(5);
 		expect(warn.mock.calls).toEqual([[expect.stringMatching(/surface_export: .*too fast/)]]);
 
-		vi.setSystemTime(Date.now() + 5000);
+		vi.advanceTimersByTime(5000);
 		await burst(6);
 		expect(deliver).toHaveBeenCalledTimes(10);
 		expect(warn).toHaveBeenCalledTimes(2);

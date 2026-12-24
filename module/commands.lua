@@ -17,7 +17,8 @@ local function add_commands()
 	end))
 	commands.add_command("relay-tell", "Shows a line to one player. Only for the server.", from_server(function(json)
 		local message = compat.json_to_table(json)
-		local player = message and game.get_player(message.player)
+		if not message then return end
+		local player = game.get_player(message.player)
 		if player and player.connected then player.print(message.text) end
 	end))
 end

@@ -114,14 +114,15 @@ describe("The chatRelay definition", () => {
 		expect([...sending.warnings(), ...loading.warnings()].join()).not.toContain("private");
 	});
 
-	it("refuses only the event whose example is too long for the dashboard", async () => {
+	it("shortens an example that is too long for the dashboard, and still offers the event", async () => {
 		const long = Object.fromEntries("abcdef".split("").map(name => [name, () => "x".repeat(95)]));
 		const {rows, warnings} = await load(ref => ({chatRelay: {events: {
 			session_ended: {...ended(ref), template: "{a} {b} {c} {d} {e} {f}", variables: long, example: {}},
 			other: {subscribe: () => {}, template: "{big}", variables: {big: () => 1e200}, example: {}},
 		}}}));
-		expect(rows.map(row => row.key)).toEqual(["demo.other"]);
-		expect(warnings()).toEqual([expect.stringContaining("session_ended has an example that is too long")]);
+		expect(rows.map(row => [row.key, row.sample.length]))
+			.toEqual([["demo.other", 100], ["demo.session_ended", 512]]);
+		expect(warnings()).toEqual([]);
 	});
 
 	it("limits how often a template repeats variables, so one event cannot fill a channel", async () => {

@@ -1,5 +1,6 @@
-import {CommandError} from "@clusterio/lib";
+import * as lib from "@clusterio/lib";
 import {afterEach, describe, expect, it, vi} from "vitest";
+import migrate from "../migration.js";
 import {controllerConfig} from "./controller.js";
 import {importSeed, runCtl} from "./ctlHost.js";
 import {CHAT, startWithDemo} from "./demoPlugin.js";
@@ -64,12 +65,31 @@ describe("Importing plugin events", () => {
 		const config = controllerConfig({[FIELD]: events("demo", 200)});
 		for (const dryRun of [true, false]) {
 			await expect(importSeed(config, {plugin_notifications: events("other", 57)}, {dryRun}))
-				.rejects.toThrow(new CommandError(
+				.rejects.toThrow(new lib.CommandError(
 					"The saved and imported plugin notifications need 257 places. There are 256.",
 				));
 		}
 		expect(config.get(FIELD)).toEqual(events("demo", 200));
 		expect(await importSeed(config, {plugin_notifications: events("other", 56)})).toEqual(changed);
+	});
+
+	it("saves other settings in the same file too", async () => {
+		const config = controllerConfig();
+		const seed = {default_channel_id: CHAT, plugin_notifications: {"demo.added": chat}};
+		expect(await importSeed(config, seed)).toMatchObject({changes: expect.arrayContaining([
+			"controller/chat_relay.default_channel_id", `controller/${FIELD}`,
+		])});
+		expect([config.get("chat_relay.default_channel_id"), config.get(FIELD)]).toEqual([CHAT, {"demo.added": chat}]);
+	});
+
+	it("works after a start with a broken entry, which is off from then on", async () => {
+		controllerConfig();
+		migrate({hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}} as lib.MigrationContext);
+		const file = {[FIELD]: {"demo.broken": {...chat, sound: "x"}, "demo.kept": chat}};
+		const config = lib.ControllerConfig.fromJSON(file, "controller");
+		await importSeed(config, {default_channel_id: CHAT, plugin_notifications: {"demo.added": chat}});
+		expect(config.get(FIELD)).toEqual({"demo.added": chat, "demo.broken": off, "demo.kept": chat});
+		expect(config.get("chat_relay.default_channel_id")).toBe(CHAT);
 	});
 
 	it("leaves a way to forget every choice", async () => {

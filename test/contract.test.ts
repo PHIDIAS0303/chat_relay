@@ -200,11 +200,48 @@ describe("The log", () => {
 
 	it("says what failed while a plugin is read", async () => {
 		const fail = (): never => { throw new Error("private"); };
-		expect(await log(fail)).toEqual(["[Chat Relay] demo: it did not load, so any events it has are missing."]);
 		expect(await log(() => ({get chatRelay() { return fail(); }})))
 			.toEqual(["[Chat Relay] demo: chatRelay could not be read."]);
 		expect(await log(() => ({chatRelayV1: {events: 7, subscribe: () => {}}})))
 			.toEqual(["[Chat Relay] demo: chatRelayV1 cannot be used."]);
+	});
+
+	it("adds nothing when a plugin did not load, because Clusterio reports that itself", async () => {
+		expect(await log(() => undefined)).toEqual([]);
+	});
+
+	it("never repeats what a plugin in the first form passes as the name of an event", async () => {
+		let emit: ((...args: unknown[]) => void) | undefined;
+		const host = await load(() => ({chatRelayV1: {
+			events: [{name: "done", label: "Done", description: "Done.", message: "Done", sample: {}}],
+			subscribe: (send: typeof emit) => { emit = send; return () => {}; },
+		}}), {}, new Map([[1, record()]]));
+		for (const name of ["Ada said hello", "fake\nline"]) { emit?.({...record()}, name, {}); }
+		await settled();
+		expect([emit, host.sent, host.warnings()]).toEqual([expect.any(Function), [], []]);
+		emit?.({...record()}, "done", {});
+		expect(host.warnings()).toEqual([expect.stringContaining("done was sent with a copy")]);
+	});
+
+	it("says when a message could not be posted, without the error's own text", async () => {
+		const server = record();
+		let post = () => {};
+		const host = await load(ref => {
+			post = () => ref.current!(server);
+			return {chatRelay: one()((send: Send<unknown>) => { ref.current = send; })};
+		}, {}, new Map([[1, server]]), key => { throw new Error(`private ${key}`); });
+		post();
+		await settled();
+		expect(host.warnings()).toEqual([
+			"[Chat Relay] demo: a message of session_ended could not be prepared or sent.",
+		]);
+	});
+
+	it("points out server variables under the name of an event's variables, as the kit does", async () => {
+		const chatRelay = {...one()(() => {}), variables: {nickname: () => "Main"}};
+		const problem = "chatRelay.variables is not used. Server variables belong in chatRelay.serverVariables";
+		expect(await log(() => ({chatRelay}))).toEqual([`[Chat Relay] demo: ${problem}.`]);
+		expect(connect("demo", {chatRelay})).toMatchObject({events: ["session_ended"], problems: [problem]});
 	});
 
 	it("says when the plugin's cleanup failed", async () => {

@@ -181,12 +181,9 @@ function define(name: string, definition: unknown, report: (problem: string) => 
 		: readVariables(event, raw.example, key => {
 			throw new DefinitionError(`cannot work out {${key}} from its example`);
 		});
-	const sample = () => exampleText(event, examples);
-	if (sample().length > MAX_EXAMPLE) {
-		throw new DefinitionError("has an example that is too long for the dashboard");
-	}
-	// A date can be longer on another day. One row over the limit would make Clusterio refuse them all.
-	return {...event, examples, sample: () => cut(sample(), MAX_EXAMPLE)};
+	// One row over the limit would make Clusterio refuse them all. A date can be longer on another day, so the
+	// length cannot decide whether the event is accepted.
+	return {...event, examples, sample: () => cut(exampleText(event, examples), MAX_EXAMPLE)};
 }
 
 /** Check one plugin's definition. A mistake in one event leaves its other events working. */

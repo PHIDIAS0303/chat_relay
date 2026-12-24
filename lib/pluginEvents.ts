@@ -167,6 +167,9 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
 			variables = pluginVariables(owner, raw, report);
 			const {events: named, serverVariables} = raw as ChatRelay<object>;
+			if ("variables" in raw) {
+				report("chatRelay.variables is not used. Server variables belong in chatRelay.serverVariables");
+			}
 			// A misspelled `events` would otherwise look like a plugin that has nothing to say.
 			if (named === undefined && serverVariables === undefined) {
 				report("chatRelay offers no events or server variables");
@@ -273,11 +276,11 @@ export function discoverNotices(
 	const ready = Promise.all(owners.map(async info => {
 		const owner = info.name;
 		// The error itself is not logged, because the other plugin wrote it. This says what we were doing.
-		let failure = "it did not load, so any events it has are missing";
+		let failure = "chatRelay could not be read";
 		try {
-			const api = await plugins.waitFor<{chatRelay?: unknown, chatRelayV1?: Provider}>(owner);
+			// Clusterio logs a plugin that did not load, and gives nothing here.
+			const api = await plugins.waitFor<{chatRelay?: unknown, chatRelayV1?: Provider} | undefined>(owner);
 			if (signal.aborted) { return; }
-			failure = "chatRelay could not be read";
 			// A plugin can offer both, so that an older Chat Relay still finds the first form.
 			const offered = api?.chatRelay;
 			if (!validName(owner)) {
@@ -301,17 +304,19 @@ export function discoverNotices(
 			const offering = () => !signal.aborted && groups.has(owner) && controller.config.get(field) === true;
 			const active = () => offering() && controller.loadedPlugins.has(info);
 			const stop = start(async (instance, name, payload, icons) => {
+				const event = events.get(name);
+				// The first form passes any name. Never log one that the plugin did not offer.
+				if (!event) { return; }
 				try {
 					const own = instance && controller.instances.get(instance.id);
 					if (own && own !== instance && active()) {
 						report(owner, `${name} was sent with a copy of the server's record from controller.instances`);
 					}
-					const event = events.get(name);
 					const current = () => active() && controller.instances.get(instance.id) === instance
 						&& instance.status === "running" && !instance.config.get("instance.is_template")
 						&& (!info.instanceEntrypoint || instance.config.get(field) === true);
 					const key = `${owner}.${name}`;
-					if (!event || !instance || !current() || !isOn(key) || !limit.take(owner)) { return; }
+					if (!instance || !current() || !isOn(key) || !limit.take(owner)) { return; }
 					const saved = getTemplates()[key];
 					const message = event.message(
 						payload, saved && fitsEvent(saved, event.schema) ? saved.override : undefined, icons,

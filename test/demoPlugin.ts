@@ -28,14 +28,15 @@ export async function startWithDemo({settings, instances = [{id: 1}], event, off
 		instances,
 		others: {demo: {chatRelay: {events: {found: {subscribe, template: "Found it", ...event}}, ...offer}}},
 	});
+	const posts = () => post.mock.calls.map(([channel, text]) => ({channel, text}));
 	return {
-		...cluster,
-		/** Let the plugin send its event from the first instance. Returns every post since the last time. */
+		...cluster, posts,
+		/** Let the plugin send its event from the first instance. Returns what is posted for it. */
 		async found() {
 			post.mockClear();
 			send?.(cluster.records[0]);
 			await new Promise(resolve => setImmediate(resolve));
-			return post.mock.calls.map(([channel, text]) => ({channel, text}));
+			return posts();
 		},
 	};
 }

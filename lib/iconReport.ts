@@ -91,7 +91,7 @@ export class IconDoctorRequest {
 }
 
 export function iconSource({revision}: IconReport) {
-	return revision && GRAPHICS_REVISION.test(revision) ? "Graphics" : "No catalog";
+	return revision && GRAPHICS_REVISION.test(revision) ? "Asset Library" : "No catalog";
 }
 
 export function formatDoctor(report: IconReport) {

@@ -44,8 +44,8 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
   to check catalog artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
   adds emojis to the Discord app or a selected server. Switching tabs keeps
   the job running. Return to **Emojis** to check progress or stop before the next upload.
-  The optional [Asset Library service](docs/item-icons.md#optional-clusterio-graphics) and its Clusterio plugin
-  supply new icons and notification artwork.
+  The optional [Asset Library](docs/item-icons.md#optional-clusterio-graphics), a Clusterio plugin,
+  supplies new icons and notification artwork.
 - In **Emojis**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
   appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
   Unknown surfaces keep the pin. The relay never infers a planet from the instance name.

@@ -101,6 +101,7 @@ const NOT_IN_A_TEMPLATE: readonly (readonly [what: string, pattern: RegExp])[] =
 	["a control character", /\p{Cc}/u],
 	// They make it unclear where code ends, and a value in code is not escaped.
 	["doubled backticks", /``/],
+	["a backtick without a partner", /\\`|^(?:[^`]*`[^`]*`)*[^`]*`[^`]*$/],
 	// Emojis and some scripts need the ones that are left out here, but never many in a row.
 	["a hidden character", /(?![\u200c-\u200f\ufe0e\ufe0f])[\p{Cf}\p{DI}\u2800]/u],
 	["a row of joining characters", /[\u200c-\u200f\ufe0e\ufe0f]{3}/u],

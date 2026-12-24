@@ -163,6 +163,9 @@ describe("The wording of another plugin", () => {
 		["a variable after < or a backslash", "{b} <*{a}*@9>"],
 		["a variable after < or a backslash", "<*{a}*{b}>"],
 		["doubled backticks", "``x`{a}`"],
+		["a backtick without a partner", "{a} \\` <**@9> `"],
+		["a backtick without a partner", "{a} \\` <*{b}*:x:9> `"],
+		["a backtick without a partner", "`https:{b}{b}evil.example`{a}`"],
 		["a variable after < or a backslash", "<{a}>"],
 		["a variable after < or a backslash", "<a{a}>"],
 		["a variable after < or a backslash", "<i{a}>"],
@@ -226,6 +229,10 @@ describe("A link that a plugin builds from pieces", () => {
 		});
 		expect(text).not.toContain("://");
 		expect(parseMarkup(text)).toEqual(["https://1evil.example"]);
+	});
+
+	it("is not escaped twice, which would undo it", () => {
+		expect(sent("discord\\.{a}", {a: "gg/abc"})).toBe("discord\\.gg/abc");
 	});
 
 	it("leaves code as it is, where a backslash would show and nothing is a link", () => {

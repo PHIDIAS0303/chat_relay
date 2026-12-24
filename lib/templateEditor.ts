@@ -160,7 +160,7 @@ export function inlineCode(text: string, start: number, end: number) {
 	const range = text.slice(start, end);
 	let from = start + range.length - range.trimStart().length;
 	let to = Math.max(from, end - (range.length - range.trimEnd().length));
-	for (const {0: token, index} of text.matchAll(TOKEN)) {
+	for (const {0: token, index} of text.matchAll(/\\[`\\]|`[^`]*`|\{[\w.]+(?::\w)?\}/g)) {
 		const after = index + token.length;
 		if (token.startsWith("`") && index <= from && to <= after) {
 			const plain = token.slice(1, -1);

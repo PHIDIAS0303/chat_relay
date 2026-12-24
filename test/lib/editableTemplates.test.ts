@@ -59,6 +59,8 @@ it("styles whole fields and avoids broken or overlapping inline code", () => {
 	const styled = "`{ship_name}` arrived";
 	expect(inlineCode(message, 1, 10)).toEqual({text: styled, caret: 13});
 	expect(inlineCode(styled, 13, 13)).toEqual({text: message, caret: 11});
+	expect(inlineCode("https://example.org/{ship_name}", 22, 22)?.text).toBe("https://example.org/`{ship_name}`");
+	expect(inlineCode("\\{ship_name}", 5, 5)).toBeNull();
 	expect(inlineCode("Ship ", 5, 5)).toEqual({text: "Ship ``", caret: 6});
 	expect(inlineCode("**{user}**", 3, 3)?.text).toBe("**`{user}`**");
 	expect(inlineCode(styled, 3, styled.length)).toBeNull();

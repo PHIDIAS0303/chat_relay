@@ -93,11 +93,13 @@ const NOT_IN_A_TEMPLATE: readonly (readonly [what: string, pattern: RegExp])[] =
 	// Values are filled in later, so half of a link or a mention is enough.
 	["a link", /\/\/|\]\(|www\.|discord\.gg|discord(?:app)?\.com\/invite/i],
 	["a mention", /<(?:[@#:/]|a:|id:)|@(?:everyone|here)\b/],
-	["a variable after <", /<\{/],
+	["a variable after <", /<a?\{/],
 	["a control character", /\p{Cc}/u],
-	// Some scripts need the ones that are left out here, and a flag such as Scotland's is a black flag with tags.
-	["a hidden character", /(?![\u200c-\u200f])(?<!\u{1f3f4}[\u{e0020}-\u{e007e}]*)\p{Cf}/u],
+	// Some scripts need the ones that are left out here.
+	["a hidden character", /(?![\u200c-\u200f])\p{Cf}/u],
 ];
+/** A flag such as Scotland's is a black flag, a few hidden letters and a hidden end. */
+const REGION_FLAG = /\u{1f3f4}[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]{4,6}\u{e007f}/gu;
 
 /** The names a template uses beside the base variables. */
 function templateNames(template: unknown) {
@@ -105,8 +107,9 @@ function templateNames(template: unknown) {
 	if (template.length > LIMITS.template) {
 		throw new DefinitionError(`has a template over ${LIMITS.template} characters`);
 	}
+	const checked = template.replace(REGION_FLAG, "\u{1f3f4}");
 	for (const [what, pattern] of NOT_IN_A_TEMPLATE) {
-		if (pattern.test(template)) { throw new DefinitionError(`has ${what} in its template`); }
+		if (pattern.test(checked)) { throw new DefinitionError(`has ${what} in its template`); }
 	}
 	const words = [...template.matchAll(/\{([^{}]*)\}/g)];
 	if (words.length > LIMITS.variables) {

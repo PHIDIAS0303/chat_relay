@@ -20,8 +20,9 @@ export function validateGamePrefix(raw: unknown = DEFAULT_GAME_PREFIX) {
 	return {effective: problem ? DEFAULT_GAME_PREFIX : text, problem};
 }
 
-// The server's own lines start with `<server>`. Without a prefix, a name must not, also not after a blank sign.
-const LIKE_SERVER = /^[<\s\p{Cf}\u1160\u3164]+/u;
+// The server's own lines start with `<server>`. Without a prefix, a name must not, also not after
+// signs that can look blank. Three of those count as letters.
+const LIKE_SERVER = /^(?:[^\p{L}\p{N}]|[\u115f\u1160\u3164])*<\s*/u;
 
 /** Shared by the preview and the instance. Sanitize at the point of printing, regardless of the sender. */
 export function gameChatLine(prefix: string | null, author: string, message: string) {

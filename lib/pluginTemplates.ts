@@ -25,6 +25,11 @@ function schemaFields(schema: string) {
 	return result;
 }
 
+function isEventKey(key: string) {
+	const parts = key.split(".");
+	return parts.length === 2 && parts.every(validName);
+}
+
 export const pluginText = (value: string) => escapeMarkup(value).replaceAll("@", "@\u200b");
 
 /** The label as the provider sent it. The renderer escapes it. Only the relay may add verified emoji markup. */
@@ -45,11 +50,6 @@ export function validatePluginTemplate(text: string, fields: Fields): string | u
 	if (names.length && !text.includes("{content}") && !names.some(name => text.includes(`{plugin.${name}}`))) {
 		return "Include {content} or a variable from this plugin event.";
 	}
-}
-
-function isEventKey(key: string) {
-	const parts = key.split(".");
-	return parts.length === 2 && parts.every(validName);
 }
 
 function parseRow(key: string, row: unknown, draft: boolean) {

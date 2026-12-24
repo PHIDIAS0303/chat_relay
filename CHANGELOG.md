@@ -12,17 +12,19 @@
 - A plugin can offer variables to every template, such as `{exp_server_list.display_name}`. They are under **More variables**, and stay blank without the plugin. A saved template with text such as `{file.txt}` now shows a blank there. #73
 - An import changes only the plugin events that its file mentions. It used to turn the others off. To turn an event off, list it with `"enabled": false`.
 - Quick moves and reconnects combine into one announcement in channels that receive both events. Detection is on by default. Turn it off under Player joins and leaves for immediate, separate announcements.
-- Factorio artwork is an optional feature that needs the Asset Library service and its Clusterio plugin, and covers the controller's default mod pack. Chat, notifications, settings and unlinked emoji management work the same without it. Without them, you no longer see images that came from an ordinary Clusterio export or installed game files: achievement and research thumbnails and the Factorio icons in the Emojis tab, where you add, check and remove registered emojis. Instances using another mod pack also get announcements without thumbnails. #63
+- Factorio artwork is an optional feature that needs the Asset Library, a Clusterio plugin, and covers the controller's default mod pack. Chat, notifications, settings and unlinked emoji management work the same without it, but you no longer see images that came from an ordinary Clusterio export or installed game files: achievement and research thumbnails and the Factorio icons in the Emojis tab, where you add, check and remove registered emojis. Instances using another mod pack also get announcements without thumbnails. #63
 - Emojis already added to Discord stay registered and keep appearing in chat without a catalog. Once you set one up, entries with different artwork show **Changed** and use text until you sync them. You can remove a **Changed** or **Unused** entry to reuse its emoji slot. #63
-- Chat Relay installs `@solarcloud7/clusterio-asset-library` 0.5.0. It remains optional and the relay starts without it. Update Chat Relay before you replace the Clusterio Graphics 0.4.0 plugin with the 0.5.0 service. #63
+- Chat Relay installs `@solarcloud7/clusterio-asset-library` 0.9.0. It remains optional and the relay starts without it. Artwork comes from the Clusterio plugin `asset_library` or from `graphics`, its earlier name. Update Chat Relay before you replace `graphics`. The dashboard and `icons doctor` now call this source **Asset Library**. #63
 - Text from Discord reaches a patched save as the parameter of a Chat Relay command, so Factorio never reads it as Lua code. A save without save patching keeps the escaped Lua command.
 
 ### Fixes
 
 - The Emojis tab stays fast with thousands of emojis. It shows the first 100 and adds more as you scroll. Search and **Select all** still cover all of them.
+- An unexpected error while Chat Relay starts to receive from Discord no longer keeps the controller from starting. Sending keeps working, the error is logged once, and Chat Relay tries again after 30 seconds and then less often. If the controller's environment has a `SHARDS` or `SHARD_COUNT` that discord.js cannot use, trying again does not help: correct it and restart the controller.
 - Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
 - An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
 - One invalid saved template for a plugin event no longer erases the others when the controller starts. The controller log names each template that was dropped and why.
+- When two admins edit the settings at the same time, the second save no longer replaces the first without a word. It stops and names what changed. Most drafts stay for another review. Two edits to the same plugin event or plugin template still ask for a reload.
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
 
 ### Meta

@@ -16,7 +16,7 @@ import {
 import {IconDoctorRequest} from "../dist/node/lib/iconReport.js";
 
 const checkout = process.env.GRAPHICS_CHECKOUT && resolve(process.env.GRAPHICS_CHECKOUT);
-assert.ok(checkout, "Set GRAPHICS_CHECKOUT to the Clusterio Graphics checkout");
+assert.ok(checkout, "Set GRAPHICS_CHECKOUT to a checkout of the Clusterio Asset Library");
 const graphicsFile = name => pathToFileURL(resolve(checkout, name)).href;
 const {listen, openService} = await import(graphicsFile("packages/service/src/index.js"));
 const {fixtureSources, serializeFixture} = await import(graphicsFile("test/fixtures/open-chat-relay.mjs"));
@@ -65,7 +65,7 @@ test("both controller plugins serve previews from the asset service over a virtu
 	});
 	const infos = await lib.loadPluginInfos(new Map([
 		["chat_relay", resolve(import.meta.dirname, "..")],
-		["graphics", resolve(checkout, "packages/plugin")],
+		["asset_library", resolve(checkout, "packages/plugin")],
 	]));
 	assert.equal(infos.length, 2);
 	lib.addPluginConfigFields(infos);
@@ -74,7 +74,7 @@ test("both controller plugins serve previews from the asset service over a virtu
 	const config = new lib.ControllerConfig("controller");
 	config.set("controller.database_directory", directory);
 	config.set("controller.default_mod_pack_id", 42);
-	config.set("graphics.service_url", assetService.url);
+	config.set("asset_library.service_url", assetService.url);
 	process.env.FACTORIO_ASSET_CONTROLLER_TOKEN = "controller";
 	const pack = new lib.ModPack();
 	Object.assign(pack, {id: 42, name: "Synthetic", factorioVersion: assetService.game});
@@ -109,14 +109,14 @@ test("both controller plugins serve previews from the asset service over a virtu
 		type: "controller", installed: infos, load: infos, logger, context: {controller},
 	});
 	try {
-		const provider = loaded.get(infos.find(info => info.name === "graphics"));
+		const provider = loaded.get(infos.find(info => info.name === "asset_library"));
 		const published = () => t.waitFor(() => {
 			const status = provider.status(pack.id);
 			assert.ok(status.available, status.detail);
 		}, {timeout: 20_000});
 		await published();
 		const assets = await AssetLibrary.connect({controller, plugins: {
-			checkEnabled: name => name === "graphics", waitFor: async () => provider,
+			checkEnabled: name => name === "asset_library", waitFor: async () => provider,
 		}});
 		const source = assets.principal();
 		assert.equal(provider.catalog(other.id), undefined);

@@ -2,14 +2,16 @@ import {describe, expect, it} from "vitest";
 
 import {NOTICES} from "../../index.js";
 import {PLUGIN_NOTIFICATIONS, type Choices} from "../../lib/pluginSettings.js";
+import {PLUGIN_TEMPLATES} from "../../lib/pluginTemplates.js";
 import {
-	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, GAME_PREFIX, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME,
+	CONTROLLER_FIELDS, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, DETECT_TRANSFERS, GAME_PREFIX, INVITE,
+	INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE, TEMPLATE,
+	TO_DISCORD, TO_GAME,
 	keyOf, valuesOf, withEdit, type Edit, type Owner, type Value,
 } from "../../lib/settings.js";
 import {
-	affectedFields, controllerUpdate, editsRouting, mergeNotices, reviewedSettings, reviewScopes, verifyDefaultChannels,
-	verifyInstanceChannels, verifyReviewed,
+	affectedFields, controllerUpdate, mergeNotices, rebaseEdits, reviewedChannels, reviewedSettings, reviewScopes,
+	verifyReviewed,
 } from "../../lib/settingsSave.js";
 
 type Config = Record<string, unknown>;
@@ -20,10 +22,9 @@ const OPERATIONS = "100000000000000020";
 const OTHER = "100000000000000030";
 const SOLAR = "100000000000000001";
 
-const MODE_CHANGED = "Notification routing mode changed. Reload the dashboard and review again.";
-const SETTINGS_CHANGED = "Chat or notification settings changed. Reload the dashboard and review again.";
-const PLUGINS_CHANGED = "Plugin notification settings changed. Reload the dashboard and review again.";
-const CHANNELS_CHANGED = "Notification channels changed. Reload the dashboard and review again.";
+const changed = (...names: string[]) => `Changed since your review: ${names.join(", ")}.`;
+const refusal = (...names: string[]) => `${changed(...names)} Your edits are kept. Review them again.`;
+const PLUGINS_CHANGED = "Plugin notifications changed: a.one. Reload the dashboard and review again.";
 
 const stored: Config = {
 	[SEPARATE_MAINTENANCE]: true, [DEFAULT_SERVER]: SOLAR,
@@ -50,36 +51,50 @@ function review(
 	].reduce<ReadonlyMap<string, Edit>>(
 		(before, edit) => withEdit(before, saved.get(keyOf(edit.owner, edit.field)) ?? null, edit), new Map(),
 	);
-	const base = (field: string) => saved.get(keyOf(null, field)) ?? null;
-	return reviewedSettings({
-		saved, edits, modeBase: base(SEPARATE_MAINTENANCE), noticeBase: base(PLUGIN_NOTIFICATIONS),
-		routeBase: new Map(affectedFields(field => field in fields).map(field => [field, base(field)])),
-	});
+	return reviewedSettings({saved, edits, base: saved});
 }
+const verifying = (
+	reviewed: ReturnType<typeof review>, now: ReturnType<typeof latest>, settings = reviewed.pending,
+) => () => verifyReviewed(reviewed, settings, now, owner => (owner === null ? "Default" : "Nauvis"));
+
+it("leaves plugin events and templates out of the comparison, because each event is merged on its own", () => {
+	const event = JSON.stringify({"a.one": {enabled: true, maintenance: false}});
+	const template = JSON.stringify({"a.one": {text: "Done", layout: true}});
+	expect(review({[PLUGIN_NOTIFICATIONS]: event, [PLUGIN_TEMPLATES]: template}).pending).toEqual(
+		[SEPARATE_MAINTENANCE, TEMPLATE].map(field => ({owner: null, field})),
+	);
+});
 
 describe("affectedFields", () => {
 	it("reviews both chat directions, and joins with leaves, as one choice", () => {
-		expect(affectedFields(field => field === TO_GAME)).toEqual([TO_DISCORD, TO_GAME]);
-		expect(affectedFields(field => field === LEAVE.bothField)).toEqual([
+		expect(affectedFields(null, field => field === TO_GAME)).toEqual([TO_DISCORD, TO_GAME]);
+		expect(affectedFields(null, field => field === LEAVE.bothField)).toEqual([
+			SEPARATE_MAINTENANCE,
 			JOIN.field, JOIN.maintenanceField, JOIN.bothField, LEAVE.field, LEAVE.maintenanceField, LEAVE.bothField,
 		]);
-		expect(affectedFields(field => field === AUTOSAVE.field)).toEqual([
-			AUTOSAVE.field, AUTOSAVE.maintenanceField, AUTOSAVE.bothField,
+		expect(affectedFields(null, field => field === AUTOSAVE.field)).toEqual([
+			SEPARATE_MAINTENANCE, AUTOSAVE.field, AUTOSAVE.maintenanceField, AUTOSAVE.bothField,
 		]);
 	});
 
-	it("leaves out settings that are no routing choice", () => {
-		const others = [DEFAULT_CHANNEL, GAME_PREFIX, PLUGIN_NOTIFICATIONS];
-		expect(affectedFields(field => others.includes(field))).toEqual([]);
+	it("reviews every other setting on its own, and a template with the shared layout", () => {
+		const alone = [DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, DETECT_TRANSFERS, GAME_PREFIX, INVITE];
+		for (const setting of alone) { expect(affectedFields(null, field => field === setting)).toEqual([setting]); }
+		expect(affectedFields(null, field => field === JOIN.templateField)).toEqual([TEMPLATE, JOIN.templateField]);
 	});
-});
 
-describe("editsRouting", () => {
-	it.each([
-		[SEPARATE_MAINTENANCE, true], [PLUGIN_NOTIFICATIONS, true], [HOST.bothField, true],
-		[TO_DISCORD, false], [DEFAULT_CHANNEL, false], [HOST.templateField, false],
-	])("%s: %s", (edited, expected) => {
-		expect(editsRouting(field => field === edited)).toBe(expected);
+	it("reviews plugin events with the maintenance switch or the shared layout that they rely on", () => {
+		expect(affectedFields(null, field => field === PLUGIN_NOTIFICATIONS))
+			.toEqual([SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS]);
+		expect(affectedFields(null, field => field === PLUGIN_TEMPLATES)).toEqual([TEMPLATE, PLUGIN_TEMPLATES]);
+	});
+
+	it("reviews each channel of an instance on its own", () => {
+		expect(affectedFields(4, field => field === INSTANCE_CHANNEL)).toEqual([INSTANCE_CHANNEL]);
+	});
+
+	it("covers every setting of the page, and never the token", () => {
+		expect(new Set(affectedFields(null, () => true))).toEqual(new Set(CONTROLLER_FIELDS));
 	});
 });
 
@@ -89,29 +104,28 @@ describe("reviewedSettings", () => {
 		...stored, [SEPARATE_MAINTENANCE]: false, [AUTOSAVE.field]: true, [PLUGIN_NOTIFICATIONS]: plugins(true),
 		[DEFAULT_CHANNEL]: OTHER,
 	}));
-	const bases = {
-		modeBase: true, noticeBase: plugins(false), routeBase: new Map<string, Value>([[AUTOSAVE.field, false]]),
-	};
+	const base = new Map(valuesOf(null, {...stored, [PLUGIN_NOTIFICATIONS]: plugins(false)}));
 	const state = (...edits: Edit[]) => reviewedSettings({
-		...bases, saved: reread, edits: new Map(edits.map(edit => [keyOf(edit.owner, edit.field), edit])),
+		base, saved: reread, edits: new Map(edits.map(edit => [keyOf(edit.owner, edit.field), edit])),
 	});
 
-	it("keeps the values the routing edits were made on when the configs are read again", () => {
+	it("keeps the values the edits were made on when the configs are read again", () => {
 		const {savedOf, get} = state(
 			{owner: null, field: AUTOSAVE.maintenanceField, value: true},
 			{owner: null, field: PLUGIN_NOTIFICATIONS, value: "{}"},
 		);
 		expect(savedOf(null, SEPARATE_MAINTENANCE)).toBe(true);
 		expect(savedOf(null, AUTOSAVE.field)).toBe(false);
-		expect(savedOf(null, AUTOSAVE.bothField)).toBeNull();
+		expect(savedOf(null, AUTOSAVE.bothField)).toBe(false);
 		expect(savedOf(null, PLUGIN_NOTIFICATIONS)).toBe(plugins(false));
 		expect(savedOf(null, DEFAULT_CHANNEL)).toBe(OTHER);
 		expect(get(null, AUTOSAVE.maintenanceField)).toBe(true);
 	});
 
 	it("shows what was read last without a routing edit", () => {
-		const {savedOf, get, pending, routingEdited} = state({owner: null, field: DEFAULT_CHANNEL, value: null});
-		expect({pending, routingEdited}).toEqual({pending: [], routingEdited: false});
+		const {savedOf, get, pending} = state({owner: null, field: DEFAULT_CHANNEL, value: null});
+		expect(pending).toEqual([{owner: null, field: DEFAULT_CHANNEL}]);
+		expect(savedOf(null, DEFAULT_CHANNEL)).toBe(REGULAR);
 		expect(savedOf(null, SEPARATE_MAINTENANCE)).toBe(false);
 		expect(savedOf(null, AUTOSAVE.field)).toBe(true);
 		expect(savedOf(null, PLUGIN_NOTIFICATIONS)).toBe(plugins(true));
@@ -119,7 +133,7 @@ describe("reviewedSettings", () => {
 	});
 
 	it("holds nothing before the first read", () => {
-		const {get, savedOf} = reviewedSettings({...bases, saved: null, edits: new Map()});
+		const {get, savedOf} = reviewedSettings({base, saved: null, edits: new Map()});
 		expect([get(null, DEFAULT_CHANNEL), savedOf(4, INSTANCE_CHANNEL)]).toEqual([null, null]);
 	});
 });
@@ -128,43 +142,101 @@ describe("verifyReviewed", () => {
 	it("checks Coordinates and Map together before saving either preference", () => {
 		const config = {[PING_COORDINATES]: "off", [PING_MAPS]: false};
 		const coordinates = review({[PING_COORDINATES]: "coordinates"}, {config});
-		expect(() => verifyReviewed(coordinates, latest(config))).not.toThrow();
-		expect(() => verifyReviewed(coordinates, latest({...config, [PING_MAPS]: true}))).toThrow(SETTINGS_CHANGED);
+		expect(verifying(coordinates, latest(config))).not.toThrow();
+		expect(verifying(coordinates, latest({...config, [PING_MAPS]: true}))).toThrow(refusal("Ping maps"));
 		const maps = review({[PING_MAPS]: false});
-		expect(() => verifyReviewed(maps, latest({[PING_COORDINATES]: "off"}))).toThrow(SETTINGS_CHANGED);
+		expect(verifying(maps, latest({[PING_COORDINATES]: "off"}))).toThrow(refusal("Ping coordinates"));
 	});
 
 	const edited = review({[AUTOSAVE.field]: true});
 
 	it("passes while the stored values are the reviewed ones", () => {
-		expect(() => verifyReviewed(edited, latest())).not.toThrow();
+		expect(verifying(edited, latest())).not.toThrow();
 	});
 
-	it.each([AUTOSAVE.field, AUTOSAVE.maintenanceField, AUTOSAVE.bothField])(
+	it.each([AUTOSAVE.maintenanceField, AUTOSAVE.bothField])(
 		"stops when another admin changed %s of the edited choice", (field) => {
-			expect(() => verifyReviewed(edited, latest({[field]: true}))).toThrow(SETTINGS_CHANGED);
+			expect(verifying(edited, latest({[field]: true}))).toThrow(refusal("Autosaves · Destination"));
 		},
 	);
 
 	it("stops when the other chat direction or the paired notice changed", () => {
 		const chat = review({[TO_GAME]: false});
 		const joins = review({[JOIN.field]: true});
-		expect(() => verifyReviewed(chat, latest({[TO_DISCORD]: false}))).toThrow(SETTINGS_CHANGED);
-		expect(() => verifyReviewed(joins, latest({[LEAVE.field]: true}))).toThrow(SETTINGS_CHANGED);
+		expect(verifying(chat, latest({[TO_DISCORD]: false}))).toThrow(refusal("Factorio to Discord"));
+		expect(verifying(joins, latest({[LEAVE.field]: true}))).toThrow(refusal("Player leaves"));
 	});
 
-	it("allows a concurrent change to another choice", () => {
-		expect(() => verifyReviewed(edited, latest({
+	it("allows a concurrent change to another setting", () => {
+		expect(verifying(edited, latest({
 			[HOST.field]: true, [TO_GAME]: false, [GAME_PREFIX]: "[X]", [DEFAULT_CHANNEL]: OTHER,
 		}))).not.toThrow();
 	});
 
-	it("names a changed routing mode first, and only when routing was edited", () => {
-		const changes = {[SEPARATE_MAINTENANCE]: false, [AUTOSAVE.field]: true, [TO_GAME]: false};
+	it("names everything that changed once, and the routing mode only when routing was edited", () => {
+		const changes = {
+			[SEPARATE_MAINTENANCE]: false, [TO_GAME]: false,
+			[AUTOSAVE.maintenanceField]: true, [AUTOSAVE.bothField]: true,
+		};
 		const chat = review({[TO_DISCORD]: false});
-		expect(() => verifyReviewed(edited, latest(changes))).toThrow(MODE_CHANGED);
-		expect(() => verifyReviewed(chat, latest({[SEPARATE_MAINTENANCE]: false}))).not.toThrow();
-		expect(() => verifyReviewed(review({[DEFAULT_CHANNEL]: OTHER}), latest(changes))).not.toThrow();
+		expect(verifying(edited, latest(changes)))
+			.toThrow(refusal("Separate maintenance channel", "Autosaves · Destination"));
+		expect(verifying(chat, latest({[SEPARATE_MAINTENANCE]: false}))).not.toThrow();
+		expect(verifying(review({[DEFAULT_CHANNEL]: OTHER}), latest(changes))).not.toThrow();
+	});
+
+	it("stops when the edited channel of an instance changed, and leaves its other channel out", () => {
+		const reviewed = review({}, {instances: {4: {}}, own: {4: {[INSTANCE_CHANNEL]: REGULAR}}});
+		const now = (own: Config) => new Map(valuesOf(4, own));
+		expect(verifying(reviewed, now({[INSTANCE_CHANNEL]: OTHER}))).toThrow(refusal("Nauvis · Chat channel"));
+		expect(verifying(reviewed, now({[INSTANCE_MAINTENANCE]: OTHER}))).not.toThrow();
+	});
+});
+
+describe("rebaseEdits", () => {
+	const draft = (fields: Record<string, Value>, theirs: Config, config: Config = {}) => {
+		const reviewed = review(fields, {config});
+		const edits = rebaseEdits(reviewed.edits, reviewed, latest({...config, ...theirs}));
+		return Object.fromEntries([...edits.values()].map(({field, value}) => [field, value]));
+	};
+
+	it.each<[string, Record<string, Value>, Config, Config, Record<string, Value>]>([
+		["both chat directions", {[TO_GAME]: false}, {[TO_DISCORD]: false}, {},
+			{[TO_GAME]: false, [TO_DISCORD]: true}],
+		["where an alert goes", {[AUTOSAVE.maintenanceField]: true},
+			{[AUTOSAVE.maintenanceField]: true, [AUTOSAVE.bothField]: true}, {[AUTOSAVE.field]: true},
+			{[AUTOSAVE.bothField]: false}],
+		["joins with leaves", {[JOIN.field]: false}, {[LEAVE.field]: false}, {[JOIN.field]: true, [LEAVE.field]: true},
+			{[JOIN.field]: false, [LEAVE.field]: true}],
+		["joins without their destination, once only leaves are on", {[JOIN.field]: false},
+			{[JOIN.maintenanceField]: true, [LEAVE.maintenanceField]: true}, {[JOIN.field]: true, [LEAVE.field]: true},
+			{[JOIN.field]: false, [LEAVE.maintenanceField]: false}],
+		["an alert without its destination, once it is off", {[AUTOSAVE.field]: false},
+			{[AUTOSAVE.maintenanceField]: true}, {[AUTOSAVE.field]: true}, {[AUTOSAVE.field]: false}],
+		["an alert without the destination that a single channel hides", {[AUTOSAVE.field]: true},
+			{[SEPARATE_MAINTENANCE]: true, [AUTOSAVE.field]: true, [AUTOSAVE.maintenanceField]: false},
+			{[SEPARATE_MAINTENANCE]: false, [AUTOSAVE.maintenanceField]: true}, {}],
+	])("keeps what the review showed for %s", (_, fields, theirs, config, expected) => {
+		expect(draft(fields, theirs, config)).toEqual(expected);
+	});
+
+	it("keeps only the ping setting that was edited, because Coordinates and Map are two controls", () => {
+		const config = {[PING_COORDINATES]: "off", [PING_MAPS]: true};
+		expect(draft({[PING_COORDINATES]: "coordinates"}, {[PING_MAPS]: false}, config))
+			.toEqual({[PING_COORDINATES]: "coordinates"});
+		expect(draft({[PING_MAPS]: false}, {[PING_COORDINATES]: "coordinates"}, config)).toEqual({[PING_MAPS]: false});
+	});
+
+	it("keeps an edit without turning back the shared layout or the maintenance switch it was reviewed with", () => {
+		expect(draft({[JOIN.templateField]: "{user}"}, {[TEMPLATE]: "Theirs {content}"}))
+			.toEqual({[JOIN.templateField]: "{user}"});
+		expect(draft({[AUTOSAVE.field]: true}, {[SEPARATE_MAINTENANCE]: false})).toEqual({[AUTOSAVE.field]: true});
+	});
+
+	it("leaves nothing to save when another admin stored the same, and the refusal says so", () => {
+		expect(draft({[TO_GAME]: false}, {[TO_GAME]: false})).toEqual({});
+		expect(verifying(review({[TO_GAME]: false}), latest({[TO_GAME]: false})))
+			.toThrow("Changed since your review: Discord to Factorio. Nothing is left to save.");
 	});
 });
 
@@ -273,17 +345,21 @@ describe("reviewScopes", () => {
 	});
 });
 
-describe("verifyDefaultChannels", () => {
+describe("reviewedChannels of the defaults", () => {
 	const verify = (
 		reviewed: ReturnType<typeof review>, changes: Config, scope: "host" | "instance", maintenance: boolean,
-		hasInstances = false,
-	) => () => verifyDefaultChannels(reviewed, latest(changes), new Map([[scope, maintenance]]), hasInstances);
+		instanceIds: number[] = [],
+	) => verifying(reviewed, new Map([...latest(changes), ...valuesOf(4, {})]),
+		reviewedChannels(reviewed, new Map([[scope, maintenance]]), instanceIds));
+	const chat = changed("Default · Chat channel");
+	const maintenanceChannel = changed("Default · Maintenance channel");
+	const server = changed("Default Discord server");
 
 	it.each(["host", "instance"] as const)("checks what the %s scope uses", (scope) => {
 		const reviewed = review({});
 		expect(verify(reviewed, {}, scope, true)).not.toThrow();
-		expect(verify(reviewed, {[DEFAULT_CHANNEL]: OTHER}, scope, false)).toThrow(CHANNELS_CHANGED);
-		expect(verify(reviewed, {[DEFAULT_MAINTENANCE]: OTHER}, scope, true)).toThrow(CHANNELS_CHANGED);
+		expect(verify(reviewed, {[DEFAULT_CHANNEL]: OTHER}, scope, false)).toThrow(chat);
+		expect(verify(reviewed, {[DEFAULT_MAINTENANCE]: OTHER}, scope, true)).toThrow(maintenanceChannel);
 		expect(verify(reviewed, {[DEFAULT_MAINTENANCE]: OTHER}, scope, false)).not.toThrow();
 	});
 
@@ -291,69 +367,78 @@ describe("verifyDefaultChannels", () => {
 		const changes = {[DEFAULT_SERVER]: OTHER};
 		const empty = {config: {[DEFAULT_CHANNEL]: null}};
 		expect(verify(review({}), changes, "host", true)).not.toThrow();
-		expect(verify(review({}, empty), {...changes, ...empty.config}, "host", true)).toThrow(CHANNELS_CHANGED);
+		expect(verify(review({}, empty), {...changes, ...empty.config}, "host", true)).toThrow(server);
 		expect(verify(review({}, empty), {...changes, ...empty.config}, "host", false)).not.toThrow();
 		// The channel is cleared by this same save.
-		expect(verify(review({[DEFAULT_CHANNEL]: null}), changes, "host", true)).toThrow(CHANNELS_CHANGED);
+		expect(verify(review({[DEFAULT_CHANNEL]: null}), changes, "host", true)).toThrow(server);
 	});
 
-	it("leaves the defaults to each instance when there are any", () => {
+	it("names both defaults for a host notice, also when there are instances", () => {
 		const changes = {[DEFAULT_CHANNEL]: OTHER, [DEFAULT_MAINTENANCE]: OTHER};
-		expect(verify(review({}), changes, "instance", true, true)).not.toThrow();
-		expect(verify(review({}), changes, "host", true, true)).toThrow(CHANNELS_CHANGED);
+		expect(verify(review({}), changes, "host", true, [4]))
+			.toThrow(changed("Default · Chat channel", "Default · Maintenance channel"));
 	});
 });
 
-describe("verifyInstanceChannels", () => {
+describe("reviewedChannels of an instance", () => {
 	const verify = (own: Config, {now = own, changes = {}, maintenance = true, edits = {}}: {
 		now?: Config; changes?: Config; maintenance?: boolean; edits?: Record<string, Value>;
-	}) => () => verifyInstanceChannels(
-		review({}, {instances: {4: own}, own: {4: edits}}), latest(changes), maintenance, 4, now,
-	);
+	}) => {
+		const reviewed = review({}, {instances: {4: own}, own: {4: edits}});
+		return verifying(reviewed, new Map([...latest(changes), ...valuesOf(4, now)]),
+			reviewedChannels(reviewed, new Map([["instance", maintenance]]), [4]));
+	};
+	const chat = changed("Nauvis · Chat channel");
+	const maintenanceChannel = changed("Nauvis · Maintenance channel");
+	const defaultChat = changed("Default · Chat channel");
+	const defaultMaintenance = changed("Default · Maintenance channel");
 	const moved = {[DEFAULT_CHANNEL]: OTHER, [DEFAULT_MAINTENANCE]: OTHER, [DEFAULT_SERVER]: OTHER};
 
 	it("stops when a channel of the instance changed", () => {
 		expect(verify({}, {})).not.toThrow();
-		expect(verify({}, {now: {[INSTANCE_CHANNEL]: OTHER}, maintenance: false})).toThrow(CHANNELS_CHANGED);
-		expect(verify({}, {now: {[INSTANCE_MAINTENANCE]: OTHER}})).toThrow(CHANNELS_CHANGED);
+		expect(verify({}, {now: {[INSTANCE_CHANNEL]: OTHER}, maintenance: false})).toThrow(chat);
+		expect(verify({}, {now: {[INSTANCE_MAINTENANCE]: OTHER}})).toThrow(maintenanceChannel);
 		expect(verify({}, {now: {[INSTANCE_MAINTENANCE]: OTHER}, maintenance: false})).not.toThrow();
 	});
 
 	it("checks the defaults that an unset channel inherits", () => {
-		expect(verify({}, {changes: {[DEFAULT_CHANNEL]: OTHER}, maintenance: false})).toThrow(CHANNELS_CHANGED);
-		expect(verify({}, {changes: {[DEFAULT_MAINTENANCE]: OTHER}})).toThrow(CHANNELS_CHANGED);
+		expect(verify({}, {changes: {[DEFAULT_CHANNEL]: OTHER}, maintenance: false})).toThrow(defaultChat);
+		expect(verify({}, {changes: {[DEFAULT_MAINTENANCE]: OTHER}})).toThrow(defaultMaintenance);
 		expect(verify({}, {changes: {[DEFAULT_MAINTENANCE]: OTHER}, maintenance: false})).not.toThrow();
 	});
 
 	it("checks the saved server when maintenance inherits an empty default channel", () => {
 		const empty = {[DEFAULT_CHANNEL]: null};
 		const reviewed = review({}, {config: empty, instances: {4: {}}});
-		const now = latest({...empty, [DEFAULT_SERVER]: OTHER});
-		expect(() => verifyInstanceChannels(reviewed, now, true, 4, {})).toThrow(CHANNELS_CHANGED);
-		expect(() => verifyInstanceChannels(reviewed, now, false, 4, {})).not.toThrow();
+		const now = new Map([...latest({...empty, [DEFAULT_SERVER]: OTHER}), ...valuesOf(4, {})]);
+		const channels = (maintenance: boolean) => (
+			reviewedChannels(reviewed, new Map([["instance", maintenance]]), [4])
+		);
+		expect(verifying(reviewed, now, channels(true))).toThrow(changed("Default Discord server"));
+		expect(verifying(reviewed, now, channels(false))).not.toThrow();
 	});
 
 	it("needs no default for an instance with its own channels", () => {
 		const regular = {[INSTANCE_CHANNEL]: REGULAR};
 		expect(verify({...regular, [INSTANCE_MAINTENANCE]: OPERATIONS}, {changes: moved})).not.toThrow();
 		expect(verify(regular, {changes: {[DEFAULT_CHANNEL]: OTHER}})).not.toThrow();
-		expect(verify(regular, {changes: {[DEFAULT_MAINTENANCE]: OTHER}})).toThrow(CHANNELS_CHANGED);
+		expect(verify(regular, {changes: {[DEFAULT_MAINTENANCE]: OTHER}})).toThrow(defaultMaintenance);
 	});
 
 	it("needs nothing else for an instance that is off", () => {
 		const off = {[INSTANCE_CHANNEL]: "off"};
 		expect(verify(off, {changes: moved, now: {...off, [INSTANCE_MAINTENANCE]: OTHER}})).not.toThrow();
-		expect(verify(off, {now: {}})).toThrow(CHANNELS_CHANGED);
+		expect(verify(off, {now: {}})).toThrow(chat);
 	});
 
 	it("follows the channel this save gives the instance, and compares the stored one", () => {
 		const own = {[INSTANCE_CHANNEL]: REGULAR, [INSTANCE_MAINTENANCE]: OPERATIONS};
 		expect(verify(own, {edits: {[INSTANCE_CHANNEL]: null}, changes: {[DEFAULT_CHANNEL]: OTHER}}))
-			.toThrow(CHANNELS_CHANGED);
+			.toThrow(defaultChat);
 		expect(verify(own, {edits: {[INSTANCE_CHANNEL]: "off"}, changes: moved})).not.toThrow();
 		expect(verify(own, {edits: {[INSTANCE_MAINTENANCE]: null}, changes: {[DEFAULT_MAINTENANCE]: OTHER}}))
-			.toThrow(CHANNELS_CHANGED);
+			.toThrow(defaultMaintenance);
 		expect(verify(own, {edits: {[INSTANCE_CHANNEL]: OTHER}, now: {...own, [INSTANCE_CHANNEL]: OTHER}}))
-			.toThrow(CHANNELS_CHANGED);
+			.toThrow(chat);
 	});
 });

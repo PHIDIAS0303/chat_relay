@@ -40,7 +40,7 @@ function harness(reader: AssetSnapshot = replay()) {
 	const images = exportedIconLookup(directory, control.provider);
 	let active = pack;
 	const engine = new IconSync({
-		directory, session: () => session, pack: () => active, mayManage: id => id === "operator",
+		directory, session: () => session, pack: () => active, mayManage: id => id === "operator", warn: vi.fn(),
 		packById: id => (id === pack.id ? pack : undefined),
 	}, images);
 	return {...control, engine, images, create, session, reassign() { active = {...pack, id: 43}; }};

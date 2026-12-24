@@ -160,6 +160,7 @@ export default async function(context: ControllerPluginContext) {
 			checkIconPlanner(user, typeof target !== "number", serverId);
 			return true;
 		},
+		warn: text => logger.warn(text),
 	}, images);
 	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
 	// Cluster-wide previews and approvals never enumerate or promote an exceptional pack.

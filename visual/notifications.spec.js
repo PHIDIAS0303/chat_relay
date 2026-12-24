@@ -8,7 +8,7 @@ for (const label of ["Research Complete", "Surface export finished"]) {
 		await page.getByRole("button", {name: "Apply"}).click();
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
-		await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+		await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Changed since your review");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	});
 }
@@ -27,9 +27,9 @@ for (const [outage, label, side] of [
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
 		await expect.poll(() => page.evaluate(() => window.saveError ?? (window.controllerWrites ? "wrote" : "")))
-			.toMatch(/Reload|wrote/);
+			.toMatch(/[Cc]hanged|wrote/);
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
-		expect(await page.evaluate(() => window.saveError)).toContain("Reload");
+		expect(await page.evaluate(() => window.saveError)).toContain("Changed since your review");
 	});
 }
 
@@ -50,10 +50,10 @@ for (const [route, label, side, blocked] of [
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
 		await expect.poll(() => page.evaluate(() => window.saveError ?? (window.controllerWrites ? "wrote" : "")))
-			.toMatch(blocked ? /Reload|wrote/ : /^wrote$/);
+			.toMatch(blocked ? /[Cc]hanged|wrote/ : /^wrote$/);
 		if (blocked) {
 			expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
-			expect(await page.evaluate(() => window.saveError)).toContain("Reload");
+			expect(await page.evaluate(() => window.saveError)).toContain("Notification channels changed");
 			await expect(page.getByRole("button", {name: "Revert"})).toBeEnabled();
 			await expect(routeButton(page, label, side)).toHaveAttribute("aria-pressed", "true");
 		} else {
@@ -404,7 +404,7 @@ test("a stale destination cannot turn a maintenance-only alert into Both", async
 	await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(4);
 	await expect(page.getByRole("dialog")).toContainText("Maintenance");
 	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Changed since your review");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 

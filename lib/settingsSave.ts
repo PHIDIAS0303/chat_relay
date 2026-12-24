@@ -1,4 +1,4 @@
-import type {ControllerConfig, ControllerConfigFields} from "@clusterio/lib";
+import {ValidationError, type ControllerConfig, type ControllerConfigFields} from "@clusterio/lib";
 import {TemplateSaveRequest} from "./templateSave.js";
 import {PLUGIN_TEMPLATES, pluginTemplates} from "./pluginTemplates.js";
 import {TEMPLATES} from "./templates.js";
@@ -6,25 +6,40 @@ import {NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS, type Choices} from "./pluginSettings.js";
 import {
-	CONTROLLER_FIELDS, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN, messageSetting, valueOf,
-	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
+	CONTROLLER_FIELDS, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN, isChannelField, messageSetting, reviewLabel,
+	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_ROW_NAME, DEFAULT_SERVER, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
 	NOTICE_FIELDS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
 
-export const templateFields = [TEMPLATE, ...Object.values(TEMPLATES).map(t => t.field), PLUGIN_TEMPLATES];
+const templateFields = [TEMPLATE, ...Object.values(TEMPLATES).map(t => t.field), PLUGIN_TEMPLATES];
 
+// Two admins may change different plugin events at the same time, so these are merged by event.
+const mergedFields: readonly string[] = [PLUGIN_NOTIFICATIONS, PLUGIN_TEMPLATES];
+
+/** The controller write with what was reviewed for it. Null for a token alone: nobody can read one to compare. */
 export function templateRequest(fields: TemplateSaveRequest["fields"], saved: ReviewedSettings["savedOf"]) {
-	const changed = templateFields.filter(key => Object.hasOwn(fields, key));
-	if (!changed.length) { return null; }
-	const expected = Object.fromEntries([TEMPLATE, ...changed].map(key => {
-		const value = saved(null, key);
-		return [key, typeof value === "string" ? value : null];
-	}));
-	return new TemplateSaveRequest(fields, expected);
+	const written = (field: string) => Object.hasOwn(fields, field);
+	const relied = [...affectedFields(written), ...mergedFields.filter(written)];
+	if (!relied.length) { return null; }
+	return new TemplateSaveRequest(fields, Object.fromEntries(relied.map(field => [field, saved(null, field)])));
 }
 
-function conflict(): never {
-	throw new Error("Templates changed since your edit. Reload and review before applying.");
+/** Refuse a save because of these settings, as the page names them. Never include a value. */
+function refuse(settings: readonly Setting[], nameOf: (owner: Owner) => string): never {
+	const names = new Set(settings.map(({owner, field}) => (
+		isChannelField(field) ? `${nameOf(owner)} · ${reviewLabel(field)}` : reviewLabel(field)
+	)));
+	throw new ValidationError(
+		`Changed since your review: ${[...names].join(", ")}. Your edits are kept. Review them again.`,
+	);
+}
+
+/** Throws when a setting that is written, or that the review relied on, is no longer what was reviewed. */
+export function verifyExpected({fields, expected}: TemplateSaveRequest, latest: ReadonlyMap<string, Value>) {
+	const compared = [...new Set([...Object.keys(expected), ...Object.keys(fields)])]
+		.filter(field => field !== TOKEN && !mergedFields.includes(field));
+	const changed = compared.filter(field => expected[field] !== latest.get(keyOf(null, field)));
+	if (changed.length) { refuse(changed.map(field => ({owner: null, field})), () => DEFAULT_ROW_NAME); }
 }
 
 function mergeTemplates(base: unknown, draft: unknown, latest: unknown) {
@@ -33,7 +48,9 @@ function mergeTemplates(base: unknown, draft: unknown, latest: unknown) {
 	const current = pluginTemplates(latest);
 	for (const key of new Set([...Object.keys(before), ...Object.keys(next)])) {
 		if (JSON.stringify(before[key]) === JSON.stringify(next[key])) { continue; }
-		if (JSON.stringify(before[key]) !== JSON.stringify(current[key])) { conflict(); }
+		if (JSON.stringify(before[key]) !== JSON.stringify(current[key])) {
+			throw new ValidationError(`The template for ${key} changed. Reload the dashboard and review again.`);
+		}
 		if (next[key]) { current[key] = next[key]; } else { delete current[key]; }
 	}
 	return Object.keys(current).length ? JSON.stringify(pluginTemplates(current)) : "";
@@ -42,23 +59,30 @@ function mergeTemplates(base: unknown, draft: unknown, latest: unknown) {
 /** Same staging rules and control access as Clusterio's controller settings, limited to this dashboard. */
 export function applyTemplateSave(config: ControllerConfig, request: TemplateSaveRequest) {
 	const fields = {...request.fields};
-	const touched = templateFields.filter(key => Object.hasOwn(fields, key));
-	if (!touched.length) { throw new Error("Expected template changes"); }
-	for (const key of new Set([TEMPLATE, ...touched])) {
-		const current = valueOf(config.get(key as keyof ControllerConfigFields, "control"));
-		const before = request.expected[key];
-		if (key === PLUGIN_TEMPLATES) {
-			fields[key] = mergeTemplates(before, fields[key], current);
-		} else if (before !== current) { conflict(); }
-		if (Object.hasOwn(fields, key)) {
-			const problem = messageSetting(key, fields[key])?.problem;
-			if (problem) { throw new Error(problem); }
-		}
+	if (Object.keys(fields).some(name => !CONTROLLER_FIELDS.includes(name) && name !== TOKEN)) {
+		throw new Error("Unexpected setting");
+	}
+	const latest = new Map(valuesOf(null, config.toRemote("control")));
+	verifyExpected(request, latest);
+	const before = (field: string) => request.expected[field] ?? null;
+	const current = (field: string) => latest.get(keyOf(null, field)) ?? null;
+	if (PLUGIN_NOTIFICATIONS in fields) {
+		mergeNotices(
+			before(PLUGIN_NOTIFICATIONS), current(PLUGIN_NOTIFICATIONS), choices(fields[PLUGIN_NOTIFICATIONS]),
+		);
+	}
+	if (PLUGIN_TEMPLATES in fields) {
+		fields[PLUGIN_TEMPLATES] = mergeTemplates(
+			before(PLUGIN_TEMPLATES), fields[PLUGIN_TEMPLATES], current(PLUGIN_TEMPLATES),
+		);
+	}
+	for (const [name, value] of Object.entries(fields)) {
+		const problem = messageSetting(name, value)?.problem;
+		if (problem) { throw new Error(problem); }
 	}
 
 	try {
 		for (const [name, value] of Object.entries(fields)) {
-			if (!CONTROLLER_FIELDS.includes(name) && name !== TOKEN) { throw new Error("Unexpected setting"); }
 			const field = name as keyof ControllerConfigFields;
 			if (typeof value === "string") {
 				config.stage(field, value, "control");
@@ -91,62 +115,66 @@ const groups = [
 
 export const editsRouting = (changed: (field: string) => boolean) => routingFields.some(changed);
 
-/** Every field of the choices that a change touches. They are reviewed, and checked, together. */
-export function affectedFields(changed: (field: string) => boolean) {
-	return groups.filter(group => group.some(changed)).flat();
+/**
+ * Every controller setting that a save with these changes relies on: the changed ones, and what
+ * is reviewed with them. An unrelated setting is never among them, so it cannot stop the save.
+ */
+export function affectedFields(changed: (field: string) => boolean): string[] {
+	return [...new Set([
+		...editsRouting(changed) ? [SEPARATE_MAINTENANCE] : [],
+		...templateFields.some(changed) ? [TEMPLATE] : [],
+		...groups.filter(group => group.some(changed)).flat(),
+		...CONTROLLER_FIELDS.filter(field => changed(field) && !mergedFields.includes(field)),
+	])];
 }
 
-/** The edits, what was read last, and the stored values that the routing edits were made on. */
+type Setting = Pick<Edit, "owner" | "field">;
+
+/** The edits, what was read last, and the stored values that the edits were made on. */
 export interface ReviewState {
 	readonly saved: ReadonlyMap<string, Value> | null;
 	readonly edits: ReadonlyMap<string, Edit>;
-	readonly modeBase: Value;
-	readonly noticeBase: Value;
-	readonly routeBase: ReadonlyMap<string, Value>;
+	/** By key, for each edit and what is reviewed with it. */
+	readonly base: ReadonlyMap<string, Value>;
 }
 
 export interface ReviewedSettings {
 	/** Whether a setting of the controller has an edit. */
 	changed: (field: string) => boolean;
-	readonly routingEdited: boolean;
-	/** The controller fields that must still hold what was reviewed. */
-	readonly pending: readonly string[];
+	/** The settings that must still hold what was reviewed. */
+	readonly pending: readonly Setting[];
 	savedOf: (owner: Owner, field: string) => Value;
 	/** The edit when there is one, the stored value otherwise. */
 	get: (owner: Owner, field: string) => Value;
 }
 
 /** The settings as the page shows them. A save compares these with what is stored by then. */
-export function reviewedSettings({saved, edits, modeBase, noticeBase, routeBase}: ReviewState): ReviewedSettings {
+export function reviewedSettings({saved, edits, base}: ReviewState): ReviewedSettings {
 	const changed = (field: string) => edits.has(keyOf(null, field));
-	const pending = affectedFields(changed);
-	const routingEdited = editsRouting(changed);
+	const pending: Setting[] = [
+		...affectedFields(changed).map(field => ({owner: null, field})),
+		...[...edits.values()].filter(edit => edit.owner !== null),
+	];
+	const relied = new Set([...edits.keys(), ...pending.map(({owner, field}) => keyOf(owner, field))]);
 
 	const savedOf = (owner: Owner, field: string): Value => {
 		const key = keyOf(owner, field);
-		// A changed instance list reloads controller settings too. Preserve the reviewed event delta.
-		if (field === SEPARATE_MAINTENANCE && routingEdited) { return modeBase; }
-		if (field === PLUGIN_NOTIFICATIONS && edits.has(key)) { return noticeBase; }
-		if (owner === null && pending.includes(field)) { return routeBase.get(field) ?? null; }
-		return saved?.get(key) ?? null;
+		// A changed instance list reads the settings again. Do not rebase a draft on somebody else's value.
+		return (relied.has(key) ? base : saved)?.get(key) ?? null;
 	};
 	const get = (owner: Owner, field: string): Value => {
 		const edit = edits.get(keyOf(owner, field));
 		return edit ? edit.value : savedOf(owner, field);
 	};
-	return {changed, routingEdited, pending, savedOf, get};
+	return {changed, pending, savedOf, get};
 }
 
-/** Throws when the routing mode, or a choice that was edited, is no longer what was reviewed. */
-export function verifyReviewed(reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>) {
-	const {routingEdited, pending, savedOf} = reviewed;
-	const differs = (field: string) => latest.get(keyOf(null, field)) !== savedOf(null, field);
-	if (routingEdited && differs(SEPARATE_MAINTENANCE)) {
-		throw new Error("Notification routing mode changed. Reload the dashboard and review again.");
-	}
-	if (pending.some(differs)) {
-		throw new Error("Chat or notification settings changed. Reload the dashboard and review again.");
-	}
+/** Throws with the names of the settings that are no longer what was reviewed. */
+export function verifyReviewed(
+	{pending, savedOf}: ReviewedSettings, latest: ReadonlyMap<string, Value>, nameOf: (owner: Owner) => string,
+) {
+	const changed = pending.filter(({owner, field}) => latest.get(keyOf(owner, field)) !== savedOf(owner, field));
+	if (changed.length) { refuse(changed, nameOf); }
 }
 
 /**
@@ -156,8 +184,11 @@ export function verifyReviewed(reviewed: ReviewedSettings, latest: ReadonlyMap<s
 export function mergeNotices(base: Value, latest: unknown, patch: Choices): string {
 	const current = choices(latest);
 	const concurrent = changedChoices(base, current);
-	if (Object.keys(patch).some(key => key in concurrent)) {
-		throw new Error("Plugin notification settings changed. Reload the dashboard and review again.");
+	const both = Object.keys(patch).filter(key => key in concurrent);
+	if (both.length) {
+		throw new ValidationError(
+			`Plugin notifications changed: ${both.join(", ")}. Reload the dashboard and review again.`,
+		);
 	}
 	return JSON.stringify(choices({...current, ...patch}));
 }
@@ -202,7 +233,7 @@ function verifyChannel(
 	{savedOf}: ReviewedSettings, values: ReadonlyMap<string, Value>, owner: Owner, field: string,
 ) {
 	if (values.get(keyOf(owner, field)) !== savedOf(owner, field)) {
-		throw new Error("Notification channels changed. Reload the dashboard and review again.");
+		throw new ValidationError("Notification channels changed. Your edits are kept. Review them again.");
 	}
 }
 

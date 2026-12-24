@@ -18,7 +18,7 @@ Keep small fixes lightweight. For a review, report findings in priority order wi
 - For interactive changes, exercise keyboard edits within existing text, paste, cancel, confirmation and recovery where applicable. Check the next action after normalizing, truncating or rejecting an edit. Verify that drafts cause no unintended writes.
 - Share formatting and validation between previews and runtime where practical.
 - For dashboard changes run `pnpm run test:visual` on Windows with Chromium. Inspect desktop and narrow layouts. Review any screenshot differences before updating baselines.
-- For save module changes run `lua5.2 test/player-events.lua`. Before deployment or release run `pnpm run test:package` with Docker. The package smoke test does not run Factorio or contact Discord.
+- For save module changes run `lua5.2 test/player-events.lua` and `lua5.2 test/print-commands.lua`. Before deployment or release run `pnpm run test:package` with Docker. The package smoke test does not run Factorio or contact Discord.
 - Review the full intended diff, including new files, for accidental secrets, unrelated changes and line-ending churn. Never print tokens, raw configuration or private chat.
 
 ## Before opening a code PR

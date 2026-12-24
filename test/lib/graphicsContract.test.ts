@@ -51,7 +51,7 @@ async function checkContract(reader: AssetSnapshot) {
 	const report = await engine.doctor(1);
 	expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
 	expect(report).toMatchObject({usable: 8, unique: 7, creates: 7, exitCode: 0});
-	expect(formatDoctor(report)).toContain("Graphics • Usable 8");
+	expect(formatDoctor(report)).toContain("Asset Library • Usable 8");
 	expect(report).not.toHaveProperty("exportedAt");
 	expect(report.qualities).toEqual([]);
 	expect(report.rows.map(row => row.id).sort()).toEqual([

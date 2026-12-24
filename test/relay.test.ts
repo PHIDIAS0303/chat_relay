@@ -1191,7 +1191,7 @@ describe("Relay: the connection", () => {
 		});
 		vi.spyOn(IconSync.prototype, "registeredServers").mockResolvedValue(["alpha", "unused", "beta"]);
 		const scan = vi.spyOn(IconSync.prototype, "scan").mockImplementation(async (_targets, serverId) => {
-			if (serverId === "alpha") { throw new Error("private inventory failure"); }
+			if (serverId === "alpha") { throw new Error("inventory failure"); }
 			return [];
 		});
 		try {
@@ -1201,7 +1201,7 @@ describe("Relay: the connection", () => {
 			await vi.advanceTimersByTimeAsync(2001);
 			expect(scan.mock.calls).toEqual([[[0, 1, 2], undefined], [[0], "alpha"], [[1], "beta"]]);
 			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Could not refresh item icons"));
-			expect(logger.warn.mock.calls.flat().join(" ")).not.toContain("private inventory failure");
+			expect(logger.warn.mock.calls.flat().join(" ")).toContain("inventory failure");
 			await hooks.shutdown.invoke();
 			expect(hooks.shutdown.detach).toHaveBeenCalledOnce();
 			expect(vi.getTimerCount()).toBe(0);

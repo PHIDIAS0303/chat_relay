@@ -82,6 +82,7 @@ function setup() {
 		pack: instancePack,
 		packById: id => packs.get(id),
 		mayManage,
+		warn: vi.fn(),
 	}, lookup());
 	const engine = restart();
 	const registry = new IconRegistry(directory, app);

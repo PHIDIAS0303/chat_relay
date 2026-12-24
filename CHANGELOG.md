@@ -30,6 +30,7 @@
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
 - Chat Relay no longer writes incoming Discord chat to the verbose log or repeats chat and invite links in errors when sending them to Factorio.
 - On saves without patching, Chat Relay now reports an error reply from Factorio when sending Discord chat or an invite.
+- The controller log gives the reason when an icon or emoji action, an icon refresh or an icon sync fails.
 
 ### Meta
 

@@ -22,7 +22,7 @@ import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
 import {AtlasShareRequest, formatPings, showsCoordinates} from "./lib/pings.js";
-import {stackOf} from "./lib/diagnostics.js";
+import {ChangedText, reasonOf, stackOf} from "./lib/diagnostics.js";
 import {secondsOf, type InstanceDetails} from "./lib/messages.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
@@ -166,6 +166,7 @@ export default async function(context: ControllerPluginContext) {
 			checkIconPlanner(user, typeof target !== "number", serverId);
 			return true;
 		},
+		warn: text => logger.warn(text),
 	}, images);
 	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
 	// Cluster-wide previews and approvals never enumerate or promote an exceptional pack.
@@ -185,8 +186,10 @@ export default async function(context: ControllerPluginContext) {
 		icons.thumbnails(target, selection, revision)
 	));
 	const lastDrift = new Map<string | undefined, string>();
+	const refreshes = new ChangedText<string>(text => logger.warn(text));
 	const scan = async (ids: number[], serverId?: string) => {
 		const reports = await icons.scan(ids, serverId);
+		refreshes.forget(serverId ? `server ${serverId}` : "application");
 		const drift = reports.filter(r => r.exitCode && (r.usable !== null || r.pending))
 			.map(r => `pack ${r.packId} (${r.steps.join(" ")})`).join(", ");
 		if (!drift) { lastDrift.delete(serverId); return; }
@@ -196,7 +199,8 @@ export default async function(context: ControllerPluginContext) {
 			lastDrift.set(serverId, drift);
 		}
 	};
-	const refreshFailed = () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later.");
+	const refreshFailed = (scope: string, err: unknown) => refreshes.report(scope,
+		`[Chat Relay] Could not refresh item icons. Retrying later. Reason: ${scope}, ${reasonOf(err)}`);
 	const reconcile = process.env.CHAT_RELAY_ICON_RECONCILE !== "false";
 	const iconWatcher = watchIcons(async () => {
 		if (!bot.emojiSession()) { return; }
@@ -204,20 +208,21 @@ export default async function(context: ControllerPluginContext) {
 			.filter(i => i.status !== "deleted" && !i.config.get("instance.is_template"))
 			.map(i => i.id);
 		if (ids.length) { await scan(ids); }
-	}, refreshFailed, shutdown.signal, reconcile);
+	}, err => refreshFailed("application", err), shutdown.signal, reconcile);
 	// Channel checks finish after authentication. Never query servers just because the bot joined them.
 	const serverWatcher = watchIcons(async () => {
 		const session = bot.emojiSession();
 		if (!session) { return; }
 		const registered = await icons.registeredServers();
+		refreshes.forget("servers");
 		const routes = relay.iconServers();
 		for (const serverId of registered) {
 			if (shutdown.signal.aborted || session !== bot.emojiSession()) { return; }
 			const ids = routes.get(serverId);
 			if (!ids) { continue; }
-			try { await scan(ids, serverId); } catch { refreshFailed(); }
+			try { await scan(ids, serverId); } catch (err) { refreshFailed(`server ${serverId}`, err); }
 		}
-	}, refreshFailed, shutdown.signal, reconcile);
+	}, err => refreshFailed("servers", err), shutdown.signal, reconcile);
 	const iconsChanged = () => {
 		iconWatcher.changed();
 		serverWatcher.changed();
@@ -268,11 +273,13 @@ export default async function(context: ControllerPluginContext) {
 			`${scope} (${plan.creates} uploads, plan ${plan.id.slice(0, 8)}).`);
 		return plan;
 	});
-	const jobs = new IconJobs(icons, (operator, job) => {
+	const jobs = new IconJobs(icons, (operator, job, cause) => {
 		const prefix = `[Chat Relay] Icon sync ${job.id.slice(0, 8)} by ${operator}`;
 		const scope = job.serverId ? ` on server ${job.serverId}` : "";
 		const summary = `${prefix}${scope} ${job.state} (${job.created} created).`;
-		if (job.state === "failed") { logger.warn(summary); } else { logger.verbose(summary); }
+		if (job.state === "failed") {
+			logger.warn(`${summary} Reason: ${reasonOf(cause)}`);
+		} else { logger.verbose(summary); }
 	});
 	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => (
 		jobs.start(operatorId(src), request.reviewId)

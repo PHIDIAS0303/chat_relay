@@ -7,7 +7,8 @@ export class IconJobs {
 
 	constructor(
 		private readonly icons: IconSync,
-		private readonly finished: (operator: string, job: IconJob) => void,
+		/** The cause is for the log. The job itself goes to the dashboard. */
+		private readonly finished: (operator: string, job: IconJob, cause?: unknown) => void,
 	) {}
 
 	start(operator: string, id: string) {
@@ -19,12 +20,16 @@ export class IconJobs {
 		const job: IconJob = {id, ...this.icons.pending(operator, id), state: "running", created: 0};
 		const stop = new AbortController();
 		const done = this.icons.apply(operator, id, stop.signal, () => { job.created += 1; }).then(
-			() => { job.state = "complete"; },
+			() => {
+				job.state = "complete";
+				return undefined;
+			},
 			error => {
 				const {aborted, reason} = stop.signal;
 				job.state = aborted && (error === reason || error?.cause === reason) ? "cancelled" : "failed";
+				return error;
 			},
-		).then(() => this.finished(operator, {...job}));
+		).then(cause => this.finished(operator, {...job}, cause));
 		this.jobs.set(operator, {job, stop, done});
 		return {...job};
 	}

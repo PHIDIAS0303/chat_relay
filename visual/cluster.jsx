@@ -1,6 +1,8 @@
 import {Link as RouterLink} from "react-router-dom";
 import {createContext, useEffect, useState} from "react";
-import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
+import {
+	ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest, InstanceConfigSetRequest,
+} from "./config.js";
 import {
 	ExternalEmojisRequest, RenameEmojiRequest, RemoveAppIconRequest, RemoveEmojiRequest,
 	RemoveServerIconRequest, PlanIconSyncRequest,
@@ -15,6 +17,7 @@ import {TemplateSaveRequest} from "../lib/templateSave";
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages";
 import {FindPeopleRequest, ListRolesRequest} from "../lib/lookupMessages";
 import * as fields from "../lib/settings";
+import {verifyExpected} from "../lib/settingsSave";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
 const server = {id: "100000000000000001", name: "Solar", icon: null};
@@ -499,6 +502,19 @@ function commandResponse(request) {
 	return undefined;
 }
 
+// Clusterio stores a switch as a boolean and patches the plugin events.
+function store(written) {
+	for (const [field, value] of Object.entries(written)) {
+		config[field] = typeof value === "object" ? {...config[field], ...value}
+			: {true: true, false: false}[value] ?? (value || null);
+	}
+}
+
+function instanceConfig(id) {
+	if (outage === "move" && id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
+	return instanceOverrides.get(id) ?? {};
+}
+
 export const ControlContext = createContext({
 	async sendTo(address, request) {
 		window.sentToGame = {...address, command: request.command};
@@ -512,10 +528,7 @@ export const ControlContext = createContext({
 		const response = previewResponse(request);
 		if (response !== undefined) { return response; }
 		if (request instanceof ControllerConfigGetRequest) { return config; }
-		if (request instanceof InstanceConfigGetRequest) {
-			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
-			return instanceOverrides.get(request.id) ?? {};
-		}
+		if (request instanceof InstanceConfigGetRequest) { return instanceConfig(request.id); }
 		if (request instanceof BotStatusRequest) { return readStatus(); }
 		if (request instanceof ControllerConfigSetRequest && outage === "rotation" && pendingStatus) {
 			// Deliver the obsolete health check after saving, before the next connecting poll.
@@ -524,8 +537,9 @@ export const ControlContext = createContext({
 			return undefined;
 		}
 		if (request instanceof TemplateSaveRequest) {
+			verifyExpected(request, new Map(fields.valuesOf(null, config)));
 			window.controllerWrites = request.fields;
-			Object.assign(config, request.fields);
+			store(request.fields);
 			const pluginField = "chat_relay.plugin_templates";
 			if (outage === "provider-delayed-merge" && !window.finishTemplateSave) {
 				const merged = JSON.stringify({
@@ -543,6 +557,11 @@ export const ControlContext = createContext({
 		}
 		if (request instanceof ControllerConfigSetRequest) {
 			window.controllerWrites = request.fields;
+			return undefined;
+		}
+		if (request instanceof InstanceConfigSetRequest) {
+			instanceOverrides.set(request.id, {...instanceOverrides.get(request.id), ...request.fields});
+			window.instanceWrites = request.fields;
 			return undefined;
 		}
 		if (request instanceof TestNotificationRequest) {
@@ -614,6 +633,14 @@ export function useInstances() {
 			};
 			window.addEventListener("other-admin", reroute);
 			return () => window.removeEventListener("other-admin", reroute);
+		}
+		if (outage === "settings-conflict") {
+			const edit = () => {
+				config[fields.GAME_PREFIX] = "[Theirs]";
+				instanceOverrides.set(2, {[fields.INSTANCE_CHANNEL]: maintenance.id});
+			};
+			window.addEventListener("other-admin", edit);
+			return () => window.removeEventListener("other-admin", edit);
 		}
 		const conflict = {
 			"provider-mode-conflict": fields.SEPARATE_MAINTENANCE,

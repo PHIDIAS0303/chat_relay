@@ -16,8 +16,8 @@ import {HasRelayDraft} from "./IconRegistry.js";
 import {AtlasShareRequest, DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE,
-	TEMPLATE, TOKEN,
+	DEFAULT_ROW_NAME, TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, PING_MAPS,
+	reviewLabel, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {mapTemplates, TEMPLATES, templateKind} from "../lib/templates.js";
 import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
@@ -26,7 +26,7 @@ import {useLookup} from "./SelectById.js";
 import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
-import {reviewLabel, SettingsReview} from "./SettingsReview.js";
+import {SettingsReview} from "./SettingsReview.js";
 import {useDiscord} from "./useDiscord.js";
 import {InviteField} from "./InviteInput.js";
 import {GamePrefixField} from "./GamePrefixField.js";
@@ -36,7 +36,7 @@ import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 
 const {Paragraph} = Typography;
 
-const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
+const DEFAULT_ROW: Row = {key: "default", owner: null, name: DEFAULT_ROW_NAME};
 
 export type Tab = "settings" | "templates" | "emojis" | "commands";
 

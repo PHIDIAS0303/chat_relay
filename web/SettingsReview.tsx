@@ -12,10 +12,10 @@ import {parseChannelSetting} from "../lib/channels.js";
 import {parseInviteSetting} from "../lib/invites.js";
 import {saveable} from "../lib/lookups.js";
 import {
-	DEFAULT_SERVER, TO_GAME, TO_DISCORD,
-	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
-	GAME_PREFIX, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN,
-	describeOverride, describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
+	DEFAULT_SERVER, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
+	PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN,
+	describeOverride, describeValue, isChannelField, keyOf, messageSetting, reviewLabel,
+	type Edit, type Owner, type Value,
 } from "../lib/settings.js";
 import {NoticeDelivery} from "./NoticeDelivery.js";
 import {noticeTargets} from "./useNoticeRoutes.js";
@@ -56,29 +56,6 @@ const TAB_NAMES: Record<Tab, string> = {
 	settings: "Settings", templates: "Templates", emojis: "Emojis", commands: "Commands",
 };
 
-export function reviewLabel(field: string) {
-	if (field === PLUGIN_TEMPLATES) { return "Plugin templates"; }
-	if (field === "chat_relay.detect_transfers") { return "Combine transfers and reconnects"; }
-	if (field === TOKEN) { return "Bot token"; }
-	if (field === INVITE) { return "Player invite"; }
-	if (field === GAME_PREFIX) { return "In-game prefix"; }
-	if (field === PING_COORDINATES) { return "Ping coordinates"; }
-	if (field === PING_MAPS) { return "Ping maps"; }
-	if (field === TEMPLATE) { return "Message template"; }
-	const template = templateForField(field);
-	if (template) { return `${template.label} template`; }
-	if (field === SEPARATE_MAINTENANCE) { return "Separate maintenance channel"; }
-	if (field === DEFAULT_SERVER) { return "Default Discord server"; }
-	if (field === TO_GAME) { return "Discord to Factorio"; }
-	if (field === TO_DISCORD) { return "Factorio to Discord"; }
-	if (field === DEFAULT_CHANNEL || field === INSTANCE_CHANNEL) { return "Chat channel"; }
-	if (field === DEFAULT_MAINTENANCE || field === INSTANCE_MAINTENANCE) { return "Maintenance channel"; }
-	for (const item of Object.values(NOTICES)) {
-		if (item.field === field) { return item.label; }
-	}
-	return field;
-}
-
 function reviewValue(field: string, value: Value, {channels, servers}: Lookups) {
 	if (field === DEFAULT_SERVER && value) {
 		const list = servers.get(ALL_SERVERS);
@@ -105,10 +82,13 @@ interface SettingsReviewProps extends Pick<SaveOptions, "onTokenStored" | "onAll
 	onDiscard: () => void;
 }
 
+const rowName = (rows: readonly ChannelRow[], owner: Owner) => (
+	rows.find(item => item.owner === owner)?.name ?? String(owner)
+);
+
 /** Only display-safe values reach the reusable review dialog. */
 function reviewChange({owner, field, value}: Edit, {settings, rows, lookups, bot}: SettingsReviewProps): Change {
-	const row = rows.find(item => item.owner === owner);
-	const group = owner !== null || isChannelField(field) ? row?.name ?? String(owner) : "Controller";
+	const group = owner !== null || isChannelField(field) ? rowName(rows, owner) : "Controller";
 	const change = {key: keyOf(owner, field), group, label: reviewLabel(field)};
 	if (field === TOKEN) {
 		return {
@@ -161,6 +141,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 				if (lookup?.key) { await lookup.cache.settled(lookup.key); }
 				return isRefused(lookup);
 			},
+			nameOf: owner => rowName(rows, owner),
 			onTokenStored,
 			onAllStored,
 		});
@@ -193,7 +174,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 					return get(null, SEPARATE_MAINTENANCE) ? mode : `Regular (${mode} saved)`;
 				};
 				return [{
-					key: maintenanceField, group: "Controller", label: `${label} · Destination`,
+					key: maintenanceField, group: "Controller", label: reviewLabel(maintenanceField),
 					before: destination(settings.savedOf), after: destination(settings.get), detail,
 				}];
 			}

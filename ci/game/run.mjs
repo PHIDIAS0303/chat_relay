@@ -271,10 +271,14 @@ const commands = {
 		parameters: [{name: "player", type: "player", description: "Who to add"}]},
 };
 
+// Two people, because one can only use three commands in a row.
+const moderator = {id: "300000000000000003", roles: [moderators]};
+const stranger = {id: "300000000000000004", roles: []};
+
 /** Somebody uses a command in Discord. Resolves with what they see. */
-async function useCommand(controller, server, name, values = {}, roles = [moderators]) {
+async function useCommand(controller, server, name, values = {}, person = moderator) {
 	const first = events.length;
-	const user = {guild: place.guild, id: "300000000000000003", roles, bot: false};
+	const user = {guild: place.guild, bot: false, ...person};
 	controller.send({command: {name, user, userName: "Ada", server, values}});
 	const answer = () => events.slice(first).find(event => event.answer);
 	await until(`the answer to /${name}`, answer, 20);
@@ -283,7 +287,7 @@ async function useCommand(controller, server, name, values = {}, roles = [modera
 
 async function checkCommands(controller) {
 	assert.match(await useCommand(controller, 1, "online"), /^```\nOnline players \(0\)/);
-	assert.equal(await useCommand(controller, 1, "online", {}, []), "You cannot use this command.");
+	assert.equal(await useCommand(controller, 1, "online", {}, stranger), "You cannot use this command.");
 	assert.match(await useCommand(controller, "all", "online"), /Alpha:[^]*players \(0\)[^]*Bravo:[^]*players \(0\)/);
 	await useCommand(controller, 1, "allow", {player: "Bob"});
 	assert.match(await instance("send-rcon", "1", "/whitelist get"), /Bob/);

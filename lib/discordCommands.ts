@@ -1,0 +1,87 @@
+import {Type, type Static} from "@sinclair/typebox";
+import {Check as matches} from "@sinclair/typebox/value";
+import {isDiscordId} from "./channels.js";
+
+// Commands that somebody in Discord may run in a game. An admin writes the whole command. Whoever uses it can only
+// fill in the values below, and none of them can hold a space, a quote or a new line.
+
+const Command = Type.Object({
+	/** Shown in Discord. */
+	description: Type.String({minLength: 1, maxLength: 100}),
+	/** What the game runs, such as `/players online` or `/build-score {player}`. */
+	run: Type.String({maxLength: 500}),
+	/** The IDs of the instances it can run on. */
+	servers: Type.Array(Type.Integer(), {minItems: 1, maxItems: 100}),
+	/** The Discord server that the roles belong to. */
+	guild: Type.String(),
+	roles: Type.Array(Type.String(), {maxItems: 25}),
+	people: Type.Array(Type.String(), {maxItems: 25}),
+}, {additionalProperties: false});
+export type DiscordCommand = Static<typeof Command>;
+
+/** Whoever used a command, as Discord describes them at that moment. */
+export interface CommandUser {
+	readonly guild: string | null;
+	readonly id: string;
+	readonly roles: readonly string[];
+	readonly bot: boolean;
+}
+
+/** What somebody can fill in, and what is accepted for it. */
+const VALUES = {
+	player: (value: unknown) => typeof value === "string" && /^[A-Za-z0-9_.-]{1,60}$/.test(value),
+	number: (value: unknown) => Number.isSafeInteger(value),
+};
+export type CommandValue = keyof typeof VALUES;
+export type CommandValues = Partial<Record<CommandValue, unknown>>;
+
+const NAME = /^[a-z0-9_-]{1,32}$/;
+const PLACE = /\{([^{}]*)\}/g;
+const ONE_LINE_COMMAND = /^\/[^\s\p{C}\p{Zl}\p{Zp}][^\p{C}\p{Zl}\p{Zp}]*$/u;
+const LUA = /^\/(?:c|command|sc|silent-command|mc|measured-command)(?:\s|$)/i;
+
+/** The values that a command asks for, in the order in which it uses them. */
+export const valuesOf = ({run}: Pick<DiscordCommand, "run">) => (
+	[...run.matchAll(PLACE)].map(([, name]) => name as CommandValue)
+);
+
+/** Check a command as it was typed or stored. Throws with what is wrong. */
+export function readCommand(name: string, raw: unknown): DiscordCommand {
+	if (!NAME.test(name)) { throw new Error("Expected a name of lowercase letters, digits, - and _"); }
+	if (!matches(Command, raw)) { throw new Error("Expected a description, a command, a server and who may use it"); }
+	if (!ONE_LINE_COMMAND.test(raw.run)) { throw new Error("Expected one line that starts with /"); }
+	const values = valuesOf(raw);
+	const unknown = values.find(value => !Object.hasOwn(VALUES, value));
+	if (unknown !== undefined) { throw new Error(`Expected {player} or {number}, not {${unknown}}`); }
+	if (new Set(values).size !== values.length) { throw new Error("Expected each value once"); }
+	// The admin decides what a script does. A value from Discord never becomes a part of it.
+	if (values.length && LUA.test(raw.run)) { throw new Error("A Lua command cannot take values from Discord"); }
+	if (![raw.guild, ...raw.roles, ...raw.people].every(isDiscordId)) { throw new Error("Expected Discord IDs"); }
+	// Discord's role for everyone has the ID of the server.
+	if (raw.roles.includes(raw.guild)) { throw new Error("A command cannot be for everyone"); }
+	return raw;
+}
+
+/** Whether this person may use the command now. Without a chosen role or person, nobody may. */
+export const mayUse = ({guild, roles, people}: DiscordCommand, user: CommandUser) => (
+	!user.bot && user.guild === guild && (people.includes(user.id) || user.roles.some(role => roles.includes(role)))
+);
+
+/** The line that the game runs. Throws when a value is missing or is not what the command asks for. */
+export function commandLine(command: DiscordCommand, values: CommandValues): string {
+	return command.run.replace(PLACE, (_place, name: CommandValue) => {
+		if (!VALUES[name](values[name])) { throw new Error(`Expected a ${name}`); }
+		return String(values[name]);
+	});
+}
+
+const MAX_ANSWER = 1900;
+
+/** The game's reply as Discord shows it: in a box, where nothing is formatting or a mention. */
+export function answerText(reply: string): string {
+	// An invisible character between two backticks keeps them from closing the box.
+	const text = reply.trimEnd().replace(/`(?=`)/g, "`\u200b");
+	if (!text.trim()) { return "Done. The game sent no reply."; }
+	const short = text.length > MAX_ANSWER ? `${text.slice(0, MAX_ANSWER).replace(/[\uD800-\uDBFF]$/, "")}…` : text;
+	return `\`\`\`\n${short}\n\`\`\``;
+}

@@ -39,19 +39,31 @@ async function setup(settings = {}, second = chat) {
 		],
 	});
 	let seq = 0;
-	const post = (id: number, kind: ChatKind, options: Partial<Actor> = {}) => {
+	const post = (id: number, kind: ChatKind, options: Partial<Actor> = {}, display?: string) => {
 		seq += 1;
 		const actor = {id: String(seq), name: "Ada", delayed: false, ...options};
 		// Different host clocks deliberately run backwards during a move.
 		const when = id === 1 ? "2026-12-21T01:02:03Z" : "2026-01-01T02:03:04Z";
 		return cluster.call(new ChatEvent("Untrusted name", when, kind, kind, undefined, undefined,
-			undefined, {player: actor.name, online: kind === "JOIN" ? 5 : 0}, actor), fromInstance(id));
+			undefined, {player: display ?? actor.name, online: kind === "JOIN" ? 5 : 0}, actor), fromInstance(id));
 	};
 	const lines = () => send.mock.calls.map(([channel, text]) => [channel, text]);
 	return {...cluster, post, send, close, lines};
 }
 
 describe("detect moves from actor events without using rosters or cross-host time", () => {
+	it("matches original player names even when two displays look the same", async () => {
+		const {post, lines} = await setup();
+		const name = "Ada  Test";
+		await post(1, "LEAVE", {name}, "Ada Test");
+		await post(2, "JOIN", {name: "Ada Test"});
+		expect(lines()).toEqual([]);
+		await post(2, "JOIN", {name}, "Ada Test");
+		expect(lines()).toEqual([[chat, move.replace("Ada", "Ada Test")]]);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(lines()).toEqual([[chat, move.replace("Ada", "Ada Test")], [chat, "JOIN"]]);
+	});
+
 	it.each([
 		[false, undefined, 4999], [false, "switching_servers", 29999], [true, undefined, 1999],
 	] as const)("pairs before the cutoff (arrival first %s, reason %s)", async (reverse, reasonCode, wait) => {

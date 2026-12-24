@@ -8,6 +8,7 @@
 		"noEmit": true
 	},
 	// Without its own list, this file inherits one that leaves out every test.
-	"exclude": ["dist"],
-	"include": ["test/**/*.ts", "lib/**/*.ts", "discord/**/*.ts", "*.ts"]
+	// Everything that no other project checks, so that a new file cannot be missed.
+	"exclude": ["dist", "docs", "scripts", "web"],
+	"include": ["**/*.ts", "**/*.tsx", "**/*.mts"]
 }

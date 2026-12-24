@@ -9,6 +9,7 @@ import {Relay, type Cluster, type RelayBot, type RelayConfig} from "../relay.js"
 
 // Stand-ins for large objects, most of them Clusterio's. Each type names what the plugin reads, so the compiler still
 // checks a fake against the real one. The cast in each function is for the rest, which a test never reaches.
+// The two plugin contexts are looser: only the names are checked for the controller, and nothing for the instance.
 
 type ReadConfig = {get(field: string): unknown};
 

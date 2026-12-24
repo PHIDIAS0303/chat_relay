@@ -14,5 +14,5 @@
 		"allowImportingTsExtensions": true,
 		"erasableSyntaxOnly": true
 	},
-	"include": ["scripts/**/*.mts"]
+	"include": ["scripts/**/*.mts", "scripts/**/*.ts"]
 }

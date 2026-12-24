@@ -209,9 +209,9 @@ export default async function(context: InstancePluginContext) {
 		try {
 			// game.print reaches every player and does NOT fire on_console_chat,
 			// so this cannot echo back out through the outbound half.
-			// Our own command answers nothing. An answer means that the save does not have it.
-			await instance.sendRcon(printCommand(line, patched), patched);
-			logger.verbose("[Chat Relay] Printed a Discord message in game.");
+			// Both the save command and /sc are silent on success. Have Clusterio reject any reply.
+			await instance.sendRcon(printCommand(line, patched), true);
+			logger.verbose("[Chat Relay] Sent a Discord message to Factorio.");
 		} catch {
 			if (!warnedPrintFail.has(instance.name)) {
 				warnedPrintFail.add(instance.name);
@@ -229,7 +229,7 @@ export default async function(context: InstancePluginContext) {
 
 		try {
 			const command = inviteNoticeCommand(player, setting.code, event.server_name || instance.name, patched);
-			await instance.sendRcon(command, patched);
+			await instance.sendRcon(command, true);
 		} catch {
 			logger.warn(`[Chat Relay] Failed to print the Discord invite. ${printFailure()}`);
 		}

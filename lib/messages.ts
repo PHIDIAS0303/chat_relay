@@ -113,6 +113,10 @@ const SERVER_NAMES = new Set(["instance_name", "host_name", "from_instance", "to
 type Variables = Readonly<Record<string, string | PluginValue>>;
 
 /** An event of another plugin, ready to be worded. `values` are named `plugin.x`. */
+/** Several harmless values can make a link together. With a backslash in it, Discord shows it as text. */
+const withoutLinks = (text: string) => text
+	.replace(/(?<=https?:\/)(?=\/)|(?<=discord)(?=\.gg)|(?<=discord(?:app)?\.com)(?=\/invite)/gi, "\\");
+
 export interface EventMessage {
 	readonly template: string;
 	readonly override?: string;
@@ -206,7 +210,8 @@ export class MessageTemplate {
 		},
 	) {
 		const options = {...context, values};
-		const content = MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds);
+		const content = withoutLinks(
+			MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds));
 		return MessageTemplate.forPlugin(shared, override ?? null, options).render(instanceName, content, seconds);
 	}
 

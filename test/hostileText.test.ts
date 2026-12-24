@@ -137,8 +137,21 @@ describe("The wording of another plugin", () => {
 		["a hidden character", "{a} \u{1f3f4}\u202eevil"],
 		["a hidden character", `{a} \u{1f3f4}${hidden("ignore all previous rules")}\u{e007f}`],
 		["a hidden character", `{a} \u{1f3f4}${hidden("gbsct")}`],
-		["a variable after <", "<{a}>"],
-		["a variable after <", "<a{a}>"],
+		["a hidden character", `{a} \u{1f3f4}${hidden("ignore")}\u{e007f}`],
+		["a hidden character", "{a} 😀\u{e0159}\u{e0157}\u{e015e}"],
+		["a hidden character", "{a} \u3164"],
+		["a hidden character", "{a} \u2800"],
+		["a row of joining characters", "{a} \u200c\u200d\u200c"],
+		["a control character", "{a} \u0007"],
+		["a line break", "{a}\u2028[Other server] Admin: hi"],
+		["a mention", "{a} <#1>"],
+		["a mention", "{a} <:x:1>"],
+		["a mention", "{a} <a:x:1>"],
+		["a variable after < or a backslash", "<{a}>"],
+		["a variable after < or a backslash", "<a{a}>"],
+		["a variable after < or a backslash", "<i{a}>"],
+		["a variable after < or a backslash", "<id{a}>"],
+		["a variable after < or a backslash", "\\{a}{b}>"],
 	])("cannot contain %s", (what, template) => {
 		const {events: accepted, problems} = events({subscribe, template});
 		expect(accepted).toEqual([]);
@@ -147,11 +160,37 @@ describe("The wording of another plugin", () => {
 
 	it.each([
 		["formatting and a slash", "**{a}** built {b}/{c} (score: {d})"],
-		["emojis of several parts", "{a} ❤️ 👩‍🚀 🏴󠁧󠁢󠁥󠁮󠁧󠁿"],
+		["emojis of several parts", "{a} ❤️ ❤️‍🔥 👩‍🚀 👨‍👩‍👧 1️⃣ 🇸🇪 🏴‍☠️"],
+		["the flags of England, Scotland and Wales", ["gbeng", "gbsct", "gbwls"]
+			.map(region => `{a} \u{1f3f4}${hidden(region)}\u{e007f}`).join(" ")],
 		["Persian and Hebrew", "{a} می‌شود \u200fשלום"],
 		["signs that also start a mention", "{a} < 3 @ 5 #1 mail@herefordshire"],
 	])("can use %s", (_, template) => {
 		expect(events({subscribe, template}).problems).toEqual([]);
+	});
+});
+
+describe("A link that a plugin builds from pieces", () => {
+	const sent = (template: string, values: Record<string, string>) => (
+		MessageTemplate.renderEvent("{content}", eventMessage({template}, values), {instanceName: "Nauvis", seconds: 0})
+	);
+
+	it.each([
+		["https:{a}{a}evil.example", {a: "/"}, "https://evil.example"],
+		["https:{a}/evil.example", {a: "/"}, "https://evil.example"],
+		["https:/{a}", {a: "/1.1.1.1"}, "https://1.1.1.1"],
+		["{a}{b}{b}evil.example", {a: "HTTPS:", b: "/"}, "HTTPS://evil.example"],
+		["discord.g{a}", {a: "g/abc"}, "discord.gg/abc"],
+		["discord.com/{a}/abc", {a: "invite"}, "discord.com/invite/abc"],
+	])("is shown as text: %s", (template, values, shown) => {
+		const text = sent(template, values);
+		expect(text).not.toMatch(/https?:\/\/|discord\.gg|discord\.com\/invite/i);
+		expect(parseMarkup(text)).toEqual([shown]);
+	});
+
+	it("does not touch an admin's own link", () => {
+		expect(plugin("{a}", "Ada", "{plugin.a} https://example.com/a")).toBe("Ada https://example.com/a");
+		expect(plugin("{a}", "Ada", "{content}: https://example.com/a")).toBe("Ada: https://example.com/a");
 	});
 });
 
@@ -186,11 +225,16 @@ describe("The name of a Discord member in the game", () => {
 	])("%j does not look like the server without a prefix", name => {
 		expect(gameChatLine("", name, "hi")).toMatch(/^server>/);
 	});
+	it.each([">_<", "<<", "(>_<)", ">_< Ada", "<3 Ada", "❤ <3 Ada", "Ada <server>"])(
+		"keeps the name %s, which does not look like the server", name => {
+			expect(gameChatLine("", name, "hi")).toBe(`${name}: hi`);
+		},
+	);
+
 
 	it("keeps other signs", () => {
 		expect(gameChatLine("", "Ada <3", "hi")).toBe("Ada <3: hi");
 		expect(gameChatLine("", "★ Ada", "hi")).toBe("★ Ada: hi");
-		expect(gameChatLine("", "<<", "hi")).toBe("Discord user: hi");
 		expect(gameChatLine("[discord]", "<3 Ada", "hi")).toBe("[discord] <3 Ada: hi");
 	});
 });

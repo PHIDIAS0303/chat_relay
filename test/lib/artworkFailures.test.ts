@@ -128,13 +128,15 @@ it("logs why a catalog was withdrawn while its images were read", async () => {
 	expect(written()).toEqual([`${CATALOG}service refused the token`]);
 });
 
-it("stays quiet when a refused catalog has already been replaced", async () => {
-	const {images, openSnapshot, offer, written} = await graphics();
+it("stays quiet when a refused catalog has already been replaced, also once its artwork is removed", async () => {
+	const {images, openSnapshot, offer, publish, written} = await graphics();
 	openSnapshot.mockImplementationOnce(async () => {
 		offer();
 		throw new Error("replaced");
 	});
 	expect(await images.catalog(pack)).toBeDefined();
+	publish();
+	expect(await images.catalog(pack)).toBeUndefined();
 	expect(written()).toEqual([]);
 });
 

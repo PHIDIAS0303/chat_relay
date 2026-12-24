@@ -17,6 +17,7 @@
 - An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
 - The controller log gives the reason when an icon or emoji action, an icon refresh or an icon sync fails.
+- The controller log gives the reason when artwork, an Atlas map or a test notification fails, and a refused test shows it on the dashboard. The instance log names invalid events from the save.
 
 ### Meta
 

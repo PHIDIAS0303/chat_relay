@@ -554,6 +554,13 @@ describe("DiscordBot.send", () => {
 		expect(world.posts).toHaveLength(2);
 	});
 
+	it("cuts a line that would fill the channel, and says so", async () => {
+		const {bot, world} = setup();
+		await bot.connect("token-1");
+		expect(await bot.send(CHANNEL, "word ".repeat(12_000))).toEqual({sent: 6});
+		expect(world.posts.at(-1)).toMatchObject({body: {content: "… (the rest of this line is too long)"}});
+	});
+
 	it("posts nothing for an empty line, and nothing while it is not connected", async () => {
 		const {bot, world} = setup();
 		expect(await bot.send(CHANNEL, "hi")).toEqual({sent: 0});

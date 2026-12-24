@@ -49,9 +49,11 @@ const RICH_TEXT_RE = new RegExp(
 export function sanitiseForFactorio(text: string, limit = MAX_INBOUND_LENGTH): string {
 	// Line breaks and tabs become a space and the other control chars go, before the tags are
 	// looked for: taken out afterwards, one would join the two halves of a tag it was typed in.
-	let clean = text
+	// Far more than can be shown is enough. Taking out nested tags gets slow in a very long text.
+	let clean = text.slice(0, limit * 4)
+		.replace(/[\uD800-\uDBFF]$/, "")
 		.replace(/\s+/g, " ")
-		.replace(/[\u0000-\u001f\u007f]/g, "");
+		.replace(/\p{Cc}/gu, "");
 
 	// Again until none is left: a tag taken out of the middle of another one, as in
 	// `[col[item]or=red]`, leaves a tag behind.

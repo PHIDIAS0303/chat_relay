@@ -1,5 +1,3 @@
-import {escapeMarkup} from "./markup.js";
-
 export interface InstanceDetails {
 	version?: string;
 	port?: number | null;
@@ -18,11 +16,11 @@ export interface BaseContext {
 
 interface BaseVariable {
 	readonly example: string;
-	/** Markup-safe text. The message and the clocks have none, because the renderer fills them in itself. */
+	/** Plain text for the renderer to escape. The message and the clocks have none, because it fills them in itself. */
 	readonly text?: (context: BaseContext) => string;
 }
 
-const detail = (value?: string) => escapeMarkup(value?.trim() || "Unknown");
+const detail = (value?: string) => value?.trim() || "Unknown";
 
 /**
  * The variables of every template, for chat, built-in events and other plugins alike. The renderer,
@@ -31,7 +29,7 @@ const detail = (value?: string) => escapeMarkup(value?.trim() || "Unknown");
 const LIST = {
 	content: {example: "Original message"},
 	instance_name: {example: "Nauvis Hub", text: ({instanceName}) => instanceName},
-	host_name: {example: "Example host", text: ({hostName}) => escapeMarkup(hostName || "Unassigned")},
+	host_name: {example: "Example host", text: ({hostName}) => hostName || "Unassigned"},
 	instance_version: {example: "2.0.77", text: ({instance}) => detail(instance?.version)},
 	instance_port: {example: "34200", text: ({instance}) => detail(instance?.port ? String(instance.port) : "")},
 	instance_whitelist: {

@@ -26,7 +26,9 @@ export function gameChatLine(prefix: string | null, author: string, message: str
 	if (!body) { return null; }
 
 	// NFKC can expose tag syntax. An unfinished tag must not consume text from the message.
-	const name = sanitiseForFactorio(author.normalize("NFKC"), 40).replace(/\[[^\]]*=[^\]]*$/, "").trimEnd();
+	// Only the server's own lines start with `<server>`, so a name cannot start that way.
+	const name = sanitiseForFactorio(author.normalize("NFKC"), 40)
+		.replace(/\[[^\]]*=[^\]]*$/, "").replace(/^[<\s]+/, "").trimEnd();
 	const {effective} = validateGamePrefix(prefix);
 	const line = `${name || "Discord user"}: ${body}`;
 	return effective ? `${effective} ${line}` : line;

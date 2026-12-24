@@ -1,5 +1,6 @@
 import {Type, type Static} from "@sinclair/typebox";
 import type {IUser} from "@clusterio/lib";
+import {oneLine} from "./oneLine.js";
 
 export const ICON_CAPACITY = 2000;
 export const serverIdSchema = Type.String({pattern: "^[0-9]{17,19}$"});
@@ -99,7 +100,7 @@ export function formatDoctor(report: IconReport) {
 	const scope = report.instanceId === undefined ? "" : `Instance ${report.instanceId} • `;
 	const lines = [
 		`Icon registry • ${status} • ${new Date(checkedAt).toISOString()}`,
-		`${scope}${packName ?? "Unknown pack"} (${packId ?? "unknown"})`,
+		`${scope}${oneLine(packName ?? "Unknown pack")} (${packId ?? "unknown"})`,
 		`${iconSource(report)} • Usable ${usable ?? "unknown"} • Unique ${unique ?? "unknown"}`,
 		`Application ${applicationId ?? "unknown"} • Free slots ${remaining ?? "unknown"} of ${ICON_CAPACITY}`,
 		`Pending creates ${pending ?? "unknown"} • Uploads for full coverage ${report.creates ?? "unknown"}`,

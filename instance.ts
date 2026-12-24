@@ -7,6 +7,7 @@ import {
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {gameChatLine} from "./lib/gameChat.js";
+import {oneLine} from "./lib/oneLine.js";
 import {
 	OutboundQueue, achievementLine, actionActor, actionLine, autosaveLine, deathLine, presenceLine, researchLine,
 	rocketLine, type OutboundLine,
@@ -31,6 +32,11 @@ const playerEvent = Type.Union([
 	}),
 	Type.Object({kind: Type.Literal("ACHIEVEMENT"), player: eventText, achievement: eventText}),
 ]);
+
+/** Any script in the save can send this data, so its text stays on one line. */
+const fromSave = (data: unknown): unknown => (data && typeof data === "object" ? Object.fromEntries(
+	Object.entries(data).map(([key, value]) => [key, typeof value === "string" ? oneLine(value) : value]),
+) : data);
 
 interface ChatMessage extends OutboundLine {
 	actor?: Actor;
@@ -171,7 +177,8 @@ export default async function(context: InstancePluginContext) {
 
 	const dataPath = (...parts: string[]) => instance.server.dataPath(...parts);
 	const lookup = achievementLookup(dataPath);
-	instance.server.handle<unknown>("chat_relay", async event => {
+	instance.server.handle<unknown>("chat_relay", async data => {
+		const event = fromSave(data);
 		if (!check(playerEvent, event)) { return; }
 		switch (event.kind) {
 			case "JOIN": return enqueue(

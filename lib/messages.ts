@@ -7,7 +7,10 @@ import {EVENT_PLACEHOLDERS, eventVariables, requiredVariables, TEMPLATES, type T
 import {ownVariables, pluginText, type PluginValue} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
-import {TIMESTAMP_STYLES, discordTimestamp, escapeMarkup, type TimestampStyle} from "./markup.js";
+import {
+	TIMESTAMP_STYLES, discordTimestamp, escapeLineStart, escapeMarkup, type TimestampStyle,
+} from "./markup.js";
+import {oneLine} from "./oneLine.js";
 
 /* The text of what is sent to Discord: chat lines through the template, and notices. */
 
@@ -94,10 +97,16 @@ export function validateTemplateOverride(raw: unknown, kind?: TemplateKind) {
 // Action lines already start with a bold player, status or autosave label.
 // Keep code spans and escaped player text intact when the template bolds the entire line.
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
-/** Discord shows a backslash inside a code span, so nothing is escaped there. A backtick would end it. */
+/**
+ * Discord shows a backslash inside a code span, so nothing is escaped there. A backtick would end it. The message can
+ * hold one, so from a span with `{content}` on, nobody knows where code ends and values are escaped all the same.
+ */
 function inCode(template: string, at: number) {
 	const unescaped = (text: string) => text.replace(/\\[^]/g, "");
-	return unescaped(template.slice(0, at)).split("`").length % 2 === 0 && unescaped(template.slice(at)).includes("`");
+	const before = unescaped(template.slice(0, at)).split("`");
+	const after = unescaped(template.slice(at)).split("`");
+	const spans = [...before.filter((_text, index) => index % 2), after[0]];
+	return before.length % 2 === 0 && after.length > 1 && !spans.some(text => text.includes("{content}"));
 }
 type Variables = Readonly<Record<string, string | PluginValue>>;
 
@@ -218,7 +227,8 @@ export class MessageTemplate {
 		const sender = this.playerChat && CHAT_PREFIX.exec(line);
 		if (!sender) { return this.render(instanceName, line, seconds); }
 		const {text, wrapped} = decodeOverride(this.playerChat);
-		const content = text.includes("{user}") ? line.slice(sender[0].length) : line;
+		// The host sees the whole line. What stood before the mark can be gone now, such as a map ping that is off.
+		const content = text.includes("{user}") ? escapeLineStart(line.slice(sender[0].length)) : line;
 		const body = this.interpolate(text, instanceName, content, seconds, {user: sender[1]});
 		return wrapped ? this.render(instanceName, body, seconds) : body;
 	}
@@ -260,7 +270,10 @@ export class MessageTemplate {
 				return variableText({label: instance?.shared?.(name) ?? ""}, inCode(template, at));
 			}
 			const base = BASE_VARIABLES.get(name)?.text;
-			if (base) { return base({instanceName, hostName: host, instance}); }
+			if (base) {
+				const text = oneLine(base({instanceName, hostName: host, instance}));
+				return variableText(text, inCode(template, at));
+			}
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);
 		});
 	}
@@ -270,7 +283,7 @@ export class MessageTemplate {
 		const named = [this.text, this.layout].some(layer => (
 			layer?.includes("{instance_name}") || (kind === "HOST" && layer?.includes("{host_name}"))
 		));
-		const source = named ? kind : `${kind} ${name}`;
+		const source = named ? kind : `${kind} ${escapeMarkup(oneLine(name))}`;
 		return this.compose(name, `**${source} ${status}**`, seconds,
 			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance);
 	}

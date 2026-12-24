@@ -5,6 +5,7 @@ import {plugin as relayPlugin, PluginNoticesRequest} from "../../index.js";
 import {describe, expect, it, vi} from "vitest";
 import {discoverNotices} from "../../lib/pluginEvents.js";
 import {auditChange} from "../../lib/settings.js";
+import {mockLogger} from "../logger.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS} from "../../lib/pluginSettings.js";
 
 const owner = "surface_export";
@@ -55,7 +56,9 @@ describe("Controller plugin notifications v1", () => {
 			.toThrow();
 		expect(restored.get(PLUGIN_NOTIFICATIONS)).toEqual(value);
 		expect(PluginNoticesRequest.permission).toBe("core.controller.get_config");
-		migrate({hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}} as lib.MigrationContext);
+		migrate({
+			hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}, logger: mockLogger(),
+		} as unknown as lib.MigrationContext);
 		const malformed = lib.ControllerConfig.fromJSON({
 			...config.toJSON(), [PLUGIN_NOTIFICATIONS]: {[key]: {enabled: "false", maintenance: false}},
 		}, "controller");
@@ -267,6 +270,14 @@ describe("Controller plugin notifications v1", () => {
 		expect(deliver).toHaveBeenCalledWith(expect.anything(), key,
 			"Surface export finished for \\*\\*@\u200beveryone\\*\\*", expect.any(Function));
 		expect(JSON.stringify(warn.mock.calls)).not.toContain("private detail");
+		expect(warn.mock.calls.filter(([line]) => String(line).includes("some are dropped"))).toHaveLength(1);
+	});
+
+	it("checks a copy of each definition, so that it cannot change after the check", async () => {
+		const label = vi.fn(() => "x".repeat(150)).mockReturnValueOnce(event.label);
+		const changing = Object.defineProperty({...event}, "label", {enumerable: true, get: label});
+		const {discover} = harness([changing]);
+		expect(await discover()()).toMatchObject([{label: event.label}]);
 	});
 
 	it("audits admin choices without recording provider data", () => {

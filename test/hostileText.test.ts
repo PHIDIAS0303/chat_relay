@@ -1,0 +1,212 @@
+import {describe, expect, it} from "vitest";
+import {sanitiseForFactorio} from "../index.js";
+import {connect} from "../contract.js";
+import {gameChatLine} from "../lib/gameChat.js";
+import {MessageTemplate} from "../lib/messages.js";
+import {parseMarkup} from "../lib/markup.js";
+import {actionLine} from "../lib/outbound.js";
+import {eventMessage} from "../lib/pluginDefinition.js";
+import {formatDoctor, type IconReport} from "../lib/iconReport.js";
+import {MAX_PLUGIN_NOTICES, recoverChoices} from "../lib/pluginSettings.js";
+import {parseSettings, resolveOwner} from "../lib/transfer.js";
+
+/* What people, saves and other plugins write is shown as text. It never becomes formatting, a command or a log line. */
+
+const chat = (template: string, said: string) => (
+	MessageTemplate.forEvent("CHAT", "{content}", template, {})
+		.renderChat("Nauvis", actionLine("CHAT", `Ada: ${said}`, new Set())!.message, 0)
+);
+const plugin = (template: string, value: string, wording?: string) => (
+	MessageTemplate.renderEvent("{content}", eventMessage({template}, {a: value}, wording), {
+		instanceName: "Nauvis", seconds: 0,
+	})
+);
+const events = (event: object) => connect("demo", {chatRelay: {events: {found: event}}});
+const subscribe = () => {};
+
+describe("Text at the start of a line in Discord", () => {
+	it.each([
+		["# Server closes", "\\# Server closes"],
+		["### Server closes", "\\### Server closes"],
+		["-# small", "\\-# small"],
+		["- item", "\\- item"],
+		["1. item", "1\\. item"],
+	])("shows %s as it was typed, in chat and in a plugin's value", (typed, sent) => {
+		expect(chat("{user}\n{content}", typed)).toBe(`Ada\n${sent}`);
+		expect(plugin("{a}", typed)).toBe(sent);
+		expect(parseMarkup(sent)).toEqual([typed]);
+	});
+
+	it.each(["#", "##", "-", "-#"])("shows %s alone as typed, whatever the wording puts after it", typed => {
+		expect(plugin("{a} built", typed)).toBe(`\\${typed} built`);
+		expect(MessageTemplate.parse("{instance_name} {content}").render(typed, "hi", 0)).toBe(`\\${typed} hi`);
+	});
+
+	it("shows a number with a dot alone as typed", () => {
+		expect(plugin("{a} built", "1.")).toBe("1\\. built");
+	});
+
+	it("shows a player's name as typed", () => {
+		expect(MessageTemplate.parse("{content}", {playerChat: "{user} {content}"})
+			.renderChat("Nauvis", "**`-`**: hi", 0)).toBe("\\- hi");
+	});
+
+	it("looks at chat again when a hidden map ping stood before the mark", () => {
+		const format = MessageTemplate.parse("{content}", {playerChat: "{user}\n{content}"});
+		expect(format.renderChat("Nauvis", "**`Ada`**: # Big", 0)).toBe("Ada\n\\# Big");
+	});
+
+	it("leaves ordinary text and the admin's own heading alone", () => {
+		expect(plugin("{a}", "#1 is -5 or 1.5")).toBe("#1 is -5 or 1.5");
+		expect(chat("# {user}\n{content}", "hi")).toBe("# Ada\nhi");
+	});
+});
+
+describe("The name of a server in Discord", () => {
+	const name = "x] **Admin**: [hi](https://evil.example)\n# Big";
+	const shown = "x\\] \\*\\*Admin\\*\\*: \\[hi\\](https://evil.example) # Big";
+
+	it("is shown as text in chat and in notices", () => {
+		expect(MessageTemplate.parse("[{instance_name}] {content}").render(name, "hi", 0)).toBe(`[${shown}] hi`);
+		expect(MessageTemplate.parse("{content}").instanceNotice(name, "starting", "running", 0))
+			.toBe(`**INSTANCE ${shown} STARTED**`);
+		expect(MessageTemplate.parse("{content}").hostNotice(name, "connect", 0)).toBe(`**HOST ${shown} CONNECTED**`);
+	});
+
+	it("has no backslash inside code, where Discord would show it", () => {
+		expect(MessageTemplate.parse("`{instance_name}` {content}").render("a_b`c", "hi", 0)).toBe("`a_bc` hi");
+		const version = MessageTemplate.parse("`{instance_version}` {content}", {instance: {version: "2_1"}});
+		expect(version.render("", "hi", 0)).toBe("`2_1` hi");
+	});
+});
+
+it("escapes a value that shares its code with {content}, because {content} can end the code", () => {
+	expect(plugin("{a}", "` <@123456789012345678> **b**", "`{content} {plugin.a}`"))
+		.not.toMatch(/(?<!\\)<@|(?<!\\)\*\*/);
+	expect(plugin("{a}", "x` **b** <@123456789012345678>", "`{content}` `{plugin.a}`"))
+		.not.toMatch(/(?<!\\)<@|(?<!\\)\*\*/);
+});
+
+describe("The wording of another plugin", () => {
+	it.each([
+		["a line break", "{a}\n[Other server] Admin: hi"],
+		["a link", "{a} https://evil.example"],
+		["a link", "{a}://evil.example"],
+		["a link", "{a} [click](x)"],
+		["a link", "{a}//{b}"],
+		["a link", "https:{a}//evil.example"],
+		["a link", "{a} www.evil.example"],
+		["a link", "{a} discord.gg/abc"],
+		["a link", "{a} discord.com/invite/abc"],
+		["a mention", "{a} <@&9>"],
+		["a mention", "<{a}>"],
+		["a mention", "{a} </command:1>"],
+		["a mention", "{a} <id:customize>"],
+		["a mention", "@everyone {a}"],
+		["a hidden character", "{a} \u202eevil"],
+	])("cannot contain %s", (what, template) => {
+		const {events: accepted, problems} = events({subscribe, template});
+		expect(accepted).toEqual([]);
+		expect(problems).toEqual([`found has ${what} in its template`]);
+	});
+
+	it.each([
+		["formatting and a slash", "**{a}** built {b}/{c} (score: {d})"],
+		["emojis of several parts", "{a} ❤️ 👩‍🚀 🏴󠁧󠁢󠁥󠁮󠁧󠁿"],
+		["Persian and Hebrew", "{a} می‌شود \u200fשלום"],
+		["signs that also start a mention", "{a} < 3 @ 5 #1"],
+	])("can use %s", (_, template) => {
+		expect(events({subscribe, template}).problems).toEqual([]);
+	});
+});
+
+describe("A plugin's definition", () => {
+	/** An object whose values change after they were read once. */
+	const changing = (good: Record<string, unknown>, later: unknown) => {
+		const seen = new Set<string>();
+		return Object.defineProperties({}, Object.fromEntries(Object.entries(good).map(([key, value]) => [key, {
+			enumerable: true, get() {
+				if (seen.has(key)) { return later; }
+				seen.add(key);
+				return value;
+			},
+		}]))) as object;
+	};
+
+	it("cannot change after the check, because each part is read once", () => {
+		const variables = changing({b: () => "x"}, "not a function");
+		const definition = changing({subscribe, template: "hi {a}", label: "Hi", variables}, 42);
+		const {events: accepted, problems} = events(definition);
+		expect({accepted, problems}).toEqual({accepted: ["found"], problems: []});
+	});
+});
+
+describe("The name of a Discord member in the game", () => {
+	it.each([
+		"<server>", "＜server＞", " < <server>", "<server>: Restarting",
+	])("%s does not look like the server", name => {
+		expect(gameChatLine("", name, "hi")).toMatch(/^server>/);
+	});
+
+	it("keeps other signs", () => {
+		expect(gameChatLine("", "Ada <3", "hi")).toBe("Ada <3: hi");
+		expect(gameChatLine("", "<<", "hi")).toBe("Discord user: hi");
+	});
+});
+
+describe("Control characters", () => {
+	const hostile = "\u001b]0;PWNED\u0007\u001b[2J\u009b1m\nfake line";
+
+	it.each<[string, () => unknown]>([
+		["an unknown setting", () => parseSettings(null, {[hostile]: true})],
+		["an unknown instance", () => resolveOwner([], hostile)],
+	])("in %s do not reach the terminal", (_, run) => {
+		expect(run).toThrow(/fake line/);
+		expect(run).not.toThrow(/\p{Cc}/u);
+	});
+
+	it("in a plugin's template do not reach the log", () => {
+		expect(events({subscribe, template: `{${hostile}}`}).problems.join()).not.toMatch(/\p{Cc}/u);
+	});
+
+	it("from Discord do not reach the game", () => {
+		expect(sanitiseForFactorio("a\u009bb\u0085c")).toBe("abc");
+	});
+
+	it("in the name of a mod pack do not reach the terminal", () => {
+		const report = {counts: null, checkedAt: 0, steps: [], exitCode: 0, packName: hostile};
+		expect(formatDoctor(report as unknown as IconReport).replaceAll("\n", "")).not.toMatch(/\p{Cc}/u);
+	});
+});
+
+it("cleans a Discord message that is built to be slow within a moment", () => {
+	const nested = 600;
+	const slow = `${"[ti".repeat(nested)}[tip]${"p]".repeat(nested)}${"[tip=".repeat(600)}`;
+	const start = performance.now();
+	const clean = sanitiseForFactorio(slow);
+	expect(performance.now() - start).toBeLessThan(100);
+	expect(clean).not.toMatch(/\[tip(?:=[^\]]*)?\]/);
+	// The cut may not leave half of an emoji.
+	expect(sanitiseForFactorio(`${"[item]".repeat(6)}abc🚀`, 10)).toBe("abc");
+});
+
+describe("Saved choices for plugin events that cannot be used", () => {
+	const on = {enabled: true, maintenance: false};
+
+	it("are off, and each problem is named", () => {
+		const keys = Array.from({length: MAX_PLUGIN_NOTICES + 1}, (_, index) => `demo.e${1000 + index}`);
+		const many = Object.fromEntries(keys.map(key => [key, on]));
+		const {kept, problems} = recoverChoices({...many, "no event": on, "demo.a": {enabled: "yes"}});
+		expect(problems).toEqual([
+			"Turned off the plugin event demo.a, because its saved choice is invalid",
+			expect.stringMatching(/^Turned off the plugin event demo\.e\d+, because only \d+ can be on$/),
+			"Dropped saved choices without a valid plugin.event name: 1",
+		]);
+		expect(Object.values(kept).filter(({enabled}) => enabled)).toHaveLength(MAX_PLUGIN_NOTICES);
+	});
+
+	it("are reported when none can be read, but not when nothing was saved", () => {
+		expect(recoverChoices("{").problems).toEqual([expect.stringContaining("Dropped all saved choices")]);
+		expect(recoverChoices("")).toEqual({kept: {}, problems: []});
+	});
+});

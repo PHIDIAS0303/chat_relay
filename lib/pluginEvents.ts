@@ -228,8 +228,9 @@ function definitions(owner: string, raw: unknown) {
 	if (!Array.isArray(raw) || !raw.length || raw.length > 32) { throw new Error("Invalid event count"); }
 	const events = new Map<string, Offer>();
 	for (const input of raw) {
-		if (!matches(definition, input)) { throw new Error("Invalid event definition"); }
-		const event = structuredClone(input);
+		// Copy first, so that it cannot change after the check.
+		const event: unknown = structuredClone(input);
+		if (!matches(definition, event)) { throw new Error("Invalid event definition"); }
 		const {name, label, description, message} = event;
 		const names = new Set(Array.from(message.matchAll(placeholder), match => match[1]));
 		const fields = Object.keys(event.sample);
@@ -261,7 +262,8 @@ export function discoverNotices(
 		events: Offer[];
 		variables: Offers["variables"];
 	}>();
-	const limit = new TokenBuckets(LIMITS.burst, LIMITS.perSecond, () => {});
+	const limit = new TokenBuckets(LIMITS.burst, LIMITS.perSecond, owner => report(owner,
+		`sends more than ${LIMITS.burst} messages at once or ${LIMITS.perSecond} per second, so some are dropped`));
 	const reported = new Set<string>();
 	// A busy event can repeat the same mistake. Its author needs to read it once.
 	const report = (owner: string, problem: string) => {

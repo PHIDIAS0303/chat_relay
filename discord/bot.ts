@@ -28,6 +28,8 @@ import {applicationEmojis, type EmojiSession} from "./emojis.js";
 
 // Discord's hard limit is 2000; keep headroom for future decoration.
 export const MAX_MESSAGE_LENGTH = 1950;
+/** One line may not fill a channel. */
+const MAX_PIECES = 5;
 
 // Only break on a word boundary if it gets us at least this far into the window.
 const MIN_WORD_BREAK_FILL = 0.5;
@@ -409,6 +411,10 @@ export class DiscordBot {
 		const embed = card && (map || (access?.canEmbed && ("title" in card || access.canAttach)));
 		const text = card && !embed ? cardText(message, card) : message;
 		const chunks = splitMessage(text.trim(), MAX_MESSAGE_LENGTH);
+		if (chunks.length > MAX_PIECES) {
+			chunks.length = MAX_PIECES;
+			chunks.push("… (the rest of this line is too long)");
+		}
 		let sent = 0;
 
 		for (const chunk of chunks) {

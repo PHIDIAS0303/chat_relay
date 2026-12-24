@@ -81,7 +81,7 @@ happens before your plugin is registered is not announced later.
 | Option | Type | What it does |
 | --- | --- | --- |
 | `subscribe` (required) | `(send: Send<Data>) => void \| (() => void)` | Chat Relay subscribes once, when it finds your plugin. Keep the `send` it gives you for later. You can return a function that ends the subscription. |
-| `template` (required) | `string` | The default wording, such as `{player} built {built}`. A name in braces is a field of your data. |
+| `template` (required) | `string` | The default wording, such as `{player} built {built}`. A name in braces is a field of your data. It is one line without a link or a mention. |
 | `variables` | `Record<string, (data: Data) => Shown>` | Calculated values, by name. Each function gets your data. |
 | `label` | `string` | The name in the dashboard. Without it, `session_ended` becomes "Session ended". |
 | `description` | `string` | One line of help above the preview. |
@@ -184,7 +184,7 @@ If you do not want the package, copy
 | Events of one plugin | 32 |
 | Variables that one plugin offers to every template | 16 |
 | Variables of one event, and places its template uses one | 8 |
-| Default template | 200 characters |
+| Default template | 200 characters on one line, without a link or a mention |
 | Text of one variable | 100 characters, then it is shortened |
 | Label and description | 64 and 200 characters |
 | Names | `lower_snake_case`, up to 64 characters. `core`, `chat_relay`, `constructor` and `prototype` are reserved |

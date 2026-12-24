@@ -4,6 +4,7 @@ import migrate from "../migration.js";
 import {controllerConfig} from "./controller.js";
 import {importSeed, runCtl} from "./ctlHost.js";
 import {CHAT, startWithDemo} from "./demoPlugin.js";
+import {mockLogger} from "./logger.js";
 
 /* What an import does to the plugin events, as promised in docs/seeding.md: omitted settings are unchanged. */
 
@@ -84,12 +85,18 @@ describe("Importing plugin events", () => {
 
 	it("works after a start with a broken entry, which is off from then on", async () => {
 		controllerConfig();
-		migrate({hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}} as lib.MigrationContext);
+		const logger = mockLogger();
+		migrate({
+			hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}, logger,
+		} as unknown as lib.MigrationContext);
 		const file = {[FIELD]: {"demo.broken": {...chat, sound: "x"}, "demo.kept": chat}};
 		const config = lib.ControllerConfig.fromJSON(file, "controller");
 		await importSeed(config, {default_channel_id: CHAT, plugin_notifications: {"demo.added": chat}});
 		expect(config.get(FIELD)).toEqual({"demo.added": chat, "demo.broken": off, "demo.kept": chat});
 		expect(config.get("chat_relay.default_channel_id")).toBe(CHAT);
+		expect(logger.warn.mock.calls[0]).toEqual([
+			"[Chat Relay] Turned off the plugin event demo.broken, because its saved choice is invalid",
+		]);
 	});
 
 	it("leaves a way to forget every choice", async () => {

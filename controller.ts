@@ -24,6 +24,7 @@ import {AtlasClient} from "./lib/atlas.js";
 import {AtlasShareRequest, formatPings, showsCoordinates} from "./lib/pings.js";
 import {stackOf} from "./lib/diagnostics.js";
 import {secondsOf, type InstanceDetails} from "./lib/messages.js";
+import {oneLine} from "./lib/oneLine.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DETECT_TRANSFERS, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
@@ -68,7 +69,7 @@ export default async function(context: ControllerPluginContext) {
 	});
 	const routeOf = (instance: Readonly<InstanceRecord>): InstanceView => ({
 		id: instance.id,
-		name: instance.config.get("instance.name"),
+		name: oneLine(instance.config.get("instance.name")),
 		hostName: hostOf(instance),
 		running: instance.status === "running",
 		channel: instance.config.get(INSTANCE_CHANNEL),
@@ -473,7 +474,7 @@ export default async function(context: ControllerPluginContext) {
 				if (instance.config.get("instance.assigned_host") === connection.id) { transfers.flush(instance.id); }
 			}
 		}
-		relay.hostEvent(controller.hosts.get(connection.id)?.name ?? String(connection.id), event);
+		relay.hostEvent(oneLine(controller.hosts.get(connection.id)?.name ?? String(connection.id)), event);
 	});
 
 	controller.hooks.shutdown.attach(plugin.name, async () => {

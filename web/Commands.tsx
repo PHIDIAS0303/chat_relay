@@ -10,7 +10,7 @@ import {CommandEditor, CommandSwitch, instanceName} from "./CommandEditor.js";
 import {CommandPicker} from "./CommandPicker.js";
 import {CommandQuestion} from "./CommandQuestion.js";
 import {RunDialog} from "./RunDialog.js";
-import {base, begin, create, refused, useCommandDraft} from "./useCommandDraft.js";
+import {base, begin, create, refused, SAVED_AGAIN, useCommandDraft} from "./useCommandDraft.js";
 import {useCommands, type CommandServer, type Result} from "./useCommands.js";
 import {useCommandLeave, type LeaveCommands} from "./useCommandLeave.js";
 import "./Commands.css";
@@ -50,12 +50,12 @@ function useSavedCommand(data: Data, editor: Editor, name: string, current?: Dis
 	const [feedback, messages] = message.useMessage({maxCount: 1});
 	const [notice, setNotice] = useState<{problem?: string, note?: string | null}>();
 	const clear = () => setNotice(undefined);
-	const success = (text: string) => { clear(); void feedback.success(text); };
+	const success = (text: string, note: string | null) => { setNotice({note}); void feedback.success(text); };
 	const report = (result: Result) => {
-		if (result.kind === "saved") { setNotice({note: result.note}); }
 		if (result.kind === "error") { setNotice({problem: result.error}); }
 		if (result.kind === "conflict" && current) {
-			const info = result.stored ? changes(changedGroups(current, result.stored)) : `Somebody deleted /${name}.`;
+			const info = result.stored ? changes(changedGroups(current, result.stored)) || SAVED_AGAIN
+				: `Somebody deleted /${name}.`;
 			setNotice({problem: [result.error, info].join(" ")});
 		}
 	};
@@ -72,15 +72,14 @@ function useSavedCommand(data: Data, editor: Editor, name: string, current?: Dis
 		const result = await data.save({name: target, draft, stored});
 		if (result.kind === "saved") {
 			if (edit) { editor.set({...edit, stored: draft, draft: {...edit.draft, enabled}, error: undefined}); }
-			success(`/${target} is ${enabled ? "on" : "off"} in Discord`);
+			success(`/${target} is ${enabled ? "on" : "off"} in Discord`, result.note);
 		} else if (edit) { editor.set(refused(edit, result)); } else { report(result); }
 	};
 	const remove = async () => {
 		if (!current || !await data.ask({kind: "delete", name})) { return false; }
 		const result = await data.save({name, stored: current, draft: null});
-		report(result);
-		if (result.kind !== "saved") { return false; }
-		void feedback.success(`/${name} is deleted`);
+		if (result.kind !== "saved") { report(result); return false; }
+		success(`/${name} is deleted`, result.note);
 		return true;
 	};
 	return {toggle, remove, notice, clear, success, messages};
@@ -95,11 +94,11 @@ function useAccess(data: Data, editor: Editor, active: boolean) {
 		if (!access.dirty || await data.ask({kind: "discard", name: edit.name})) { set(undefined); }
 	};
 	const grant = async () => {
-		if (!edit || data.saving) { return false; }
+		if (!edit || data.saving) { return undefined; }
 		if (!editor.edit) { return access.submit(); }
 		editor.change({name: edit.name, command: edit.draft});
 		set(undefined);
-		return false;
+		return undefined;
 	};
 	return {...access, cancel, grant};
 }
@@ -154,9 +153,10 @@ export function CommandsTab({servers, leave, active}: {
 	const close = useLeave(leave, active, data, editor, access, clear);
 	const cancel = async () => { if (await close()) { focusEditorButton(); } };
 	const submit = async () => {
-		if (!edit || disabled || !await editor.submit()) { return; }
+		const result = edit && !disabled && await editor.submit();
+		if (!result) { return; }
 		setSelected(edit.name);
-		success(`/${edit.name} saved`);
+		success(`/${edit.name} saved`, result.note);
 		focusEditorButton();
 	};
 	const error = loadingError && <Typography.Text type="danger" role="alert">
@@ -212,9 +212,10 @@ export function CommandsTab({servers, leave, active}: {
 			onChange: value => access.change({name: dialog.name, command: {...dialog.draft, ...value}}),
 			onCancel: access.cancel,
 			async onSave() {
-				if (disabled || !await access.grant()) { return; }
+				const result = !disabled && await access.grant();
+				if (!result) { return; }
 				setSelected(dialog.name);
-				success(`Access saved for /${dialog.name}`);
+				success(`Access saved for /${dialog.name}`, result.note);
 			},
 		}} />
 		<CommandQuestion question={question} />

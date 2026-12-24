@@ -27,6 +27,8 @@ export function create(guild: string): Edit {
 }
 
 export const base = (edit: Edit) => (edit.stored === null ? edit.baseline : edit.stored);
+/** The controller compares every detail, and the page only what matters. */
+export const SAVED_AGAIN = "Somebody saved this command again. Try once more.";
 const taken = (name: string) => `/${name} exists already. Choose another name.`;
 
 export function refused(edit: Edit, result: Exclude<Result, {kind: "saved"}>): Edit {
@@ -35,13 +37,15 @@ export function refused(edit: Edit, result: Exclude<Result, {kind: "saved"}>): E
 	const {stored, error} = result;
 	if (edit.isNew) { return {...edit, error, notice: taken(edit.name)}; }
 	const before = base(edit);
-	if (!stored) { return {...edit, error, stored, baseline: before}; }
-	const others = [...new Set([...edit.others, ...changedGroups(before, stored)])];
-	const notice = edit.stored ? undefined : `Somebody added /${edit.name} again. Check it before saving.`;
+	if (!stored) { return {...edit, error, notice: undefined, stored, baseline: before}; }
+	const theirs = changedGroups(before, stored);
+	const others = [...new Set([...edit.others, ...theirs])];
+	let notice = theirs.length ? undefined : SAVED_AGAIN;
+	if (!edit.stored) { notice = `Somebody added /${edit.name} again. Check it before saving.`; }
 	return {...begin(edit.name, stored), draft: rebase(before, edit.draft, stored), others, error, notice};
 }
 
-/** The full editor and the access dialog each own a draft and its comparison point. */
+/** The full editor and the access dialog each own a draft and its comparison point. Submit returns only a success. */
 export function useCommandDraft({save, commands, saving}: ReturnType<typeof useCommands>) {
 	const [edit, set] = useState<Edit>();
 	const dirty = Boolean(edit && ((edit.isNew && edit.name) || changedGroups(base(edit), edit.draft).length));
@@ -51,15 +55,14 @@ export function useCommandDraft({save, commands, saving}: ReturnType<typeof useC
 		set({...edit, name, draft: command, error: undefined, notice});
 	};
 	const submit = async () => {
-		if (!edit || saving) { return false; }
+		if (!edit || saving) { return undefined; }
 		if (edit.isNew && commands && existing(commands, edit.name)) {
 			set({...edit, error: taken(edit.name)});
-			return false;
+			return undefined;
 		}
 		const result = await save(edit);
-		if (result.kind !== "saved") { set(refused(edit, result)); return false; }
-		set(undefined);
-		return true;
+		set(result.kind === "saved" ? undefined : refused(edit, result));
+		return result.kind === "saved" ? result : undefined;
 	};
 	return {edit, set, dirty, change, submit};
 }

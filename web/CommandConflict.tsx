@@ -22,7 +22,7 @@ export function CommandConflict({edit, servers}: {edit: Edit, servers: readonly 
 	return <div role="alert" className="cr-command-problem">
 		{error && <div>{error}</div>}
 		{notice && <div>{notice}</div>}
-		{deleted ? `Somebody deleted /${name}. Save to add it again.` : changes(others)}
+		{deleted ? `Somebody deleted /${name}. Save to add it again, with the access shown here.` : changes(others)}
 		{stored && replaced.length > 0 && <>
 			<div>Saving will replace their version of {describe(replaced)}.</div>
 			<div className="cr-command-stored">

@@ -1,5 +1,5 @@
 import {test, expect} from "@playwright/test";
-import {button, click, openCommands, pick, saved} from "./commands.js";
+import {button, choose, click, openCommands, pick, saved} from "./commands.js";
 
 async function editAudience(page) {
 	const tab = await openCommands(page);
@@ -56,6 +56,56 @@ test("a Discord failure and a concurrent access change are both explained", asyn
 	await expect(alert).toContainText(/couldn.t save/i);
 	await expect(alert).toContainText(/try again/i);
 	expect(await page.evaluate(() => window.commandError)).toContain("Discord did not answer in time");
+});
+
+for (const edit of [false, true]) {
+	test(`a move says when Discord was not told, from ${edit ? "the editor" : "access"}`, async ({page}) => {
+		const tab = await openCommands(page, "commands-offline");
+		await pick(page, "online");
+		if (edit) { await click(tab, "Edit command"); }
+		await click(tab, "Edit access");
+		await choose(page, "Discord server", "Lunar");
+		await click(page, edit ? "Done" : "Save access");
+		if (edit) { await click(tab, "Save command"); }
+		await expect(tab.getByRole("status")).toContainText("Discord could not be told");
+		await expect(page.getByText(edit ? "/online saved" : "Access saved for /online")).toBeVisible();
+	});
+}
+
+for (const edit of [false, true]) {
+	test(`a refusal without a visible change is explained in the ${edit ? "editor" : "summary"}`, async ({page}) => {
+		const tab = await openCommands(page);
+		await pick(page, "online");
+		if (edit) {
+			await click(tab, "Edit command");
+			await tab.getByLabel("Description").fill("Players here");
+		}
+		// The same instances in another order.
+		await page.evaluate(() => window.changeCommand("online", {servers: [2, 1]}));
+		const save = () => (edit ? click(tab, "Save command") : tab.getByRole("switch").first().click());
+		await save();
+		await expect(tab.getByRole("alert")).toContainText("Somebody saved this command again. Try once more.");
+		await save();
+		await expect(tab.getByRole("alert")).toBeHidden();
+	});
+}
+
+test("a deleted command says what comes back with it, and an earlier message goes", async ({page}) => {
+	const tab = await openCommands(page);
+	await click(tab, "Edit command");
+	await tab.getByLabel("Description").fill("My kick");
+	const alert = tab.getByRole("alert");
+	const remove = () => page.evaluate(() => window.changeCommand("kick", null));
+	await remove();
+	await click(tab, "Save command");
+	await expect(alert).toContainText("Save to add it again, with the access shown here.");
+	await page.evaluate(() => window.changeCommand("kick", window.commandSave.expected ?? window.commandSave.command));
+	await click(tab, "Save command");
+	await expect(alert).toContainText("added");
+	await remove();
+	await click(tab, "Save command");
+	await expect(alert).toContainText("deleted");
+	await expect(alert).not.toContainText("added");
 });
 
 test("after deletion and recreation the editor can save without restoring stale access", async ({page}) => {

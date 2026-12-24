@@ -492,7 +492,8 @@ function commandResponse(request) {
 		}
 		if (outage === "commands-taken" && !request.replace) { return {saved: false, taken: "Status of the shop"}; }
 		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
-		const offline = !request.command && outage === "commands-offline";
+		// The Discord server that no longer has the command was not told.
+		const offline = outage === "commands-offline" && request.command?.guild !== stored?.guild;
 		return {saved: true, note: offline ? "Saved. Discord could not be told." : null};
 	}
 	return undefined;

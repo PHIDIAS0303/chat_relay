@@ -117,6 +117,14 @@ it("escapes a value that shares its code with {content}, because {content} can e
 		.not.toMatch(/(?<!\\)<@|(?<!\\)\*\*/);
 });
 
+it("escapes a value after a blank one in code, which must not join the backticks around it", () => {
+	const text = MessageTemplate.renderEvent("{content}", eventMessage({template: "`{a}` built `{b}`"}, {
+		a: "", b: "<@123456789012345678>",
+	}), {instanceName: "Nauvis", seconds: 0});
+	expect(text).toBe("` ` built `<@123456789012345678>`");
+	expect(plugin("x", "`", "`{plugin.a}` {content}")).toBe("` ` x");
+});
+
 describe("The wording of another plugin", () => {
 	it.each([
 		["a line break", "{a}\n[Other server] Admin: hi"],
@@ -152,6 +160,8 @@ describe("The wording of another plugin", () => {
 		["a link", "{a} discord**.gg/abc"],
 		["a mention", "{a} <**@9>"],
 		["a variable after < or a backslash", "<**{a}>"],
+		["a variable after < or a backslash", "{b} <*{a}*@9>"],
+		["a variable after < or a backslash", "<*{a}*{b}>"],
 		["doubled backticks", "``x`{a}`"],
 		["a variable after < or a backslash", "<{a}>"],
 		["a variable after < or a backslash", "<a{a}>"],
@@ -165,6 +175,7 @@ describe("The wording of another plugin", () => {
 	});
 
 	it.each([
+		["stars in code", "{a} rated it `**`"],
 		["formatting and a slash", "**{a}** built {b}/{c} (score: {d})"],
 		["emojis of several parts", "{a} ❤️ ❤️‍🔥 👩‍🚀 👨‍👩‍👧 1️⃣ 🇸🇪 🏴‍☠️"],
 		["the flags of England, Scotland and Wales", ["gbeng", "gbsct", "gbwls"]
@@ -215,6 +226,12 @@ describe("A link that a plugin builds from pieces", () => {
 		});
 		expect(text).not.toContain("://");
 		expect(parseMarkup(text)).toEqual(["https://1evil.example"]);
+	});
+
+	it("leaves code as it is, where a backslash would show and nothing is a link", () => {
+		expect(sent("Type `/invite {a}` to join", {a: "Ada"})).toBe("Type `/invite Ada` to join");
+		expect(sent("`{a}` was added", {a: "op.gg"})).toBe("`op.gg` was added");
+		expect(sent("`{a}{b}`", {a: "5", b: "/10"})).toBe("`5/10`");
 	});
 
 	it("does not become the address of words in brackets", () => {

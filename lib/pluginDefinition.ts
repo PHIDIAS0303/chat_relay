@@ -117,8 +117,8 @@ function templateNames(template: unknown) {
 		throw new DefinitionError(`has a template over ${LIMITS.template} characters`);
 	}
 	const checked = template.replace(REGION_FLAG, "\u{1f3f4}");
-	// An admin's bold wording around the text takes its own stars out.
-	const plainText = checked.replaceAll("**", "");
+	// An admin's bold wording around the text takes its own stars out, also two with only a blank value between.
+	const plainText = checked.replace(/(`[^`]*`)|\*/g, (_star, code?: string) => code ?? "");
 	for (const [what, pattern] of NOT_IN_A_TEMPLATE) {
 		if (pattern.test(checked) || pattern.test(plainText)) {
 			throw new DefinitionError(`has ${what} in its template`);

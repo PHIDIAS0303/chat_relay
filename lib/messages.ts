@@ -114,10 +114,11 @@ type Variables = Readonly<Record<string, string | PluginValue>>;
 
 /**
  * Several harmless values can make a link together. With a backslash in it, Discord shows it as text. Stars in
- * between don't help, because bold wording around the text can take them out later.
+ * between don't help, because bold wording around the text can take them out later. Code has no links.
  */
 const withoutLinks = (text: string) => text.replace(
-	/(?<=:\**\/\**)(?=\/)|(?=\.\**g\**g)|(?=\/\**invite)|(?:^|(?<=\]\**))(?=\()/gi, "\\",
+	/(\\.|`[^`]*`)|(?<=:\**\/\**)(?=\/)|(?=\.\**g\**g)|(?=\/\**invite)|(?:^|(?<=\]\**))(?=\()/gi,
+	(_match, kept?: string) => kept ?? "\\",
 );
 
 /** An event of another plugin, ready to be worded. `values` are named `plugin.x`. */
@@ -129,7 +130,8 @@ export interface EventMessage {
 }
 
 function variableText(value: string | PluginValue, code: boolean, name = "") {
-	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, ""); }
+	// A blank would join the backticks around it, and the code would end somewhere else.
+	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, "") || " "; }
 	if (typeof value === "string") { return SERVER_NAMES.has(name) ? escapeServerName(value) : escapeMarkup(value); }
 	const label = pluginText(value.label);
 	return value.icon ? `${value.icon} ${label}` : label;

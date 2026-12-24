@@ -64,6 +64,7 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 	const answer = useLookup(lookups.roles, draft.guild || null);
 	const roles = answer?.state === "answered" && answer.result.listed ? answer.result.roles : undefined;
 	const unlisted = !roles && Boolean(answer) && answer?.state !== "asking";
+	const gone = roles ? draft.roles.filter(id => !roles.some(role => role.id === id)) : [];
 	const save = async () => {
 		try {
 			readCommand(name, draft);
@@ -110,13 +111,16 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 					loading={guilds?.state === "asking"}
 					options={guilds?.state === "answered"
 						? guilds.result.servers.map(({id, name: label}) => ({value: id, label})) : []}
-					onChange={guild => set({guild, roles: []})} />
+					onChange={guild => set({guild, roles: [], people: []})} />
 			</Field>
 			<Field label="Roles that can use it"
-				hint={unlisted ? "Discord did not list the roles. Enter role IDs." : "Discord admins always can."}>
-				<Select aria-label="Roles that can use it" mode={unlisted ? "tags" : "multiple"}
-					disabled={!draft.guild} loading={answer?.state === "asking"} value={draft.roles}
-					optionFilterProp="label" options={roles?.map(({id, name: label}) => ({value: id, label}))}
+				hint={unlisted ? "Discord did not list the roles. Try again later." : "Discord admins always can."}>
+				<Select aria-label="Roles that can use it" mode="multiple" disabled={!draft.guild || unlisted}
+					loading={answer?.state === "asking"} value={draft.roles} optionFilterProp="label"
+					options={[
+						...(roles ?? []).map(({id, name: label}) => ({value: id, label})),
+						...gone.map(id => ({value: id, label: "Deleted role"})),
+					]}
 					onChange={next => set({roles: next})} />
 			</Field>
 			<Field label="People who can use it"

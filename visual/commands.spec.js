@@ -92,10 +92,15 @@ test("people are found by username or ID, and listed with both", async ({page}) 
 	await page.clock.runFor(400);
 	await expect(options).toHaveText(["Aadam · 400000000000000002"]);
 	await add("400000000000000002", "adam");
-	await add("999999999999999999", "Use the ID");
+	// Only somebody who is there can be added.
+	await field.fill("999999999999999999");
+	await page.clock.runFor(400);
+	await expect(options).toHaveCount(0);
+	await expect(page.locator(".ant-select-dropdown:visible")).toContainText("Nobody found");
+	await field.fill("");
 	const rows = form.getByRole("table", {name: "People who can use it"}).locator("tbody tr");
 	await expect(rows).toContainText([
-		/400000000000000001.*ada_l/, /400000000000000002.*adam/, /999999999999999999.*Nobody on this Discord server/,
+		/400000000000000001.*ada_l/, /400000000000000002.*adam/,
 	]);
 	// A picture where there is one, and otherwise a letter.
 	await expect(rows.first().locator("img"))
@@ -105,12 +110,12 @@ test("people are found by username or ID, and listed with both", async ({page}) 
 	await rows.first().scrollIntoViewIfNeeded();
 	await page.screenshot({path: "dist/commands-people.png"});
 	await form.getByRole("button", {name: "Remove 400000000000000002"}).click();
-	await expect(rows).toHaveCount(2);
+	await expect(rows).toHaveCount(1);
 	await form.getByText("Offer “All servers”").click();
 	await form.getByRole("button", {name: "Save"}).click();
 	await expect(form).toBeHidden();
 	expect((await saved(page)).command).toMatchObject({
-		people: ["400000000000000001", "999999999999999999"], allServers: true,
+		people: ["400000000000000001"], allServers: true,
 	});
 	await expect(page.getByRole("row", {name: /online/})).toContainText("all at once");
 });
@@ -144,12 +149,24 @@ test("parameters have a name, a type and a hint, and go to the game in their ord
 	await expect(page.getByRole("row", {name: /kick/})).toContainText("/jail <minutes>");
 });
 
-test("the search for people says when Discord cannot be asked", async ({page}) => {
+test("somebody who left the Discord server and a deleted role are marked and can be removed", async ({page}) => {
+	await openCommands(page);
+	await page.getByRole("button", {name: "Edit /speed"}).click();
+	const form = page.getByRole("dialog", {name: "Edit /speed"});
+	await expect(form.getByRole("row", {name: /499999999999999999/})).toContainText("No longer on this Discord server");
+	await expect(form.getByText("Deleted role")).toBeVisible();
+	await form.getByRole("button", {name: "Remove 499999999999999999"}).click();
+	await expect(form.getByRole("table", {name: "People who can use it"})).toHaveCount(0);
+});
+
+test("without Discord nobody can be added by a guess", async ({page}) => {
 	await openCommands(page, "commands-offline");
 	await page.getByRole("button", {name: "Edit /online"}).click();
+	await expect(page.getByRole("combobox", {name: "Roles that can use it"})).toBeDisabled();
 	await page.getByRole("combobox", {name: "Add a person"}).pressSequentially("ada");
 	await page.clock.runFor(400);
-	await expect(page.locator(".ant-select-dropdown:visible")).toContainText("Discord did not answer");
+	await expect(page.locator(".ant-select-dropdown:visible"))
+		.toContainText("Discord did not answer. Try again later.");
 });
 
 test("a new command cannot take the name of another one", async ({page}) => {

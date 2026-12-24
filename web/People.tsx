@@ -1,7 +1,6 @@
-import {useEffect, useState, type ReactNode} from "react";
+import {useEffect, useState} from "react";
 import {Avatar, Button, Select} from "antd";
 import {discordImageUrl} from "../index.js";
-import {isDiscordId} from "../lib/channels.js";
 import type {PeopleResult} from "../lib/lookupMessages.js";
 import {useLookups} from "./DiscordLookupContext.js";
 import {useLookup} from "./SelectById.js";
@@ -23,7 +22,7 @@ function Username({guild, id}: {guild: string, id: string}) {
 	if (!answer || answer.state === "asking") { return "…"; }
 	if (answer.state === "failed" || !answer.result.listed) { return "Discord did not answer"; }
 	const person = answer.result.people.find(one => one.id === id);
-	return person ? <Person {...person} /> : "Nobody on this Discord server";
+	return person ? <Person {...person} /> : <span className="cr-gone">No longer on this Discord server</span>;
 }
 
 /** Find somebody by the start of their username, or by their Discord user ID. */
@@ -40,19 +39,15 @@ function AddPerson({guild, chosen, onAdd}: {guild: string, chosen: readonly stri
 	const current = text === asked;
 	const answer = useLookup(useLookups().people, guild && asked ? `${guild}/${asked}` : null);
 	const found = current && answer?.state === "answered" ? answer.result.people : [];
-	const options: {value: string, label: ReactNode}[] = found.map(person => (
+	const options = found.map(person => (
 		{value: person.id, label: <><Person {...person} /> · {person.id}</>}
 	));
-	// Somebody can be chosen before they join, or while Discord cannot be asked.
-	if (current && isDiscordId(text) && !found.length && answer?.state !== "asking") {
-		options.push({value: text, label: `Use the ID ${text}`});
-	}
 	let empty = "Type the start of a username, or a Discord user ID";
 	if (text && (!current || answer?.state === "asking")) {
 		empty = "Searching…";
 	} else if (text) {
 		empty = answer?.state === "answered" && answer.result.listed ? "Nobody found"
-			: "Discord did not answer. You can enter a Discord user ID.";
+			: "Discord did not answer. Try again later.";
 	}
 	return <Select aria-label="Add a person" showSearch value={null} placeholder="Add a person"
 		disabled={!guild || chosen.length >= MOST_PEOPLE} searchValue={typed} onSearch={setTyped} filterOption={false}

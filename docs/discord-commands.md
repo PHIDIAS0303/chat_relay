@@ -34,7 +34,7 @@ A command that runs Lua, such as `/sc`, cannot have parameters. Other plugins ca
 
 ## People
 
-People are listed with their Discord user ID and username. Access goes by the ID. Chat Relay never uses nicknames or display names here, because anybody can take those of somebody else. You can also enter an ID directly.
+People are listed with their Discord user ID and username. Access goes by the ID. Chat Relay never uses nicknames or display names here, because anybody can take those of somebody else. You can search by username or ID, and only add somebody who is on that Discord server. Whoever leaves stays in the list, marked, until you remove them.
 
 ## What to know
 

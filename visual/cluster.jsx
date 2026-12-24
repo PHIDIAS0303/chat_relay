@@ -435,7 +435,9 @@ const commands = {kick: {
 }, speed: {
 	enabled: true, allServers: false,
 	description: "Change the game speed", run: "/set-speed", servers: [1], guild: server.id,
-	parameters: [{name: "speed", type: "number", description: ""}], roles: [], people: [],
+	parameters: [{name: "speed", type: "number", description: ""}],
+	// Both are gone from Discord.
+	roles: ["399999999999999999"], people: ["499999999999999999"],
 }};
 const commandAccess = permission => (
 	(outage?.startsWith("commands") || permission !== "chat_relay.commands.manage")
@@ -455,6 +457,7 @@ function commandResponse(request) {
 		))};
 	}
 	if (request instanceof ListRolesRequest) {
+		if (outage === "commands-offline") { return {listed: false, roles: []}; }
 		return {listed: true, roles: [moderators, {id: "300000000000000002", name: "Helpers"}]};
 	}
 	if (request instanceof SaveDiscordCommandRequest) {

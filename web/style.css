@@ -433,6 +433,7 @@
 .cr-form-table th { font-weight: 400; color: var(--cr-muted); }
 .cr-form-table .ant-select { width: 100%; }
 .cr-person { display: inline-flex; align-items: center; gap: 8px; }
+.cr-gone { color: var(--cr-yellow, #ffc45b); }
 .cr-all-servers { display: flex; align-items: center; gap: 8px; }
 .cr-command-reply { margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 700px) {

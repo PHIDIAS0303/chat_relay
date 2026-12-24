@@ -37,7 +37,7 @@ function harness(reader: AssetSnapshot = replay()) {
 		applicationId: "123456789012345678", generation: Symbol("bot"), create,
 		list: vi.fn(async () => [...remote]),
 	};
-	const images = exportedIconLookup(directory, control.provider);
+	const images = exportedIconLookup(directory, control.provider, vi.fn());
 	let active = pack;
 	const engine = new IconSync({
 		directory, session: () => session, pack: () => active, mayManage: id => id === "operator", warn: vi.fn(),
@@ -179,7 +179,7 @@ describe("Graphics inventory and operator approval", () => {
 		vi.spyOn(provider, "forPack").mockReturnValueOnce({
 			...scope, onChange() { throw new Error("Provider unavailable"); },
 		});
-		const images = exportedIconLookup(directory, provider);
+		const images = exportedIconLookup(directory, provider, vi.fn());
 		expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
 		expect(images.revision(pack)).toBeUndefined();
 		expect(await images.prepare(pack)).toMatch(/^graphics:/);

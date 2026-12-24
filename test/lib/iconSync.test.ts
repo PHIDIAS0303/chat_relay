@@ -43,7 +43,7 @@ const catalogIcons = [
 	tile("quality", "legendary", "nauvis"), tile("quality", "normal", "iron-plate"),
 ];
 function lookup() {
-	return exportedIconLookup(directory, catalog.provider);
+	return exportedIconLookup(directory, catalog.provider, vi.fn());
 }
 
 beforeEach(async () => {

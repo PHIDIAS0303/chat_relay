@@ -18,7 +18,11 @@ const files = vi.hoisted(() => ({directory: ""}));
 vi.mock("../lib/exportedIcons.js", async original => {
 	const {exportedIconLookup} = await original<typeof import("../lib/exportedIcons.js")>();
 	const {artwork} = await import("./lib/graphicsFixture.js");
-	return {exportedIconLookup: () => exportedIconLookup(files.directory, artwork())};
+	return {
+		exportedIconLookup: (...[, , warn]: Parameters<typeof exportedIconLookup>) => (
+			exportedIconLookup(files.directory, artwork(), warn)
+		),
+	};
 });
 
 const app = "100000000000000001";

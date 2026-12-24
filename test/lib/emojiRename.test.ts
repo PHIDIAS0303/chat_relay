@@ -76,7 +76,7 @@ async function setup() {
 	const pack = vi.fn(() => { throw new Error("No artwork"); });
 	const engine = new IconSync(
 		{directory, session: () => current.session, pack, packById: pack, mayManage: vi.fn(), warn: vi.fn()},
-		exportedIconLookup(directory, publishing().provider));
+		exportedIconLookup(directory, publishing().provider, vi.fn()));
 	return {
 		engine, current, check, list, inventory, rename, renameServer, remove, removeServer, server, application, pack,
 	};

@@ -79,7 +79,7 @@ export default async function(context: ControllerPluginContext) {
 	const bot = new DiscordBot(logger, message => relay.receive(message), () => relay.gatewayLost());
 
 	const graphics = await connectGraphics(context);
-	const images = exportedIconLookup("static", graphics);
+	const images = exportedIconLookup("static", graphics, text => logger.warn(text));
 	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
 	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
 	const configuredPack = (instance: Readonly<InstanceRecord>) => (

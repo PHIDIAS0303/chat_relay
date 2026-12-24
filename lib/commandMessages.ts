@@ -4,13 +4,16 @@ import {CommandName, CommandSchema, type DiscordCommand} from "./discordCommands
 import {MANAGE_COMMANDS_PERMISSION} from "./permissions.js";
 
 const Saved = Type.Union([CommandSchema, Type.Null()]);
+const Replacement = Type.Object({session: Type.String(), taken: Type.String()});
+const Replace = Type.Union([Type.Literal(false), Replacement]);
+export type Replace = Static<typeof Replace>;
 const SaveOutcomeSchema = Type.Union([
 	/** The name changed hands, was edited or was deleted while the admin was working. */
 	Type.Object({saved: Type.Literal(false), stored: Saved}),
 	/** The note is for the admin, when Discord could not follow. */
 	Type.Object({saved: Type.Literal(true), note: Type.Union([Type.String(), Type.Null()])}),
 	/** The description of a command with this name that the bot already has there, and that is not ours. */
-	Type.Object({saved: Type.Literal(false), taken: Type.String()}),
+	Type.Object({saved: Type.Literal(false), taken: Type.String(), session: Type.String()}),
 ]);
 export type SaveOutcome = Static<typeof SaveOutcomeSchema>;
 
@@ -51,12 +54,12 @@ export class SaveDiscordCommandRequest {
 		public command: DiscordCommand | null,
 		/** The last version reviewed by the admin, or null when the name should be free. */
 		public expected: DiscordCommand | null,
-		/** Whether the admin agreed to replace what the bot already has under this name. */
-		public replace: boolean,
+		/** The bot session and description the admin agreed to replace, or false for the initial check. */
+		public replace: Replace,
 	) {}
 
 	static jsonSchema = Type.Object({
-		name: CommandName, command: Saved, expected: Saved, replace: Type.Boolean(),
+		name: CommandName, command: Saved, expected: Saved, replace: Replace,
 	});
 
 	static fromJSON(json: Static<typeof SaveDiscordCommandRequest.jsonSchema>) {

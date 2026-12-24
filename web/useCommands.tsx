@@ -1,7 +1,7 @@
 import {useCallback, useContext, useEffect, useState} from "react";
 import {ValidationError} from "@clusterio/lib";
 import {ControlContext} from "@clusterio/web_ui";
-import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
+import {DiscordCommandsRequest, SaveDiscordCommandRequest, type Replace} from "../lib/commandMessages.js";
 import {InvalidValue, readCommand, type Commands, type DiscordCommand} from "../lib/discordCommands.js";
 import {stackOf} from "../lib/diagnostics.js";
 import type {Question} from "./CommandQuestion.js";
@@ -75,13 +75,13 @@ export function useCommands(active: boolean) {
 		} catch (err) { return {kind: "error", error: explain(logger, err, "Couldn't check the command. Try again.")}; }
 		setSaving(true);
 		try {
-			const send = (replace: boolean) => (
+			const send = (replace: Replace) => (
 				control.send(new SaveDiscordCommandRequest(name, draft, stored, replace))
 			);
 			let result = await send(false);
 			if (!result.saved && "taken" in result && draft) {
 				if (!await ask({kind: "replace", name, draft, taken: result.taken})) { return {kind: "cancelled"}; }
-				result = await send(true);
+				result = await send({session: result.session, taken: result.taken});
 			}
 			if (result.saved) {
 				update(name, draft);

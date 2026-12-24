@@ -1,5 +1,5 @@
 import {timeout, ValidationError} from "@clusterio/lib";
-import type {SaveOutcome} from "./commandMessages.js";
+import type {Replace, SaveOutcome} from "./commandMessages.js";
 import {stackOf} from "./diagnostics.js";
 import {InvalidValue, MAX_COMMANDS, readCommand, type Commands, type DiscordCommand} from "./discordCommands.js";
 import {Serial} from "./serial.js";
@@ -8,6 +8,7 @@ import {Serial} from "./serial.js";
 const DISCORD_PATIENCE_MS = 15_000;
 
 export interface BookKeeping {
+	session(): string;
 	read(): unknown;
 	write(commands: Commands): void;
 	/** Whether the command can run on this instance. */
@@ -69,14 +70,15 @@ export class CommandBook {
 	 */
 	async save(
 		user: string, name: string, raw: DiscordCommand | null, expected: DiscordCommand | null,
-		replace = false,
+		replace: Replace = false,
 	): Promise<SaveOutcome> {
 		const current = this.get(name) ?? null;
 		if (!same(current, expected)) { return {saved: false, stored: current}; }
+		const session = replace ? replace.session : this.keep.session();
 		if (!raw) {
 			if (!current) { return saved(); }
 			this.store(user, name, null);
-			return this.publishing.run(async () => saved(await this.takeOff(current.guild, name)));
+			return this.publishing.run(async () => saved(await this.takeOff(current.guild, name, session)));
 		}
 		const next = this.check(name, raw, current);
 		if (current && !same(current, next) && inDiscord(current) === inDiscord(next)) {
@@ -86,17 +88,26 @@ export class CommandBook {
 		return this.publishing.run(async () => {
 			const before = this.get(name) ?? null;
 			if (!same(before, expected)) { return {saved: false, stored: before}; }
-			const taken = replace ? null : await this.taken(next.guild, name, current);
-			if (taken !== null) { return {saved: false, taken}; }
+			if (!before && Object.keys(this.all()).length >= MAX_COMMANDS) {
+				throw new ValidationError(`Expected up to ${MAX_COMMANDS} commands.`);
+			}
+			this.checkSession(session);
+			const taken = await this.taken(next.guild, name, current);
+			this.checkSession(session);
+			if (taken !== null && (!replace || replace.taken !== taken)) {
+				return {saved: false, taken, session};
+			}
 			// Discord first. What it refuses is not saved.
 			await this.publish(next.guild, {[name]: next}, []);
+			this.checkSession(session);
 			const stored = this.get(name) ?? null;
 			if (!same(stored, expected)) {
 				await this.showStored(next.guild, name);
 				return {saved: false, stored};
 			}
 			this.store(user, name, next);
-			return saved(current && current.guild !== next.guild ? await this.takeOff(current.guild, name) : null);
+			return saved(current && current.guild !== next.guild
+				? await this.takeOff(current.guild, name, session) : null);
 		});
 	}
 
@@ -121,9 +132,6 @@ export class CommandBook {
 		if (!next.servers.every(id => current?.servers.includes(id) || this.keep.serverExists(id))) {
 			throw new ValidationError("Choose servers that exist.");
 		}
-		if (!current && Object.keys(this.all()).length >= MAX_COMMANDS) {
-			throw new ValidationError(`Expected up to ${MAX_COMMANDS} commands.`);
-		}
 		return next;
 	}
 
@@ -145,13 +153,18 @@ export class CommandBook {
 	}
 
 	/** What is left there does nothing: the bot does not answer to it any more. */
-	private async takeOff(guild: string, name: string): Promise<string | null> {
+	private async takeOff(guild: string, name: string, session: string): Promise<string | null> {
 		try {
+			this.checkSession(session);
 			await this.publish(guild, {}, [name]);
 			return null;
 		} catch {
 			return `Saved. Discord could not be told, so it can still show /${name} there. It does nothing.`;
 		}
+	}
+
+	private checkSession(session: string) {
+		if (session !== this.keep.session()) { throw new ValidationError("The bot changed. Check Discord and retry."); }
 	}
 
 	private publish(guild: string, wanted: Commands, removed: readonly string[]) {

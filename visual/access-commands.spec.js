@@ -137,7 +137,7 @@ for (const action of ["Edit command", "Edit access", "Turn on"]) {
 		await click(replace, "Replace and save");
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 		const {command, replace: agreed} = await saved(page);
-		expect(agreed).toBe(true);
+		expect(agreed).toEqual({session: "bot", taken: "Status of the shop"});
 		if (action === "Edit command") { expect(command.description).toBe("Who plays"); }
 		if (action === "Edit access") { expect(command.roles).toContain("300000000000000002"); }
 		if (action === "Turn on") { expect(command.enabled).toBe(true); }

@@ -3,7 +3,9 @@ import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from
 import {DiscordBot} from "../discord/bot.js";
 import type {CommandHandler} from "../discord/commands.js";
 import type {CommandUse} from "../lib/commandDesk.js";
-import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
+import {
+	DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest, type Replace,
+} from "../lib/commandMessages.js";
 import {FindPeopleRequest, ListRolesRequest} from "../lib/lookupMessages.js";
 import {DISCORD_COMMANDS, type DiscordCommand} from "../lib/discordCommands.js";
 import {controllerConfig, fromControl, operator, startController} from "./controller.js";
@@ -41,7 +43,8 @@ async function setup(saved: Record<string, unknown> = {}) {
 	return {
 		...cluster,
 		save: (
-			command: DiscordCommand | null, expected: DiscordCommand | null = null, name = "kick", replace = false,
+			command: DiscordCommand | null, expected: DiscordCommand | null = null,
+			name = "kick", replace: Replace = false,
 		) => (
 			call(new SaveDiscordCommandRequest(name, command, expected, replace), fromControl())
 		),
@@ -131,6 +134,36 @@ describe("saving a command", () => {
 		expect(stored()).toEqual({kick: next});
 	});
 
+	it("rejects duplicate servers both on save and when reading old settings", async () => {
+		const invalid = {...kick, servers: [1, 1], allServers: true};
+		const {save, list} = await setup({invalid});
+		expect(await list()).toEqual({});
+		await expect(save(invalid)).rejects.toThrow(/server.*once/);
+		expect(publish).not.toHaveBeenCalled();
+	});
+
+	it("checks the limit again when two saves compete for the last slot", async () => {
+		const many = Object.fromEntries(Array.from({length: 49}, (_, i) => [`c${i}`, kick]));
+		const {save, stored} = await setup(many);
+		const results = await Promise.allSettled([save(kick), save(kick, null, "other")]);
+		expect(results.map(result => result.status)).toEqual(["fulfilled", "rejected"]);
+		expect(publish).toHaveBeenCalledTimes(1);
+		expect(stored()).toEqual({...many, kick});
+	});
+
+	it("stops when the bot changes during lookup", async () => {
+		const {save, stored} = await setup();
+		const lookup = Promise.withResolvers<Map<string, string>>();
+		existing.mockReturnValueOnce(lookup.promise);
+		const result = save(kick);
+		await vi.waitFor(() => expect(existing).toHaveBeenCalledOnce());
+		Object.defineProperty(existing.mock.instances[0], "commandSession", {value: "new session"});
+		lookup.resolve(new Map());
+		await expect(result).rejects.toThrow(/bot changed/i);
+		expect(publish).not.toHaveBeenCalled();
+		expect(stored()).toEqual({});
+	});
+
 	it("is limited to 50 commands", async () => {
 		const many = Object.fromEntries(Array.from({length: 50}, (_, i) => [`c${i}`, kick]));
 		const {save} = await setup(many);
@@ -197,18 +230,32 @@ describe("a name that the bot already uses for something else", () => {
 	it("is not replaced until the admin agrees", async () => {
 		const {save, stored} = await setup();
 		existing.mockResolvedValue(other);
-		expect(await save(kick)).toEqual({saved: false, taken: "Vote to kick somebody"});
+		const result = await save(kick) as {taken: string, session: string};
+		expect(result).toEqual({saved: false, taken: "Vote to kick somebody", session: expect.any(String)});
 		expect(publish).not.toHaveBeenCalled();
 		expect(stored()).toEqual({});
-		expect(await save(kick, null, "kick", true)).toEqual({saved: true, note: null});
+		const {taken, session} = result;
+		expect(await save(kick, null, "kick", {taken, session})).toEqual({saved: true, note: null});
 		expect(stored()).toEqual({kick});
+	});
+
+	it("checks the bot and the description again after confirmation", async () => {
+		const {save, stored} = await setup();
+		existing.mockResolvedValue(other);
+		const {taken, session} = await save(kick) as {taken: string, session: string};
+		existing.mockResolvedValueOnce(new Map([["kick", "Different command"]]));
+		expect(await save(kick, null, "kick", {session, taken})).toMatchObject({taken: "Different command"});
+		Object.defineProperty(existing.mock.instances[0], "commandSession", {value: "new session"});
+		await expect(save(kick, null, "kick", {session, taken})).rejects.toThrow(/bot changed/i);
+		expect(publish).not.toHaveBeenCalled();
+		expect(stored()).toEqual({});
 	});
 
 	it("is also found on the Discord server that a command moves to", async () => {
 		const {save, stored} = await setup({kick});
 		existing.mockResolvedValue(other);
 		const moved = {...kick, guild: "100000000000000009"};
-		expect(await save(moved, kick)).toEqual({saved: false, taken: "Vote to kick somebody"});
+		expect(await save(moved, kick)).toMatchObject({saved: false, taken: "Vote to kick somebody"});
 		expect(existing).toHaveBeenLastCalledWith(moved.guild, expect.any(AbortSignal));
 		expect(stored()).toEqual({kick});
 	});
@@ -216,7 +263,7 @@ describe("a name that the bot already uses for something else", () => {
 	it("is also found after the bot was replaced with one that has such a command", async () => {
 		const {save} = await setup({kick});
 		existing.mockResolvedValue(other);
-		expect(await save({...kick, servers: [2]}, kick)).toEqual({saved: false, taken: "Vote to kick somebody"});
+		expect(await save({...kick, servers: [2]}, kick)).toMatchObject({saved: false, taken: "Vote to kick somebody"});
 	});
 
 	it("is free for a change of our own command", async () => {

@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import {
 	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type APIGuildMember,
 	type APIRole, type Interaction,
@@ -257,6 +258,10 @@ export class DiscordBot {
 	private rest: RestClient & Pick<CommandRest, "delete"> | null = null;
 	private client: GatewayClient | null = null;
 	private token: string | null = null;
+	private session = randomUUID();
+	/** Identifies this connection without sharing its credentials with the dashboard. */
+	get commandSession(): string { return this.session; }
+
 	private botUserId: string | null = null;
 	private closed = false;
 	private page: {discord: RestClient, inspector: ChannelInspector, until: number} | null = null;
@@ -313,6 +318,7 @@ export class DiscordBot {
 		this.emojis = undefined;
 		// Drop both halves first: the old REST client holds the previous token, and
 		// the old gateway is logged in with it.
+		this.session = randomUUID();
 		this.rest = null;
 		this.token = null;
 		this.botUserId = null;
@@ -350,6 +356,7 @@ export class DiscordBot {
 		this.botUserId = userId;
 		if (this.closed) { return false; }
 
+		this.session = randomUUID();
 		this.rest = newRest;
 		this.token = token;
 

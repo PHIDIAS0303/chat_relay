@@ -105,6 +105,9 @@ export function readCommand(name: string, raw: unknown): DiscordCommand {
 	if (!matches(CommandSchema, raw)) {
 		throw new InvalidValue("Expected a description, a command, a server and who may use it");
 	}
+	if (new Set(raw.servers).size !== raw.servers.length) {
+		throw new InvalidValue("Choose each server only once.");
+	}
 	if (!ONE_LINE_COMMAND.test(raw.run)) {
 		throw new InvalidValue("Expected one line that starts with / and the name of a command");
 	}

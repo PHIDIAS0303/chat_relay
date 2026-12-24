@@ -107,6 +107,7 @@ export default async function(context: ControllerPluginContext) {
 		read: () => controller.config.get(DISCORD_COMMANDS),
 		write: commands => { controller.config.set(DISCORD_COMMANDS, commands); },
 		serverExists: id => commandServer(id) !== undefined,
+		session: () => bot.commandSession,
 		existing: (guild, signal) => bot.listCommands(guild, signal),
 		publish: (guild, wanted, removed, signal) => {
 			const names = new Map<number, string>();

@@ -493,7 +493,9 @@ function commandResponse(request) {
 		if (JSON.stringify(stored) !== JSON.stringify(request.expected)) {
 			return {saved: false, stored};
 		}
-		if (outage === "commands-taken" && !request.replace) { return {saved: false, taken: "Status of the shop"}; }
+		if (outage === "commands-taken" && !request.replace) {
+			return {saved: false, taken: "Status of the shop", session: "bot"};
+		}
 		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
 		// The Discord server that no longer has the command was not told.
 		const offline = outage === "commands-offline" && request.command?.guild !== stored?.guild;

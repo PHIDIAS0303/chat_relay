@@ -20,7 +20,7 @@
 
 - Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
 - An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
-- Text that somebody typed no longer starts a heading or a list in Discord, and the names of instances and hosts appear as typed. Formatting or a custom Discord emoji in a name is shown as plain text.
+- Text that somebody typed no longer starts a heading or a list in Discord, and the names of instances and hosts appear as typed. Formatting in a name is shown as plain text, and custom Discord emojis keep working.
 - A Discord member named `<server>` no longer looks like the server in Factorio when the in-game prefix is empty.
 - A Discord message that was built to be slow to clean no longer delays the games on a host.
 - Chat Relay logs that a plugin sends too many messages, that chat was dropped because Discord was slow, and at each start that a saved choice for an event is invalid, until the settings are saved. Up to 1,000 lines wait for each channel, and a very long line is cut after five messages.

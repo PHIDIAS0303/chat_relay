@@ -1,5 +1,5 @@
 import type {Achievement, ChatKind, EventValues} from "./chatMessages.js";
-import {escapeMarkup} from "./markup.js";
+import {escapeMarkup, escapeServerName} from "./markup.js";
 export const formatCount = new Intl.NumberFormat("en-US");
 
 export interface OutboundLine {
@@ -32,9 +32,9 @@ function nameSpan(name: string): string {
 
 /** Used by the live transfer and its preview. Instance names are text, never markup. */
 export function transferLine(player: string, online: number, to: string, from?: string) {
-	const action = from === undefined ? "reconnected" : `moved from ${escapeMarkup(from)}`;
+	const action = from === undefined ? "reconnected" : `moved from ${escapeServerName(from)}`;
 	return {
-		message: `${nameSpan(player)} ${action} to ${escapeMarkup(to)} · ${online} online`,
+		message: `${nameSpan(player)} ${action} to ${escapeServerName(to)} · ${online} online`,
 		values: {player, online, toInstance: to, fromInstance: from},
 	};
 }

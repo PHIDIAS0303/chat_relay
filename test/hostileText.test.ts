@@ -4,7 +4,7 @@ import {connect} from "../contract.js";
 import {gameChatLine} from "../lib/gameChat.js";
 import {MessageTemplate} from "../lib/messages.js";
 import {parseMarkup} from "../lib/markup.js";
-import {actionLine} from "../lib/outbound.js";
+import {actionLine, transferLine} from "../lib/outbound.js";
 import {eventMessage} from "../lib/pluginDefinition.js";
 import {formatDoctor, type IconReport} from "../lib/iconReport.js";
 import {MAX_PLUGIN_NOTICES, recoverChoices} from "../lib/pluginSettings.js";
@@ -71,6 +71,34 @@ describe("The name of a server in Discord", () => {
 		expect(MessageTemplate.parse("{content}").instanceNotice(name, "starting", "running", 0))
 			.toBe(`**INSTANCE ${shown} STARTED**`);
 		expect(MessageTemplate.parse("{content}").hostNotice(name, "connect", 0)).toBe(`**HOST ${shown} CONNECTED**`);
+	});
+
+	it("may contain custom Discord emojis, and escapes everything around them", () => {
+		const named = "<:nauvis:123456789012345678> *Nauvis* <a:spin:12345678901234567890>";
+		const drawn = "<:nauvis:123456789012345678> \\*Nauvis\\* <a:spin:12345678901234567890>";
+		const format = MessageTemplate.parse("{host_name} {instance_name} {content}", {hostName: named});
+		expect(format.render(named, "hi", 0)).toBe(`${drawn} ${drawn} hi`);
+		expect(MessageTemplate.parse("{content}").instanceNotice(named, "starting", "running", 0))
+			.toBe(`**INSTANCE ${drawn} STARTED**`);
+		const {message, values} = transferLine("Ada", 3, named, named);
+		expect(message).toBe(`**\`Ada\`** moved from ${drawn} to ${drawn} · 3 online`);
+		expect(MessageTemplate.forEvent("TRANSFER", "{content}", "{from_instance} {to_instance}", {values})
+			.render("Nauvis", message, 0)).toBe(`${drawn} ${drawn}`);
+	});
+
+	it.each([
+		"<@123456789012345678>", "<#123456789012345678>", "<:nauvis:1>",
+		"<:a:123456789012345678>", "<:a b:123456789012345678>",
+		"<:x:123456789012345678", "<:<@123456789012345678>:123456789012345678>",
+	])("escapes %s, which only resembles an emoji", text => {
+		expect(MessageTemplate.parse("{instance_name} {content}").render(text, "hi", 0)).not.toMatch(/(?<!\\)[<>]/);
+	});
+
+	it("is the only text with emojis, because players and plugins do not choose them", () => {
+		expect(plugin("{a}", "<:nauvis:123456789012345678>")).toMatch(/^\\</);
+		expect(chat("{user}\n{content}", "<:nauvis:123456789012345678>")).toMatch(/^Ada\n\\</);
+		expect(MessageTemplate.parse("{content}", {playerChat: "{user} {content}"})
+			.renderChat("Nauvis", "**`<:nauvis:123456789012345678>`**: hi", 0)).toMatch(/^\\</);
 	});
 
 	it("has no backslash inside code, where Discord would show it", () => {

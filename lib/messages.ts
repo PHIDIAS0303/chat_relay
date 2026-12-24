@@ -8,7 +8,7 @@ import {ownVariables, pluginText, type PluginValue} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
 import {
-	TIMESTAMP_STYLES, discordTimestamp, escapeLineStart, escapeMarkup, type TimestampStyle,
+	TIMESTAMP_STYLES, discordTimestamp, escapeLineStart, escapeMarkup, escapeServerName, type TimestampStyle,
 } from "./markup.js";
 import {oneLine} from "./oneLine.js";
 
@@ -108,6 +108,8 @@ function inCode(template: string, at: number) {
 	const spans = [...before.filter((_text, index) => index % 2), after[0]];
 	return before.length % 2 === 0 && after.length > 1 && !spans.some(text => text.includes("{content}"));
 }
+// An admin chose these names, so they can have custom Discord emojis.
+const SERVER_NAMES = new Set(["instance_name", "host_name", "from_instance", "to_instance"]);
 type Variables = Readonly<Record<string, string | PluginValue>>;
 
 /** An event of another plugin, ready to be worded. `values` are named `plugin.x`. */
@@ -117,9 +119,9 @@ export interface EventMessage {
 	readonly values: Readonly<Record<string, PluginValue>>;
 }
 
-function variableText(value: string | PluginValue, code: boolean) {
+function variableText(value: string | PluginValue, code: boolean, name = "") {
 	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, ""); }
-	if (typeof value === "string") { return escapeMarkup(value); }
+	if (typeof value === "string") { return SERVER_NAMES.has(name) ? escapeServerName(value) : escapeMarkup(value); }
 	const label = pluginText(value.label);
 	return value.icon ? `${value.icon} ${label}` : label;
 }
@@ -263,7 +265,7 @@ export class MessageTemplate {
 			if (name === "content") { return content; }
 			if (name?.startsWith("plugin.") || EVENT_PLACEHOLDERS.has(name)) {
 				if (!values || !Object.hasOwn(values, name)) { return match; }
-				return variableText(values[name], inCode(template, at));
+				return variableText(values[name], inCode(template, at), name);
 			}
 			// A plugin that is gone or has nothing to say leaves a blank.
 			if (name?.includes(".")) {
@@ -272,7 +274,7 @@ export class MessageTemplate {
 			const base = BASE_VARIABLES.get(name)?.text;
 			if (base) {
 				const text = oneLine(base({instanceName, hostName: host, instance}));
-				return variableText(text, inCode(template, at));
+				return variableText(text, inCode(template, at), name);
 			}
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);
 		});
@@ -283,7 +285,7 @@ export class MessageTemplate {
 		const named = [this.text, this.layout].some(layer => (
 			layer?.includes("{instance_name}") || (kind === "HOST" && layer?.includes("{host_name}"))
 		));
-		const source = named ? kind : `${kind} ${escapeMarkup(oneLine(name))}`;
+		const source = named ? kind : `${kind} ${escapeServerName(oneLine(name))}`;
 		return this.compose(name, `**${source} ${status}**`, seconds,
 			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance);
 	}

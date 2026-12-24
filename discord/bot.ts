@@ -17,7 +17,7 @@ import {
 import {checkInvite, type InviteCheck} from "./invites.js";
 import {applicationEmojis, type EmojiSession} from "./emojis.js";
 import {
-	answerInteraction, syncCommands, type CommandHandler, type CommandRest, type Registration,
+	answerInteraction, listCommands, syncCommands, type CommandHandler, type CommandRest, type Registration,
 } from "./commands.js";
 
 // The plugin's connection to Discord, and the only place that holds one.
@@ -453,6 +453,14 @@ export class DiscordBot {
 		}
 
 		return {sent};
+	}
+
+	/** The names and descriptions of the bot's commands on a Discord server. Null while it is not connected. */
+	async listCommands(guild: string, signal: AbortSignal): Promise<ReadonlyMap<string, string> | null> {
+		const discord = this.rest;
+		if (!discord || !this.botUserId || this.closed) { return null; }
+		const commands = await listCommands(discord, this.botUserId, guild, signal);
+		return new Map(commands.map(({name, description}) => [name, description]));
 	}
 
 	/** Put commands on a Discord server, and take removed ones off it. False while the bot is not connected. */

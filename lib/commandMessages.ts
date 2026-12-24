@@ -4,6 +4,13 @@ import {CommandSchema, type DiscordCommand} from "./discordCommands.js";
 import {MANAGE_COMMANDS_PERMISSION} from "./permissions.js";
 
 const Saved = Type.Union([CommandSchema, Type.Null()]);
+const SaveOutcomeSchema = Type.Union([
+	/** The note is for the admin, when Discord could not follow. */
+	Type.Object({saved: Type.Literal(true), note: Type.Union([Type.String(), Type.Null()])}),
+	/** The description of a command with this name that the bot already has there, and that is not ours. */
+	Type.Object({saved: Type.Literal(false), taken: Type.String()}),
+]);
+export type SaveOutcome = Static<typeof SaveOutcomeSchema>;
 
 /** The dashboard asks for every command, by name. */
 export class DiscordCommandsRequest {
@@ -42,18 +49,19 @@ export class SaveDiscordCommandRequest {
 		public command: DiscordCommand | null,
 		/** The command as it was when the edit began, or null for a new one. */
 		public expected: DiscordCommand | null,
+		/** Whether the admin agreed to replace what the bot already has under this name. */
+		public replace: boolean,
 	) {}
 
-	static jsonSchema = Type.Object({name: Type.String(), command: Saved, expected: Saved});
+	static jsonSchema = Type.Object({
+		name: Type.String(), command: Saved, expected: Saved, replace: Type.Boolean(),
+	});
 
 	static fromJSON(json: Static<typeof SaveDiscordCommandRequest.jsonSchema>) {
-		return new this(json.name, json.command, json.expected);
+		return new this(json.name, json.command, json.expected, json.replace);
 	}
 
-	/** A note for the admin when it is saved but Discord could not follow. */
-	static Response = {
-		jsonSchema: Type.Union([Type.String(), Type.Null()]), fromJSON: (note: string | null) => note,
-	};
+	static Response = {jsonSchema: SaveOutcomeSchema, fromJSON: (outcome: SaveOutcome) => outcome};
 }
 
 /** The controller has a game run one line, after it has checked who asked. Answers with the reply. */

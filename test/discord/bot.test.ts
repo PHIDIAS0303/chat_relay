@@ -53,6 +53,7 @@ function fakeDiscord() {
 		files: [] as string[],
 		rejectCard: false,
 		roles: null as unknown,
+		commands: [] as unknown[],
 		/** What Discord answers about members, by route and query. */
 		members: (_asked: string): unknown => { throw new Error("Discord has no members"); },
 		gateways: [] as FakeGateway[],
@@ -76,6 +77,7 @@ function fakeDiscord() {
 						return {id: "42", username: "Relay", avatar: "a1b2"};
 					}
 					if (world.roles && route.endsWith("/roles")) { return world.roles; }
+					if (route.endsWith("/commands")) { return world.commands; }
 					if (route.includes("/members/")) { return world.members(`${route}?${options?.query ?? ""}`); }
 					if (route === "/applications/@me") {
 						if (world.flagsError) { throw world.flagsError; }
@@ -702,6 +704,25 @@ describe("DiscordBot.updateCommands", () => {
 		const {bot, world} = setup();
 		expect(await bot.updateCommands("100000000000000001", [command], [], new AbortController().signal)).toBe(false);
 		expect(world.posts).toEqual([]);
+	});
+});
+
+describe("DiscordBot.listCommands", () => {
+	const guild = "100000000000000001";
+	const {signal} = new AbortController();
+
+	it("says what the bot has on a Discord server, without what is in the menus of people and messages", async () => {
+		const {bot, world} = setup();
+		await bot.connect("token-1");
+		world.commands = [
+			{id: "7", name: "online", description: "Who is online", type: 1},
+			{id: "8", name: "report", description: "", type: 3},
+		];
+		expect(await bot.listCommands(guild, signal)).toEqual(new Map([["online", "Who is online"]]));
+	});
+
+	it("does not know while the bot is not connected", async () => {
+		expect(await setup().bot.listCommands(guild, signal)).toBeNull();
 	});
 });
 

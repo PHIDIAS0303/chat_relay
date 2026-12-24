@@ -23,7 +23,11 @@ const use: CommandUse = {
 };
 
 let publish: MockInstance<DiscordBot["updateCommands"]>;
-beforeEach(() => { publish = vi.spyOn(DiscordBot.prototype, "updateCommands").mockResolvedValue(true); });
+let existing: MockInstance<DiscordBot["listCommands"]>;
+beforeEach(() => {
+	publish = vi.spyOn(DiscordBot.prototype, "updateCommands").mockResolvedValue(true);
+	existing = vi.spyOn(DiscordBot.prototype, "listCommands").mockResolvedValue(new Map());
+});
 afterEach(() => { vi.restoreAllMocks(); });
 
 async function setup(saved: Record<string, unknown> = {}) {
@@ -36,8 +40,10 @@ async function setup(saved: Record<string, unknown> = {}) {
 	Object.assign(logger, {audit: vi.fn()});
 	return {
 		...cluster,
-		save: (command: DiscordCommand | null, expected: DiscordCommand | null = null, name = "kick") => (
-			call(new SaveDiscordCommandRequest(name, command, expected), fromControl())
+		save: (
+			command: DiscordCommand | null, expected: DiscordCommand | null = null, name = "kick", replace = false,
+		) => (
+			call(new SaveDiscordCommandRequest(name, command, expected, replace), fromControl())
 		),
 		list: () => call(new DiscordCommandsRequest()),
 		stored: () => controller.config.get(DISCORD_COMMANDS),
@@ -119,7 +125,7 @@ describe("saving a command", () => {
 		const {save, stored} = await setup({kick});
 		const next = {...kick, guild: "100000000000000009"};
 		publish.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("Unknown Guild"));
-		expect(await save(next, kick)).toMatch(/can still show \/kick/);
+		expect(await save(next, kick)).toEqual({saved: true, note: expect.stringContaining("can still show /kick")});
 		expect(stored()).toEqual({kick: next});
 	});
 
@@ -183,6 +189,51 @@ describe("saving a command", () => {
 
 const byId: DiscordCommand["parameters"] = [{name: "id", type: "number", description: ""}];
 
+describe("a name that the bot already uses for something else", () => {
+	const other = new Map([["kick", "Vote to kick somebody"]]);
+
+	it("is not replaced until the admin agrees", async () => {
+		const {save, stored} = await setup();
+		existing.mockResolvedValue(other);
+		expect(await save(kick)).toEqual({saved: false, taken: "Vote to kick somebody"});
+		expect(publish).not.toHaveBeenCalled();
+		expect(stored()).toEqual({});
+		expect(await save(kick, null, "kick", true)).toEqual({saved: true, note: null});
+		expect(stored()).toEqual({kick});
+	});
+
+	it("is also found on the Discord server that a command moves to", async () => {
+		const {save, stored} = await setup({kick});
+		existing.mockResolvedValue(other);
+		const moved = {...kick, guild: "100000000000000009"};
+		expect(await save(moved, kick)).toEqual({saved: false, taken: "Vote to kick somebody"});
+		expect(existing).toHaveBeenLastCalledWith(moved.guild, expect.any(AbortSignal));
+		expect(stored()).toEqual({kick});
+	});
+
+	it("is also found after the bot was replaced with one that has such a command", async () => {
+		const {save} = await setup({kick});
+		existing.mockResolvedValue(other);
+		expect(await save({...kick, servers: [2]}, kick)).toEqual({saved: false, taken: "Vote to kick somebody"});
+	});
+
+	it("is free for a change of our own command", async () => {
+		const {save} = await setup({kick});
+		existing.mockResolvedValue(new Map([["kick", kick.description]]));
+		expect(await save({...kick, description: "Kick a player"}, kick)).toEqual({saved: true, note: null});
+	});
+
+	it("is not guessed: nothing is saved when Discord does not say what the bot has", async () => {
+		const {save, stored} = await setup();
+		existing.mockRejectedValueOnce(new Error("Missing Access"));
+		await expect(save(kick)).rejects.toThrow(/log says why/);
+		existing.mockResolvedValueOnce(null);
+		await expect(save(kick)).rejects.toThrow(/not connected/);
+		expect(publish).not.toHaveBeenCalled();
+		expect(stored()).toEqual({});
+	});
+});
+
 describe("taking access away", () => {
 	it.each([
 		["turning a command off", {enabled: false}],
@@ -241,7 +292,7 @@ describe("deleting a command", () => {
 	it("stops it at once, even when Discord cannot be reached", async () => {
 		const {save, stored} = await setup({kick});
 		publish.mockResolvedValue(false);
-		expect(await save(null, kick)).toMatch(/can still show \/kick/);
+		expect(await save(null, kick)).toEqual({saved: true, note: expect.stringContaining("can still show /kick")});
 		expect(stored()).toEqual({});
 		expect(handler().ours("kick", guild)).toBe(false);
 	});

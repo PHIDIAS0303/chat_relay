@@ -76,7 +76,11 @@ describe("the commands of a Discord server", () => {
 	it("are added or replaced by name, and only our own removed ones are deleted", async () => {
 		const rest = {
 			post: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
-			get: vi.fn(async () => [{id: "7", name: "old"}, {id: "8", name: "of-another-tool"}]),
+			get: vi.fn(async () => [
+				{id: "7", name: "old", type: 1}, {id: "8", name: "of-another-tool", type: 1},
+				// In the menu of a message. It has nothing to do with /old.
+				{id: "9", name: "old", type: 3},
+			]),
 		} satisfies CommandRest;
 		const online = registration("online", {
 			...kick, run: "/players online", parameters: [], servers: [1],
@@ -96,7 +100,7 @@ describe("the commands of a Discord server", () => {
 		const stop = new AbortController();
 		const rest = {
 			post: vi.fn(), delete: vi.fn(),
-			get: vi.fn(async () => { stop.abort(); return [{id: "7", name: "old"}]; }),
+			get: vi.fn(async () => { stop.abort(); return [{id: "7", name: "old", type: 1}]; }),
 		} satisfies CommandRest;
 		await expect(syncCommands(rest, "42", guild, [], ["old"], stop.signal)).rejects.toThrow();
 		expect(rest.delete).not.toHaveBeenCalled();

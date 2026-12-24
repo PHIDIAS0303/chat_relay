@@ -107,6 +107,7 @@ export default async function(context: ControllerPluginContext) {
 		read: () => controller.config.get(DISCORD_COMMANDS),
 		write: commands => { controller.config.set(DISCORD_COMMANDS, commands); },
 		serverExists: id => commandServer(id) !== undefined,
+		existing: (guild, signal) => bot.listCommands(guild, signal),
 		publish: (guild, wanted, removed, signal) => {
 			const names = new Map<number, string>();
 			for (const {id} of controller.instances.values()) {
@@ -128,7 +129,7 @@ export default async function(context: ControllerPluginContext) {
 	}, logger);
 	controller.handle(DiscordCommandsRequest, async () => book.all());
 	controller.handle(SaveDiscordCommandRequest, async (request: SaveDiscordCommandRequest, src: lib.Address) => (
-		book.save(operatorId(src), request.name, request.command, request.expected)
+		book.save(operatorId(src), request.name, request.command, request.expected, request.replace)
 	));
 
 	const graphics = await connectGraphics(context);

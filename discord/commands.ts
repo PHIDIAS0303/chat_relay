@@ -1,5 +1,5 @@
 import {
-	ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits, RESTJSONErrorCodes, Routes,
+	ApplicationCommandOptionType, ApplicationCommandType, MessageFlags, PermissionFlagsBits, RESTJSONErrorCodes, Routes,
 	type ChatInputCommandInteraction, type Interaction,
 } from "discord.js";
 import {ALL_SERVERS, type CommandUse, type Suggestion, type SuggestionRequest} from "../lib/commandDesk.js";
@@ -41,6 +41,14 @@ export interface CommandRest {
 	delete(route: `/${string}`, options: {signal: AbortSignal}): Promise<unknown>;
 }
 
+/** What people can type there after a slash. The menus of people and messages have names of their own. */
+export async function listCommands(rest: CommandRest, application: string, guild: string, signal: AbortSignal) {
+	const all = await rest.get(Routes.applicationGuildCommands(application, guild), {signal}) as {
+		id: string, name: string, description: string, type: ApplicationCommandType,
+	}[];
+	return all.filter(({type}) => type === ApplicationCommandType.ChatInput);
+}
+
 /**
  * Add or replace these commands on a Discord server, and delete the removed ones by name. The bot can have commands
  * from another tool there. Those stay.
@@ -52,8 +60,7 @@ export async function syncCommands(
 	const route = Routes.applicationGuildCommands(application, guild);
 	for (const body of wanted) { await rest.post(route, {body, signal}); }
 	if (!removed.length) { return; }
-	const existing = await rest.get(route, {signal}) as {id: string, name: string}[];
-	for (const {id, name} of existing) {
+	for (const {id, name} of await listCommands(rest, application, guild, signal)) {
 		// Somebody can have added it again by the time a late list arrives.
 		signal.throwIfAborted();
 		if (removed.includes(name)) {

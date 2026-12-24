@@ -32,12 +32,14 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 		parameters: [{name: "player", type: "player", description: ""}],
 		guild: "100000000000000001", roles: ["300000000000000001"], people: [],
 	};
-	expect(await saved(page)).toEqual({name: "warn", command, expected: null});
+	expect(await saved(page)).toEqual({name: "warn", command, expected: null, replace: false});
 	const row = table.getByRole("row", {name: /warn/});
 	await expect(row).toContainText("1 role");
 	await row.getByRole("switch").click();
 	await expect(row.getByRole("switch")).not.toBeChecked();
-	expect(await saved(page)).toEqual({name: "warn", command: {...command, enabled: false}, expected: command});
+	expect(await saved(page)).toEqual({
+		name: "warn", command: {...command, enabled: false}, expected: command, replace: false,
+	});
 	await row.getByRole("button", {name: "Delete /warn"}).click();
 	await page.getByRole("tooltip").getByRole("button", {name: "Delete"}).click();
 	await expect(row).toHaveCount(0);
@@ -258,3 +260,19 @@ for (const width of [1040, 390]) {
 		await page.screenshot({path: `dist/commands-form-${width}.png`});
 	});
 }
+
+test("a command of another tool is replaced only after the admin agrees", async ({page}) => {
+	await openCommands(page, "commands-taken");
+	await page.getByRole("button", {name: "Edit /online"}).click();
+	const form = page.getByRole("dialog", {name: "Edit /online"});
+	await form.getByLabel("Description").fill("Who is here");
+	await form.getByRole("button", {name: "Save"}).click();
+	await expect(form.getByRole("alert")).toContainText("The bot already has /online there: “Status of the shop”");
+	// Any change asks again.
+	await form.getByLabel("Description").fill("Who plays");
+	await expect(form.getByRole("alert")).toHaveCount(0);
+	await form.getByRole("button", {name: "Save"}).click();
+	await form.getByRole("button", {name: "Replace it"}).click();
+	await expect(form).toBeHidden();
+	expect(await saved(page)).toMatchObject({name: "online", command: {description: "Who plays"}, replace: true});
+});

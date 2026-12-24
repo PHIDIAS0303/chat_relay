@@ -2,7 +2,7 @@ import {useCallback, useContext, useEffect, useState} from "react";
 import {InstanceSendRconRequest} from "@clusterio/lib";
 import {ControlContext, useAccount} from "@clusterio/web_ui";
 import {Button, Input, InputNumber, Modal, Popconfirm, Select, Spin, Switch, Typography} from "antd";
-import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
+import {DiscordCommandsRequest, SaveDiscordCommandRequest, type SaveOutcome} from "../lib/commandMessages.js";
 import {
 	commandLine, InvalidValue, readCommand, usageOf, type Commands, type CommandValues, type DiscordCommand,
 } from "../lib/discordCommands.js";
@@ -31,10 +31,12 @@ function useCommands() {
 		} catch (err) { setProblem(problemOf(err)); }
 	}, [control]);
 	useEffect(() => { void load(); }, [load]);
-	/** Resolves with a note, if any, once the list shows what is stored now, also after a refusal. */
-	const save = async (name: string, next: DiscordCommand | null, expected: DiscordCommand | null) => {
+	/** Resolves once the list shows what is stored now, also after a refusal. */
+	const save = async (
+		name: string, next: DiscordCommand | null, expected: DiscordCommand | null, replace = false,
+	) => {
 		try {
-			return await control.send(new SaveDiscordCommandRequest(name, next, expected));
+			return await control.send(new SaveDiscordCommandRequest(name, next, expected, replace));
 		} finally { await load(); }
 	};
 	return {commands, problem, load, save};
@@ -52,13 +54,16 @@ function Field({label, hint, children}: {label: string, hint?: string, children:
 function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 	/** Empty for a new command. */
 	name: string, command: DiscordCommand | null, servers: readonly CommandServer[], taken: readonly string[],
-	onSave(name: string, next: DiscordCommand): Promise<void>, onClose(): void,
+	onSave(name: string, next: DiscordCommand, replace: boolean): Promise<SaveOutcome>, onClose(): void,
 }) {
 	const [name, setName] = useState(saved);
 	const [draft, setDraft] = useState(command ?? EMPTY);
 	const [problem, setProblem] = useState("");
 	const [saving, setSaving] = useState(false);
-	const set = (change: Partial<DiscordCommand>) => { setDraft({...draft, ...change}); setProblem(""); };
+	/** What the bot already has under this name. The next click replaces it, unless something is changed first. */
+	const [other, setOther] = useState<string | null>(null);
+	const edited = () => { setProblem(""); setOther(null); };
+	const set = (change: Partial<DiscordCommand>) => { setDraft({...draft, ...change}); edited(); };
 	const lookups = useLookups();
 	const guilds = useLookup(lookups.servers, ALL_SERVERS);
 	const answer = useLookup(lookups.roles, draft.guild || null);
@@ -70,20 +75,23 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 			readCommand(name, draft);
 			if (!saved && taken.includes(name)) { throw new Error(`/${name} exists already. Edit that one instead.`); }
 			setSaving(true);
-			await onSave(name, draft);
-			onClose();
+			const outcome = await onSave(name, draft, other !== null);
+			if (outcome.saved) { onClose(); return; }
+			setOther(outcome.taken);
+			setSaving(false);
 		} catch (err) {
 			setProblem(problemOf(err));
 			setSaving(false);
 		}
 	};
-	return <Modal open title={saved ? `Edit /${saved}` : "Add a command"} okText="Save" onOk={save}
-		okButtonProps={{loading: saving}} cancelButtonProps={{disabled: saving}} onCancel={saving ? undefined : onClose}
+	return <Modal open title={saved ? `Edit /${saved}` : "Add a command"} onOk={save}
+		okText={other === null ? "Save" : "Replace it"} okButtonProps={{loading: saving, danger: other !== null}}
+		cancelButtonProps={{disabled: saving}} onCancel={saving ? undefined : onClose}
 	>
 		<div className="cr-command-form">
 			<Field label="Name in Discord" hint="Lowercase letters, digits, - and _">
 				<Input aria-label="Name in Discord" prefix="/" value={name} disabled={Boolean(saved)} maxLength={32}
-					onChange={event => { setName(event.target.value); setProblem(""); }} />
+					onChange={event => { setName(event.target.value); edited(); }} />
 			</Field>
 			<Field label="Description">
 				<Input aria-label="Description" value={draft.description} maxLength={100}
@@ -128,6 +136,8 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 				<People guild={draft.guild} value={draft.people} onChange={people => set({people})} />
 			</Field>
 			{problem && <Text type="danger" role="alert">{problem}</Text>}
+			{other !== null && <Text type="warning" role="alert">
+				The bot already has /{name} there: “{other}”. Another tool can depend on it.</Text>}
 		</div>
 	</Modal>;
 }
@@ -204,9 +214,11 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 	const maySave = Boolean(useAccount().hasPermission("core.instance.send_rcon"));
 	const change = async (...args: Parameters<typeof save>) => {
 		setFailed("");
-		setNote(await save(...args) ?? "");
+		const outcome = await save(...args);
+		setNote(outcome.saved && outcome.note || "");
+		return outcome;
 	};
-	const attempt = (work: Promise<void>) => { work.catch(err => setFailed(problemOf(err))); };
+	const attempt = (work: Promise<unknown>) => { work.catch(err => setFailed(problemOf(err))); };
 	const nameOf = (id: number) => servers.find(server => server.id === id)?.name ?? `Deleted server ${id}`;
 	if (problem) {
 		return <Text type="danger" role="alert">Couldn’t read the commands: {problem}{" "}
@@ -252,6 +264,8 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 		{editing && <CommandForm {...editing} servers={servers} onClose={() => setEditing(null)}
 			taken={Object.keys(commands)}
 			// The list is read again after a refusal, so a second try replaces what it shows now.
-			onSave={(name, next) => change(name, next, editing.command && (commands[editing.name] ?? null))} />}
+			onSave={(name, next, replace) => (
+				change(name, next, editing.command && (commands[editing.name] ?? null), replace)
+			)} />}
 	</section>;
 }

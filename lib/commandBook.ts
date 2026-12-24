@@ -1,4 +1,5 @@
 import {timeout, ValidationError} from "@clusterio/lib";
+import type {SaveOutcome} from "./commandMessages.js";
 import {stackOf} from "./diagnostics.js";
 import {InvalidValue, readCommand, type Commands, type DiscordCommand} from "./discordCommands.js";
 import {Serial} from "./serial.js";
@@ -13,6 +14,8 @@ export interface BookKeeping {
 	write(commands: Commands): void;
 	/** Whether the command can run on this instance. */
 	serverExists(id: number): boolean;
+	/** What the bot has on a Discord server: names and descriptions. Null while the bot is not connected. */
+	existing(guild: string, signal: AbortSignal): Promise<ReadonlyMap<string, string> | null>;
 	/**
 	 * Add or replace commands on a Discord server and delete others there. False while the bot is not connected.
 	 * Nothing more is changed there once the signal is aborted.
@@ -25,6 +28,7 @@ export interface BookKeeping {
 const inDiscord = (command: DiscordCommand) => (
 	JSON.stringify([command.guild, command.description, command.servers, command.allServers, command.parameters])
 );
+const saved = (note: string | null = null): SaveOutcome => ({saved: true, note});
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The commands that admins saved, here and in Discord. */
@@ -60,26 +64,30 @@ export class CommandBook {
 	}
 
 	/**
-	 * Save a command, or delete it with null. Answers with a note when it is saved but Discord could not follow.
+	 * Save a command, or delete it with null. What the bot already has under this name from somewhere else is only
+	 * replaced when the admin agreed.
 	 * Turning it off, deleting it, and its roles and people don't wait for Discord, so that nothing there can hold
 	 * them up.
 	 */
 	async save(
 		user: string, name: string, raw: DiscordCommand | null, expected: DiscordCommand | null,
-	): Promise<string | null> {
+		replace = false,
+	): Promise<SaveOutcome> {
 		const current = this.unchanged(name, expected);
 		if (!raw) {
-			if (!current) { return null; }
+			if (!current) { return saved(); }
 			this.store(user, name, null);
-			return this.publishing.run(() => this.takeOff(current.guild, name));
+			return this.publishing.run(async () => saved(await this.takeOff(current.guild, name)));
 		}
 		const next = this.check(name, raw, current);
 		if (current && !same(current, next) && inDiscord(current) === inDiscord(next)) {
 			this.store(user, name, next);
-			return null;
+			return saved();
 		}
 		return this.publishing.run(async () => {
 			this.unchanged(name, expected);
+			const taken = replace ? null : await this.taken(next.guild, name, current);
+			if (taken !== null) { return {saved: false, taken}; }
 			// Discord first. What it refuses is not saved.
 			await this.publish(next.guild, {[name]: next}, []);
 			try {
@@ -89,8 +97,18 @@ export class CommandBook {
 				throw err;
 			}
 			this.store(user, name, next);
-			return current && current.guild !== next.guild ? this.takeOff(current.guild, name) : null;
+			return saved(current && current.guild !== next.guild ? await this.takeOff(current.guild, name) : null);
 		});
+	}
+
+	/**
+	 * The description of what the bot has there under this name, when that is not ours. Ours has the description
+	 * that is stored. The stored name alone proves nothing, because the bot can be another one by now.
+	 */
+	private async taken(guild: string, name: string, current: DiscordCommand | null): Promise<string | null> {
+		const description = (await this.ask(signal => this.keep.existing(guild, signal))).get(name);
+		if (description === undefined) { return null; }
+		return current?.guild === guild && current.description.trim() === description.trim() ? null : description;
 	}
 
 	/** The command as it is now. Throws when that is not what the admin was looking at. */
@@ -146,19 +164,26 @@ export class CommandBook {
 		}
 	}
 
-	private async publish(guild: string, wanted: Commands, removed: readonly string[]) {
+	private publish(guild: string, wanted: Commands, removed: readonly string[]) {
+		return this.ask(signal => this.keep.publish(guild, wanted, removed, signal));
+	}
+
+	/** Ask Discord something that it cannot answer while the bot is not connected. */
+	private async ask<T>(work: (signal: AbortSignal) => Promise<T | null | false>): Promise<T> {
 		// A late change could undo what somebody saves after this one.
 		const stop = new AbortController();
-		let connected: boolean | "late";
+		let answer: {value: T | null | false} | null;
 		try {
-			connected = await timeout<boolean | "late">(
-				this.keep.publish(guild, wanted, removed, stop.signal), DISCORD_PATIENCE_MS, "late");
-			if (connected === "late") { throw new Error("Discord did not answer in time"); }
+			answer = await timeout(work(stop.signal).then(value => ({value})), DISCORD_PATIENCE_MS, null);
+			if (!answer) { throw new Error("Discord did not answer in time"); }
 		} catch (err) {
 			stop.abort();
 			this.keep.logger.warn(`[Chat Relay] Discord did not take a change to its commands:\n${stackOf(err)}`);
 			throw new Error("Discord did not take the command. The controller's log says why.", {cause: err});
 		}
-		if (!connected) { throw new ValidationError("The bot is not connected to Discord. Try again when it is."); }
+		if (!answer.value) {
+			throw new ValidationError("The bot is not connected to Discord. Try again when it is.");
+		}
+		return answer.value;
 	}
 }

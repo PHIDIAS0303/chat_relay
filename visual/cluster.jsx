@@ -466,8 +466,10 @@ function commandResponse(request) {
 			commands.online = {...commands.online, description: "Changed by Bo"};
 			throw new Error("Somebody else changed this command. Save again to replace their version.");
 		}
+		if (outage === "commands-taken" && !request.replace) { return {saved: false, taken: "Status of the shop"}; }
 		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
-		return !request.command && outage === "commands-offline" ? "Saved. Discord could not be told." : null;
+		const offline = !request.command && outage === "commands-offline";
+		return {saved: true, note: offline ? "Saved. Discord could not be told." : null};
 	}
 	return undefined;
 }

@@ -1,4 +1,4 @@
-import {useContext, useEffect, useState} from "react";
+import {useContext, useEffect, useState, type ReactNode} from "react";
 import {ArrowUpOutlined} from "@ant-design/icons";
 import {ControlContext, useDefaultModPack, useModPacks} from "@clusterio/web_ui";
 import {ImageExportRequest, type ImageExport} from "../index.js";
@@ -28,7 +28,6 @@ export const imageGuide =
 	"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics";
 
 export function ImageStatus({images}: {images?: ImageExport | null}) {
-	const [open, setOpen] = useState(false);
 	if (images === undefined) { return null; }
 	const complete = images?.research && images.achievements;
 	const partial = images?.research || images?.achievements || images?.ironPlateIcon;
@@ -46,6 +45,14 @@ export function ImageStatus({images}: {images?: ImageExport | null}) {
 		{images.ironPlateIcon && <div>Iron plate preview available</div>}
 		<div>Live alerts show icons for instances using the default mod pack.</div>
 	</>;
+	return <GuidePopup className={`cr-connected cr-images ${color}`} title={title} href={imageGuide}
+		link="Asset Library guide"><span />{label}</GuidePopup>;
+}
+
+export function GuidePopup({children, className, name, title, href, link}: {
+	children: ReactNode, className: string, name?: string, title: ReactNode, href: string, link: string,
+}) {
+	const [open, setOpen] = useState(false);
 	return <div className="cr-image-status" onMouseEnter={() => setOpen(true)}
 		onMouseLeave={event => { if (!event.currentTarget.contains(document.activeElement)) { setOpen(false); } }}
 		onFocus={() => setOpen(true)}
@@ -56,13 +63,13 @@ export function ImageStatus({images}: {images?: ImageExport | null}) {
 				setOpen(false);
 			}
 		}}>
-		<button type="button" className={`cr-connected cr-images ${color}`} aria-expanded={open}
-			onClick={() => setOpen(true)}><span />{label}</button>
+		<button type="button" className={className} aria-label={name} aria-expanded={open}
+			onClick={() => setOpen(true)}>{children}</button>
 		{open && <div className="cr-image-popup">
 			<div role="tooltip">{title}</div>
 			<a className="cr-image-guide" target="_blank" rel="noopener noreferrer"
-				href={imageGuide}>
-				Asset Library guide <ArrowUpOutlined rotate={45} aria-hidden />
+				href={href}>
+				{link} <ArrowUpOutlined rotate={45} aria-hidden />
 			</a>
 		</div>}
 	</div>;

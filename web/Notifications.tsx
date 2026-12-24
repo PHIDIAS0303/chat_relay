@@ -1,10 +1,10 @@
-import {BellOutlined, InfoCircleOutlined} from "@ant-design/icons";
-import {Button, Switch, Tooltip, Typography} from "antd";
+import {BellOutlined, EditOutlined} from "@ant-design/icons";
+import {Button, Switch, Typography} from "antd";
 import {NOTICES, type PluginNotice} from "../index.js";
 import {choices, disabled, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, type Choices} from "../lib/pluginSettings.js";
 import {DETECT_TRANSFERS} from "../lib/settings.js";
 import {templateKind} from "../lib/templates.js";
-import {PreviewMessage, type Samples} from "./PreviewMessage.js";
+import {TemplateIcon} from "./TemplatePicker.js";
 import {DirectionButtons, type Pair} from "./DirectionButtons.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import type {RelaySettings} from "./useRelaySettings.js";
@@ -17,7 +17,7 @@ interface Props {
 	settings: RelaySettings;
 	separate: boolean;
 	canWriteController: boolean;
-	samples: Samples;
+	events: PluginNotice[];
 	rows: ChannelRow[];
 	openTemplates: (event: string) => void;
 }
@@ -25,7 +25,7 @@ interface Props {
 interface Notice {
 	field: string;
 	label: string;
-	description: string;
+	event: string;
 }
 
 // An off → on → off round trip must not create a dormant route or take a plugin slot.
@@ -35,8 +35,7 @@ function update(value: Choice, saved: Choice, [regular, maintenance]: Pair, sepa
 	return {enabled: true, maintenance, both: regular && maintenance};
 }
 
-export function Notifications({settings, separate, canWriteController, samples, rows, openTemplates}: Props) {
-	const {events} = samples;
+export function Notifications({settings, separate, canWriteController, events, rows, openTemplates}: Props) {
 	const {get, savedOf, setMany} = settings;
 	const preferences = choices(settings.text(null, PLUGIN_NOTIFICATIONS));
 	const original = choices(settings.savedOf(null, PLUGIN_NOTIFICATIONS));
@@ -44,12 +43,14 @@ export function Notifications({settings, separate, canWriteController, samples, 
 	const routes = useNoticeRoutes(rows);
 	const heading = (i: number) => <span>{routes.instances[i].name}</span>;
 
-	function row({field, label, description}: Notice, values: Choice[], saved: Choice[],
+	function row({field, label, event}: Notice, values: Choice[], saved: Choice[],
 		save: (next: Choice[]) => void, locked = false) {
 		const joint = field === NOTICES.JOIN.field;
-		const builtin = builtIns.find(item => item.field === field);
-		const sample = builtin ? templateKind(builtin.templateField) : events.find(item => item.key === field);
-		const event = typeof sample === "string" ? sample : sample?.key;
+		const editor = (id: string, name: string) => <div className="cr-notice-label">
+			<TemplateIcon id={id} />{name}
+			<Button type="link" size="small" aria-label={`Edit ${name} template`} icon={<EditOutlined />}
+				onClick={() => openTemplates(id)} />
+		</div>;
 		const targets = field === NOTICES.HOST.field ? routes.host : routes.instances;
 		const pairs: Pair[] = values.map(({enabled, maintenance, both}) => [
 			enabled && (!separate || !maintenance || Boolean(both)), enabled && separate && maintenance,
@@ -63,29 +64,9 @@ export function Notifications({settings, separate, canWriteController, samples, 
 		));
 		return <div key={field} className="cr-notice">
 			<div>
-				<div className="cr-notice-label">{label}
-					<Tooltip trigger={["hover", "focus", "click"]} styles={{root: {maxWidth: "min(380px, 92vw)"}}}
-						title={() => <>
-							{description}
-							{sample && <div className="cr-preview cr-notice-sample">
-								<div className="cr-message"><PreviewMessage event={sample} samples={samples} /></div>
-								{joint && <div className="cr-message">
-									<PreviewMessage event="LEAVE" samples={samples} />
-								</div>}
-							</div>}
-						</>}>
-						<button type="button" className="cr-info" aria-label={`About ${label}`}>
-							<InfoCircleOutlined />
-						</button>
-					</Tooltip>
-				</div>
-				<div className="cr-notice-templates">
-					{event && <Button type="link" size="small" className="cr-inline-link"
-						aria-label={joint ? "Edit Player joins template" : `Edit ${label} template`}
-						onClick={() => openTemplates(event)}>{joint ? "Join template" : "Edit template"}</Button>}
-					{joint && <Button type="link" size="small" className="cr-inline-link"
-						aria-label="Edit Player leaves template"
-						onClick={() => openTemplates("LEAVE")}>Leave template</Button>}
+				<div className="cr-notice-events">
+					{editor(event, joint ? "Player joins" : label)}
+					{joint && editor("LEAVE", "Player leaves")}
 				</div>
 				{joint && <label className="cr-transfer-option">
 					<Switch size="small" aria-label="Detect transfers and reconnects" disabled={!canWriteController}
@@ -108,15 +89,15 @@ export function Notifications({settings, separate, canWriteController, samples, 
 			enabled: getValue(null, f.field) === true, maintenance: getValue(null, f.maintenanceField) === true,
 			both: getValue(null, f.bothField) === true,
 		}));
-		const info = paired ? {...item, label: "Player joins and leaves",
-			description: "Post arrivals and departures with the online count. A dash means one uses it."} : item;
+		const info = {field: item.field, label: paired ? "Player joins and leaves" : item.label,
+			event: templateKind(item.templateField)!};
 		return row(info, read(get), read(savedOf), next => setMany(null, Object.fromEntries(fields.flatMap((f, i) => [
 			[f.field, next[i].enabled], [f.maintenanceField, next[i].maintenance], [f.bothField, Boolean(next[i].both)],
 		]))));
 	}
 
-	function plugin({key, label, description}: PluginNotice) {
-		return row({field: key, label, description}, [preferences[key] ?? disabled], [original[key] ?? disabled],
+	function plugin({key, label}: PluginNotice) {
+		return row({field: key, label, event: key}, [preferences[key] ?? disabled], [original[key] ?? disabled],
 			([next]) => {
 				settings.set(null, PLUGIN_NOTIFICATIONS, JSON.stringify(choices({...preferences, [key]: next})));
 			}, full && !preferences[key]);

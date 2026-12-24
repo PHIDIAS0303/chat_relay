@@ -264,13 +264,14 @@ test("template controls and ping guidance stay in their tab without losing the d
 	for (const control of tools) { await expect(control).toBeVisible(); }
 	await page.getByText("UTC", {exact: true}).click();
 	await editEvent(page, "Player chat");
-	await page.getByText("Map preview", {exact: true}).click();
-	await expect(page.getByText(/Atlas adds a 64/)).toBeVisible();
+	await page.getByText("Coordinates", {exact: true}).click();
+	const maps = page.getByRole("img", {name: /Sample Atlas/});
+	await expect(maps).toHaveCount(2);
 	await page.getByRole("tab", {name: "Settings"}).click();
 	for (const control of tools) { await expect(control).toBeHidden(); }
-	await expect(page.getByText(/Atlas adds a 64/)).toBeHidden();
+	await expect(maps).toHaveCount(0);
 	await openTemplates(page);
-	await expect(page.getByRole("radio", {name: "Map preview"})).toBeChecked();
+	await expect(page.getByRole("radio", {name: "Coordinates"})).toBeChecked();
 	await editEvent(page, "Shared layout");
 	await expect(field).toHaveValue("{utctime} - [{instance_name}] {content}");
 	await expect(page.getByRole("radio", {name: "UTC"})).toBeChecked();

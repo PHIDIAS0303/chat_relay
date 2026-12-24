@@ -6,7 +6,7 @@ import {NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS, type Choices} from "./pluginSettings.js";
 import {
-	CONTROLLER_FIELDS, TEMPLATE, TOKEN, messageSetting, valueOf,
+	CONTROLLER_FIELDS, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN, messageSetting, valueOf,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
 	NOTICE_FIELDS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, valuesOf, type Edit, type Owner, type Value,
 } from "./settings.js";
@@ -84,6 +84,7 @@ const fieldsOf = (notice: typeof NOTICES[keyof typeof NOTICES]) => [
 ];
 const groups = [
 	[TO_DISCORD, TO_GAME],
+	[PING_COORDINATES, PING_MAPS],
 	[...fieldsOf(NOTICES.JOIN), ...fieldsOf(NOTICES.LEAVE)],
 	...Object.values(NOTICES).filter(n => n !== NOTICES.JOIN && n !== NOTICES.LEAVE).map(fieldsOf),
 ];

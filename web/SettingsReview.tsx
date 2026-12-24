@@ -11,7 +11,7 @@ import {saveable} from "../lib/lookups.js";
 import {
 	DEFAULT_SERVER, TO_GAME, TO_DISCORD,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, INVITE, SEPARATE_MAINTENANCE,
-	GAME_PREFIX, PING_COORDINATES, TEMPLATE, TOKEN,
+	GAME_PREFIX, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN,
 	describeOverride, describeValue, isChannelField, keyOf, messageSetting, type Edit, type Value,
 } from "../lib/settings.js";
 import {NoticeDelivery} from "./NoticeDelivery.js";
@@ -45,7 +45,7 @@ function isRefused(lookup: ReturnType<typeof lookupOf>): boolean {
 
 /** The tab that a controller or instance setting is edited on. */
 function tabOf(field: string): Tab {
-	const own = field === TEMPLATE || field === PING_COORDINATES || field === PLUGIN_TEMPLATES;
+	const own = field === TEMPLATE || field === PING_COORDINATES || field === PING_MAPS || field === PLUGIN_TEMPLATES;
 	return own || templateForField(field) ? "templates" : "settings";
 }
 
@@ -58,6 +58,7 @@ export function reviewLabel(field: string) {
 	if (field === INVITE) { return "Player invite"; }
 	if (field === GAME_PREFIX) { return "In-game prefix"; }
 	if (field === PING_COORDINATES) { return "Ping coordinates"; }
+	if (field === PING_MAPS) { return "Ping maps"; }
 	if (field === TEMPLATE) { return "Message template"; }
 	const template = templateForField(field);
 	if (template) { return `${template.label} template`; }

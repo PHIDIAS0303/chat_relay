@@ -120,7 +120,12 @@ for (const width of [1040, 390]) {
 		await expect(preview).not.toContainText("-test");
 		await page.mouse.move(0, 0);
 		// Capture the full page from the top, regardless of which preview control scrolled into view.
-		await page.evaluate(() => window.scrollTo(0, 0));
+		await preview.getByRole("img", {name: /Sample Atlas/}).evaluate(img => img.decode());
+		await page.evaluate(() => {
+			document.activeElement?.blur();
+			window.scrollTo(0, 0);
+		});
+		await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 		await expect(page.getByRole("main")).toHaveScreenshot(`templates-${width}.png`);
 	});
 }
@@ -133,8 +138,8 @@ test("bot actions and notification guidance are available on demand", async ({pa
 	await page.getByText("Remove token").click();
 	await page.getByText("Undo removal").click();
 	await expect(page.locator(".change-review")).toHaveCount(0);
-	await page.getByRole("button", {name: "About Autosaves"}).focus();
-	await expect(page.getByRole("tooltip")).toContainText("filename");
+	await page.getByRole("button", {name: "Edit Autosaves template"}).press("Enter");
+	await expect(page.getByRole("textbox", {name: "Autosaves template", exact: true})).toBeVisible();
 });
 
 test("a first edit near the bottom stays visible above the pending changes bar", async ({page}) => {

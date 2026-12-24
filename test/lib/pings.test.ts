@@ -35,7 +35,8 @@ describe("Factorio GPS in outbound Discord chat", () => {
 			point: {x: -2.5, y: 3, surface: "my_base"}, content: discordContent(line, "coordinates"),
 		});
 		expect(formatPings(chat("[gps=1,2]"), "map-preview").point?.surface).toBeNull();
-		for (const mode of PING_MODES.filter(value => value !== "map-preview")) {
+		expect(formatPings(line, "coordinates")).toEqual(formatPings(line, "map-preview"));
+		for (const mode of PING_MODES.filter(value => value === "off" || value === "as-typed")) {
 			expect(formatPings(line, mode).point).toBeUndefined();
 		}
 	});
@@ -125,6 +126,14 @@ describe("Factorio GPS in outbound Discord chat", () => {
 			expect(parseSeed({version: 1, controller: {ping_coordinates: value}}, []))
 				.toEqual([{owner: null, field: PING_COORDINATES, value: mode}]);
 		}
+	});
+
+	it("round-trips the map opt-out and keeps default exports compatible", () => {
+		expect(exportSettings(null, {})).not.toHaveProperty("ping_maps");
+		expect(exportSettings(null, {"chat_relay.ping_maps": false}).ping_maps).toBe(false);
+		const edits = [{owner: null, field: "chat_relay.ping_maps", value: false}];
+		expect(parseSeed({version: 2, controller: {ping_maps: false}}, [])).toEqual(edits);
+		expect(parseSettings(null, {"ping-maps": "off"}, true)).toEqual(edits);
 	});
 
 	it.each(PING_MODES)("round trips %s through CLI, seeds and export", mode => {

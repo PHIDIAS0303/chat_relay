@@ -19,6 +19,7 @@ export interface RelayConfig {
 	readonly pluginNotices?: Choices;
 	readonly token: string | undefined;
 	readonly pingMode: PingMode;
+	readonly pingMaps?: boolean;
 	readonly defaultServer?: string | null;
 	readonly toDiscord?: boolean;
 	readonly toGame?: boolean;

@@ -19,6 +19,7 @@
 
 ### Fixes
 
+- An unexpected error while Chat Relay starts to receive from Discord no longer keeps the controller from starting. Sending keeps working, the error is logged once, and Chat Relay tries again after 30 seconds and then less often. If the controller's environment has a `SHARDS` or `SHARD_COUNT` that discord.js cannot use, trying again does not help: correct it and restart the controller.
 - Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
 - An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
 - One invalid saved template for a plugin event no longer erases the others when the controller starts. The controller log names each template that was dropped and why.

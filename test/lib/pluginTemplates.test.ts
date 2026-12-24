@@ -190,8 +190,10 @@ describe("Plugin templates", () => {
 		const over = {...full, ...good};
 		expect(storedTemplates(over, true)).toEqual(over);
 		expect(() => pluginTemplates(over)).toThrow("256");
+		expect(() => pluginTemplates(partial)).toThrow();
+		expect(storedTemplates(partial)).toEqual(good);
 		for (const raw of [
-			partial, {[key]: {schema, override: `${override}x`}}, {[key]: {schema, override: ""}},
+			{[key]: {schema, override: `${override}x`}}, {[key]: {schema, override: ""}},
 			{other: {schema, override}}, {[key]: {schema: "item:object", override}}, "invalid",
 			{[key]: {schema, override, path: "private"}}, {"demo.core": {schema, override}},
 		]) {

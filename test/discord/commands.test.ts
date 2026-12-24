@@ -1,0 +1,108 @@
+import {ApplicationCommandOptionType, MessageFlags, Routes, type Interaction} from "discord.js";
+import {describe, expect, it, vi} from "vitest";
+import {answerInteraction, registration, syncCommands, type CommandRest} from "../../discord/commands.js";
+import type {DiscordCommand} from "../../lib/discordCommands.js";
+
+const guild = "100000000000000001";
+const role = "200000000000000002";
+const kick: DiscordCommand = {
+	description: "Remove a player", run: "/kick {player}", servers: [1, 2], guild, roles: [role], people: [],
+};
+const names = new Map([[1, "Alpha"], [2, "Bravo"]]);
+
+describe("a command in Discord", () => {
+	it("asks for a server and for each value, and is hidden until an admin shows it", () => {
+		expect(registration("kick", kick, names)).toEqual({
+			name: "kick", description: "Remove a player", default_member_permissions: "0",
+			options: [
+				{
+					type: ApplicationCommandOptionType.String, name: "server", description: "Where to run it",
+					required: true, choices: [{name: "Alpha", value: "1"}, {name: "Bravo", value: "2"}],
+				},
+				{
+					type: ApplicationCommandOptionType.String, name: "player", description: "The name of a player",
+					required: true, max_length: 60,
+				},
+			],
+		});
+	});
+
+	it("asks for nothing when there is nothing to choose", () => {
+		expect(registration("online", {...kick, run: "/players online", servers: [1]}, names).options).toEqual([]);
+	});
+
+	it("takes whole numbers only, and leaves out a server that is gone", () => {
+		const {options} = registration("speed", {...kick, run: "/speed {number}", servers: [1, 2, 3]}, names);
+		expect(options[0]).toMatchObject({choices: [{name: "Alpha"}, {name: "Bravo"}]});
+		expect(options[1]).toMatchObject({type: ApplicationCommandOptionType.Integer, name: "number"});
+	});
+});
+
+describe("the commands of a Discord server", () => {
+	it("are added or replaced by name, and only our own removed ones are deleted", async () => {
+		const rest = {
+			post: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
+			get: vi.fn(async () => [{id: "7", name: "old"}, {id: "8", name: "of-another-tool"}]),
+		} satisfies CommandRest;
+		const online = registration("online", {...kick, run: "/players online", servers: [1]}, names);
+		await syncCommands(rest, "42", guild, [online], ["old", "never-added"]);
+		expect(rest.post.mock.calls).toEqual([[Routes.applicationGuildCommands("42", guild), {body: online}]]);
+		expect(rest.delete.mock.calls).toEqual([[Routes.applicationGuildCommand("42", guild, "7")]]);
+	});
+
+	it("are not asked for when none was removed", async () => {
+		const rest = {post: vi.fn(), delete: vi.fn(), get: vi.fn()} satisfies CommandRest;
+		await syncCommands(rest, "42", guild, [], []);
+		expect(rest.get).not.toHaveBeenCalled();
+	});
+});
+
+/** What discord.js makes of somebody who used /kick. */
+function used(over: object = {}) {
+	const options: Record<string, unknown> = {server: "1", player: "Bob"};
+	return {
+		isChatInputCommand: () => true, commandName: "kick", guildId: guild,
+		user: {id: "300000000000000003", username: "ada", bot: false},
+		member: {displayName: "Ada", roles: {cache: new Map([[role, {}], [guild, {}]])}},
+		options: {getString: (name: string) => options[name] ?? null, getInteger: () => null},
+		deferReply: vi.fn(), editReply: vi.fn(), ...over,
+	};
+}
+const answer = (interaction: object, desk = vi.fn(async () => "Kicked.")) => (
+	answerInteraction(interaction as Interaction, desk).then(() => desk)
+);
+
+describe("somebody who uses a command", () => {
+	it("is described with the roles they have now", async () => {
+		const desk = await answer(used());
+		expect(desk).toHaveBeenCalledExactlyOnceWith({
+			name: "kick", server: 1, userName: "Ada", values: {player: "Bob"},
+			user: {guild, id: "300000000000000003", roles: [role, guild], bot: false},
+		});
+	});
+
+	it("has the same roles when Discord sends them as a list", async () => {
+		const desk = await answer(used({member: {nick: "Ada", roles: [role]}}));
+		expect(desk).toHaveBeenCalledWith(expect.objectContaining({userName: "Ada", user: expect.objectContaining({
+			roles: [role],
+		})}));
+	});
+
+	it("gets a private answer that notifies nobody", async () => {
+		const interaction = used();
+		await answer(interaction);
+		expect(interaction.deferReply).toHaveBeenCalledWith({flags: MessageFlags.Ephemeral});
+		expect(interaction.editReply).toHaveBeenCalledWith({content: "Kicked.", allowedMentions: {parse: []}});
+	});
+
+	it("has no roles in a direct message", async () => {
+		const desk = await answer(used({guildId: null, member: null}));
+		expect(desk).toHaveBeenCalledWith(expect.objectContaining({user: expect.objectContaining({
+			guild: null, roles: [],
+		})}));
+	});
+
+	it("is not somebody who clicked a button", async () => {
+		expect(await answer(used({isChatInputCommand: () => false}))).not.toHaveBeenCalled();
+	});
+});

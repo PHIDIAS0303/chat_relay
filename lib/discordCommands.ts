@@ -11,7 +11,7 @@ const Command = Type.Object({
 	/** What the game runs, such as `/players online` or `/build-score {player}`. */
 	run: Type.String({maxLength: 500}),
 	/** The IDs of the instances it can run on. */
-	servers: Type.Array(Type.Integer(), {minItems: 1, maxItems: 100}),
+	servers: Type.Array(Type.Integer(), {minItems: 1, maxItems: 25}),
 	/** The Discord server that the roles belong to. */
 	guild: Type.String(),
 	roles: Type.Array(Type.String(), {maxItems: 25}),
@@ -34,6 +34,11 @@ const VALUES = {
 };
 export type CommandValue = keyof typeof VALUES;
 export type CommandValues = Partial<Record<CommandValue, unknown>>;
+
+const WRONG: Record<CommandValue, string> = {
+	player: "Expected the name of a player, without spaces.",
+	number: "Expected a whole number.",
+};
 
 const NAME = /^[a-z0-9_-]{1,32}$/;
 const PLACE = /\{([^{}]*)\}/g;
@@ -67,10 +72,13 @@ export const mayUse = ({guild, roles, people}: DiscordCommand, user: CommandUser
 	!user.bot && user.guild === guild && (people.includes(user.id) || user.roles.some(role => roles.includes(role)))
 );
 
-/** The line that the game runs. Throws when a value is missing or is not what the command asks for. */
+/** Somebody filled in something that a command does not take. The message is for them. */
+export class InvalidValue extends Error {}
+
+/** The line that the game runs. Throws InvalidValue when a value is missing or is not what the command asks for. */
 export function commandLine(command: DiscordCommand, values: CommandValues): string {
 	return command.run.replace(PLACE, (_place, name: CommandValue) => {
-		if (!VALUES[name](values[name])) { throw new Error(`Expected a ${name}`); }
+		if (!VALUES[name](values[name])) { throw new InvalidValue(WRONG[name]); }
 		return String(values[name]);
 	});
 }

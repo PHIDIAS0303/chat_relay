@@ -1,0 +1,94 @@
+import {describe, expect, it, vi} from "vitest";
+import {CommandDesk, type CommandUse} from "../../lib/commandDesk.js";
+import type {DiscordCommand} from "../../lib/discordCommands.js";
+import {mockLogger} from "../logger.js";
+
+const guild = "100000000000000001";
+const moderators = "200000000000000002";
+const ada = {guild, id: "300000000000000003", roles: [moderators], bot: false};
+const kick: DiscordCommand = {
+	description: "Remove a player", run: "/kick {player}", servers: [1, 2], guild, roles: [moderators], people: [],
+};
+
+/** A cluster where Alpha runs and Bravo is stopped. */
+function setup() {
+	const commands = new Map([["kick", kick]]);
+	const logger = {...mockLogger(), audit: vi.fn()};
+	const run = vi.fn(async (_server: number, _line: string) => "Kicked.");
+	const servers = new Map([[1, {name: "Alpha", running: true}], [2, {name: "Bravo", running: false}]]);
+	let now = 0;
+	const desk = new CommandDesk({
+		command: name => commands.get(name), server: id => servers.get(id), run,
+	}, logger, () => now);
+	const use = (over: Partial<CommandUse> = {}) => desk.use({
+		name: "kick", user: ada, userName: "Ada", server: 1, values: {player: "Bob"}, ...over,
+	});
+	return {commands, servers, logger, run, use, wait: (seconds: number) => { now += seconds * 1000; }};
+}
+
+describe("a use of a command", () => {
+	it("runs on the chosen server, answers with the reply and is logged", async () => {
+		const {use, run, logger} = setup();
+		expect(await use()).toBe("```\nKicked.\n```");
+		expect(run.mock.calls).toEqual([[1, "/kick Bob"]]);
+		expect(logger.audit).toHaveBeenCalledExactlyOnceWith(
+			'[Chat Relay] Discord user "Ada" (300000000000000003) runs /kick on Alpha: /kick Bob',
+		);
+	});
+
+	it("needs no choice when there is one server", async () => {
+		const {commands, use, run} = setup();
+		commands.set("kick", {...kick, servers: [1]});
+		await use({server: null});
+		expect(run).toHaveBeenCalledWith(1, "/kick Bob");
+	});
+
+	it.each([
+		["by a stranger", {user: {...ada, roles: []}}, "You cannot use this command."],
+		["from another Discord server", {user: {...ada, guild: null}}, "You cannot use this command."],
+		["that was deleted", {name: "ban"}, "This command is not available any more."],
+		["without a server", {server: null}, "Choose a server."],
+		["on a server it is not for", {server: 3}, "Choose a server."],
+		["on a stopped server", {server: 2}, "Bravo is not running."],
+		["with a second command in a value", {values: {player: "Bob /quit"}},
+			"Expected the name of a player, without spaces."],
+	])("%s runs nothing, says why and is logged", async (_what, over, answer) => {
+		const {use, run, logger} = setup();
+		expect(await use(over)).toBe(answer);
+		expect(run).not.toHaveBeenCalled();
+		expect(logger.audit).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("was refused"));
+	});
+
+	it("is checked again each time, so a removed role counts at once", async () => {
+		const {commands, use, run} = setup();
+		await use();
+		commands.set("kick", {...kick, roles: ["200000000000000009"]});
+		expect(await use()).toBe("You cannot use this command.");
+		expect(run).toHaveBeenCalledTimes(1);
+	});
+
+	it("cannot forge a line in the log", async () => {
+		const {use, logger} = setup();
+		await use({userName: 'Eve" (1) ran\n[audit] /quit'});
+		expect(logger.audit.mock.calls[0][0]).not.toContain("\n");
+	});
+
+	it("is limited for each person", async () => {
+		const {use, run, wait} = setup();
+		for (let i = 0; i < 3; i += 1) { await use(); }
+		expect(await use()).toBe("Wait a moment before the next command.");
+		expect(run).toHaveBeenCalledTimes(3);
+		await use({user: {...ada, id: "300000000000000004"}});
+		expect(run).toHaveBeenCalledTimes(4);
+		wait(10);
+		await use();
+		expect(run).toHaveBeenCalledTimes(5);
+	});
+
+	it("that fails is our error: it is logged as one, and Discord gets no details", async () => {
+		const {use, run, logger} = setup();
+		run.mockRejectedValue(new Error("secret path"));
+		expect(await use()).toBe("The game could not run this command. The controller's log says why.");
+		expect(logger.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("secret path"));
+	});
+});

@@ -215,16 +215,16 @@ describe("The log", () => {
 		const host = await load(() => ({chatRelayV1: {
 			events: [{name: "done", label: "Done", description: "Done.", message: "Done", sample: {}}],
 			subscribe: (send: typeof emit) => { emit = send; return () => {}; },
-		}}), {}, new Map([[1, record()]]));
-		for (const name of ["Ada said hello", "fake\nline"]) { emit?.({...record()}, name, {}); }
+		}}), {}, new Map([[1, runningInstance()]]));
+		for (const name of ["Ada said hello", "fake\nline"]) { emit?.({...runningInstance()}, name, {}); }
 		await settled();
 		expect([emit, host.sent, host.warnings()]).toEqual([expect.any(Function), [], []]);
-		emit?.({...record()}, "done", {});
+		emit?.({...runningInstance()}, "done", {});
 		expect(host.warnings()).toEqual([expect.stringContaining("done was sent with a copy")]);
 	});
 
 	it("says when a message could not be posted, without the error's own text", async () => {
-		const server = record();
+		const server = runningInstance();
 		let post = () => {};
 		const host = await load(ref => {
 			post = () => ref.current!(server);

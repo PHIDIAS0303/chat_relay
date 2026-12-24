@@ -38,7 +38,9 @@ export function Parameters({value, onChange}: {
 /** What people type in Discord, and what the game then runs. */
 export function Example({name, command}: {name: string, command: DiscordCommand}) {
 	const {parameters} = command;
-	if (!parameters.length || parameters.some(parameter => !parameter.name)) { return null; }
+	// While somebody types, two parameters can have the same name.
+	const names = new Set(parameters.map(parameter => parameter.name));
+	if (!parameters.length || names.has("") || names.size < parameters.length) { return null; }
 	const values = Object.fromEntries(parameters.map(parameter => [parameter.name, EXAMPLES[parameter.type]]));
 	const typed = parameters.map(parameter => `${parameter.name}:${values[parameter.name]}`).join(" ");
 	return <span className="cr-muted" role="note" aria-label="Example">

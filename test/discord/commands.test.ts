@@ -1,5 +1,6 @@
 import {
-	ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits, PermissionsBitField, Routes, type Interaction,
+	ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits, PermissionsBitField, RESTJSONErrorCodes, Routes,
+	type Interaction,
 } from "discord.js";
 import {describe, expect, it, vi} from "vitest";
 import {answerInteraction, registration, syncCommands, type CommandRest} from "../../discord/commands.js";
@@ -61,7 +62,7 @@ describe("a command in Discord", () => {
 
 it("a player is text for which Discord asks for suggestions", () => {
 	const {options} = registration("kick", {
-		...kick, servers: [1], parameters: [{name: "player", type: "player", description: ""}],
+		...kick, servers: [1], parameters: [{name: "player", type: "player", description: "  "}],
 	}, names);
 	expect(options).toEqual([{
 		type: ApplicationCommandOptionType.String, name: "player", description: "player", max_length: 60,
@@ -204,6 +205,14 @@ describe("somebody who types a value", () => {
 		});
 		expect(interaction.respond).toHaveBeenCalledExactlyOnceWith([{name: "Ada (online on Bravo)", value: "Ada"}]);
 		expect(interaction.deferReply).not.toHaveBeenCalled();
+	});
+
+	it("may have typed on before the suggestions arrive, which is no error", async () => {
+		const fails = (code: number) => ask(typing({
+			respond: async () => { throw Object.assign(new Error("Discord said no"), {code}); },
+		}));
+		await expect(fails(RESTJSONErrorCodes.UnknownInteraction)).resolves.toBeUndefined();
+		await expect(fails(RESTJSONErrorCodes.MissingAccess)).rejects.toThrow("Discord said no");
 	});
 
 	it("gets none for a command of another tool", async () => {

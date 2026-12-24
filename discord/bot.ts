@@ -555,7 +555,8 @@ export class DiscordBot {
 			const query = new URLSearchParams({query: text, limit: "100"});
 			const members = await discord.get(Routes.guildMembersSearch(server), {query}) as APIGuildMember[];
 			// Discord also finds nicknames, and anybody can take the nickname of somebody else.
-			return members.flatMap(people).filter(({username}) => username.startsWith(text.toLowerCase()));
+			const typed = text.toLowerCase();
+			return members.flatMap(people).filter(({username}) => username.toLowerCase().startsWith(typed));
 		} catch (err) {
 			if ((err as {code?: unknown}).code === RESTJSONErrorCodes.UnknownMember) { return []; }
 			this.logger.warn(`[Chat Relay] Discord would not search the people of server ${server}:\n${stackOf(err)}`);

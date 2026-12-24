@@ -78,6 +78,11 @@ test("people are found by username or ID, and listed with both", async ({page}) 
 	await page.clock.runFor(400);
 	await expect(options).toHaveText(["ada_l · 400000000000000001", "adam · 400000000000000002"]);
 	expect(await page.evaluate(() => window.peopleAsked)).toEqual(["ada"]);
+	// Results for what was typed before cannot be chosen any more.
+	await field.fill("bob");
+	await expect(options).toHaveCount(0);
+	await field.fill("ada");
+	await page.clock.runFor(400);
 	await options.first().click();
 	await field.fill("ada");
 	await page.clock.runFor(400);
@@ -86,7 +91,7 @@ test("people are found by username or ID, and listed with both", async ({page}) 
 	await add("999999999999999999", "Use the ID");
 	const rows = form.getByRole("table", {name: "People who can use it"}).locator("tbody tr");
 	await expect(rows).toContainText([
-		/400000000000000001.*ada_l/, /400000000000000002.*adam/, /999999999999999999.*Not on this Discord server/,
+		/400000000000000001.*ada_l/, /400000000000000002.*adam/, /999999999999999999.*Nobody on this Discord server/,
 	]);
 	await page.clock.runFor(1000);
 	await rows.first().scrollIntoViewIfNeeded();
@@ -111,9 +116,12 @@ test("parameters have a name, a type and a hint, and go to the game in their ord
 	await expect(form.getByLabel("Hint for parameter 1")).toHaveValue("Who to remove");
 	await form.getByLabel("Game command").fill("/jail");
 	await form.getByRole("button", {name: "Add parameter"}).click();
-	await form.getByLabel("Name of parameter 2").fill("minutes");
 	await rows.nth(1).locator(".ant-select").click();
 	await page.locator(".ant-select-dropdown:visible").getByText("Number").click();
+	// For a moment both have the same name, and no example fits.
+	await form.getByLabel("Name of parameter 2").fill("player");
+	await expect(form.getByLabel("Example")).toHaveCount(0);
+	await form.getByLabel("Name of parameter 2").fill("minutes");
 	await form.getByLabel("Hint for parameter 2").fill("How long");
 	await expect(form.getByLabel("Example")).toContainText("/kick player:Ada minutes:10");
 	await expect(form.getByLabel("Example")).toContainText("/jail Ada 10");

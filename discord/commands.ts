@@ -1,5 +1,5 @@
 import {
-	ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits, Routes,
+	ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits, RESTJSONErrorCodes, Routes,
 	type ChatInputCommandInteraction, type Interaction,
 } from "discord.js";
 import {ALL_SERVERS, type CommandUse, type Suggestion, type SuggestionRequest} from "../lib/commandDesk.js";
@@ -25,7 +25,7 @@ export function registration(name: string, command: DiscordCommand, serverNames:
 	} as const;
 	// Discord needs a description.
 	const parameters = command.parameters.map(({name: parameter, type, description}) => (
-		{...OPTION_TYPES[type], name: parameter, description: description || parameter, required: true}
+		{...OPTION_TYPES[type], name: parameter, description: description.trim() || parameter, required: true}
 	));
 	return {
 		name, description: command.description, default_member_permissions: "0",
@@ -110,7 +110,13 @@ export async function answerInteraction(interaction: Interaction, commands: Comm
 	if (interaction.isAutocomplete()) {
 		const {name: parameter, value: text} = interaction.options.getFocused(true);
 		const server = readServer(options.getString(SERVER));
-		await interaction.respond(commands.suggest({name, user: readUser(interaction), server, parameter, text}));
+		const suggestions = commands.suggest({name, user: readUser(interaction), server, parameter, text});
+		try {
+			await interaction.respond(suggestions);
+		} catch (err) {
+			// Too late. Discord asks again with the next letter.
+			if ((err as {code?: unknown}).code !== RESTJSONErrorCodes.UnknownInteraction) { throw err; }
+		}
 		return;
 	}
 	// Discord waits three seconds for a first answer. A game can take longer.

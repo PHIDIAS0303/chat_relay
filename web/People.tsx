@@ -10,27 +10,30 @@ function Username({guild, id}: {guild: string, id: string}) {
 	const answer = useLookup(useLookups().people, guild ? `${guild}/${id}` : null);
 	if (!answer || answer.state === "asking") { return "…"; }
 	if (answer.state === "failed" || !answer.result.listed) { return "Discord did not answer"; }
-	return answer.result.people.find(person => person.id === id)?.username ?? "Not on this Discord server";
+	return answer.result.people.find(person => person.id === id)?.username ?? "Nobody on this Discord server";
 }
 
 /** Find somebody by the start of their username, or by their Discord user ID. */
 function AddPerson({guild, chosen, onAdd}: {guild: string, chosen: readonly string[], onAdd(id: string): void}) {
 	const [typed, setTyped] = useState("");
-	const [text, setText] = useState("");
+	const [asked, setAsked] = useState("");
 	// Discord is asked when the typing stops, and not for each letter.
 	useEffect(() => {
-		const timer = window.setTimeout(() => setText(typed.trim()), 300);
+		const timer = window.setTimeout(() => setAsked(typed.trim()), 300);
 		return () => window.clearTimeout(timer);
 	}, [typed]);
-	const answer = useLookup(useLookups().people, guild && text ? `${guild}/${text}` : null);
-	const found = answer?.state === "answered" ? answer.result.people : [];
+	const text = typed.trim();
+	// Results for what was typed before could give access to the wrong person.
+	const current = text === asked;
+	const answer = useLookup(useLookups().people, guild && asked ? `${guild}/${asked}` : null);
+	const found = current && answer?.state === "answered" ? answer.result.people : [];
 	const options = found.map(({id, username}) => ({value: id, label: `${username} · ${id}`}));
 	// Somebody can be chosen before they join, or while Discord cannot be asked.
-	if (isDiscordId(text) && !found.length && answer?.state !== "asking") {
+	if (current && isDiscordId(text) && !found.length && answer?.state !== "asking") {
 		options.push({value: text, label: `Use the ID ${text}`});
 	}
 	let empty = "Type the start of a username, or a Discord user ID";
-	if (text && answer?.state === "asking") {
+	if (text && (!current || answer?.state === "asking")) {
 		empty = "Searching…";
 	} else if (text) {
 		empty = answer?.state === "answered" && answer.result.listed ? "Nobody found"

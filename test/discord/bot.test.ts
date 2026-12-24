@@ -749,12 +749,14 @@ describe("DiscordBot.findPeople", () => {
 
 	it("searches by the start of a username, which nobody else can have, and leaves out bots", async () => {
 		const {bot, world} = await asking(() => [
-			ada, {user: {id: "5", username: "adbot", bot: true}},
+			ada, {user: {id: "5", username: "adbot", bot: true}}, {user: {id: "8", username: "Adam_Old"}},
 			// Discord also finds these two, because they call themselves Ada.
 			{nick: "Ada", user: {id: "6", username: "mallory"}},
 			{user: {id: "7", username: "trent", global_name: "Ada"}},
 		]);
-		expect(await bot.findPeople(guild, "AD")).toEqual([{id: ada.user.id, username: "ada_l"}]);
+		expect(await bot.findPeople(guild, "AD")).toEqual([
+			{id: ada.user.id, username: "ada_l"}, {id: "8", username: "Adam_Old"},
+		]);
 		expect(world.members)
 			.toHaveBeenCalledExactlyOnceWith(`/guilds/${guild}/members/search?query=AD&limit=100`);
 		await bot.findPeople(guild, "a&limit=1000#x");

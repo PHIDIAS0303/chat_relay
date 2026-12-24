@@ -46,7 +46,7 @@ the crosshair over the assembler and includes nearby belts for context.
 For your own test, choose a recognizable machine inside an approved area.
 
 1. The Atlas instance plugin supplies the save identity. Chat Relay records it when the game queues the message.
-2. With **Map preview** enabled, Chat Relay checks the route, save, age and Discord attachment permission before requesting a map for the first valid ping.
+2. With **Coordinates** selected and **Map** on, Chat Relay checks the route, save, age and Discord attachment permission before requesting a map for the first valid ping.
 3. The [private Atlas provider](https://github.com/solarcloud7/clusterio-atlas/pull/63) checks the configured share and renders terrain with live building and floor data. It receives the point and routing metadata. The chat text and Discord bot token stay out of that request.
 4. Chat Relay rechecks the route and posts the coordinates with at most one 512 × 512 JPEG covering 64 × 64 tiles. If the provider is absent or the request times out, a valid chat route still gets the coordinates.
 
@@ -61,7 +61,7 @@ Combining an item link and GPS in the same line exercises both paths.
 | Local automation | Run `pnpm run verify` for the package, tests and dashboard. Run `pnpm run test:game` for isolated two-host routing with a Discord stub. Neither requires a personal Discord session. |
 | Live routing | Use a dedicated test instance and channel. Send from the game, check the intended channel and confirm no duplicate delivery. A replay alone cannot establish routing. |
 | Client appearance | Open the bot message in Discord Web. Check item spacing, one icon per item, the planet label, readable coordinates and the map marker. At narrow widths check wrapping and clipping. |
-| Fallback | Try an unmapped item and a ping without a provider. Names and coordinates should remain readable. With pings **Off**, only the accompanying chat should remain. |
+| Fallback | Try an unmapped item and a ping without a provider. Names and coordinates should remain readable. With **Map** off, keep the coordinates without an image. With pings **Off**, only the accompanying chat should remain. |
 
 For public review, capture only the relevant bot messages. Exclude unrelated
 chat, account details, invite links and private map areas. Label simulated

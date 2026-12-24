@@ -322,7 +322,9 @@ export class Relay {
 	// ---------------------------------------------------------------- notices
 
 	pluginNotice(instance: InstanceView, key: string, message: PluginMessage, active: () => boolean) {
-		return this.dispatch({kind: "PLUGIN", instance, key, message, active, seconds: Math.floor(Date.now() / 1000)});
+		return this.dispatch({kind: "PLUGIN", instance, key, message, active, seconds: Math.floor(Date.now() / 1000)})
+			// The message was fine. Do not let its plugin take the blame.
+			.catch(this.logNoticeFailure);
 	}
 
 	// Notices are not awaited: the controller should not wait on Discord to finish a
@@ -382,6 +384,11 @@ export class Relay {
 			case "PLUGIN": {
 				const {message, instance} = event;
 				if (typeof message === "string") { return format.render(instance.name, message, seconds); }
+				if ("values" in message) {
+					return MessageTemplate.renderEvent(template, message, {
+						...context, instanceName: instance.name, seconds,
+					});
+				}
 				const {custom} = message;
 				const render = (lookup?: EmojiLookup) => {
 					const selected = custom ? MessageTemplate.forPlugin(template, custom.override, {
@@ -427,27 +434,28 @@ export class Relay {
 		let latest = config;
 		let card: NotificationCard | undefined;
 		const {message} = event;
-		if (event.map && event.instance.running) {
+		if (event.map && event.instance.running && config.pingMaps !== false) {
 			const jpeg = await event.map(channel, async () => {
 				const access = await this.bot.inspector()?.(channel);
 				return Boolean(access?.canAttach && !access.problems.length && current());
 			});
 			if (!current()) { return; }
 			latest = this.cluster.config();
-			if (jpeg && latest.pingMode === pingMode) { card = {mapJpeg: jpeg}; }
+			if (jpeg && latest.pingMode === pingMode && latest.pingMaps !== false) { card = {mapJpeg: jpeg}; }
 		}
 		const linked = hasIconLink.test(message);
 		const names = linked ? await this.cluster.itemNames(event.instance.id) : undefined;
 		if (linked) {
 			if (!current()) { return; }
 			latest = this.cluster.config();
-			if (latest.pingMode !== pingMode) { card = undefined; }
+			if (latest.pingMode !== pingMode || latest.pingMaps === false) { card = undefined; }
 		}
 		const text = this.render(event, latest, channel, names);
 		if (!text) { return; }
 		// Discord may still be checking permissions when a route or GPS visibility changes.
 		const hasPing = message.includes("\\[gps=");
 		const renderedMode = latest.pingMode;
+		// The map goes in the first POST synchronously. Later checks cover text chunks and text-only retries.
 		const canDeliver = () => current() && (!hasPing || this.cluster.config().pingMode === renderedMode);
 		await this.post(channel, event.instance.name, text, card, canDeliver);
 	}

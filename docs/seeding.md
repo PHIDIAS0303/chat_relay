@@ -18,7 +18,7 @@ clusterioctl chat-relay import relay.json --dry-run
 clusterioctl chat-relay import relay.json
 ```
 
-Use `set ping-coordinates off` to remove valid GPS tags and skip ping-only lines. Use `as-typed` to keep the original tags or `coordinates` to display readable locations. Use `map-preview` for [optional Atlas attachments](atlas.md). The export stores only the mode. Older boolean configs and exports migrate from `true` to `coordinates` and `false` to `as-typed`. If a script used `off` to keep raw tags, change it to `as-typed`.
+Use `set ping-coordinates off` to remove valid GPS tags and skip ping-only lines. Use `as-typed` to keep the original tags or `coordinates` to display readable locations. Coordinates include [Atlas maps](atlas.md) automatically when authorized. The legacy `map-preview` value works the same way. Use `set ping-maps off` to keep coordinates without requesting maps. An export with maps disabled uses version 2 and includes `"ping_maps": false`. The default is omitted. Use `set ping-maps on` to re-enable maps. Older boolean configs and exports migrate from `true` to `coordinates` and `false` to `as-typed`. If a script used `off` to keep raw tags, change it to `as-typed`.
 
 Use up to 10 plain-text characters, including brackets. Use `set in-game-prefix clear` to hide the Discord label in Factorio, or `set in-game-prefix '[discord]'` to restore the default. In JSON, `null` hides the label. Omitting the key leaves the current setting alone.
 
@@ -64,7 +64,7 @@ For notifications alone, set `factorio_to_discord` and `discord_to_factorio` to 
 
 For each built-in notification, replace the `notify_` prefix with `template_` to set its message format. For example, `template_player_joins` and `template_player_leaves` are independent. Use `clear` in the CLI or `null` in a seed to restore the shared template. These fields leave the enable and maintenance switches untouched.
 
-**Import** accepts a full export or a partial version 1 document. Omitted settings are unchanged. Use JSON booleans, quoted IDs and `null` to clear optional text fields. Use `\n` inside a JSON message template for a line break. Resolve an instance by name or ID. When both are present, a unique name allows the ID to change across deployments. Unknown and ambiguous names fail validation. Instance templates are excluded.
+**Import** accepts a full export or a partial version 1 document. Omitted settings are unchanged. In `plugin_notifications`, so is every plugin event that the seed does not mention. To turn one off, list it with `"enabled": false`. `chat-relay set plugin-notifications clear` forgets every saved choice, and each event then follows its plugin's default. `plugin_templates` is one setting, so a seed that includes it replaces the wording of all plugin events. Use JSON booleans, quoted IDs and `null` to clear optional text fields. Use `\n` inside a JSON message template for a line break. Resolve an instance by name or ID. When both are present, a unique name allows the ID to change across deployments. Unknown and ambiguous names fail validation. Instance templates are excluded.
 
 ```json
 {

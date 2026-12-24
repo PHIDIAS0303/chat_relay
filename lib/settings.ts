@@ -24,6 +24,7 @@ export const INSTANCE_MAINTENANCE = "chat_relay.maintenance_channel_id";
 // One invite for the cluster: an instance has none of its own.
 export const INVITE = "chat_relay.discord_invite";
 export const GAME_PREFIX = "chat_relay.in_game_prefix";
+export const PING_MAPS = "chat_relay.ping_maps";
 export const PING_COORDINATES = "chat_relay.ping_coordinates";
 export const PLAYER_CHAT = TEMPLATES.CHAT.field;
 export const DETECT_TRANSFERS = "chat_relay.detect_transfers";
@@ -39,8 +40,8 @@ const otherTemplates = Object.values(TEMPLATES).map(item => item.field).filter(f
 
 // The token is not among them: the controller never sends it out.
 export const CONTROLLER_FIELDS: readonly string[] = [
-	DEFAULT_SERVER, TO_GAME, TO_DISCORD, DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PLAYER_CHAT, PING_COORDINATES,
-	SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
+	DEFAULT_SERVER, TO_GAME, TO_DISCORD, DEFAULT_CHANNEL, INVITE, GAME_PREFIX, TEMPLATE, PLAYER_CHAT,
+	PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE, DEFAULT_MAINTENANCE,
 	PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS, ...otherTemplates, PLUGIN_TEMPLATES, DETECT_TRANSFERS,
 ];
 export const INSTANCE_FIELDS: readonly string[] = [INSTANCE_CHANNEL, INSTANCE_MAINTENANCE];
@@ -126,11 +127,11 @@ export function valuesOf(owner: Owner, config: unknown): [string, Value][] {
 		if (field === PING_COORDINATES) {
 			return [keyOf(owner, field), parsePingMode(fields[field]) ?? DEFAULT_PING_MODE];
 		}
-		// Controllers through 2.1.0 lack these fields. Through 2.2.1 they lack the transfer switch.
+		// Controllers through 2.1.0 lack these fields. Through 2.2.1 they lack the transfer and map switches.
 		// See docs/compatibility.md.
 		if (field === GAME_PREFIX && fields[field] === undefined) { return [keyOf(owner, field), DEFAULT_GAME_PREFIX]; }
 		if (fields[field] === undefined) {
-			if (field === TO_GAME || field === TO_DISCORD || field === DETECT_TRANSFERS) {
+			if (field === TO_GAME || field === TO_DISCORD || field === DETECT_TRANSFERS || field === PING_MAPS) {
 				return [keyOf(owner, field), true];
 			}
 			if (field.startsWith("chat_relay.both_")) { return [keyOf(owner, field), false]; }

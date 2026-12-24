@@ -5,6 +5,7 @@ import {join} from "node:path";
 import {test} from "node:test";
 import {Command, CommandTree} from "@clusterio/lib";
 import {ciPage, cliPage, update} from "../scripts/docs.mjs";
+import {declaration, fill, options} from "../scripts/pluginApi.mjs";
 
 test("CLI reference follows nested help, aliases and required flags without running commands", () => {
 	const root = new CommandTree({name: "demo", alias: ["example"], description: "Demo"});
@@ -66,4 +67,23 @@ test("check reports missing and stale pages without repairing them", async t => 
 	await update(path, "first\n", true);
 	await assert.rejects(update(path, "updated\n", true), /pnpm run docs/);
 	assert.equal(await readFile(path, "utf8"), "first\n");
+});
+
+test("the plugin reference reads each option from its types and refuses one without a description", () => {
+	const types = [
+		"export interface Event<Data = any> {", "    /** The words. */", "    template: string;", "    /**",
+		"     * Where it", "     * goes.", "     */", "    channel?: \"a\" | \"b\";", "}", "//# sourceMappingURL=x.map",
+	].join("\r\n");
+	const built = declaration(types);
+	assert.ok(!built.includes("sourceMappingURL") && !built.includes("\r"));
+	assert.deepEqual(options(built, "Event"), [
+		{option: "template", required: true, type: "string", about: "The words."},
+		{option: "channel", required: false, type: "\"a\" | \"b\"", about: "Where it goes."},
+	]);
+	const bare = built.replace("    /** The words. */\n", "");
+	assert.throws(() => options(bare, "Event"), /Missing description of Event\.template/);
+	assert.throws(() => options(built, "Other"), /Missing interface Other/);
+	const page = "a\r\n<!-- generated: x -->\r\nold\r\n<!-- end: x -->\r\nb";
+	assert.equal(fill(page, {x: "new"}), page.replace("old", "new"));
+	assert.throws(() => fill("a", {x: "new"}), /Missing marks for x/);
 });

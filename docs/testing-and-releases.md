@@ -23,6 +23,7 @@ pnpm install --frozen-lockfile
 pnpm run docs:check
 pnpm run lint
 lua5.2 test/player-events.lua
+lua5.2 test/print-commands.lua
 pnpm run test:package
 pnpm test --coverage
 ```
@@ -63,8 +64,8 @@ inventory digests and catalog pixels, then exercise selection, previews and uplo
 They also check missing and ambiguous names and stale snapshots. The tests use
 synthetic files and a fake Discord client.
 
-To check both repositories, prepare the Graphics workspace with its frozen install
-and plugin build. From Chat Relay, point `GRAPHICS_CHECKOUT` at that trusted checkout
+To check both repositories, prepare the Asset Library workspace at the release that `package.json`
+names, with its frozen install and plugin build. From Chat Relay, point `GRAPHICS_CHECKOUT` at that trusted checkout
 and run the following commands in PowerShell.
 
 ```powershell
@@ -79,7 +80,7 @@ running asset service, where only the Factorio process is simulated. The test ch
 enumeration, iron plate and Nauvis previews, independence from unrelated export files, changed
 settings, a service outage and pack removal over a virtual control link.
 
-Graphics owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
+The Asset Library owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
 intentional contract change, regenerate the JSON there, review it and copy the
 same file to `test/fixtures/` here. Rerun the cross-repository check. Keep game
 artwork out of the fixture.
@@ -90,7 +91,7 @@ Runtime code uses the package root. The controller connects once and follows
 each requested pack. Chat Relay checks the snapshot after reading pixels and
 discards stale previews and upload plans. Without a publication, messages keep their text and sync has no artwork.
 
-After Graphics publishes a reviewed version, use
+After the Asset Library publishes a reviewed version, use
 `pnpm add --save-optional --save-exact @solarcloud7/clusterio-asset-library@<version>`. Review the
 lockfile integrity and any version-specific release-age exception. Run
 `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run test:package` and the
@@ -116,6 +117,7 @@ the resulting Discord messages, the legacy **As typed** migration and original t
 it checks that a ping alone sends nothing and that a mixed message keeps its text.
 A powered lab finishes a technology and a silo launches a rocket on the patched save, to check their
 event templates. Joins, deaths and achievements need a connected player, so unit tests cover those.
+It also loads a small plugin from `ci/game/provider`, written only from the plugin guide.
 
 On first use the [cache helper](../ci/game/test.mjs) downloads its pinned headless Factorio version from factorio.com into a named
 Docker volume. Repeated runs on the same Docker engine reuse that installation read-only. To use an

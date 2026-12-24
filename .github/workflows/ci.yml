@@ -121,7 +121,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y lua5.2
           tar -xOf dist/chat_relay.tgz package/module/events.lua > "$RUNNER_TEMP/events.lua"
+          tar -xOf dist/chat_relay.tgz package/module/commands.lua > "$RUNNER_TEMP/commands.lua"
           lua5.2 test/player-events.lua "$RUNNER_TEMP/events.lua"
+          lua5.2 test/print-commands.lua "$RUNNER_TEMP/commands.lua"
 
       - name: Test with coverage
         run: pnpm test --coverage

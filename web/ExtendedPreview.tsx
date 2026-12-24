@@ -1,7 +1,9 @@
 import {useState} from "react";
 import {RobotOutlined} from "@ant-design/icons";
 import {Avatar, Button} from "antd";
+import atlasExample from "./atlas-sample.jpg";
 import {botAvatarUrl, type BotStatus} from "../index.js";
+import {showsCoordinates} from "../lib/pings.js";
 import {previewEvents, sampleAchievement} from "../lib/samples.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {DiscordLine} from "./DiscordLine.js";
@@ -33,6 +35,9 @@ export function ExtendedPreview(props: Preview) {
 	function sample(kind: TemplateKind, message = previewLine(kind, props)) {
 		return <>
 			<DiscordLine {...message} />
+			{kind === "CHAT" && showsCoordinates(props.pingMode) && props.pingMaps && props.atlasShare
+				&& <div className="cr-atlas-example"><img className="cr-map-preview" src={atlasExample}
+					alt="Sample Atlas map centered on the first ping" /><small>Example with Atlas</small></div>}
 			{kind === "ACHIEVEMENT" && images !== undefined
 				&& <AchievementPreview icon={images?.achievementIcon} light={message.attachment} />}
 			{kind === "RESEARCH" && images?.researchIcon && <div className="cr-research">

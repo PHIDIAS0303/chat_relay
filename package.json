@@ -25,6 +25,8 @@
 	"main": "dist/node/index.js",
 	"files": [
 		"dist/node/**/*.js",
+		"dist/node/contract.d.ts",
+		"dist/node/lib/pluginApi.d.ts",
 		"dist/web/",
 		"module/",
 		"CHANGELOG.md"
@@ -71,7 +73,7 @@
 		"pngjs": "7.0.0"
 	},
 	"optionalDependencies": {
-		"@solarcloud7/clusterio-asset-library": "0.5.0"
+		"@solarcloud7/clusterio-asset-library": "0.9.0"
 	},
 	"devDependencies": {
 		"@ant-design/icons": "^5.6.1",

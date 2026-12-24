@@ -38,7 +38,7 @@ slots. Other packs, unavailable entries and permissions can affect visibility.
 need attention. Combine a view with type, **Shared** and a search by name,
 prototype ID or Discord shortcode. These filters follow you across destinations.
 
-Check the destination, default mod pack, Graphics source and free slots. For a read-only report
+Check the destination, default mod pack, Asset Library source and free slots. For a read-only report
 on one instance’s effective pack and the app inventory, run [icons doctor](cli.md#icons-doctor).
 
 Viewing the dashboard inventory requires `core.controller.get_config`,
@@ -51,9 +51,12 @@ This permission is disabled by default. The bot needs Discord’s
 [Create Expressions](https://docs.discord.com/developers/resources/emoji#create-guild-emoji)
 permission on the destination server to add emojis.
 
-## Optional Clusterio Graphics
+<!-- Released dashboards link to this name. -->
+<a name="optional-clusterio-graphics"></a>
 
-Artwork is optional. Without the Asset Library service or the Graphics plugin, chat, notifications, pings,
+## Optional Clusterio Asset Library
+
+Artwork is optional. Without the Asset Library and its Clusterio plugin, chat, notifications, pings,
 test messages, settings and unlinked emoji management work normally, and emojis
 already added keep appearing in chat. Icon previews, new icons to add and event
 thumbnails need both, and only show art for the controller’s default mod pack.
@@ -63,38 +66,32 @@ Package managers install the optional `@solarcloud7/clusterio-asset-library` pac
 with Chat Relay. If your Docker image omits optional dependencies, rebuild
 it with optional dependencies enabled and restart the controller.
 
-### Set up the Asset Library service
+### Set up the Asset Library
 
-The images come from a separate service that reads them from a full Factorio client.
-Your game servers can stay headless. Use the service and the Graphics plugin from the same
-release, v0.5.0. When upgrading from v0.4.0, update Chat Relay first. This version works with
-both releases, but Chat Relay 2.2 and earlier cannot read images from v0.5.0.
+The images come from a full Factorio client. The Asset Library plugin prepares them in a service
+of its own beside the controller, so your game servers can stay headless.
 
-1. **Get the release.** The service and plugin are not published on npm. Check out
-   [v0.5.0](https://github.com/solarcloud7/clusterio-graphics/releases/tag/v0.5.0), then follow
-   its [service guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.5.0/docs/service.md)
-   to install it and register a clean, full Factorio client. A headless server has no artwork.
-2. **Start the service** with two different secrets in its environment,
-   `FACTORIO_ASSET_READ_TOKEN` and `FACTORIO_ASSET_CONTROLLER_TOKEN`. Give the controller only
-   the second. The service listens on `127.0.0.1` unless you set `FACTORIO_ASSET_HOST`, for
-   example for a controller in another container. It speaks HTTP, so use a private network or a
-   TLS proxy between two machines.
-3. **Install the Graphics plugin** on the controller and the machine running `clusterioctl`.
-   Build it and add its `packages/plugin` folder to each plugin list as `graphics`. The
-   [plugin guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.5.0/docs/clusterio.md#setup)
-   has the commands. Hosts do not need it. Restart the controller.
-4. **Connect them.** On the controller, set `graphics.service_url` to the address of the service.
-   If the mod pack has a partial version such as `2.1`, also set `graphics.game_version` to the
-   exact one, for example `2.1.25`. A pack for 2.0 cannot use a 2.1 client.
-5. **Choose the default mod pack** in Clusterio’s controller settings. Confirm its enabled mods and
-   startup settings. The controller sends the service any mods it is missing.
-6. **Check the result.** An operator with `graphics.manage` can run
-   `clusterioctl graphics status <pack-id>` and look for `available: true`. In
+1. **Get the release.** The plugin is not published on npm. Check out
+   [v0.9.0](https://github.com/solarcloud7/clusterio-graphics/releases/tag/v0.9.0), then run
+   `pnpm install --frozen-lockfile` and
+   `pnpm --filter @solarcloud7/clusterio-asset-library-plugin build` in it.
+2. **Install the plugin** on the controller and the machine running `clusterioctl`. Add its
+   `packages/plugin` folder to each plugin list as `asset_library`. Hosts do not need it.
+   Restart the controller.
+3. **Choose the artwork.** Open **Asset Library** on the dashboard and follow the
+   [plugin guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.9.0/docs/clusterio.md#setup).
+   It covers the Factorio account, the folder for Factorio versions and the default mod pack.
+4. **Check the result.** An operator with `asset_library.manage` can run
+   `clusterioctl asset-library status <pack-id>` and look for `available: true`. In
    **Chat Relay → Emojis**, choose **Refresh** and check the pack and its inventory.
 
-If you used v0.4.0, `graphics.host_id`, `graphics.data_directory`, `graphics.executable` and
-`graphics.cache_directory` no longer do anything. The service replaces the build host. Remove the plugin there, unless
-that machine also runs the controller or `clusterioctl`.
+To keep a service that you run separately, update it to v0.9.0 too and
+[connect the plugin to it](https://github.com/solarcloud7/clusterio-graphics/blob/v0.9.0/docs/clusterio.md#use-a-library-that-runs-elsewhere).
+
+If you used the `graphics` plugin, update Chat Relay first. This version finds the plugin under both
+names, but Chat Relay 2.2 and earlier only look for `graphics`. Then
+[move to `asset_library`](https://github.com/solarcloud7/clusterio-graphics/blob/v0.9.0/docs/clusterio.md#move-from-the-graphics-plugin).
+Its settings and permissions do not carry over.
 
 If the service stops, chat and notifications continue without new images. An announcement waits up
 to five seconds for its artwork. Images return when the service does. In **Emojis**, choose
@@ -132,12 +129,12 @@ For example, a 128 px planet can use its full detail and a 56 px item scales
 to fit. Original game files stay on the service.
 
 In this historical Discord Web comparison, both sets of emojis take up the same space in
-chat. The standard export used 32 px source images. Graphics supplied 128 px
+chat. The standard export used 32 px source images. The Asset Library supplied 128 px
 art for the two planets and 64 px art for the three items. Open the
 [full-size comparison](images/discord-emoji-detail.png) to see the difference
 in the coastlines on Nauvis and the lava on Vulcanus.
 
-![Discord Web showing the same five emojis before and after enabling Graphics, with both sets enlarged below](images/discord-emoji-comparison.jpg)
+![Discord Web showing the same five emojis before and after enabling the Asset Library, with both sets enlarged below](images/discord-emoji-comparison.jpg)
 
 Updating a catalog can change the artwork and the number of slots needed.
 New artwork refreshes the inventory without uploading anything.
@@ -166,6 +163,10 @@ as `_2` if the name is taken. Identical artwork shares one emoji and keeps
 the first name. Choose **Shared** beside a row to see the entries using its
 artwork. Adding the row links all eligible aliases, even if you searched for
 just one. If the image already exists, **Link emoji** uses no additional slot.
+For a partly linked image, **Link remaining** connects the other objects to that emoji.
+**Available to add** also lists these objects, so you can link several images in one batch.
+When a filter under **All** shows only an unlinked object, it counts as a match but you cannot
+select it for bulk removal. Use **Shared** to check the links.
 
 The built-in list excludes the prototype IDs `simple-entity-with-force`
 and `simple-entity-with-owner` across all categories from the catalog and new additions. Existing
@@ -189,7 +190,7 @@ before syncing again. If the selection exceeds capacity, choose fewer icons.
 
 ## Remove an app icon
 
-Choose the bot’s **App** destination and filter by **On Discord**. Choose **Remove** beside the emoji name. Check the bot, emoji name and number of affected entries and mod packs, then choose **Remove emoji**. Cancel or press Escape to leave it unchanged.
+Choose the bot’s **App** destination and filter by **On Discord**. Choose **Remove from Discord** beside the emoji name. Check the bot, emoji name and number of affected entries and mod packs, then choose **Remove emoji**. Cancel or press Escape to leave it unchanged.
 
 This permanently deletes one Discord app emoji and frees one slot. All entries sharing that emoji lose their app binding, even in other packs. Server emojis and source artwork stay intact. Older messages may lose the image. To use the artwork again, choose **Add emoji** for the entries you want. The replacement has a new Discord ID.
 
@@ -333,7 +334,7 @@ replacement works. Only one controller may write the journal.
 
 1. Finish or stop any sync and stop the controller. Back up the database
    volume including all journals, preserving ownership and permissions.
-   Stop the Asset Library service before copying its storage, or import the client and mods again later.
+   Stop a separate Asset Library service before copying its storage, or import the client and mods again later.
 2. For a restore, keep a copy of the current volume first. With the
    controller stopped, restore the backup to the original mount. Keep
    application IDs, server IDs and filenames unchanged. Remote uploads survive a restore.

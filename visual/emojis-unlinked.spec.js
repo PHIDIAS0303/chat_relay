@@ -143,7 +143,7 @@ test("removing an emoji requires its own permission even when renaming is allowe
 test("removing an emoji drops the confirmation when removal permission changes", async ({page}) => {
 	const tab = await openIcons(page, "remove-revoked");
 	await tab.getByLabel("Filter icons").selectOption("other");
-	const remove = tab.getByRole("button", {name: "Remove waving"});
+	const remove = tab.getByRole("button", {name: "Remove from Discord: waving"});
 	const dialog = page.getByRole("dialog");
 	await remove.click();
 	await expect(dialog).toBeVisible();
@@ -169,7 +169,7 @@ test("removing an app emoji requires explicit confirmation and rereads the curre
 	await expect(tab.getByRole("button", {name: /^Remove /})).toHaveCount(2);
 	await expect(tab.getByRole("checkbox")).toHaveCount(3);
 	await expect(tab.locator(".ir-stats")).toContainText("1,998");
-	const remove = tab.getByRole("button", {name: "Remove waving"});
+	const remove = tab.getByRole("button", {name: "Remove from Discord: waving"});
 	const dialog = page.getByRole("dialog");
 	await remove.press("Enter");
 	await expect(dialog).toContainText(":waving:");
@@ -202,7 +202,7 @@ test("removing a server emoji recovers a lost reply with Refresh and never repla
 	await chooseDestination(page, "Lunar");
 	await expect(tab.locator(".ir-footer")).toContainText("Lunar");
 	await tab.getByLabel("Filter icons").selectOption("other");
-	await tab.getByRole("button", {name: "Remove wink"}).click();
+	await tab.getByRole("button", {name: "Remove from Discord: wink"}).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Lunar");
 	await expect(dialog).toContainText(":wink:");
@@ -212,8 +212,8 @@ test("removing a server emoji recovers a lost reply with Refresh and never repla
 	await expect(tab.getByRole("alert")).toContainText("Refresh");
 	await expect(tab.getByRole("button", {name: /^Remove /})).toHaveCount(0);
 	await tab.getByRole("button", {name: "Refresh"}).click();
-	await expect(tab.getByRole("button", {name: "Remove waving"})).toBeVisible();
-	await expect(tab.getByRole("button", {name: "Remove wink"})).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Remove from Discord: waving"})).toBeVisible();
+	await expect(tab.getByRole("button", {name: "Remove from Discord: wink"})).toHaveCount(0);
 	expect(await tab.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 	expect(await page.evaluate(() => window.removed)).toEqual([{
 		applicationId: "100000000000000001", serverId: "200000000000000001", serverName: "Lunar",
@@ -226,13 +226,13 @@ test("removing an emoji is abandoned on Back and a token draft prevents reopenin
 	await chooseDestination(page, "Lunar");
 	await expect(tab.locator(".ir-footer")).toContainText("Lunar");
 	await tab.getByLabel("Filter icons").selectOption("other");
-	await tab.getByRole("button", {name: "Remove waving"}).click();
+	await tab.getByRole("button", {name: "Remove from Discord: waving"}).click();
 	await expect(page.getByRole("dialog")).toContainText("Lunar");
 	await page.goBack();
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(tab.locator(".ir-footer")).toContainText("FactoBot");
 	await tab.getByLabel("Filter icons").selectOption("other");
-	await tab.getByRole("button", {name: "Remove waving"}).click();
+	await tab.getByRole("button", {name: "Remove from Discord: waving"}).click();
 	await expect(page.getByRole("dialog")).toBeVisible();
 	await page.goBack();
 	await expect(page.getByRole("dialog")).toHaveCount(0);

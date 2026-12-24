@@ -10,6 +10,7 @@ import {
 	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
+import {AtlasShareRequest} from "../lib/pings";
 import {TemplateSaveRequest} from "../lib/templateSave";
 import * as fields from "../lib/settings";
 import fixture from "../test/fixtures/chat-relay-v1.json";
@@ -48,7 +49,8 @@ if (outage === "provider-route-spaces-default") {
 		instanceOverrides.set(id, {...instanceOverrides.get(id), [fields.INSTANCE_MAINTENANCE]: "   "});
 	}
 }
-if (outage === "provider-full") {
+if (/^provider-defaults.*-single$/.test(outage)) { config[fields.SEPARATE_MAINTENANCE] = false; }
+if (outage === "provider-full" || outage?.startsWith("provider-defaults-full")) {
 	config["chat_relay.plugin_notifications"] = Object.fromEntries(Array.from({length: 256},
 		(_, i) => [`former.event_${i}`, {enabled: true, maintenance: false}]));
 }
@@ -65,6 +67,7 @@ if (outage === "badged") { config["chat_relay.show_quality_badges"] = false; }
 if (outage === "invalid-template") { config["chat_relay.player_chat_template"] = "{user}"; }
 if (outage === "game-only") { config[fields.TO_GAME] = false; }
 if (outage === "legacy-prefix") { config[fields.GAME_PREFIX] = "[Our Discord]"; }
+if (outage === "legacy-pings") { config[fields.PING_COORDINATES] = "map-preview"; }
 if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
 	config[NOTICES.JOIN.maintenanceField] = true;
@@ -113,13 +116,27 @@ if (outage === "avatars") {
 let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
 const revision = `graphics:${fixture.fingerprint}`;
+const guardEvents = [
+	["griefing", "Griefing found", true], ["joined", "Joined", false],
+].map(([name, label, separate]) => ({
+	key: `guard.${name}`, owner: "guard", label, description: "", fields: {}, sample: label,
+	initial: {enabled: true, maintenance: separate, ...outage === "provider-defaults-full-single" && {both: true}},
+}));
 function previewResponse(request) {
+	if (request instanceof AtlasShareRequest) { return outage !== "no-atlas"; }
 	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest) {
-		return outage?.startsWith("provider") ? [{
+		const events = outage?.startsWith("provider") ? [{
 			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
 			fields: {}, description: "Announce completed exports.",
 			sample: "Surface export finished for Nauvis\\_7 \\*ok\\*",
-		}] : [];
+		}, ...outage === "provider-variables" ? [{
+			key: "statistics.session_ended", owner: "statistics", label: "Session ended", description: "",
+			fields: {player: "Ada", built: "1,250", score: "1,200"}, sample: "Ada built 1,250 (score 1,200)",
+		}] : [], ...outage?.startsWith("provider-defaults") ? guardEvents : []] : [];
+		if (request instanceof PluginNoticesRequest) { return events; }
+		const variables = outage?.startsWith("provider-defaults")
+			? [{name: "exp_server_list.display_name", example: "display name"}] : [];
+		return {events, variables};
 	}
 	if (request instanceof ImageExportRequest) { return imageExport(); }
 	return iconResponse(request);
@@ -174,6 +191,17 @@ function emojiFor(rows, id, state) {
 	};
 }
 
+function aliasFixture(rows, scope) {
+	if (outage === "partial-alias") {
+		rows.push(["placed-pump", "Placed pump", "new", false, undefined, "entity"]);
+		rows.push(["placed-plate", "Placed plate", synced.get(scope).has("placed-plate") ? "unchanged" : "new",
+			false, undefined, "entity"]);
+	}
+	if (outage === "aliases" && synced.get(scope).has("iron-plate")) {
+		rows.push(["plate-copy", "Plate copy", "unchanged"]);
+	}
+}
+
 function iconReport(request) {
 	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
 	const destination = [server, remote].find(s => s.id === request.serverId);
@@ -204,7 +232,7 @@ function iconReport(request) {
 	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
 	const scope = key(request);
 	if (!synced.has(scope)) {
-		const populated = ["synced", "aliases", "no-server-remove",
+		const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
 			"badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
 		const initial = populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
 		synced.set(scope, new Set(initial));
@@ -214,9 +242,7 @@ function iconReport(request) {
 		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
 	}
 	for (const row of rows) { if (synced.get(scope).has(row[0])) { row[2] = "unchanged"; } }
-	if (outage === "aliases" && synced.get(scope).has("iron-plate")) {
-		rows.push(["plate-copy", "Plate copy", "unchanged"]);
-	}
+	aliasFixture(rows, scope);
 	if (outage === "shared-art") {
 		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
 	}
@@ -234,8 +260,9 @@ function iconReport(request) {
 		counts: {unchanged: rows.filter(row => row[2] === "unchanged").length},
 		rows: rows.map(([id, label, state = "new", conflict = false, quality, kind]) => ({
 			id, label, category: kind ?? category(id), state, conflict, quality,
-			imageGroup: imageGroups[id],
-			...emojiFor(rows, id, state),
+			imageGroup: outage === "partial-alias" && id.endsWith("-plate") ? 0 : imageGroups[id],
+			...emojiFor(rows, id === "placed-plate" ? "iron-plate" : id, state),
+			reusable: id === "placed-plate" || undefined,
 		})),
 	};
 }
@@ -392,7 +419,7 @@ function listedServer() {
 export const ControlContext = createContext({
 	async send(request) {
 		const response = previewResponse(request);
-		if (response) { return response; }
+		if (response !== undefined) { return response; }
 		if (request instanceof ControllerConfigGetRequest) { return config; }
 		if (request instanceof InstanceConfigGetRequest) {
 			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }

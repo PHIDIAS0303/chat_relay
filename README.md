@@ -44,16 +44,16 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
   to check catalog artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
   adds emojis to the Discord app or a selected server. Switching tabs keeps
   the job running. Return to **Emojis** to check progress or stop before the next upload.
-  The optional [Asset Library service](docs/item-icons.md#optional-clusterio-graphics) and its Clusterio plugin
-  supply new icons and notification artwork.
+  The optional [Asset Library](docs/item-icons.md#optional-clusterio-graphics), a Clusterio plugin,
+  supplies new icons and notification artwork.
 - In **Emojis**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
   appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
   Unknown surfaces keep the pin. The relay never infers a planet from the instance name.
-- **Templates → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
+- **Templates → Player chat → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
   - **Off** removes valid pings and sends the rest of the message. A line containing only pings sends nothing. Malformed tags and literal text stay visible.
   - **As typed** keeps the original GPS tags.
-  - **Coordinates** (default) displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18). A tag without a surface shows only the coordinates.
-  - **Map preview** keeps the same text and adds one 64 × 64 tile image for the first valid ping when an [Atlas share](docs/atlas.md) and Discord Attach Files permission are available.
+  - **Coordinates** (default) displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18). A tag without a surface shows only the coordinates. **Map** is on by default. With an [Atlas share](docs/atlas.md) and Discord Attach Files permission, the first valid ping gets one 64 × 64 tile image.
+  - **Upgrading from 2.2.0 or 2.2.1?** If you selected **Coordinates** to stop maps and kept your share, maps will return. Turn off **Map** to keep coordinates only.
 - While an instance cannot reach the controller it keeps its last 200 lines, and sends them when it can.
 - When Discord closes the connection its messages arrive over, the bot asks for it again at once. When Discord will not open it, the bot asks again after 30 seconds, then twice as long each time, up to 15 minutes. A bot without the Message Content intent does not ask again until the Chat Relay page finds the intent turned on.
 
@@ -73,7 +73,8 @@ Controller config
 | `chat_relay.maintenance_*` | Status, hosts, and autosaves | One choice per notification. Replace `notify_` in any field below with `maintenance_` to select its maintenance destination. |
 | `chat_relay.discord_invite` | empty | Invite code shown to each player who joins. See [Invite link](#invite-link). |
 | `chat_relay.in_game_prefix` | `[discord]` | Label before the Discord author in Factorio on every instance. Use up to 10 plain-text characters including brackets, or clear it for no label. |
-| `chat_relay.ping_coordinates` | `coordinates` | Choose `off`, `as-typed`, `coordinates` or `map-preview` for outgoing map pings. |
+| `chat_relay.ping_coordinates` | `coordinates` | Choose `off`, `as-typed` or `coordinates`. Older `map-preview` settings work as `coordinates`. |
+| `chat_relay.ping_maps` | `true` | Attach an authorized Atlas map in Coordinates mode. Set to `false` to skip map requests. |
 | `chat_relay.message_template` | `[{instance_name}] {content}` | Shared template for chat and notifications. See [Message template](docs/message-template.md). |
 | `chat_relay.template_<event>` | Empty | Optional format for the matching built-in notification, such as `template_research_finished`. See [event templates](docs/message-template.md#individual-notifications). |
 | `chat_relay.detect_transfers` | On | Combine quick moves or reconnects for channels that would receive both the departure and arrival. |
@@ -101,6 +102,10 @@ and an instance restart to load the bundled Lua module. Chat, joins, leaves and 
 Achievements depend on Factorio raising [on_achievement_gained](https://lua-api.factorio.com/latest/events.html#on_achievement_gained).
 Clusterio's `factorio.enable_script_commands` can disable achievements for a save. A test card works
 independently of game eligibility.
+
+With save patching, a Discord message reaches the game as the parameter of the `/relay-print` command, so Factorio
+never reads it as Lua code. Only the server can use this command. Without save patching, Chat Relay places the escaped
+text in a Lua command.
 
 **Player joins and leaves** shares one set of buttons for both events.
 If the individual CLI settings differ, a dash marks a channel used by just one event.
@@ -177,9 +182,9 @@ The config pages show only `Load Plugin` for the plugin.
 | In-game prefix | **Factorio preview** shows your draft with an iron plate icon when the mod pack includes one. Clear the field for `Ada: hello` or reset it for `[discord] Ada: hello`. A saved prefix longer than 10 characters falls back to `[discord]` until you shorten it. The outbound Discord template is independent. |
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
 | Message template | Include `{content}` and press Enter for a new line. In **Templates**, insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
-| Notifications | Hover over or focus the info icon beside an event for details. Choose which events reach Discord across all instances. A dot on **No Channel Selected** means the alert is selected in advance. That destination receives nothing until you assign a channel. Changes take effect on save. Player chat has separate controls. |
-| Plugin notifications | Enabled controller plugins can [offer their own events](docs/plugin-notifications.md). They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text in **Templates** and opt in by provider under **Notifications**. |
-| Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item, entity, virtual signal, fluid or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Unlinked Discord emojis** to rename or remove eligible emojis outside the registry. |
+| Notifications | Select the pencil beside an event to edit its template and see a preview. Choose which events reach Discord across all instances. A dot on **No Channel Selected** means the alert is selected in advance. That destination receives nothing until you assign a channel. Changes take effect on save. Player chat has separate controls. |
+| Plugin notifications | Other plugins can [announce their own events](docs/plugin-notifications.md) without depending on Chat Relay. They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text in **Templates** and opt in by provider under **Notifications**. |
+| Emojis | Choose the app or Discord server. Use **Add emoji** beside an [item, entity, virtual signal, fluid or location](docs/item-icons.md) or add a selection in one batch. New names follow Factorio IDs such as `:iron_ore:`. Use **Remove from Discord** on a row or [remove selected app or server emojis](docs/item-icons.md#remove-selected-emojis). Filter by **Unlinked Discord emojis** to rename or remove eligible emojis outside the registry. |
 | Send test | For a built-in notification, open **Send test** and choose an event and a saved route. Player chat, transfers, reconnects and plugin events offer a local preview only. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 When you edit a setting, a bar appears at the bottom of the screen. Settings and Templates share it. **Revert** discards all pending edits on both tabs. If a problem on the other tab blocks **Apply**, the bar links to it. **Apply** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.

@@ -1,10 +1,14 @@
-import {BellOutlined, InfoCircleOutlined} from "@ant-design/icons";
-import {Button, Switch, Tooltip, Typography} from "antd";
-import {NOTICES, type PluginNotice} from "../index.js";
-import {choices, disabled, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, type Choices} from "../lib/pluginSettings.js";
+import {BellOutlined, EditOutlined} from "@ant-design/icons";
+import {Button, Switch, Typography} from "antd";
+import type {ReactNode} from "react";
+import {NOTICES, type PluginTemplateNotice} from "../index.js";
+import {
+	choices, disabled, initialChoices, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, sameChoice, usedPlaces, type Choices,
+	withDefaults,
+} from "../lib/pluginSettings.js";
 import {DETECT_TRANSFERS} from "../lib/settings.js";
 import {templateKind} from "../lib/templates.js";
-import {PreviewMessage, type Samples} from "./PreviewMessage.js";
+import {TemplateIcon} from "./TemplatePicker.js";
 import {DirectionButtons, type Pair} from "./DirectionButtons.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import type {RelaySettings} from "./useRelaySettings.js";
@@ -17,7 +21,7 @@ interface Props {
 	settings: RelaySettings;
 	separate: boolean;
 	canWriteController: boolean;
-	samples: Samples;
+	events: PluginTemplateNotice[];
 	rows: ChannelRow[];
 	openTemplates: (event: string) => void;
 }
@@ -25,7 +29,8 @@ interface Props {
 interface Notice {
 	field: string;
 	label: string;
-	description: string;
+	event: string;
+	note?: ReactNode;
 }
 
 // An off → on → off round trip must not create a dormant route or take a plugin slot.
@@ -35,21 +40,26 @@ function update(value: Choice, saved: Choice, [regular, maintenance]: Pair, sepa
 	return {enabled: true, maintenance, both: regular && maintenance};
 }
 
-export function Notifications({settings, separate, canWriteController, samples, rows, openTemplates}: Props) {
-	const {events} = samples;
+export function Notifications({settings, separate, canWriteController, events, rows, openTemplates}: Props) {
 	const {get, savedOf, setMany} = settings;
 	const preferences = choices(settings.text(null, PLUGIN_NOTIFICATIONS));
 	const original = choices(settings.savedOf(null, PLUGIN_NOTIFICATIONS));
-	const full = Object.keys(preferences).length >= MAX_PLUGIN_NOTICES;
+	const full = usedPlaces(preferences) >= MAX_PLUGIN_NOTICES;
+	const defaults = initialChoices(events);
+	const current = withDefaults(preferences, defaults, separate);
+	const standing = withDefaults(original, defaults, separate);
+	const usesPlace = (key: string) => usedPlaces({[key]: preferences[key] ?? disabled}) > 0;
 	const routes = useNoticeRoutes(rows);
 	const heading = (i: number) => <span>{routes.instances[i].name}</span>;
 
-	function row({field, label, description}: Notice, values: Choice[], saved: Choice[],
+	function row({field, label, event, note}: Notice, values: Choice[], saved: Choice[],
 		save: (next: Choice[]) => void, locked = false) {
 		const joint = field === NOTICES.JOIN.field;
-		const builtin = builtIns.find(item => item.field === field);
-		const sample = builtin ? templateKind(builtin.templateField) : events.find(item => item.key === field);
-		const event = typeof sample === "string" ? sample : sample?.key;
+		const editor = (id: string, name: string) => <div className="cr-notice-label">
+			<TemplateIcon id={id} />{name}
+			<Button type="link" size="small" aria-label={`Edit ${name} template`} icon={<EditOutlined />}
+				onClick={() => openTemplates(id)} />
+		</div>;
 		const targets = field === NOTICES.HOST.field ? routes.host : routes.instances;
 		const pairs: Pair[] = values.map(({enabled, maintenance, both}) => [
 			enabled && (!separate || !maintenance || Boolean(both)), enabled && separate && maintenance,
@@ -63,29 +73,9 @@ export function Notifications({settings, separate, canWriteController, samples, 
 		));
 		return <div key={field} className="cr-notice">
 			<div>
-				<div className="cr-notice-label">{label}
-					<Tooltip trigger={["hover", "focus", "click"]} styles={{root: {maxWidth: "min(380px, 92vw)"}}}
-						title={() => <>
-							{description}
-							{sample && <div className="cr-preview cr-notice-sample">
-								<div className="cr-message"><PreviewMessage event={sample} samples={samples} /></div>
-								{joint && <div className="cr-message">
-									<PreviewMessage event="LEAVE" samples={samples} />
-								</div>}
-							</div>}
-						</>}>
-						<button type="button" className="cr-info" aria-label={`About ${label}`}>
-							<InfoCircleOutlined />
-						</button>
-					</Tooltip>
-				</div>
-				<div className="cr-notice-templates">
-					{event && <Button type="link" size="small" className="cr-inline-link"
-						aria-label={joint ? "Edit Player joins template" : `Edit ${label} template`}
-						onClick={() => openTemplates(event)}>{joint ? "Join template" : "Edit template"}</Button>}
-					{joint && <Button type="link" size="small" className="cr-inline-link"
-						aria-label="Edit Player leaves template"
-						onClick={() => openTemplates("LEAVE")}>Leave template</Button>}
+				<div className="cr-notice-events">
+					{editor(event, joint ? "Player joins" : label)}
+					{joint && editor("LEAVE", "Player leaves")}
 				</div>
 				{joint && <label className="cr-transfer-option">
 					<Switch size="small" aria-label="Detect transfers and reconnects" disabled={!canWriteController}
@@ -93,6 +83,7 @@ export function Notifications({settings, separate, canWriteController, samples, 
 						onChange={enabled => settings.set(null, DETECT_TRANSFERS, enabled)} />
 					Detect transfers and reconnects
 				</label>}
+				{note && <div className="cr-muted">{note}</div>}
 				{issues.length > 0 && <div className="cr-muted">{[...new Set(issues)].join(" · ")}</div>}
 			</div>
 			<DirectionButtons name={label} left={side(0)} right={separate ? side(1) : undefined}
@@ -108,18 +99,34 @@ export function Notifications({settings, separate, canWriteController, samples, 
 			enabled: getValue(null, f.field) === true, maintenance: getValue(null, f.maintenanceField) === true,
 			both: getValue(null, f.bothField) === true,
 		}));
-		const info = paired ? {...item, label: "Player joins and leaves",
-			description: "Post arrivals and departures with the online count. A dash means one uses it."} : item;
+		const info = {field: item.field, label: paired ? "Player joins and leaves" : item.label,
+			event: templateKind(item.templateField)!};
 		return row(info, read(get), read(savedOf), next => setMany(null, Object.fromEntries(fields.flatMap((f, i) => [
 			[f.field, next[i].enabled], [f.maintenanceField, next[i].maintenance], [f.bothField, Boolean(next[i].both)],
 		]))));
 	}
 
-	function plugin({key, label, description}: PluginNotice) {
-		return row({field: key, label, description}, [preferences[key] ?? disabled], [original[key] ?? disabled],
-			([next]) => {
-				settings.set(null, PLUGIN_NOTIFICATIONS, JSON.stringify(choices({...preferences, [key]: next})));
-			}, full && !preferences[key]);
+	function plugin({key, label, initial}: PluginTemplateNotice) {
+		const before = standing[key] ?? disabled;
+		const {[key]: _previous, ...others} = preferences;
+		const save = (value?: Choice) => settings.set(null, PLUGIN_NOTIFICATIONS,
+			JSON.stringify(choices(value ? {...others, [key]: value} : others)));
+		const noPlace = full && !usesPlace(key);
+		const waits = !preferences[key] && initial?.enabled && !current[key].enabled;
+		const note = waits ? <>
+			For moderators. Starts once maintenance has its own channel.{" "}
+			<Button type="link" size="small" className="cr-inline-link" aria-label={`Keep ${label} off`}
+				disabled={!canWriteController} onClick={() => save(disabled)}>Keep off</Button>
+		</> : undefined;
+		return row({field: key, label, event: key, note}, [current[key] ?? disabled], [before], ([next]) => {
+			// Going back to what applied before is no change. An Off is, when the default would turn the event on.
+			const same = sameChoice(next, before) && (next.enabled || !initial?.enabled || original[key]);
+			// A single channel hides the route, so On can only mean the default when there is no place to save another.
+			if (same || (noPlace && !separate && next.enabled && before.enabled)) { return save(original[key]); }
+			if (!noPlace) { return save(next); }
+			// Without a place, a default can only be turned off, and its route is not remembered.
+			if (!next.enabled) { save(disabled); }
+		}, noPlace && !current[key]?.enabled && (!before.enabled || Boolean(original[key])));
 	}
 
 	return <section className="cr-panel cr-notices" data-single={!separate}>
@@ -133,7 +140,7 @@ export function Notifications({settings, separate, canWriteController, samples, 
 				onClick={() => openTemplates("")}>Templates</Button>.
 		</p>
 		<div>{builtIns.map(notice)}</div>
-		{full && events.some(({key}) => !preferences[key]) && <Typography.Paragraph type="warning" role="alert">
+		{full && events.some(({key}) => !usesPlace(key)) && <Typography.Paragraph type="warning" role="alert">
 			{MAX_PLUGIN_NOTICES} saved plugin notifications. Turn off a regular-only event or remove
 			unused entries with the CLI before adding another.
 		</Typography.Paragraph>}

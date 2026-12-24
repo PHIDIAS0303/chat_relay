@@ -17,7 +17,8 @@ export async function openDashboard(page, outage = "") {
 	await page.route("**/*", route => {
 		const url = new URL(route.request().url());
 		const file = url.pathname === "/" ? "/index.html" : url.pathname;
-		if (url.hostname !== "dashboard.test" || !/^\/(index\.html|assets\/[\w-]+\.(js|css))$/.test(file)) {
+		const sample = /^\/assets\/atlas-sample-[\w-]+\.jpg$/.test(file);
+		if (url.hostname !== "dashboard.test" || !(sample || /^\/(index\.html|assets\/[\w-]+\.(js|css))$/.test(file))) {
 			return route.abort();
 		}
 		return route.fulfill({path: fileURLToPath(new URL(`../dist/visual${file}`, import.meta.url))});
@@ -29,7 +30,7 @@ export async function openDashboard(page, outage = "") {
 		return;
 	}
 	await expect(routingTable(page).getByText("#outpost", {exact: true})).toBeVisible();
-	if (!["missing-regular", "missing-both"].includes(outage)) {
+	if (!/^(missing-regular|missing-both|provider-defaults.*-single)$/.test(outage)) {
 		await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(3);
 	}
 }

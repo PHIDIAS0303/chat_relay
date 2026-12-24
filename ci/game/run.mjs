@@ -53,7 +53,28 @@ async function setup(cwd) {
 	await mkdir(cwd);
 	await writeFile(`${cwd}/plugin-list.json`, JSON.stringify([
 		["chat_relay", "/consumer/node_modules/@phidias0303/chat_relay"],
+		["session_stats", "/suite/provider"],
 	]));
+}
+
+/** Alpha has our commands and Bravo does not. Neither may run what somebody writes in Discord. */
+async function checkInjection(game, controller) {
+	const attacks = ['") injected = true --', '\\") injected = true --', '"..(function() injected = true end)().."'];
+	const injected = async () => (
+		await instance("send-rcon", String(game.id), "/sc rcon.print(tostring(rawget(_G, 'injected')))")
+	).trim();
+	for (const [index, attack] of attacks.entries()) {
+		const content = `attack-${index} ${attack}`;
+		controller.send({channelId: game.channel, authorName: "Eve", content});
+		// The log is JSON, so its quotes are escaped.
+		const shown = JSON.stringify(`Eve: ${content}`).slice(1, -1);
+		await until(`attack ${index} on ${game.name}`, async () => (await log(game)).includes(shown), 20);
+	}
+	assert.equal(await injected(), "nil", `${game.name} ran a Discord message`);
+	if (game.id !== 1) { return; }
+	// The answer proves that our command ran, and the next one that its error did not stop the server.
+	assert.match(await instance("send-rcon", "1", "/relay-tell {}"), /string expected/);
+	assert.equal((await instance("send-rcon", "1", "/relay-print still here")).trim(), "");
 }
 
 async function startGame(game, control) {
@@ -179,6 +200,68 @@ async function checkMilestones() {
 	process.stdout.write("Verified the variables of finished research and a rocket launch\n");
 }
 
+// Another plugin offers an event. Only the controller loads it, as a plugin without a game part would be.
+async function checkProvider() {
+	const start = events.length;
+	const posts = () => events.slice(start).filter(event => event.content?.includes("built"));
+	const end = (game, session) => ctl("controller", "config", "set", "session_stats.ended",
+		JSON.stringify({instanceId: game.id, ...session}));
+	const choose = choice => ctl("controller", "config", "set-prop", "chat_relay.plugin_notifications",
+		"session_stats.session_ended", JSON.stringify(choice));
+	const [alpha, bravo] = games;
+	const warnings = () => events.slice(start).filter(event => event.content?.includes("Check "));
+	await end(alpha, {player: "Off", built: 1, removed: 0});
+	await choose({enabled: true, maintenance: false});
+	await end(alpha, {player: "Ada", built: 1250, removed: 50, secret: "private"});
+	await end(bravo, {player: "Bob_*", built: 3, removed: 5});
+	await until("two announced sessions", () => posts().length >= 2, 10);
+	assert.deepEqual(posts(), [
+		{channelId: alpha.channel, content: "[Alpha] Ada built 1,250 and removed 50 (score 1,200)"},
+		{channelId: bravo.channel, content: "[Bravo] Bob\\_\\* built 3 and removed 5 (score -2)"},
+	]);
+	await choose({enabled: false, maintenance: false});
+	await end(alpha, {player: "Off again", built: 1, removed: 0});
+	await wait(500);
+	assert.equal(posts().length, 2);
+	// Its author turned this one on. Nobody has saved a choice for it yet.
+	assert.deepEqual(warnings(), [{channelId: bravo.channel, content: "[Bravo] Check Bob\\_\\*: removed 5"}]);
+	process.stdout.write("Verified an event of another plugin: off, on, two servers and off again\n");
+}
+
+// A default must not undo an admin's Off when everything is read from disk again.
+async function checkRestart(controller, start) {
+	const setting = (field, value) => ctl("controller", "config", "set", field, value);
+	await ctl("controller", "config", "set-prop", "chat_relay.plugin_notifications",
+		"session_stats.mass_removal", JSON.stringify({enabled: false, maintenance: false}));
+	await setting("chat_relay.message_template", "<{session_stats.nickname}{gone.name}> {content}");
+	children.splice(children.indexOf(controller), 1);
+	const stopped = new Promise(resolve => { controller.once("exit", resolve); });
+	controller.kill("SIGTERM");
+	await until("controller shutdown", () => controller.log.includes("Goodbye"));
+	// The channel to the fake Discord keeps the process alive.
+	controller.disconnect();
+	await stopped;
+	const next = start();
+	await until("controller restart", () => next.log.includes("Started controller"));
+	const before = events.length;
+	await until("chat after the restart", async () => {
+		await instance("send-rcon", "1", "restart-test").catch(() => {});
+		return events.slice(before).some(event => event.content?.includes("restart-test"));
+	});
+	const first = events.length;
+	const end = session => setting("session_stats.ended", JSON.stringify({instanceId: 1, ...session}));
+	await end({player: "Eve", built: 0, removed: 9});
+	await ctl("controller", "config", "set-prop", "chat_relay.plugin_notifications",
+		"session_stats.session_ended", JSON.stringify({enabled: true, maintenance: false}));
+	await end({player: "Eve", built: 1, removed: 9});
+	const posts = () => events.slice(first).filter(event => event.content?.includes("Eve"));
+	await until("the enabled event after the restart", () => posts().length, 10);
+	assert.deepEqual(posts(), [{
+		channelId: games[0].channel, content: "<Server \\*1\\*> Eve built 1 and removed 9 (score -8)",
+	}]);
+	process.stdout.write("Verified that Off outlives a restart, and a variable of another plugin\n");
+}
+
 async function run() {
 	await setup(directory);
 	await command("controller", "--create-config", "bootstrap", "create-admin", "tester");
@@ -189,8 +272,12 @@ async function run() {
 	const config = JSON.parse(await readFile(path));
 	config["chat_relay.ping_coordinates"] = false;
 	await writeFile(path, JSON.stringify(config));
-	const controller = launch("controller", directory, ["--import", "/suite/discord.mjs"]);
-	controller.on("message", event => events.push(event));
+	const startController = () => {
+		const child = launch("controller", directory, ["--import", "/suite/discord.mjs"]);
+		child.on("message", event => events.push(event));
+		return child;
+	};
+	const controller = startController();
 	await until("controller", () => controller.log.includes("Started controller"));
 	assert.equal(JSON.parse(await ctl("chat-relay", "export")).controller.ping_coordinates, "as-typed");
 	await ctl("controller", "config", "set", "chat_relay.ping_coordinates", "coordinates");
@@ -210,7 +297,9 @@ async function run() {
 			`Missing startup details for ${game.name}: ${started().content}`);
 		controller.send({channelId: game.channel, authorName: "Ada", content: `route-${game.name}`});
 		await until(`route to ${game.name}`, async () => (await log(game)).includes(`Ada: route-${game.name}`), 20);
+		await checkInjection(game, controller);
 	}
+	await checkProvider();
 	await checkPings();
 	await checkMilestones();
 	const connections = () => events.filter(event => event.listening).length;
@@ -228,7 +317,7 @@ async function run() {
 	assert.match(saves[0].content, /_autosave\d+\.zip/);
 	assert.doesNotMatch(await log(games[0]), /Ada: (route-Bravo|reconnected)/);
 	assert.doesNotMatch(await log(games[1]), /Ada: route-Alpha/);
-	process.stdout.write("Verified two-host routing, gateway recovery and autosave filename\n");
+	process.stdout.write("Verified two-host routing, hostile messages, gateway recovery and autosave filename\n");
 
 	// Change only this disposable game's next-start configuration. The running pack must still win.
 	const packs = JSON.parse(await ctl("mod-pack", "list", "--output", "json"));
@@ -241,6 +330,7 @@ async function run() {
 	await until("running pack after a config change", post, 10);
 	assert.match(post().content, /^Base Game 2\.1 /);
 	process.stdout.write("Verified running pack after changing the configured pack\n");
+	await checkRestart(controller, startController);
 }
 
 try {

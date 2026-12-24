@@ -4,7 +4,8 @@ import {NOTICES} from "../../index.js";
 import {PLUGIN_NOTIFICATIONS, type Choices} from "../../lib/pluginSettings.js";
 import {
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, GAME_PREFIX, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
-	SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, valuesOf, withEdit, type Edit, type Owner, type Value,
+	PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME,
+	keyOf, valuesOf, withEdit, type Edit, type Owner, type Value,
 } from "../../lib/settings.js";
 import {
 	affectedFields, controllerUpdate, editsRouting, mergeNotices, reviewedSettings, reviewScopes, verifyDefaultChannels,
@@ -124,6 +125,15 @@ describe("reviewedSettings", () => {
 });
 
 describe("verifyReviewed", () => {
+	it("checks Coordinates and Map together before saving either preference", () => {
+		const config = {[PING_COORDINATES]: "off", [PING_MAPS]: false};
+		const coordinates = review({[PING_COORDINATES]: "coordinates"}, {config});
+		expect(() => verifyReviewed(coordinates, latest(config))).not.toThrow();
+		expect(() => verifyReviewed(coordinates, latest({...config, [PING_MAPS]: true}))).toThrow(SETTINGS_CHANGED);
+		const maps = review({[PING_MAPS]: false});
+		expect(() => verifyReviewed(maps, latest({[PING_COORDINATES]: "off"}))).toThrow(SETTINGS_CHANGED);
+	});
+
 	const edited = review({[AUTOSAVE.field]: true});
 
 	it("passes while the stored values are the reviewed ones", () => {
@@ -169,8 +179,8 @@ describe("mergeNotices", () => {
 		expect(mergeNotices(base, {}, {"c.three": on})).toBe(JSON.stringify({"c.three": on}));
 	});
 
-	it("drops an event that was turned off", () => {
-		expect(mergeNotices(base, {"a.one": on}, {"a.one": off})).toBe("{}");
+	it("remembers that an event was turned off", () => {
+		expect(mergeNotices(base, {"a.one": on}, {"a.one": off})).toBe(JSON.stringify({"a.one": off}));
 	});
 
 	it("stops when both changed the same event, even to the same choice", () => {
@@ -233,7 +243,13 @@ describe("reviewScopes", () => {
 		expect(scopes(review({[AUTOSAVE.field]: false, [HOST.maintenanceField]: true}, {
 			config: {[AUTOSAVE.field]: true, [JOIN.field]: true},
 		}))).toEqual({});
-		expect(scopes(review({[SEPARATE_MAINTENANCE]: false}, {config: {[HOST.field]: true}}))).toEqual({});
+	});
+
+	it("covers the instances once the routing mode changes, because that moves plugin events", () => {
+		expect(scopes(review({[SEPARATE_MAINTENANCE]: true}, {config: {[SEPARATE_MAINTENANCE]: false}})))
+			.toEqual({instance: true});
+		expect(scopes(review({[SEPARATE_MAINTENANCE]: false}, {config: {[SEPARATE_MAINTENANCE]: true}})))
+			.toEqual({instance: false});
 	});
 
 	it("needs the maintenance channel once any alert of the scope uses it, in either order", () => {

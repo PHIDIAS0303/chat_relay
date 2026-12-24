@@ -12,12 +12,16 @@ import {mockLogger} from "./logger.js";
 
 addPluginConfigFields([plugin as PluginNodeEnvInfo]);
 
+// Some tests freeze every timer before they start a controller.
+const realImmediate = setImmediate;
+
 type Handler = (...args: unknown[]) => unknown;
 type Settings = Record<string, unknown>;
 
 /** The real configs, so a renamed field or a rejected value fails here as it would in Clusterio. */
 function configure<T extends ControllerConfig | InstanceConfig>(config: T, settings: Settings) {
-	for (const [field, value] of Object.entries(settings)) { config.set(field as never, value as never); }
+	const fields: ControllerConfig = config as ControllerConfig;
+	for (const [field, value] of Object.entries(settings)) { fields.set(field as never, value as never); }
 	return config;
 }
 
@@ -55,10 +59,19 @@ export interface InstanceSetup {
 export const fromControl = (id = 1) => new Address(Address.control, id);
 export const fromInstance = (id: number) => new Address(Address.instance, id);
 
+export interface ClusterSetup {
+	settings?: Settings;
+	instances?: InstanceSetup[];
+	packs?: IconPack[];
+	/** What the controller entrypoints of other plugins return, by name. */
+	others?: Record<string, unknown>;
+}
+
 /** Load the controller plugin on a cluster in memory. Tests choose what the Discord bot answers. */
-export async function startController(
-	{settings, instances = [], packs = []}: {settings?: Settings, instances?: InstanceSetup[], packs?: IconPack[]} = {},
-) {
+export async function startController({settings, instances = [], packs = [], others = {}}: ClusterSetup = {}) {
+	const pluginInfos = Object.keys(others).map(name => ({name, controllerEntrypoint: "controller"}));
+	addPluginConfigFields(pluginInfos as unknown as PluginNodeEnvInfo[]);
+	const loadedPlugins = new Set<typeof pluginInfos[number]>();
 	const records = instances.map(({id, status = "running", settings: own}) => ({
 		id, status, config: instanceConfig({"instance.id": id, "instance.name": `Instance ${id}`, ...own}),
 	}));
@@ -68,7 +81,7 @@ export async function startController(
 	};
 	const handlers = new Map<unknown, Handler>();
 	const controller = {
-		hooks,
+		hooks, pluginInfos, loadedPlugins,
 		config: controllerConfig(settings),
 		instances: new Map(records.map(record => [record.id, record])),
 		modPacks: new Map(packs.map(pack => [pack.id, pack])),
@@ -80,8 +93,14 @@ export async function startController(
 	};
 	const logger = mockLogger();
 	await loadController({
-		controller, plugin: {name: "chat_relay"}, plugins: {checkEnabled: () => false}, logger,
+		controller, plugin: {name: "chat_relay"}, logger,
+		plugins: {
+			checkEnabled: (name: string) => Object.hasOwn(others, name), waitFor: async (name: string) => others[name],
+		},
 	} as unknown as ControllerPluginContext);
+	// Clusterio marks plugins as loaded only when all of them are.
+	await new Promise(resolve => realImmediate(resolve));
+	for (const info of pluginInfos) { loadedPlugins.add(info); }
 
 	/** Deliver a message as the link does: validated, rebuilt from its JSON, and with a rejection for a throw. */
 	async function call(message: object, src = fromControl()): Promise<any> {

@@ -49,19 +49,115 @@ test("ping display updates the Chat preview and saves only after review", async 
 	await expect(raw).toBeChecked();
 });
 
-test("Map preview keeps the coordinates visible without fetching a map while editing", async ({page}) => {
+test("Map switch keeps coordinates and writes only on confirmation", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	await editEvent(page, "Player chat");
+	const map = page.getByRole("switch", {name: "Map", exact: true});
+	const apply = page.getByRole("button", {name: "Apply"});
+	await expect(map).toBeChecked();
+	await map.press("Space");
+	await expect(page.getByRole("img", {name: /Sample Atlas/})).toHaveCount(0);
+	await expect(page.locator(".cr-preview-card")).toContainText("Nauvis (-23.5, 18)");
+	await apply.click();
+	await expect(page.getByRole("row", {name: "Controller Ping maps On Off"})).toBeVisible();
+	await page.getByRole("button", {name: "Back to editing"}).click();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await expect(map).not.toBeChecked();
+	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(map).toBeChecked();
+	await map.click();
+	await apply.click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({"chat_relay.ping_maps": "false"});
+	await expect(map).not.toBeChecked();
+});
+
+test("Map switch explains a missing Atlas share on narrow screens", async ({page}) => {
+	await page.setViewportSize({width: 360, height: 800});
+	await openDashboard(page, "no-atlas");
+	await openTemplates(page);
+	await editEvent(page, "Player chat");
+	await expect(page.getByText(/operator.*Atlas share/)).toBeVisible();
+	await expect(page.getByRole("img", {name: /Sample Atlas/})).toHaveCount(0);
+	await expect(page.locator(".cr-preview-card")).toContainText("Nauvis (-23.5, 18)");
+	const map = page.getByRole("switch", {name: "Map", exact: true});
+	await map.click();
+	await map.click();
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("legacy map previews can return to Coordinates without a phantom edit", async ({page}) => {
+	await openDashboard(page, "legacy-pings");
+	await openTemplates(page);
+	await editEvent(page, "Player chat");
+	const modes = page.getByLabel("Ping coordinates", {exact: true});
+	await expect(modes.getByRole("radio", {name: "Coordinates"})).toBeChecked();
+	const map = page.getByRole("switch", {name: "Map", exact: true});
+	await expect(map).toBeChecked();
+	await modes.getByText("Off", {exact: true}).click();
+	await expect(map).toBeDisabled();
+	await modes.getByText("Coordinates", {exact: true}).click();
+	const apply = page.getByRole("button", {name: "Apply"});
+	await expect(apply).toHaveCount(0);
+	await modes.getByText("Off", {exact: true}).click();
+	await apply.click();
+	await expect(page.getByRole("row", {name: "Controller Ping coordinates Coordinates Off"})).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("Coordinates use only the bundled Atlas sample while editing", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);
 	await previewAll(page);
 	await editEvent(page, "Player chat");
-	await page.getByLabel("Ping coordinates", {exact: true}).getByText("Map preview", {exact: true}).click();
-	await expect(page.getByText(/Atlas adds a 64/)).toBeVisible();
+	const sample = page.getByRole("img", {name: "Sample Atlas map centered on the first ping"});
+	await expect(sample.first()).toHaveAttribute("src", /assets\/atlas-sample-[\w-]+\.jpg$/);
+	const modes = page.getByLabel("Ping coordinates", {exact: true});
+	await expect(modes.getByRole("radio")).toHaveCount(3);
+	const info = page.getByRole("button", {name: "About enhanced pings"});
+	const guide = page.getByRole("link", {name: /Enhanced pings with maps/});
+	await info.hover();
+	await expect(guide).toHaveAttribute("href", /docs\/atlas.md$/);
+	await guide.hover();
+	await expect(guide).toBeVisible();
+	await page.mouse.move(0, 0);
+	await expect(guide).toBeHidden();
+	await info.focus();
+	await expect(guide).toBeVisible();
+	await expect(sample).toHaveCount(2);
+	await expect(page.locator(".cr-preview-card").getByRole("img", {name: /Sample Atlas/})).toBeVisible();
+	await expect(page.getByRole("row", {name: /^Chat /}).getByRole("img", {name: /Sample Atlas/})).toBeVisible();
 	await expect(page.getByRole("row", {name: /^Chat /})).toContainText("Nauvis (-23.5, 18)");
-	await page.getByRole("button", {name: "Apply"}).click();
-	await expect(page.getByRole("row", {name: "Controller Ping coordinates Coordinates Map preview"})).toBeVisible();
-	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.ping_coordinates"]))
-		.toBe("map-preview");
+	for (const mode of ["Off", "As typed"]) {
+		await modes.getByText(mode, {exact: true}).click();
+		await expect(sample).toHaveCount(0);
+		await expect(page.getByRole("switch", {name: "Map", exact: true})).toBeDisabled();
+	}
+	await modes.getByText("Coordinates", {exact: true}).click();
+	await expect(sample).toHaveCount(2);
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+});
+
+test("the sample ping map fits narrow screens and stays with player chat", async ({page}) => {
+	await page.setViewportSize({width: 360, height: 800});
+	await openDashboard(page);
+	await openTemplates(page);
+	await editEvent(page, "Player chat");
+	await page.getByText("Coordinates", {exact: true}).click();
+	const sample = page.getByRole("img", {name: /Sample Atlas/});
+	await expect(sample).toBeVisible();
+	await expect(sample).toHaveJSProperty("naturalWidth", 512);
+	await expect(sample).toHaveJSProperty("naturalHeight", 512);
+	const bounds = await sample.boundingBox();
+	expect(bounds.width).toBeGreaterThan(150);
+	expect(bounds.width).toBeCloseTo(bounds.height, 0);
+	expect(bounds.x + bounds.width).toBeLessThanOrEqual(360);
+	await editEvent(page, "Player joins");
+	await expect(sample).toHaveCount(0);
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
 test("Pings Off keeps the chat text and leaves the timestamp choice alone", async ({page}) => {

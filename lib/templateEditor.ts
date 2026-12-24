@@ -1,10 +1,11 @@
+import {BASE_FIELDS, isBaseVariable} from "./baseVariables.js";
 import {EVENT_PLACEHOLDERS, TEMPLATES, type TemplateKind} from "./templates.js";
 import {DEFAULT_TEMPLATE} from "../index.js";
 import {
-	BOTH_PREFIX, CLOCK_PREFIX, INSTANCE_FIELDS, isPlaceholder, PLACEHOLDER, validateTemplate, WHOLE_PLACEHOLDER,
+	BOTH_PREFIX, CLOCK_PREFIX, isPlaceholder, PLACEHOLDER, validateTemplate, WHOLE_PLACEHOLDER,
 } from "./messages.js";
 
-export const FIELDS = ["{content}", "{instance_name}", "{host_name}", ...INSTANCE_FIELDS.map(name => `{${name}}`)];
+export const FIELDS = BASE_FIELDS.map(name => `{${name}}`);
 
 export type ClockMode = "off" | "datetime" | "utctime";
 
@@ -73,11 +74,14 @@ export function insertPlaceholder(text: string, word: string, start: number, end
 	if (clock) { return templateClocks(text).insert(word, clock); }
 
 	// A repeated click goes to the existing field without overwriting any formatting around it.
-	const existing = text.indexOf(word);
-	if (existing >= 0) { return {next: text, caret: existing + word.length}; }
+	const spellings = isBaseVariable(word.slice(1, -1)) ? [word] : [word, word.replace("{", "{plugin.")];
+	for (const spelling of spellings) {
+		const existing = text.indexOf(spelling);
+		if (existing >= 0) { return {next: text, caret: existing + spelling.length}; }
+	}
 
 	// Don't split a token if the caret happens to be inside its braces.
-	const token = [...text.matchAll(PLACEHOLDER)].find(m => m.index < start && start < m.index + m[0].length);
+	const token = [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].find(m => m.index < start && start < m.index + m[0].length);
 	const at = token ? token.index + token[0].length : start;
 	const left = text.slice(0, at);
 	const right = text.slice(at);

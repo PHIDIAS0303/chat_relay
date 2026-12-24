@@ -180,7 +180,6 @@
 	--tone: #8591a0; background: #292d34; color: #d0d7df;
 }
 .cr-clock label:has(input:is([value=utctime], [value=coordinates])) { --tone: var(--cr-yellow); }
-.cr-clock label:has(input[value=map-preview]) { --tone: var(--cr-green); }
 .cr-clock .ant-radio-button-wrapper-disabled { opacity: .58; }
 .cr-clock label:has(input:focus-visible) { outline: 2px solid #b2d4ff; outline-offset: 3px; z-index: 5; }
 @container (max-width: 760px) {

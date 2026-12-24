@@ -83,13 +83,15 @@ describe("The version, port and mod pack of a game", () => {
 			"chat_relay.message_template": "{instance_version} {instance_port} {instance_modpack}: {content}",
 			"controller.default_mod_pack_id": 42,
 		}, [{
-			id: 1, status, ...PLAYED, settings: {"factorio.version": SET.factorioVersion, "factorio.game_port": SET.gamePort},
+			id: 1, status, ...PLAYED,
+			settings: {"factorio.version": SET.factorioVersion, "factorio.game_port": SET.gamePort},
 		}], [modPack(42)]);
 		const posted = () => bot.send.mock.calls.map(([channel, text]) => [channel, text]);
 		const change = async (next: Status, game: typeof PLAYED | typeof SET = PLAYED) => {
 			const previous = record.status;
 			// Clusterio always reports the port. The version is the real one only while the game is running.
-			Object.assign(record, game, {status: next}, next === "running" ? {} : {factorioVersion: SET.factorioVersion});
+			const {factorioVersion} = next === "running" ? game : SET;
+			Object.assign(record, {status: next, gamePort: game.gamePort, factorioVersion});
 			bot.send.mockClear();
 			await hooks.instanceStatusChanged.invoke(record, previous);
 			await settled();

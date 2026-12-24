@@ -5,7 +5,8 @@ fakeClock();
 
 type World = ReturnType<typeof setup>;
 
-/* An error nobody expected is logged with what Chat Relay was doing. The next line is still posted, and a new token still connects the bot. */
+// An error nobody expected is logged with what Chat Relay was doing. The next line is still posted, and a new token
+// still connects the bot.
 
 describe("An unexpected error", () => {
 	const error = new Error("socket hang up");
@@ -52,7 +53,7 @@ describe("An unexpected error", () => {
 
 		const connect = vi.spyOn(world.bot, "connect").mockClear();
 		const listen = vi.spyOn(world.bot, "listen").mockClear();
-		world.bot.status = CONNECTED;
+		Object.assign(world.bot, {status: CONNECTED, connects: [true]});
 		world.relay.tokenChanged();
 		await settle();
 		expect(connect).toHaveBeenCalledOnce();

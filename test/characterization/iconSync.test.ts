@@ -1,7 +1,9 @@
 import {describe, expect, it, vi} from "vitest";
 import {AppEmojiNamesRequest} from "../../index.js";
 import {replay} from "../lib/graphicsFixture.js";
-import {admin, app, catalog, catalogIcons, elsewhere, plate, setup, target, temporaryCatalog, unit} from "../lib/iconSync/setup.js";
+import {
+	admin, app, catalog, catalogIcons, elsewhere, plate, setup, target, temporaryCatalog, unit,
+} from "../lib/iconSync/setup.js";
 
 // What the emoji sync does today, seen through its public methods, Discord's emoji list and what is uploaded.
 // lib/iconSync.ts can be split without a change here.

@@ -13,7 +13,9 @@ import {
 } from "./lib/outbound.js";
 import {achievementLookup} from "./lib/achievements.js";
 import {Type} from "@sinclair/typebox";
+import {Errors as errorsOf} from "@sinclair/typebox/errors";
 import {Check as check} from "@sinclair/typebox/value";
+import {OncePerKey} from "./lib/diagnostics.js";
 
 const eventText = Type.String({minLength: 1, maxLength: 200});
 const positiveCount = Type.Integer({minimum: 1});
@@ -31,6 +33,15 @@ const playerEvent = Type.Union([
 	}),
 	Type.Object({kind: Type.Literal("ACHIEVEMENT"), player: eventText, achievement: eventText}),
 ]);
+
+/** The kind of an event that does not match, and which part of it is wrong. Its values are not repeated. */
+function invalidEvent(event: unknown) {
+	const schema = playerEvent.anyOf.find(({properties: {kind}}) => (
+		typeof event === "object" && event !== null && "kind" in event && event.kind === kind.const
+	));
+	const [error] = schema ? errorsOf(schema, event) : [];
+	return {kind: schema?.properties.kind.const, reason: error ? `${error.path}, ${error.message}` : "unknown kind"};
+}
 
 interface ChatMessage extends OutboundLine {
 	actor?: Actor;
@@ -171,8 +182,15 @@ export default async function(context: InstancePluginContext) {
 
 	const dataPath = (...parts: string[]) => instance.server.dataPath(...parts);
 	const lookup = achievementLookup(dataPath);
+	const warnedInvalid = new OncePerKey<string | undefined>();
 	instance.server.handle<unknown>("chat_relay", async event => {
-		if (!check(playerEvent, event)) { return; }
+		if (!check(playerEvent, event)) {
+			const {kind, reason} = invalidEvent(event);
+			warnedInvalid.once(kind, () => logger.warn(
+				`[Chat Relay] Ignored an invalid ${kind ? `${kind} ` : ""}event from the save. Reason: ${reason}`,
+			));
+			return;
+		}
 		switch (event.kind) {
 			case "JOIN": return enqueue(
 				presenceLine(event.kind, event.player, "joined the game", event.online), event.player,

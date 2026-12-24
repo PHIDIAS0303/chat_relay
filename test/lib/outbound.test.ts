@@ -24,7 +24,7 @@ describe("actionLine", () => {
 		["bold, italics and a spoiler", "**a** _b_ ||c||", "\\*\\*a\\*\\* \\_b\\_ \\|\\|c\\|\\|"],
 		["code and strikethrough", "`a` ~~b~~", "\\`a\\` \\~\\~b\\~\\~"],
 		["a backslash", "a\\*b", "a\\\\\\*b"],
-		["a heading, a quote and a list, which only start a line", "# a > b - c", "# a \\> b - c"],
+		["a heading, a quote and a list", "# a > b - c", "\\# a \\> b - c"],
 	])("shows %s as it was typed", (_what, said, sent) => {
 		expect(actionLine("CHAT", `Ada: ${said}`, online)?.message)
 			.toBe(`**\`Ada\`**: ${sent}`);

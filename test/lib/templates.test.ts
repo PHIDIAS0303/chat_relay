@@ -30,10 +30,12 @@ describe("built-in event templates", () => {
 		]);
 	});
 
-	it("keeps the shared sender token literal and only escapes the host name", () => {
+	it("keeps the shared sender token literal and escapes the names of the host and the instance", () => {
 		const shared = "{host_name}|{instance_name} {user} {content}";
 		const format = MessageTemplate.parse(shared, {hostName: "Dev_*One*", playerChat: "{user} > {content}"});
-		expect(format.renderChat("Dev_*One*", "unattributed", 0)).toBe("Dev\\_\\*One\\*|Dev_*One* {user} unattributed");
+		expect(format.renderChat("Dev_*One*", "unattributed", 0)).toBe(
+			"Dev\\_\\*One\\*|Dev\\_\\*One\\* {user} unattributed",
+		);
 		expect(format.renderChat("Dev_*One*", "**`Ada`**: hi", 0)).toBe("Ada > hi");
 	});
 });

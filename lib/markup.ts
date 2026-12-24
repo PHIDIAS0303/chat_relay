@@ -25,22 +25,36 @@ const TYPED_MARK = /[\\*_~`|[\]<>]/g;
 
 // A link as it is typed: the characters an address may hold, without the ones above.
 const LINK = /https?:\/\/[A-Za-z0-9\-._~:/?#@!$&'()+,;=%]+/g;
+// A custom Discord emoji. Nothing else fits this form, so it cannot be a mention or a link.
+const LINK_OR_EMOJI = new RegExp(`${LINK.source}|<a?:[A-Za-z0-9_]{2,32}:\\d{17,20}>`, "g");
+
+// What makes a heading, small text or a list when it starts a line. A star is already a typed mark.
+// The space after it can come from the wording around the text.
+const LINE_MARK = /^(\s*)(?:(?=(?:#{1,3}|-#?)(?:\s|$))|(\d+)(?=\.(?:\s|$)))/;
+
+/** Keep typed text from starting a heading or a list. Text that has this already stays the same. */
+export const escapeLineStart = (text: string) => text.replace(LINE_MARK, "$1$2\\");
+
+function escapeExcept(kept: RegExp, text: string): string {
+	let escaped = "";
+	let end = 0;
+
+	for (const match of text.matchAll(kept)) {
+		escaped += text.slice(end, match.index).replace(TYPED_MARK, "\\$&") + match[0];
+		end = match.index + match[0].length;
+	}
+
+	return escapeLineStart(escaped + text.slice(end).replace(TYPED_MARK, "\\$&"));
+}
 
 /**
  * Text somebody typed, written so that Discord shows it as typed: nothing in it is formatting, a
  * masked link or a mention. A link keeps its characters, so it still leads where it was typed to.
  */
-export function escapeMarkup(text: string): string {
-	let escaped = "";
-	let end = 0;
+export const escapeMarkup = (text: string) => escapeExcept(LINK, text);
 
-	for (const link of text.matchAll(LINK)) {
-		escaped += text.slice(end, link.index).replace(TYPED_MARK, "\\$&") + link[0];
-		end = link.index + link[0].length;
-	}
-
-	return escaped + text.slice(end).replace(TYPED_MARK, "\\$&");
-}
+/** The same for a name that an admin gave a server. It can also have custom Discord emojis. */
+export const escapeServerName = (text: string) => escapeExcept(LINK_OR_EMOJI, text);
 
 export type Markup =
 	| string
@@ -66,7 +80,7 @@ const MARKS = [
 	"(?<![A-Za-z0-9_])_[^_\\s](?:[^_]*[^_\\s])?_(?![A-Za-z0-9_])",
 ];
 const SPANS = new RegExp(`(${MARKS.join("|")})`);
-const ESCAPED_MARK = new RegExp(`\\\\(${TYPED_MARK.source})`, "g");
+const ESCAPED_MARK = new RegExp(`\\\\(${TYPED_MARK.source}|[#.-])`, "g");
 const TIMESTAMP = /^<t:(-?\d+)(?::(.))?>$/;
 
 const PAIRED: readonly (readonly [string, MarkupStyle])[] = [

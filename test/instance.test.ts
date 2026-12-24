@@ -287,6 +287,25 @@ describe("patched player events", () => {
 		]);
 	});
 
+	it("keeps text from a script in the save on one line", async () => {
+		const {sendTo, playerEvent} = await setup();
+		await playerEvent({kind: "LEAVE", player: "Ada\n# Big", online: 0, reason: "left\n# SERVER CLOSED\u001b[2J"});
+		expect(sendTo.mock.calls.map(([, e]) => e.message))
+			.toEqual(["**`Ada # Big`** left # SERVER CLOSED\\[2J · 0 online"]);
+	});
+
+	it("validates the original event and keeps exact prototype IDs apart from display text", async () => {
+		const {sendTo, playerEvent} = await setup();
+		await playerEvent({kind: "RESE\u0000ARCH", technology: "wrong"});
+		await playerEvent({kind: "RESEARCH", technology: `${"a".repeat(200)} `});
+		await playerEvent({kind: "RESEARCH", technology: "fast  trains"});
+		await playerEvent({kind: "ACHIEVEMENT", player: "Ada", achievement: "first  train"});
+		expect(sendTo.mock.calls.map(([, e]) => e)).toMatchObject([
+			{technology: "fast  trains", values: {technology: "Fast trains"}},
+			{achievement: {id: "first  train", title: "First train"}},
+		]);
+	});
+
 	it("keeps the kind and message together for rocket and research events", async () => {
 		const {sendTo, playerEvent} = await setup();
 		await playerEvent({kind: "ROCKET", count: 1});

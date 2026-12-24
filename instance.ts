@@ -7,6 +7,7 @@ import {
 } from "./index.js";
 import {inviteUrl, parseInviteSetting, type InviteCode} from "./lib/invites.js";
 import {gameChatLine} from "./lib/gameChat.js";
+import {oneLine} from "./lib/oneLine.js";
 import {printCommand, tellCommand} from "./lib/gameCommands.js";
 import {
 	OutboundQueue, achievementLine, actionActor, actionLine, autosaveLine, deathLine, presenceLine, researchLine,
@@ -192,20 +193,25 @@ export default async function(context: InstancePluginContext) {
 			));
 			return;
 		}
+		// Keep the original actor and prototype IDs for matching. Only display text is cleaned.
 		switch (event.kind) {
 			case "JOIN": return enqueue(
-				presenceLine(event.kind, event.player, "joined the game", event.online), event.player,
+				presenceLine(event.kind, oneLine(event.player), "joined the game", event.online), event.player,
 			);
 			case "LEAVE": return enqueue(
-				presenceLine(event.kind, event.player, event.reason, event.online), event.player, event.reasonCode,
+				presenceLine(event.kind, oneLine(event.player), oneLine(event.reason), event.online),
+				event.player, event.reasonCode,
 			);
 			case "ROCKET": return enqueue(rocketLine(event.count));
 			case "RESEARCH": return enqueue(researchLine(event.technology, event.level));
-			case "DEATH": return enqueue(deathLine(event.player, event.cause, event.killer), event.player);
+			case "DEATH": return enqueue(
+				deathLine(oneLine(event.player), event.cause && oneLine(event.cause),
+					event.killer && oneLine(event.killer)), event.player,
+			);
 			case "ACHIEVEMENT": {
 				const datetime = new Date().toISOString();
 				const details = await lookup(event.achievement);
-				const line = achievementLine(event.player, {id: event.achievement, ...details});
+				const line = achievementLine(oneLine(event.player), {id: event.achievement, ...details});
 				return enqueue(line, event.player, undefined, datetime);
 			}
 			default: return event satisfies never;

@@ -234,8 +234,9 @@ function definitions(owner: string, raw: unknown, report: (problem: string) => v
 	if (!Array.isArray(raw) || !raw.length || raw.length > 32) { throw new Error("Invalid event count"); }
 	const events = new Map<string, Offer>();
 	for (const input of raw) {
-		if (!matches(definition, input)) { throw new Error("Invalid event definition"); }
-		const event = structuredClone(input);
+		// Copy first, so that it cannot change after the check.
+		const event: unknown = structuredClone(input);
+		if (!matches(definition, event)) { throw new Error("Invalid event definition"); }
 		const {name, label, description, message} = event;
 		const names = new Set(Array.from(message.matchAll(placeholder), match => match[1]));
 		const fields = Object.keys(event.sample);

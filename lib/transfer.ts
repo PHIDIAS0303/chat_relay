@@ -5,6 +5,7 @@ import {parsePingMode, PING_MODES} from "./pings.js";
 import {CommandError} from "@clusterio/lib";
 import {parseChannelSetting} from "./channels.js";
 import {parseInviteSetting} from "./invites.js";
+import {oneLine} from "./oneLine.js";
 import {
 	DETECT_TRANSFERS, DEFAULT_SERVER, INSTANCE_CHANNEL, INVITE, PING_COORDINATES, PING_MAPS,
 	isChannelField, messageSetting, fieldsOf, keyOf, valuesOf, type Edit, type Owner, type Value,
@@ -126,7 +127,7 @@ export function parseSettings(owner: Owner, settings: unknown, cli = false): Edi
 		const field = `chat_relay.${short(key).replaceAll("-", "_")}`;
 		if (!cli && owner === null && retiredFields.includes(field)) { continue; }
 		if (!fieldsOf(owner).includes(field) || edits.has(field)) {
-			throw new CommandError(`Unknown or repeated Chat Relay setting: ${key}`);
+			throw new CommandError(`Unknown or repeated Chat Relay setting: ${oneLine(key)}`);
 		}
 		const value = settingValue(field, cli && raw === "clear" ? null : raw, cli);
 		edits.set(field, {owner, field, value});
@@ -143,7 +144,7 @@ export function resolveOwner(instances: InstanceRef[], name: unknown, id?: unkno
 	const exact = matches.find(i => i.id === id);
 	if (exact) { return exact.id; }
 	if (matches.length === 1) { return matches[0].id; }
-	throw new CommandError(`Missing or ambiguous instance: ${name ?? id}`);
+	throw new CommandError(`Missing or ambiguous instance: ${oneLine(String(name ?? id))}`);
 }
 
 /** Validate the complete document and resolve every owner before issuing a write. */

@@ -24,6 +24,11 @@
 - An unexpected error while Chat Relay starts to receive from Discord no longer keeps the controller from starting. Sending keeps working, the error is logged once, and Chat Relay tries again after 30 seconds and then less often. If the controller's environment has a `SHARDS` or `SHARD_COUNT` that discord.js cannot use, trying again does not help: correct it and restart the controller.
 - Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
 - An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
+- Text that somebody typed no longer starts a heading or a list in Discord, and the names of instances and hosts appear as typed. Formatting in a name is shown as plain text, and custom Discord emojis keep working.
+- A Discord member named `<server>` no longer looks like the server in Factorio when the in-game prefix is empty.
+- A Discord message that was built to be slow to clean no longer delays the games on a host.
+- Chat Relay logs that a plugin sends too many messages, that chat was dropped because Discord was slow, and at each start that a saved choice for an event is invalid, until the settings are saved. Up to 1,000 lines wait for each channel, and a very long line is cut after five messages.
+- Control characters in names, settings files and data from a save no longer reach Discord, the log or the terminal.
 - One invalid saved template for a plugin event no longer erases the others when the controller starts. The controller log names each template that was dropped and why.
 - When two admins edit the settings at the same time, the second save no longer replaces the first without a word. It stops and names what changed. Most drafts stay for another review. Two edits to the same plugin event or plugin template still ask for a reload.
 - The controller log now says when messages are lost: when another plugin sends events too fast, when an event of a plugin that uses `chatRelayV1` is too long or does not match its sample, and when a game server that worked again cannot be reached another time.

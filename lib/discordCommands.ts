@@ -30,6 +30,8 @@ export interface CommandUser {
 	readonly id: string;
 	readonly roles: readonly string[];
 	readonly bot: boolean;
+	/** Has Discord's Administrator permission on that server. */
+	readonly admin: boolean;
 }
 
 /** What somebody can fill in, and what is accepted for it. */
@@ -83,9 +85,10 @@ export function readCommand(name: string, raw: unknown): DiscordCommand {
 	return raw;
 }
 
-/** Whether this person may use the command now. Without a chosen role or person, nobody may. */
+/** Whether this person may use the command now: an admin of its Discord server, or somebody who was chosen. */
 export const mayUse = ({guild, roles, people}: DiscordCommand, user: CommandUser) => (
-	!user.bot && user.guild === guild && (people.includes(user.id) || user.roles.some(role => roles.includes(role)))
+	!user.bot && user.guild === guild
+		&& (user.admin || people.includes(user.id) || user.roles.some(role => roles.includes(role)))
 );
 
 /** The line that the game runs. Throws InvalidValue when a value is missing or is not what the command asks for. */

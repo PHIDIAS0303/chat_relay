@@ -12,8 +12,8 @@ const online: DiscordCommand = {
 const score = {...online, run: "/build-score {player}"};
 const speed = {...online, run: "/set-speed {number}"};
 
-const moderator = {guild, id: "400000000000000004", roles: [moderators], bot: false};
-const stranger = {guild, id: "500000000000000005", roles: [], bot: false};
+const moderator = {guild, id: "400000000000000004", roles: [moderators], bot: false, admin: false};
+const stranger = {guild, id: "500000000000000005", roles: [], bot: false, admin: false};
 
 describe("a command that an admin prepared", () => {
 	it("is read as it was saved", () => {
@@ -51,12 +51,17 @@ describe("who may use a command", () => {
 		expect(mayUse({...online, roles: [], people: [ada]}, {...stranger, id: ada})).toBe(true);
 	});
 
+	it("is an admin of its Discord server, also when nobody was chosen", () => {
+		expect(mayUse({...online, roles: []}, {...stranger, admin: true})).toBe(true);
+	});
+
 	it.each([
 		["a stranger", online, stranger],
-		["anybody, until a role or a person is chosen", {...online, roles: []}, moderator],
+		["an admin of another Discord server", online, {...stranger, admin: true, guild: "100000000000000009"}],
+		["anybody else, until a role or a person is chosen", {...online, roles: []}, moderator],
 		["the same role ID on another Discord server", online, {...moderator, guild: "100000000000000009"}],
 		["a direct message", online, {...moderator, guild: null}],
-		["a bot", online, {...moderator, bot: true}],
+		["a bot", online, {...moderator, bot: true, admin: true}],
 	])("is not %s", (_who, command, member) => {
 		expect(mayUse(command, member)).toBe(false);
 	});

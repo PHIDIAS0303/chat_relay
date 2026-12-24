@@ -18,7 +18,7 @@ const kick: DiscordCommand = {
 };
 const use: CommandUse = {
 	name: "kick", server: null, userName: "Ada", values: {player: "Bob"},
-	user: {guild, id: "300000000000000003", roles: [role], bot: false},
+	user: {guild, id: "300000000000000003", roles: [role], bot: false, admin: false},
 };
 
 let publish: MockInstance<DiscordBot["updateCommands"]>;

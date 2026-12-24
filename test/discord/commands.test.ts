@@ -1,4 +1,6 @@
-import {ApplicationCommandOptionType, MessageFlags, Routes, type Interaction} from "discord.js";
+import {
+	ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits, PermissionsBitField, Routes, type Interaction,
+} from "discord.js";
 import {describe, expect, it, vi} from "vitest";
 import {answerInteraction, registration, syncCommands, type CommandRest} from "../../discord/commands.js";
 import type {DiscordCommand} from "../../lib/discordCommands.js";
@@ -92,7 +94,7 @@ describe("somebody who uses a command", () => {
 		const desk = await answer(used());
 		expect(desk).toHaveBeenCalledExactlyOnceWith({
 			name: "kick", server: 1, userName: "Ada", values: {player: "Bob"},
-			user: {guild, id: "300000000000000003", roles: [role, guild], bot: false},
+			user: {guild, id: "300000000000000003", roles: [role, guild], bot: false, admin: false},
 		});
 	});
 
@@ -110,10 +112,18 @@ describe("somebody who uses a command", () => {
 		expect(interaction.editReply).toHaveBeenCalledWith({content: "Kicked.", allowedMentions: {parse: []}});
 	});
 
+	it.each([
+		["is an admin with Discord's Administrator permission", PermissionFlagsBits.Administrator, true],
+		["is no admin with permission to manage roles", PermissionFlagsBits.ManageRoles, false],
+	])("%s", async (_what, permissions, admin) => {
+		const desk = await answer(used({memberPermissions: new PermissionsBitField(permissions)}));
+		expect(desk).toHaveBeenCalledWith(expect.objectContaining({user: expect.objectContaining({admin})}));
+	});
+
 	it("has no roles without a server", async () => {
 		const desk = await answer(used({guildId: null, member: null}));
 		expect(desk).toHaveBeenCalledWith(expect.objectContaining({user: expect.objectContaining({
-			guild: null, roles: [],
+			guild: null, roles: [], admin: false,
 		})}));
 	});
 

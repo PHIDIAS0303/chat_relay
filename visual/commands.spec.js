@@ -22,9 +22,6 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 	await form.getByLabel("Game command").fill("/warn {player}");
 	await choose(page, "Game servers", "Dev One");
 	await choose(page, "Discord server", "Solar");
-	await form.getByRole("button", {name: "Save"}).click();
-	await expect(form.getByRole("alert")).toContainText("nobody can use the command");
-	expect(await saved(page)).toBeUndefined();
 	await choose(page, "Roles that can use it", "Moderators");
 	await form.getByRole("button", {name: "Save"}).click();
 	await expect(form).toBeHidden();

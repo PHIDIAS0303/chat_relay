@@ -1,5 +1,6 @@
 import {
-	ApplicationCommandOptionType, MessageFlags, Routes, type ChatInputCommandInteraction, type Interaction,
+	ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits, Routes,
+	type ChatInputCommandInteraction, type Interaction,
 } from "discord.js";
 import type {CommandUse} from "../lib/commandDesk.js";
 import {valuesOf, type CommandValue, type DiscordCommand} from "../lib/discordCommands.js";
@@ -74,7 +75,10 @@ function readUse(interaction: ChatInputCommandInteraction): CommandUse {
 	const number = options.getInteger("number");
 	return {
 		name: interaction.commandName,
-		user: {guild: interaction.guildId, id: user.id, bot: user.bot, roles: rolesOf(member)},
+		user: {
+			guild: interaction.guildId, id: user.id, bot: user.bot, roles: rolesOf(member),
+			admin: interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false,
+		},
 		userName: (member && ("displayName" in member ? member.displayName : member.nick)) || user.username,
 		server: server === null ? null : Number(server),
 		values: {...player === null ? {} : {player}, ...number === null ? {} : {number}},

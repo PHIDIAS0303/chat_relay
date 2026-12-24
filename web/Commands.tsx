@@ -65,9 +65,6 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 		try {
 			readCommand(name, draft);
 			if (!saved && taken.includes(name)) { throw new Error(`/${name} exists already. Edit that one instead.`); }
-			if (!command && !draft.roles.length && !draft.people.length) {
-				throw new Error("Choose a role or a person. Without one, nobody can use the command.");
-			}
 			setSaving(true);
 			await onSave(name, draft);
 			onClose();
@@ -105,7 +102,7 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 					onChange={guild => set({guild, roles: []})} />
 			</Field>
 			<Field label="Roles that can use it"
-				hint={unlisted ? "Discord did not list the roles. Enter role IDs." : undefined}>
+				hint={unlisted ? "Discord did not list the roles. Enter role IDs." : "Discord admins always can."}>
 				<Select aria-label="Roles that can use it" mode={unlisted ? "tags" : "multiple"}
 					disabled={!draft.guild} loading={answer?.state === "asking"} value={draft.roles}
 					optionFilterProp="label" options={roles?.map(({id, name: label}) => ({value: id, label}))}
@@ -174,7 +171,7 @@ function audience({roles, people}: DiscordCommand) {
 	const count = (items: readonly string[], one: string, many: string) => (
 		items.length ? [`${items.length} ${items.length === 1 ? one : many}`] : []
 	);
-	return [...count(roles, "role", "roles"), ...count(people, "person", "people")].join(", ") || "Nobody";
+	return ["Admins", ...count(roles, "role", "roles"), ...count(people, "person", "people")].join(", ");
 }
 
 /** The commands that chosen people in Discord can run in a game. */
@@ -203,7 +200,8 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 			<Button type="primary" disabled={!maySave} onClick={() => setEditing({name: "", command: null})}>
 				Add command</Button>
 		</div>
-		<p className="cr-muted">The people you choose can run these in a game. At first, only Discord admins see a new
+		<p className="cr-muted">
+			Discord admins, and the people you choose, can run these in a game. At first, only admins see a new
 			command. To show it to others, open Server Settings → Integrations in Discord.</p>
 		{!maySave && <p className="cr-muted">You need the Send RCON permission to change commands.</p>}
 		{failed && <Text type="danger" role="alert">{failed}</Text>}

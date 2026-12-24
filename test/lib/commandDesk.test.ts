@@ -5,7 +5,7 @@ import {mockLogger} from "../logger.js";
 
 const guild = "100000000000000001";
 const moderators = "200000000000000002";
-const ada = {guild, id: "300000000000000003", roles: [moderators], bot: false};
+const ada = {guild, id: "300000000000000003", roles: [moderators], bot: false, admin: false};
 const kick: DiscordCommand = {
 	enabled: true,
 	description: "Remove a player", run: "/kick {player}", servers: [1, 2], guild, roles: [moderators], people: [],

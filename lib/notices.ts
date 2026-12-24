@@ -2,7 +2,7 @@ import type * as lib from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
 import type {ChatKind} from "./chatMessages.js";
 import {CHECK_CHANNEL_PERMISSION} from "./permissions.js";
-import {MAX_PLUGIN_NOTICES} from "./pluginSettings.js";
+import {Choice, MAX_PLUGIN_NOTICES} from "./pluginSettings.js";
 
 export const MAX_TEMPLATE_LENGTH = 200;
 
@@ -33,8 +33,16 @@ const PluginTemplateNoticeSchema = Type.Object({
 	fields: Type.Record(Type.String(), Type.Union([Type.String({maxLength: 100}), Type.Integer()]), {
 		maxProperties: 8,
 	}),
+	/** The author's default. Absent when the event starts off. */
+	initial: Type.Optional(Choice),
 }, {additionalProperties: false});
 export type PluginTemplateNotice = Static<typeof PluginTemplateNoticeSchema>;
+
+/** A variable that a plugin offers to every template. */
+const SharedVariableSchema = Type.Object({
+	name: Type.String({maxLength: 129}), example: Type.String({maxLength: 64}),
+}, {additionalProperties: false});
+export type SharedVariable = Static<typeof SharedVariableSchema>;
 
 export class PluginTemplatesRequest {
 	declare ["constructor"]: typeof PluginTemplatesRequest;
@@ -44,8 +52,11 @@ export class PluginTemplatesRequest {
 	static plugin = "chat_relay" as const;
 	static permission = "core.controller.get_config" as const;
 	static Response = {
-		jsonSchema: Type.Array(PluginTemplateNoticeSchema, {maxItems: MAX_PLUGIN_NOTICES}),
-		fromJSON: (result: PluginTemplateNotice[]) => result,
+		jsonSchema: Type.Object({
+			events: Type.Array(PluginTemplateNoticeSchema, {maxItems: MAX_PLUGIN_NOTICES}),
+			variables: Type.Array(SharedVariableSchema, {maxItems: MAX_PLUGIN_NOTICES}),
+		}, {additionalProperties: false}),
+		fromJSON: (result: {events: PluginTemplateNotice[], variables: SharedVariable[]}) => result,
 	};
 }
 

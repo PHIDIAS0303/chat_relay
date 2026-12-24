@@ -11,6 +11,7 @@ Message template
 | `{instance_port}` | The game's UDP port, including a port assigned automatically by the host. Falls back to the configured game port. |
 | `{instance_whitelist}` | `Whitelist Only` when the whitelist is enabled or `Open` when disabled. Other access restrictions such as passwords still apply. |
 | `{instance_modpack}` | Name of the mod pack loaded at startup. Until the instance reports it, Chat Relay uses the configured pack or the controller default when the instance inherits it. |
+| `{plugin_name.variable}` | A value that another plugin [offers to every template](plugin-notifications.md#offer-a-variable-to-every-template). It is blank while the plugin is not loaded. |
 | `{host_name}` | Assigned host name, or `Unassigned` when unavailable. Host connection alerts use the host that connected or disconnected. |
 | `{user}` | The player, in player chat, joins, leaves, kicks, deaths, achievements, transfers and reconnects. |
 | `{online}` | Players online after a join, leave or kick. For transfers and reconnects this counts players at the destination. |
@@ -70,7 +71,7 @@ Each layer accepts up to 200 characters. Use `{content}` for the original senten
 | Player transfer | `{user}`, `{from_instance}`, `{to_instance}`, `{online}` |
 | Player reconnect | `{user}`, `{to_instance}`, `{online}` |
 
-Plugin templates can use fields declared by the provider, such as `{plugin.item}`. A plugin event without fields can use fixed text. See [Plugin notifications](plugin-notifications.md).
+Templates of other plugins' events can use that event's own variables. An event without variables can use fixed text. A saved template with the longer spelling, such as `{plugin.item}`, keeps working. See [Connect a plugin to Chat Relay](plugin-notifications.md).
 
 **Send test** uses saved routes and your current draft, even when the alert is disabled. From **Shared layout**, the test uses the original event message. From an event, the test uses its active formatting. Chat, transfers, reconnects and plugin events are preview-only.
 

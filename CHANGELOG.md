@@ -19,7 +19,7 @@
 
 ### Fixes
 
-- When receiving from Discord fails with an unexpected error, Chat Relay tries again after 30 seconds and then less often, instead of staying deaf to Discord. The error no longer keeps the controller from starting.
+- An unexpected error while Chat Relay starts to receive from Discord no longer keeps the controller from starting. Sending keeps working, the error is logged, and Chat Relay tries again after 30 seconds and then less often.
 - Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
 - An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
 - One invalid saved template for a plugin event no longer erases the others when the controller starts. The controller log names each template that was dropped and why.

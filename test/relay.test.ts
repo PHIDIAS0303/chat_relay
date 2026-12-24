@@ -1416,7 +1416,7 @@ describe("Relay: the connection", () => {
 });
 
 // discord.js can throw before it asks Discord anything, for example when the controller's environment
-// has a SHARDS or SHARD_COUNT that it cannot use.
+// has a SHARDS or SHARD_COUNT that it cannot use. Trying again does not cure that one, but sending still works.
 describe("Relay: a gateway that fails with an unexpected error", () => {
 	const crash = new Error("no client could be made");
 

@@ -3,13 +3,14 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Readable} from "node:stream";
 import {
-	Command, CommandError, CommandTree, ControllerConfigGetRequest, ControllerConfigSetFieldRequest,
+	CommandError, ControllerConfigGetRequest, ControllerConfigSetFieldRequest,
 	ControllerConfigSetRequest, InstanceConfigGetRequest, InstanceConfigSetRequest, InstanceDetailsListRequest,
 } from "@clusterio/lib";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {commands} from "../ctl.js";
 import {AppEmojiNamesRequest, MAX_TOKEN_LENGTH} from "../index.js";
 import {controllerConfig, instanceConfig} from "./controller.js";
+import {anyField, runCommand} from "./fakes.js";
 
 const CHAT = "111111111111111111";
 const OTHER = "222222222222222222";
@@ -33,7 +34,7 @@ function cluster() {
 	]);
 	const writes: object[] = [];
 	const store = (config: typeof controller | ReturnType<typeof instanceConfig>, fields: Record<string, unknown>) => {
-		for (const [field, value] of Object.entries(fields)) { config.set(field as never, value as never, "control"); }
+		for (const [field, value] of Object.entries(fields)) { anyField(config).set(field, value, "control"); }
 	};
 	const send = vi.fn(async (request: object): Promise<unknown> => {
 		if (request instanceof ControllerConfigGetRequest) { return controller.toRemote("control"); }
@@ -59,9 +60,7 @@ function cluster() {
 type World = ReturnType<typeof cluster>;
 
 async function run({send, result}: Pick<World, "send" | "result">, path: string, args: Record<string, unknown>) {
-	let command: Command | CommandTree = commands;
-	for (const name of path.split(" ")) { command = (command as CommandTree).subCommands.get(name)!; }
-	await (command as Command).run(args, {send, output: {result}} as never);
+	await runCommand(commands, path, args, {send, output: {result}});
 }
 
 async function file(content: string, name = "input") {
@@ -70,7 +69,7 @@ async function file(content: string, name = "input") {
 	return path;
 }
 const stdin = (content: string) => {
-	vi.spyOn(process, "stdin", "get").mockReturnValue(Readable.from([Buffer.from(content)]) as never);
+	vi.spyOn(process, "stdin", "get").mockReturnValue(Readable.from([Buffer.from(content)]) as typeof process.stdin);
 };
 
 describe("clusterioctl chat-relay set", () => {

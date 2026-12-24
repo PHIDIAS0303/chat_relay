@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 
 import {actionLine} from "../lib/outbound.js";
 import {DiscordBot, type ChannelAccess, type SendOutcome} from "../discord/index.js";
-import {BotStatus, mapNotices} from "../index.js";
+import {BotStatus, mapNotices, type NotificationCard} from "../index.js";
 import type {ChannelId, InstanceView} from "../lib/channels.js";
 import {IconSync} from "../lib/iconSync.js";
 import {watchIcons} from "../lib/iconWatcher.js";
@@ -10,6 +10,7 @@ import {discoverNotices, type Emit, type PluginMessage} from "../lib/pluginEvent
 import {INSTANCE_CHANNEL} from "../lib/settings.js";
 import {Relay, type Cluster, type RelayBot, type RelayConfig} from "../relay.js";
 import {startController} from "./controller.js";
+import {controllerContext, instanceRecord} from "./fakes.js";
 import {mockLogger} from "./logger.js";
 
 const DEFAULT = "111111111111111111";
@@ -58,7 +59,9 @@ class FakeBot implements RelayBot {
 		return this.next(this.listens);
 	}
 
-	async send(channelId: ChannelId, message: string): Promise<SendOutcome> {
+	async send(
+		channelId: ChannelId, message: string, _card?: NotificationCard, _current?: () => boolean,
+	): Promise<SendOutcome> {
 		this.sent.push({channelId, message});
 		return this.outcome;
 	}
@@ -103,7 +106,7 @@ function setup(instances: InstanceView[] = [instance(1, "Nauvis")], config: Part
 			invite: "",
 			notices,
 			...config,
-		} as RelayConfig,
+		} satisfies RelayConfig as RelayConfig,
 		printed: [] as {instanceId: number, authorName: string, message: string}[],
 		printError: null as Error | null,
 	};
@@ -205,19 +208,18 @@ describe("Provider notifications", () => {
 		const {relay, cluster, bot, world, logger} = setup(games, {pluginNotices, maintenance});
 		const plugin = {name: "surface_export", controllerEntrypoint: "controller", instanceEntrypoint: "instance"};
 		const config = {get: (field: string) => field !== "instance.is_template"};
-		const instances = new Map(games.map(({id}) => [id, {id, config, status: "running"}]));
+		const instances = new Map(games.map(({id}) => [id, instanceRecord({id, config, status: "running"})]));
 		let emit!: Emit;
 		const provider = {
 			events: [{name: "export_finished", label: "Export", description: "Test export",
 				message: "Saved {item} ({tier})", sample: {item: "Iron ore", tier: "Rare"}}],
 			subscribe(publish: Emit) { emit = publish; return () => {}; },
 		};
-		const context = {
+		const context = controllerContext({
 			controller: {pluginInfos: [plugin], loadedPlugins: new Set([plugin]), instances, config},
 			plugins: {checkEnabled: () => true, waitFor: async () => ({chatRelayV1: provider})}, logger,
-		};
-		const ctx = context as unknown as ControllerPluginContext;
-		const list = discoverNotices(ctx, (source, event, message, current) => (
+		});
+		const list = discoverNotices(context, (source, event, message, current) => (
 			relay.pluginNotice(games[source.id - 1], event, message, current)
 		), new AbortController().signal);
 		expect((await list())[0].sample).toBe("Saved Iron ore (Rare)");
@@ -228,7 +230,7 @@ describe("Provider notifications", () => {
 		cluster.emoji = lookup;
 		bot.servers.set(DEFAULT, "one");
 		bot.servers.set(OTHER, "one");
-		const send = (id: number) => emit(instances.get(id)! as Parameters<Emit>[0], "export_finished",
+		const send = (id: number) => emit(instances.get(id)!, "export_finished",
 			{item: "Iron ore", tier: "Rare"}, {
 				item: {category: "item", id: "iron-ore"}, tier: {category: "quality", id: "rare"},
 			});
@@ -515,9 +517,9 @@ describe("Relay: game to Discord", () => {
 		const current = send.mock.calls[0][3];
 		expect(current?.()).toBe(true);
 		if (change === "off") {
-			world.config.pingMode = "off";
+			world.config = {...world.config, pingMode: "off"};
 		} else {
-			world.config.defaultChannel = OTHER;
+			world.config = {...world.config, defaultChannel: OTHER};
 			relay.channelsChanged();
 		}
 		expect(current?.()).toBe(false);
@@ -601,7 +603,7 @@ describe("Relay: game to Discord", () => {
 		const load = vi.fn(async (channel: string, allowed: () => Promise<boolean>) => {
 			expect(channel).toBe(DEFAULT);
 			if (!await allowed()) { return undefined; }
-			world.config.defaultChannel = OTHER;
+			world.config = {...world.config, defaultChannel: OTHER};
 			relay.channelsChanged();
 			return Buffer.from("image");
 		});

@@ -8,11 +8,15 @@ import {
 	TestNotificationRequest, type InviteCheckResult,
 } from "../index.js";
 import type {IconPack} from "../lib/iconPack.js";
+import type {IconReport} from "../lib/iconReport.js";
 import {IconSync} from "../lib/iconSync.js";
 import {AtlasShareRequest} from "../lib/pings.js";
 import {AtlasClient} from "../lib/atlas.js";
 import {Relay} from "../relay.js";
-import {fromControl, fromInstance, modPack, startController, type InstanceSetup} from "./controller.js";
+import {
+	fromControl, fromInstance, modPack, startController, writeInDiscord, type InstanceSetup,
+} from "./controller.js";
+import {anyField} from "./fakes.js";
 
 const files = vi.hoisted(() => ({directory: ""}));
 vi.mock("../lib/exportedIcons.js", async original => {
@@ -148,7 +152,7 @@ describe("What a changed setting does", () => {
 		["controller.name", "Renamed", []] as const,
 	])("%s", async (field, value, expected) => {
 		const {controller, effects} = await watched();
-		controller.config.set(field as never, value as never);
+		anyField(controller.config).set(field, value);
 		expect(await effects()).toEqual(expected);
 	});
 
@@ -254,7 +258,7 @@ describe("What a changed setting does", () => {
 	it("warns about outdated icons once, and again only after they were in order", async () => {
 		const {scan, logger} = await watched();
 		const drift = {packId: 42, exitCode: 1, usable: 3, pending: 0, steps: ["Sync changed icons."]};
-		const report = (value: object) => scan.mockResolvedValue([value] as never);
+		const report = (value: typeof drift) => scan.mockResolvedValue([value as IconReport]);
 		const warnings = () => logger.warn.mock.calls.flat().filter(text => text.includes("Check item icons")).length;
 		for (const [value, total] of [[drift, 1], [drift, 1], [{...drift, exitCode: 0}, 1], [drift, 2]] as const) {
 			report(value);
@@ -265,7 +269,7 @@ describe("What a changed setting does", () => {
 });
 
 describe("Lines from an instance", () => {
-	const line = (message: string, extra: Partial<ChatEvent> = {}) => (
+	const line = (message: string, extra: Partial<Omit<ChatEvent, "constructor">> = {}) => (
 		Object.assign(new ChatEvent("Payload name", NOW.toISOString(), message, "CHAT"), extra)
 	);
 
@@ -399,7 +403,7 @@ describe("Lines from Discord", () => {
 			{"chat_relay.in_game_prefix": prefix}, [{id: 1}, {id: 2, status: "stopped"}],
 		);
 		const message: DiscordMessage = {channelId: CHAT, authorName: "Ada", content: "hello"};
-		await Reflect.get(bot.connect.mock.contexts[0], "onMessage")(message);
+		await writeInDiscord(bot.connect.mock.contexts[0], message);
 		expect(controller.sendTo.mock.calls).toEqual([
 			[{instanceId: 1}, new ChatFromDiscordEvent("Ada", "hello", sent)],
 		]);
@@ -501,16 +505,17 @@ describe("Test notifications", () => {
 		expect(bot.send.mock.calls).toEqual([[OTHER, "[Instance 1] 💾 `_autosave2.zip` -test"]]);
 	});
 
+	type Listed = Awaited<ReturnType<typeof startController>>["records"][number];
 	it.each([
-		["is deleted", (record: {status: string}) => { record.status = "deleted"; }, "Choose an available instance."],
-		["changes channel", (record: {config: {set(field: string, value: string): void}}) => (
+		["is deleted", (record: Listed) => { record.status = "deleted"; }, "Choose an available instance."],
+		["changes channel", (record: Listed) => (
 			record.config.set("chat_relay.channel_id", OTHER)
 		), "The saved route is missing or has changed."],
 	])("stop when the instance %s while its channel is checked", async (_event, change, message) => {
 		const {call, bot, records} = await setup();
 		const checked = await DiscordBot.prototype.checkChannel(CHAT);
 		bot.checkChannel.mockImplementationOnce(async () => {
-			change(records[0] as never);
+			change(records[0]);
 			return checked;
 		});
 		await expect(call(test(1))).rejects.toThrow(message);

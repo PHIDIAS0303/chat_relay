@@ -1,9 +1,9 @@
-import type {ControllerPluginContext} from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 import migrate from "../../migration.js";
 import {plugin as relayPlugin, PluginNoticesRequest} from "../../index.js";
 import {describe, expect, it, vi} from "vitest";
 import {discoverNotices} from "../../lib/pluginEvents.js";
+import {anyField, controllerContext} from "../fakes.js";
 import {auditChange} from "../../lib/settings.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS} from "../../lib/pluginSettings.js";
 
@@ -29,12 +29,12 @@ function harness(events: unknown[] = [event], enabled = true) {
 	const cleanup = vi.fn();
 	let emit!: (instance: typeof source, name: string, data: unknown, icons?: unknown) => Promise<void>;
 	const subscribe = vi.fn((publish: typeof emit) => { emit = publish; return cleanup; });
-	const waitFor = vi.fn(async () => ({chatRelayV1: {events, subscribe}}));
-	const context = {
+	const waitFor = vi.fn(async (): Promise<{chatRelayV1?: object}> => ({chatRelayV1: {events, subscribe}}));
+	const context = controllerContext({
 		controller: {pluginInfos: [plugin], loadedPlugins, instances, config: {get: () => flags.controller}},
 		plugins: {checkEnabled: () => enabled, waitFor}, logger: {warn},
-	};
-	const discover = () => discoverNotices(context as unknown as ControllerPluginContext, deliver, signal.signal);
+	});
+	const discover = () => discoverNotices(context, deliver, signal.signal);
 	const send = async (data: unknown = event.sample, name = event.name, from = source) => emit(from, name, data);
 	return {
 		discover, send, publish: () => emit, source, instances, flags, loadedPlugins, waitFor,
@@ -48,18 +48,18 @@ describe("Controller plugin notifications v1", () => {
 		const config = new lib.ControllerConfig("controller");
 		expect(config.get(PLUGIN_NOTIFICATIONS)).toEqual({});
 		const value = {[key]: {enabled: true, maintenance: true}};
-		config.set(PLUGIN_NOTIFICATIONS, JSON.stringify(value), "control");
+		anyField(config).set(PLUGIN_NOTIFICATIONS, JSON.stringify(value), "control");
 		const restored = lib.ControllerConfig.fromJSON(config.toJSON(), "controller");
 		expect(restored.get(PLUGIN_NOTIFICATIONS)).toEqual(value);
-		expect(() => restored.set(PLUGIN_NOTIFICATIONS, JSON.stringify({[key]: {channel: "other"}}), "control"))
-			.toThrow();
+		const invalid = JSON.stringify({[key]: {channel: "other"}});
+		expect(() => anyField(restored).set(PLUGIN_NOTIFICATIONS, invalid, "control")).toThrow();
 		expect(restored.get(PLUGIN_NOTIFICATIONS)).toEqual(value);
 		expect(PluginNoticesRequest.permission).toBe("core.controller.get_config");
 		migrate({hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}} as lib.MigrationContext);
 		const malformed = lib.ControllerConfig.fromJSON({
 			...config.toJSON(), [PLUGIN_NOTIFICATIONS]: {[key]: {enabled: "false", maintenance: false}},
 		}, "controller");
-		malformed.stage("chat_relay.notify_autosaves", "true", "control");
+		anyField(malformed).stage("chat_relay.notify_autosaves", "true", "control");
 		malformed.commitStaging();
 		expect(malformed.get(PLUGIN_NOTIFICATIONS)).toEqual({[key]: {enabled: false, maintenance: false}});
 		expect(lib.ControllerConfig.fromJSON(config.toJSON(), "controller").get(PLUGIN_NOTIFICATIONS)).toEqual(value);
@@ -70,9 +70,9 @@ describe("Controller plugin notifications v1", () => {
 		const config = new lib.ControllerConfig("controller");
 		const on = {enabled: true, maintenance: false};
 		const full = Object.fromEntries(Array.from({length: 256}, (_, i) => [`former.event_${i}`, on]));
-		config.set(PLUGIN_NOTIFICATIONS, JSON.stringify(full), "control");
+		anyField(config).set(PLUGIN_NOTIFICATIONS, JSON.stringify(full), "control");
 		expect(() => choices({...full, [key]: on})).toThrow("256");
-		const next = {...full, [key]: on};
+		const next: typeof full = {...full, [key]: on};
 		delete next["former.event_0"];
 		const patch = changedChoices(full, next);
 		expect(Object.keys(patch)).toEqual(["former.event_0", key]);
@@ -131,7 +131,7 @@ describe("Controller plugin notifications v1", () => {
 		expect(await absent.discover()()).toEqual([]);
 		expect(absent.waitFor).not.toHaveBeenCalled();
 		const broken = harness();
-		broken.waitFor.mockRejectedValueOnce(new Error("private detail")).mockResolvedValueOnce({} as never);
+		broken.waitFor.mockRejectedValueOnce(new Error("private detail")).mockResolvedValueOnce({});
 		expect(await broken.discover()()).toEqual([]);
 		expect(await broken.discover()()).toEqual([]);
 		broken.subscribe.mockImplementationOnce(() => { throw new Error("private detail"); });

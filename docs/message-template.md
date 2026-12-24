@@ -11,6 +11,7 @@ Message template
 | `{instance_port}` | The game's UDP port, including a port assigned automatically by the host. Falls back to the configured game port. |
 | `{instance_whitelist}` | `Whitelist Only` when the whitelist is enabled or `Open` when disabled. Other access restrictions such as passwords still apply. |
 | `{instance_modpack}` | Name of the mod pack loaded at startup. Until the instance reports it, Chat Relay uses the configured pack or the controller default when the instance inherits it. |
+| `{plugin_name.variable}` | A value that another plugin [offers to every template](plugin-notifications.md#offer-a-variable-to-every-template). It is blank while the plugin is not loaded. |
 | `{host_name}` | Assigned host name, or `Unassigned` when unavailable. Host connection alerts use the host that connected or disconnected. |
 | `{user}` | The player, in player chat, joins, leaves, kicks, deaths, achievements, transfers and reconnects. |
 | `{online}` | Players online after a join, leave or kick. For transfers and reconnects this counts players at the destination. |

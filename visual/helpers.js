@@ -30,7 +30,7 @@ export async function openDashboard(page, outage = "") {
 		return;
 	}
 	await expect(routingTable(page).getByText("#outpost", {exact: true})).toBeVisible();
-	if (!["missing-regular", "missing-both"].includes(outage)) {
+	if (!/^(missing-regular|missing-both|provider-defaults.*-single)$/.test(outage)) {
 		await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(3);
 	}
 }

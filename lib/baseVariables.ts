@@ -5,6 +5,8 @@ export interface InstanceDetails {
 	port?: number | null;
 	whitelist?: boolean;
 	modPack?: string;
+	/** The value of a variable that a plugin offers, by its full name. */
+	shared?: (name: string) => string | undefined;
 }
 
 /** What is known about the source of any message. */

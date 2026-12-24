@@ -117,6 +117,7 @@ the resulting Discord messages, the legacy **As typed** migration and original t
 it checks that a ping alone sends nothing and that a mixed message keeps its text.
 A powered lab finishes a technology and a silo launches a rocket on the patched save, to check their
 event templates. Joins, deaths and achievements need a connected player, so unit tests cover those.
+It also loads a small plugin from `ci/game/provider`, written only from the plugin guide.
 
 On first use the [cache helper](../ci/game/test.mjs) downloads its pinned headless Factorio version from factorio.com into a named
 Docker volume. Repeated runs on the same Docker engine reuse that installation read-only. To use an

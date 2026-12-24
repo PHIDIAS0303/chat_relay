@@ -7,15 +7,16 @@ import type {PluginTemplateNotice} from "../index.js";
 import {DiscordLine} from "./DiscordLine.js";
 import type {PreviewProps} from "./TestDialog.js";
 
-export type Samples = Pick<PreviewProps, "templates" | "events" | "pluginOverrides" | "pingMode" | "images"> & {
+type Drafts = "templates" | "events" | "variables" | "pluginOverrides" | "pingMode" | "images";
+export type Samples = Pick<PreviewProps, Drafts> & {
 	template: string | null;
 };
 export type SampleEvent = TemplateKind | PluginTemplateNotice;
 
-const options = {hostName: "Example host", instance: sampleInstance};
-
 function sampleFormat(event: SampleEvent, props: Samples, shared: boolean) {
-	const {template, templates, pluginOverrides} = props;
+	const {template, templates, pluginOverrides, variables} = props;
+	const example = (name: string) => variables.find(item => item.name === name)?.example;
+	const options = {hostName: "Example host", instance: {...sampleInstance, shared: example}};
 	if (typeof event === "string") {
 		return MessageTemplate.forEvent(event, template, shared ? null : templates[event], {
 			...options, values: sampleValues(event),

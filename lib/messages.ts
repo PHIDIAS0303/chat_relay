@@ -23,7 +23,7 @@ export const BOTH_PREFIX = new RegExp(String.raw`^\{(?:utctime|utc)${STYLE}\} UT
 // `{datetime:t}` names one of Discord's styles. With anything else after the colon it is not a placeholder.
 const NAMES = [...BASE_FIELDS, ...EVENT_PLACEHOLDERS].join("|");
 export const PLACEHOLDER = new RegExp(
-	String.raw`\{(?:(${NAMES}|plugin\.[a-z][a-z0-9_]{0,63})|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
+	String.raw`\{(?:(${NAMES}|[a-z][a-z0-9_]{0,63}\.[a-z][a-z0-9_]{0,63})|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
 	"g",
 );
 // Older saved templates can still render after the server clock was retired. See docs/compatibility.md.
@@ -254,6 +254,10 @@ export class MessageTemplate {
 			if (name?.startsWith("plugin.") || EVENT_PLACEHOLDERS.has(name)) {
 				if (!values || !Object.hasOwn(values, name)) { return match; }
 				return variableText(values[name], inCode(template, at));
+			}
+			// A plugin that is gone or has nothing to say leaves a blank.
+			if (name?.includes(".")) {
+				return variableText({label: instance?.shared?.(name) ?? ""}, inCode(template, at));
 			}
 			const base = BASE_VARIABLES.get(name)?.text;
 			if (base) { return base({instanceName, hostName: host, instance}); }

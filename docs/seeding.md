@@ -64,7 +64,7 @@ For notifications alone, set `factorio_to_discord` and `discord_to_factorio` to 
 
 For each built-in notification, replace the `notify_` prefix with `template_` to set its message format. For example, `template_player_joins` and `template_player_leaves` are independent. Use `clear` in the CLI or `null` in a seed to restore the shared template. These fields leave the enable and maintenance switches untouched.
 
-**Import** accepts a full export or a partial version 1 document. Omitted settings are unchanged. Use JSON booleans, quoted IDs and `null` to clear optional text fields. Use `\n` inside a JSON message template for a line break. Resolve an instance by name or ID. When both are present, a unique name allows the ID to change across deployments. Unknown and ambiguous names fail validation. Instance templates are excluded.
+**Import** accepts a full export or a partial version 1 document. Omitted settings are unchanged. In `plugin_notifications`, so is every plugin event that the seed does not mention. To turn one off, list it with `"enabled": false`. `chat-relay set plugin-notifications clear` forgets every saved choice, and each event then follows its plugin's default. `plugin_templates` is one setting, so a seed that includes it replaces the wording of all plugin events. Use JSON booleans, quoted IDs and `null` to clear optional text fields. Use `\n` inside a JSON message template for a line break. Resolve an instance by name or ID. When both are present, a unique name allows the ID to change across deployments. Unknown and ambiguous names fail validation. Instance templates are excluded.
 
 ```json
 {

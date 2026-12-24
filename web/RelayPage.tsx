@@ -176,7 +176,7 @@ export default function RelayPage() {
 	} = useRelayPermissions();
 	const [instances] = useInstances();
 	const [rotating, setRotating] = useState(false);
-
+	const leaveCommands = useRef<() => Promise<boolean>>();
 
 	// Templates are never started, so they relay nothing.
 	const relaying = canReadInstances
@@ -309,13 +309,16 @@ export default function RelayPage() {
 			Couldn’t read controller settings.{" "}
 			<Button type="link" size="small" className="cr-inline-link" onClick={settings.reload}>Try again</Button>
 		</Paragraph>}
-		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={setTab} items={[
+		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={async next => {
+			if (!leaveCommands.current || await leaveCommands.current()) { setTab(next); }
+		}} items={[
 			{key: "settings", label: "Settings", children: dashboard},
 			{key: "templates", label: "Templates", children: editor},
 			{key: "emojis", label: "Emojis", children: emojis},
 			...commandsTab(commands, <LookupContext.Provider value={lookups}>
-				<CommandsTab servers={[...instances.values()].filter(instance => !instance.isTemplate)
-					.map(({id, name, status}) => ({id, name, running: status === "running"}))} />
+				<CommandsTab leave={leaveCommands} active={tab === "commands"}
+					servers={[...instances.values()].filter(instance => !instance.isTemplate)
+						.map(({id, name, status}) => ({id, name, running: status === "running"}))} />
 			</LookupContext.Provider>),
 		]} /> : dashboard)}
 		{editing && review}

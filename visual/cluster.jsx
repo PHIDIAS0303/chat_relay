@@ -439,6 +439,13 @@ const commands = {kick: {
 	// Both are gone from Discord.
 	roles: ["399999999999999999"], people: ["499999999999999999"],
 }};
+if (outage === "commands-empty") {
+	for (const name of Object.keys(commands)) { delete commands[name]; }
+}
+if (outage === "commands-running") { instances.get(2).status = "running"; }
+if (outage === "commands-missing") { commands.speed.guild = "199999999999999999"; }
+const commandCount = Number(outage?.match(/^commands-(\d+)$/)?.[1]);
+for (let index = 3; index < commandCount; index++) { commands[`test${index}`] = commands.online; }
 const commandAccess = permission => (
 	(outage?.startsWith("commands") || permission !== "chat_relay.commands.manage")
 		&& !(outage === "commands-reader" && permission === "core.instance.send_rcon")
@@ -447,7 +454,9 @@ function commandResponse(request) {
 	if (request instanceof DiscordCommandsRequest) { return {...commands}; }
 	if (request instanceof FindPeopleRequest) {
 		window.peopleAsked = [...window.peopleAsked ?? [], request.text];
-		if (outage === "commands-offline") { return {listed: false, people: []}; }
+		if (outage === "commands-offline" || outage === "commands-missing") {
+			return {listed: false, people: []};
+		}
 		const all = [
 			{id: "400000000000000001", username: "ada_l", avatar: "a1b2"},
 			{id: "400000000000000002", username: "adam", avatar: null},
@@ -457,7 +466,9 @@ function commandResponse(request) {
 		))};
 	}
 	if (request instanceof ListRolesRequest) {
-		if (outage === "commands-offline") { return {listed: false, roles: []}; }
+		if (outage === "commands-offline" || outage === "commands-missing") {
+			return {listed: false, roles: []};
+		}
 		return {listed: true, roles: [moderators, {id: "300000000000000002", name: "Helpers"}]};
 	}
 	if (request instanceof SaveDiscordCommandRequest) {
@@ -477,6 +488,7 @@ function commandResponse(request) {
 export const ControlContext = createContext({
 	async sendTo(address, request) {
 		window.sentToGame = {...address, command: request.command};
+		window.targets = [...window.targets ?? [], address.instanceId];
 		if (outage === "commands-refused") { throw new Error("Session closed"); }
 		return "Online players (1):\n  Ada (online)\n";
 	},

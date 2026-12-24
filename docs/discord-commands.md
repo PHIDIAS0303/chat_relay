@@ -2,27 +2,51 @@
 
 Discord admins, and the people you choose, can run prepared commands in a game. You write the command and choose what people can fill in.
 
+## Review a command
+
+Open **Chat Relay → Commands**. Choose a name from the list or use the picker on a narrow page.
+The summary shows whether the command is on in Discord, who can use it and which instances it can reach.
+With more than ten commands you can search the list by name or description. The count appears at 45 of 50.
+
+You need `chat_relay.commands.manage` and access to the Chat Relay page with `core.controller.get_config` and
+`chat_relay.channel.check`. Without `core.instance.send_rcon` you can only review commands.
+
+- **Edit access** changes the Discord server, roles and people. Changing servers clears the roles and people.
+  Choose **Save access** to apply the changes.
+- **Edit command** changes the description, Factorio RCON command, parameters and instances.
+  If you open **Edit access** here, **Done** returns to the draft. **Save command** saves it all together.
+- **On in Discord** and **Off in Discord** take effect immediately for a saved command, even during an edit.
+  **Delete…** asks before removing the command and its settings.
+
+If you leave with unsaved edits, choose **Keep editing** or **Discard changes**.
+If another admin changed the command, check the draft before saving again to replace their version.
+
 ## Add a command
 
-You need the Clusterio permissions `chat_relay.commands.manage` and `core.instance.send_rcon`, and access to the Chat Relay page with `core.controller.get_config` and `chat_relay.channel.check`. The bot has to be connected.
+1. With the bot connected, select **Add command**. A new command starts with Discord admins only and no instances.
+2. Enter the name, description and **Factorio RCON command**, or choose **Show who is online** to start with
+   `/players online` if the name `/online` is free. The name cannot change after saving.
+3. Add a parameter for each value people should supply. Choose at least one instance. With several, Discord asks for
+   `server` automatically. **Allow all at once** adds **All servers** to the choices.
+4. Check the Discord server under **Who can use it**. Use **Edit access** to change it or add roles and people.
+   Discord admins on that server always have access.
+5. Check the Discord preview and choose **Save command**. If Discord refuses a new command, it is not saved.
+6. At first, only Discord admins see the command. To show it to others, open **Server Settings → Integrations**
+   in Discord and choose your bot.
 
-1. Open **Chat Relay → Commands → Add command**.
-2. Enter a name, a description and the game command, such as `/players online`. Add a parameter for each value that people should fill in.
-3. Choose the game servers. With **Offer “All servers”**, people can also run it on all of them at once and get one answer with a line for each. Then choose the Discord server, and the roles or people who can use it. Admins of that Discord server always can.
-4. **Save**. If Discord refuses the command, it is not saved.
-5. At first, only Discord admins see it. To show it to others, open **Server Settings → Integrations** in Discord and choose your bot.
-
-Step 5 only decides who sees the command. Chat Relay checks the roles and people from step 3 at every use, so losing a role counts at once.
-
+Step 6 only decides who sees the command. Chat Relay checks access at every use, so losing a role counts at once.
 The bot does not need the Message Content intent for commands.
 
 ## Try a command
 
-**Run now** runs a saved command from the dashboard and shows the game's reply, also while the command is turned off in Discord. It needs the same permissions as saving one. Clusterio sends it to the game directly, so it does not test the roles, and it is not in Chat Relay's log.
+Choose **Run…**, select a running instance and fill in any parameters. **All servers** is available when the
+command allows it and all selected instances are running. Review the line and choose **Run now** to see each reply.
+Clusterio sends it directly to the game, even while the command is off in Discord. This bypasses Discord access
+checks and does not appear in Chat Relay's log. If a reply is missing, check the game before trying again.
 
 ## Parameters
 
-Parameters are what people fill in. The game gets the values after the command, in the order of the table. In Discord, people see each one by its name. For example, `/kick` with the parameter `player` is `/kick player:Ada` in Discord, and the game runs `/kick Ada`.
+Parameters are what people fill in. The game gets the values after the command, in the order shown. In Discord, people see each one by its name. For example, `/kick` with the parameter `player` is `/kick player:Ada` in Discord, and the game runs `/kick Ada`.
 
 | Type | What people can enter |
 | --- | --- |

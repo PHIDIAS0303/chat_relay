@@ -1,271 +1,218 @@
-import {useCallback, useContext, useEffect, useState} from "react";
-import {InstanceSendRconRequest} from "@clusterio/lib";
-import {ControlContext, useAccount} from "@clusterio/web_ui";
-import {Button, Input, InputNumber, Modal, Popconfirm, Select, Spin, Switch, Typography} from "antd";
-import {DiscordCommandsRequest, SaveDiscordCommandRequest, type SaveOutcome} from "../lib/commandMessages.js";
-import {
-	commandLine, InvalidValue, readCommand, usageOf, type Commands, type CommandValues, type DiscordCommand,
-} from "../lib/discordCommands.js";
-import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
-import {Example, Parameters} from "./Parameters.js";
-import {People} from "./People.js";
-import {useLookup} from "./SelectById.js";
+import {useEffect, useRef, useState} from "react";
+import {DatabaseOutlined, EditOutlined, PlayCircleOutlined} from "@ant-design/icons";
+import {useAccount} from "@clusterio/web_ui";
+import {Button, message, Spin, Typography} from "antd";
+import type {DiscordCommand} from "../lib/discordCommands.js";
+import {AccessDialog, AccessSummary, accessOf, useGuilds, type Access} from "./CommandAccess.js";
+import {CommandEditor, CommandSwitch, instanceName, type Draft} from "./CommandEditor.js";
+import {CommandPicker} from "./CommandPicker.js";
+import {RunDialog} from "./RunDialog.js";
+import {useCommands, type CommandServer} from "./useCommands.js";
+import {useCommandLeave, type LeaveCommands} from "./useCommandLeave.js";
+import "./Commands.css";
 
-const {Text} = Typography;
-const problemOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-export interface CommandServer {
-	readonly id: number;
-	readonly name: string;
-	readonly running: boolean;
+interface Edit {
+	initial: Draft;
+	draft: Draft;
+	expected: DiscordCommand | null;
 }
 
-function useCommands() {
-	const control = useContext(ControlContext);
-	const [commands, setCommands] = useState<Commands | null>(null);
-	const [problem, setProblem] = useState("");
-	const load = useCallback(async () => {
-		try {
-			setCommands(await control.send(new DiscordCommandsRequest()));
-			setProblem("");
-		} catch (err) { setProblem(problemOf(err)); }
-	}, [control]);
-	useEffect(() => { void load(); }, [load]);
-	/** Resolves once the list shows what is stored now, also after a refusal. */
-	const save = async (
-		name: string, next: DiscordCommand | null, expected: DiscordCommand | null, replace = false,
-	) => {
-		try {
-			return await control.send(new SaveDiscordCommandRequest(name, next, expected, replace));
-		} finally { await load(); }
-	};
-	return {commands, problem, load, save};
+interface AccessEdit {
+	initial: Access;
+	value: Access;
+	expected: DiscordCommand;
+	name: string;
 }
 
-const EMPTY: DiscordCommand = {
-	enabled: true, description: "", run: "/", parameters: [], servers: [], allServers: false,
-	guild: "", roles: [], people: [],
-};
-
-function Field({label, hint, children}: {label: string, hint?: string, children: React.ReactNode}) {
-	return <div className="cr-field"><b>{label}</b>{children}{hint && <span className="cr-muted">{hint}</span>}</div>;
+function newCommand(guild: string): Draft {
+	return {name: "", command: {
+		enabled: true, description: "", run: "", parameters: [], servers: [], allServers: false,
+		guild, roles: [], people: [],
+	}};
 }
 
-function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
-	/** Empty for a new command. */
-	name: string, command: DiscordCommand | null, servers: readonly CommandServer[], taken: readonly string[],
-	onSave(name: string, next: DiscordCommand, replace: boolean): Promise<SaveOutcome>, onClose(): void,
+function Summary({name, command, servers, toggle, children, disabled, onEdit, onDelete, onRun}: {
+	name: string, command: DiscordCommand, servers: readonly CommandServer[], toggle: React.ReactNode,
+	children: React.ReactNode, disabled: boolean, onEdit(): void, onDelete(): void, onRun(): void,
 }) {
-	const [name, setName] = useState(saved);
-	const [draft, setDraft] = useState(command ?? EMPTY);
-	const [problem, setProblem] = useState("");
-	const [saving, setSaving] = useState(false);
-	/** What the bot already has under this name. The next click replaces it, unless something is changed first. */
-	const [other, setOther] = useState<string | null>(null);
-	const edited = () => { setProblem(""); setOther(null); };
-	const set = (change: Partial<DiscordCommand>) => { setDraft({...draft, ...change}); edited(); };
-	const lookups = useLookups();
-	const guilds = useLookup(lookups.servers, ALL_SERVERS);
-	const answer = useLookup(lookups.roles, draft.guild || null);
-	const roles = answer?.state === "answered" && answer.result.listed ? answer.result.roles : undefined;
-	const unlisted = !roles && Boolean(answer) && answer?.state !== "asking";
-	const gone = roles ? draft.roles.filter(id => !roles.some(role => role.id === id)) : [];
-	const save = async () => {
-		try {
-			readCommand(name, draft);
-			if (!saved && taken.includes(name)) { throw new Error(`/${name} exists already. Edit that one instead.`); }
-			setSaving(true);
-			const outcome = await onSave(name, draft, other !== null);
-			if (outcome.saved) { onClose(); return; }
-			setOther(outcome.taken);
-			setSaving(false);
-		} catch (err) {
-			setProblem(problemOf(err));
-			setSaving(false);
+	const title = useRef<HTMLHeadingElement>(null);
+	useEffect(() => { title.current?.focus({preventScroll: true}); }, [name]);
+	return <section className="cr-panel">
+		<div className="cr-between"><h2 tabIndex={-1} ref={title}>/{name}</h2>{toggle}</div>
+		<div className="cr-command-description">{command.description}</div>
+		<div className="cr-command-section">{children}</div>
+		<div className="cr-command-section">
+			<h3><DatabaseOutlined />Instances</h3>
+			<div className="cr-command-targets">{command.servers.map(id => instanceName(servers, id)).join(", ")}</div>
+			{command.servers.length > 1 && <div className="cr-muted">{command.allServers
+				? "People can choose one instance or run on all at once."
+				: "People choose one instance in Discord."}</div>}
+		</div>
+		<div className="cr-command-section cr-between">
+			<div className="cr-command-inline">
+				<Button icon={<EditOutlined aria-hidden />} disabled={disabled} onClick={onEdit}>Edit command</Button>
+				<Button type="link" danger disabled={disabled} onClick={onDelete}>Delete…</Button>
+			</div>
+			<Button icon={<PlayCircleOutlined aria-hidden />} disabled={disabled} onClick={onRun}>Run…</Button>
+		</div>
+	</section>;
+}
+
+function useCommandEdits(leave: LeaveCommands, active: boolean) {
+	const data = useCommands();
+	const [feedback, messages] = message.useMessage({maxCount: 1});
+	const {commands, save, saving, clear, ask, confirmation} = data;
+	const [selected, setSelected] = useState("");
+	const [edit, setEdit] = useState<Edit>();
+	const [access, setAccess] = useState<AccessEdit>();
+	const maySave = Boolean(useAccount().hasPermission("core.instance.send_rcon"));
+	const disabled = !maySave || saving;
+	const guilds = useGuilds();
+	const names = Object.keys(commands ?? {}).sort((a, b) => a.localeCompare(b));
+	const name = names.includes(selected) ? selected : names[0] ?? "";
+	const current = commands?.[name];
+	const creating = edit?.expected === null;
+	const dirty = edit && JSON.stringify(edit.initial) !== JSON.stringify(edit.draft);
+	const accessDirty = access && JSON.stringify(access.initial) !== JSON.stringify(access.value);
+	const discard = (target: string) => ask({
+		title: "Discard unsaved changes?", accept: "Discard changes", cancel: "Keep editing",
+		body: `Your changes to ${target ? `/${target}` : "the new command"} will be lost.`,
+	});
+	const close = async () => {
+		if (saving || confirmation) { return false; }
+		if ((dirty || accessDirty) && !await discard(edit?.initial.name ?? name)) { return false; }
+		setEdit(undefined);
+		setAccess(undefined);
+		clear();
+		return true;
+	};
+	useCommandLeave(leave, active && Boolean(edit || access), Boolean(dirty || accessDirty), close);
+	const start = (initial: Draft, expected: DiscordCommand | null) => {
+		clear();
+		setEdit({initial, draft: initial, expected});
+	};
+	const change = (draft: Draft) => { if (edit && !disabled) { clear(); setEdit({...edit, draft}); } };
+	const submit = async () => {
+		if (!edit || disabled) { return; }
+		const {draft, expected} = edit;
+		const saved = await save(draft.name, draft.command, expected, guilds.label(draft.command.guild),
+			latest => setEdit({...edit, expected: latest}));
+		if (saved) {
+			setSelected(draft.name);
+			setEdit(undefined);
+			void feedback.success(`/${draft.name} saved`);
 		}
 	};
-	return <Modal open title={saved ? `Edit /${saved}` : "Add a command"} onOk={save}
-		okText={other === null ? "Save" : "Replace it"} okButtonProps={{loading: saving, danger: other !== null}}
-		cancelButtonProps={{disabled: saving}} onCancel={saving ? undefined : onClose}
-	>
-		<div className="cr-command-form">
-			<Field label="Name in Discord" hint="Lowercase letters, digits, - and _">
-				<Input aria-label="Name in Discord" prefix="/" value={name} disabled={Boolean(saved)} maxLength={32}
-					onChange={event => { setName(event.target.value); edited(); }} />
-			</Field>
-			<Field label="Description">
-				<Input aria-label="Description" value={draft.description} maxLength={100}
-					onChange={event => set({description: event.target.value})} />
-			</Field>
-			<Field label="Game command" hint="What you would type in the game, such as /kick">
-				<Input aria-label="Game command" className="cr-code" value={draft.run} maxLength={500}
-					onChange={event => set({run: event.target.value})} />
-			</Field>
-			<Field label="Parameters" hint="What people fill in. The game gets them after the command, in this order.">
-				<Parameters value={draft.parameters} onChange={parameters => set({parameters})} />
-				<Example name={name} command={draft} />
-			</Field>
-			<Field label="Game servers">
-				<Select aria-label="Game servers" mode="multiple" value={draft.servers} optionFilterProp="label"
-					options={servers.map(({id, name: label}) => ({value: id, label}))}
-					onChange={next => set({servers: next})} />
-			</Field>
-			{draft.servers.length > 1 && <label className="cr-all-servers">
-				<Switch size="small" checked={draft.allServers} onChange={allServers => set({allServers})} />
-				Offer “All servers”, which runs it on all of these at once
-			</label>}
-			<Field label="Discord server">
-				<Select aria-label="Discord server" value={draft.guild || undefined}
-					loading={guilds?.state === "asking"}
-					options={guilds?.state === "answered"
-						? guilds.result.servers.map(({id, name: label}) => ({value: id, label})) : []}
-					onChange={guild => set({guild, roles: [], people: []})} />
-			</Field>
-			<Field label="Roles that can use it"
-				hint={unlisted ? "Discord did not list the roles. Try again later." : "Discord admins always can."}>
-				<Select aria-label="Roles that can use it" mode="multiple" disabled={!draft.guild || unlisted}
-					loading={answer?.state === "asking"} value={draft.roles} optionFilterProp="label"
-					options={[
-						...(roles ?? []).map(({id, name: label}) => ({value: id, label})),
-						...gone.map(id => ({value: id, label: "Deleted role"})),
-					]}
-					onChange={next => set({roles: next})} />
-			</Field>
-			<Field label="People who can use it"
-				hint="Access goes by the ID. Usernames only help you to recognize people.">
-				<People guild={draft.guild} value={draft.people} onChange={people => set({people})} />
-			</Field>
-			{problem && <Text type="danger" role="alert">{problem}</Text>}
-			{other !== null && <Text type="warning" role="alert">
-				The bot already has /{name} there: “{other}”. Another tool can depend on it.</Text>}
-		</div>
-	</Modal>;
+	const grant = async () => {
+		if (!access || disabled) { return; }
+		const {value, expected} = access;
+		if (edit) {
+			change({...edit.draft, command: {...edit.draft.command, ...value}});
+		} else {
+			const saved = await save(access.name, {...expected, ...value}, expected, guilds.label(value.guild),
+				latest => setAccess({...access, expected: latest}));
+			if (!saved) { return; }
+			void feedback.success(`Access saved for /${access.name}`);
+		}
+		setAccess(undefined);
+	};
+	const toggle = async (enabled: boolean) => {
+		if (disabled) { return; }
+		if (edit && creating) { change({...edit.draft, command: {...edit.draft.command, enabled}}); return; }
+		const expected = edit?.expected ?? current;
+		if (!expected) { return; }
+		const next = {...expected, enabled};
+		const target = edit?.initial.name ?? name;
+		if (!await save(target, next, expected, guilds.label(next.guild))) { return; }
+		void feedback.success(`/${target} is ${enabled ? "on" : "off"} in Discord`);
+		if (edit) {
+			const update = (draft: Draft) => ({...draft, command: {...draft.command, enabled}});
+			setEdit({initial: update(edit.initial), draft: update(edit.draft), expected: next});
+		}
+	};
+	const remove = async () => {
+		if (!current || disabled || !await ask({
+			title: `Delete /${name}?`, accept: "Delete",
+			body: "It disappears from Discord, and its settings are gone. To pause it instead, turn it off.",
+		})) { return; }
+		if (await save(name, null, current, guilds.label(current.guild))) {
+			setSelected("");
+			void feedback.success(`/${name} is deleted`);
+		}
+	};
+	const shown = edit?.draft.command ?? current;
+	const editAccess = () => {
+		if (!shown || disabled) { return; }
+		clear();
+		const initial = accessOf(shown);
+		setAccess({initial, value: initial, expected: shown, name: edit?.draft.name ?? name});
+	};
+	const accessDialog = access && {
+		name: access.name, original: access.initial, value: access.value, editing: Boolean(edit),
+		saving: disabled, problem: data.problem, onSave: grant,
+		onChange(value: Access) { if (!disabled) { clear(); setAccess({...access, value}); } },
+		async onCancel() {
+			if (!saving && (!accessDirty || await discard(access.name))) { setAccess(undefined); clear(); }
+		},
+	};
+	const picker = {
+		names, current: creating ? "" : name, disabled,
+		async onPick(next: string) { if (await close()) { setSelected(next); } },
+		async onAdd() { if (await close()) { start(newCommand(guilds.list?.[0]?.id ?? ""), null); } },
+	};
+	const editor = edit && {
+		draft: edit.draft, creating, example: !names.includes("online"), saving: disabled,
+		problem: access ? "" : data.problem, onChange: change, onSave: submit, onCancel: close,
+	};
+	const summary = current && !edit && {
+		name, command: current, disabled, onEdit: () => start({name, command: current}, current), onDelete: remove,
+	};
+	return {
+		data, messages, maySave, disabled, picker, editor, summary, accessDialog, shown, editAccess, toggle,
+	};
 }
 
-/** The line that the game gets, or how the command is used until everything is filled in. */
-function lineOrUsage(command: DiscordCommand, values: CommandValues) {
-	try { return commandLine(command, values); } catch { return usageOf(command); }
-}
-
-/**
- * Try a command from the dashboard, also while it is turned off in Discord. It goes through Clusterio's own request,
- * which checks for the Send RCON permission.
- */
-function RunDialog({name, command, servers, onClose}: {
-	name: string, command: DiscordCommand, servers: readonly CommandServer[], onClose(): void,
+export function CommandsTab({servers, leave, active}: {
+	servers: readonly CommandServer[], leave: LeaveCommands, active: boolean,
 }) {
-	const control = useContext(ControlContext);
-	const [server, setServer] = useState(servers.find(({running}) => running)?.id);
-	const [values, setValues] = useState<CommandValues>({});
-	const [reply, setReply] = useState<string | null>(null);
-	const [problem, setProblem] = useState("");
 	const [running, setRunning] = useState(false);
-	const fill = (parameter: string, value: unknown) => setValues({...values, [parameter]: value});
-	const run = async (instanceId: number) => {
-		setProblem("");
-		setReply(null);
-		setRunning(true);
-		try {
-			setReply(await control.sendTo({instanceId}, new InstanceSendRconRequest(commandLine(command, values))));
-		} catch (err) {
-			setProblem(err instanceof InvalidValue ? err.message
-				: `No reply, so the command may or may not have run. ${problemOf(err)}`);
-		} finally { setRunning(false); }
-	};
-	return <Modal open title={`Run /${name} now`} okText="Run now" cancelText="Close" onCancel={onClose}
-		okButtonProps={{loading: running, disabled: server === undefined}}
-		onOk={() => { if (server !== undefined) { void run(server); } }}
-	>
-		<div className="cr-command-form">
-			<Field label="Game server">
-				<Select aria-label="Game server" value={server} onChange={setServer} placeholder="No server is running"
-					options={servers.map(({id, name: label, running: up}) => (
-						{value: id, label: up ? label : `${label} (not running)`, disabled: !up}
-					))} />
-			</Field>
-			{command.parameters.map(({name: parameter, type, description}) => (
-				<Field key={parameter} label={parameter} hint={description}>{type === "number"
-					? <InputNumber aria-label={parameter} onChange={number => fill(parameter, number)} />
-					: <Input aria-label={parameter} onChange={event => fill(parameter, event.target.value)} />}</Field>
-			))}
-			<span>The game runs <code>{lineOrUsage(command, values)}</code></span>
-			{problem && <Text type="danger" role="alert">{problem}</Text>}
-			{reply !== null && <pre className="cr-command-reply" aria-label="Reply" role="status">
-				{reply.trim() || "Done. The game sent no reply."}</pre>}
+	const {
+		data, messages, maySave, disabled, picker, editor, summary, accessDialog, shown, editAccess, toggle,
+	} = useCommandEdits(leave, active);
+	const {commands, loadingError, load, note, problem, confirmation} = data;
+	const switchControl = shown && <CommandSwitch enabled={shown.enabled} disabled={disabled} onChange={toggle} />;
+	const audience = shown && <AccessSummary command={shown} disabled={disabled} onEdit={editAccess} />;
+	const error = loadingError && <Typography.Text type="danger" role="alert">
+		Couldn’t read the commands: {loadingError} <Button type="link" onClick={load}>Try again</Button>
+	</Typography.Text>;
+	if (!commands) { return error || <Spin />; }
+	return <div className="cr-dashboard cr-commands" onKeyDown={event => {
+		if (event.key === "Escape" && !event.defaultPrevented && editor && !accessDialog) {
+			void editor.onCancel();
+		}
+	}}>
+		{error}
+		{!maySave && <div className="cr-muted">You need the Send RCON permission to change commands.</div>}
+		{note && <Typography.Text type="warning" role="status">{note}</Typography.Text>}
+		{problem && !editor && !accessDialog && <Typography.Text type="danger" role="alert">{problem}</Typography.Text>}
+		<div className="cr-template-grid">
+			<CommandPicker commands={commands} {...picker} />
+			<div className="cr-template-stack cr-command-stack">
+				{editor && <CommandEditor {...editor} servers={servers} toggle={switchControl}>
+					{audience}
+				</CommandEditor>}
+				{summary && <Summary {...summary} servers={servers} toggle={switchControl}
+					onRun={() => setRunning(true)}>
+					{audience}
+				</Summary>}
+				{!shown && <section className="cr-panel">No commands yet.</section>}
+			</div>
 		</div>
-	</Modal>;
-}
-
-/** Who can use a command, in a few words. */
-function audience({roles, people}: DiscordCommand) {
-	const count = (items: readonly string[], one: string, many: string) => (
-		items.length ? [`${items.length} ${items.length === 1 ? one : many}`] : []
-	);
-	return ["Admins", ...count(roles, "role", "roles"), ...count(people, "person", "people")].join(", ");
-}
-
-/** The commands that people in Discord can run in a game. */
-export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
-	const {commands, problem, load, save} = useCommands();
-	const [editing, setEditing] = useState<{name: string, command: DiscordCommand | null} | null>(null);
-	const [trying, setTrying] = useState("");
-	const [failed, setFailed] = useState("");
-	const [note, setNote] = useState("");
-	const maySave = Boolean(useAccount().hasPermission("core.instance.send_rcon"));
-	const change = async (...args: Parameters<typeof save>) => {
-		setFailed("");
-		const outcome = await save(...args);
-		setNote(outcome.saved && outcome.note || "");
-		return outcome;
-	};
-	const attempt = (work: Promise<unknown>) => { work.catch(err => setFailed(problemOf(err))); };
-	const nameOf = (id: number) => servers.find(server => server.id === id)?.name ?? `Deleted server ${id}`;
-	if (problem) {
-		return <Text type="danger" role="alert">Couldn’t read the commands: {problem}{" "}
-			<Button type="link" size="small" onClick={load}>Try again</Button></Text>;
-	}
-	if (!commands) { return <Spin />; }
-	const entries = Object.entries(commands).sort(([a], [b]) => a.localeCompare(b));
-	return <section className="cr-panel cr-commands">
-		<div className="cr-between">
-			<h3>Commands in Discord</h3>
-			<Button type="primary" disabled={!maySave} onClick={() => setEditing({name: "", command: null})}>
-				Add command</Button>
-		</div>
-		<p className="cr-muted">
-			Discord admins, and the people you choose, can run these in a game. At first, only admins see a new
-			command. To show it to others, open Server Settings → Integrations in Discord.</p>
-		{!maySave && <p className="cr-muted">You need the Send RCON permission to change commands.</p>}
-		{failed && <Text type="danger" role="alert">{failed}</Text>}
-		{note && <Text type="warning" role="status">{note}</Text>}
-		{entries.length ? <table aria-label="Commands in Discord">
-			<thead><tr><th>Command</th><th>Runs</th><th>Servers</th><th>Who</th><th>On</th><th /></tr></thead>
-			<tbody>{entries.map(([name, command]) => <tr key={name}>
-				<td><b>/{name}</b><div className="cr-muted">{command.description}</div></td>
-				<td><code>{usageOf(command)}</code></td>
-				<td>{command.servers.map(nameOf).join(", ")}{command.allServers && " · all at once"}</td>
-				<td>{audience(command)}</td>
-				<td><Switch size="small" aria-label={`/${name} is on`} checked={command.enabled} disabled={!maySave}
-					onChange={enabled => attempt(change(name, {...command, enabled}, command))} /></td>
-				<td className="cr-command-actions">
-					<Button size="small" disabled={!maySave} aria-label={`Run /${name} now`}
-						onClick={() => setTrying(name)}>Run now</Button>
-					<Button size="small" disabled={!maySave} aria-label={`Edit /${name}`}
-						onClick={() => setEditing({name, command})}>Edit</Button>
-					<Popconfirm title={`Delete /${name}?`} okText="Delete"
-						onConfirm={() => attempt(change(name, null, command))}>
-						<Button size="small" danger disabled={!maySave} aria-label={`Delete /${name}`}>Delete</Button>
-					</Popconfirm>
-				</td>
-			</tr>)}</tbody>
-		</table> : <p>No commands yet.</p>}
-		{commands[trying] && <RunDialog name={trying} command={commands[trying]} onClose={() => setTrying("")}
-			servers={servers.filter(({id}) => commands[trying].servers.includes(id))} />}
-		{editing && <CommandForm {...editing} servers={servers} onClose={() => setEditing(null)}
-			taken={Object.keys(commands)}
-			// The list is read again after a refusal, so a second try replaces what it shows now.
-			onSave={(name, next, replace) => (
-				change(name, next, editing.command && (commands[editing.name] ?? null), replace)
-			)} />}
-	</section>;
+		{running && summary && <RunDialog name={summary.name} command={summary.command}
+			onClose={() => setRunning(false)}
+			servers={servers.filter(server => summary.command.servers.includes(server.id))} />}
+		{accessDialog && <AccessDialog {...accessDialog} />}
+		{confirmation}
+		{messages}
+	</div>;
 }

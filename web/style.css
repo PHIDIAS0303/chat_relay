@@ -419,27 +419,3 @@
 .cr-spoiler { background: rgba(128, 128, 128, 0.35); border-radius: 3px; padding: 0 2px; }
 /* Discord sets a timestamp apart from the text around it. */
 .cr-timestamp { background: rgba(128, 128, 128, 0.2); border-radius: 3px; padding: 0 2px; }
-
-.cr-commands table { width: 100%; border-collapse: collapse; }
-.cr-commands th, .cr-commands td {
-	text-align: left; padding: 10px 12px 10px 0; border-top: 1px solid var(--cr-line); vertical-align: top;
-}
-.cr-commands code { overflow-wrap: anywhere; }
-.cr-command-actions { white-space: nowrap; }
-.cr-command-actions .ant-btn + .ant-btn { margin-left: 8px; }
-.cr-command-form { display: grid; gap: 14px; }
-.cr-form-table { width: 100%; border-collapse: collapse; }
-.cr-form-table th, .cr-form-table td { text-align: left; padding: 4px 8px 4px 0; overflow-wrap: anywhere; }
-.cr-form-table th { font-weight: 400; color: var(--cr-muted); }
-.cr-form-table .ant-select { width: 100%; }
-.cr-person { display: inline-flex; align-items: center; gap: 8px; }
-.cr-gone { color: var(--cr-yellow, #ffc45b); }
-.cr-all-servers { display: flex; align-items: center; gap: 8px; }
-.cr-command-reply { margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 700px) {
-	.cr-commands thead { display: none; }
-	.cr-commands tr { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--cr-line); }
-	.cr-commands td { border: none; padding: 0; }
-	.cr-form-table thead { display: none; }
-	.cr-form-table tr { display: grid; grid-template-columns: 1fr 1fr; align-items: center; padding: 6px 0; }
-}

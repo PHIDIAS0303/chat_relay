@@ -1,74 +1,77 @@
 import {useEffect, useState} from "react";
-import {Avatar, Button, Select} from "antd";
+import {Avatar, Checkbox} from "antd";
 import {discordImageUrl} from "../index.js";
 import type {PeopleResult} from "../lib/lookupMessages.js";
 import {useLookups} from "./DiscordLookupContext.js";
 import {useLookup} from "./SelectById.js";
 
-const MOST_PEOPLE = 25;
+type Person = PeopleResult["people"][number];
 
-/** Somebody as Discord shows them, without the nickname that they chose for a server. */
-function Person({id, username, avatar}: PeopleResult["people"][number]) {
+function Identity({id, person, children}: {id: string, person?: Person, children?: React.ReactNode}) {
 	return <span className="cr-person">
-		<Avatar size="small" src={discordImageUrl("avatars", id, avatar)} alt="">
-			{username.charAt(0).toUpperCase()}
-		</Avatar>
-		<span>{username}</span>
+		{person && <span className="cr-person-name">
+			<Avatar size="small" src={discordImageUrl("avatars", id, person.avatar)} alt="">
+				{person.username.charAt(0).toUpperCase()}
+			</Avatar>
+			<span>@{person.username}</span>
+		</span>}
+		{children}
+		<span className="cr-muted">ID {id}</span>
 	</span>;
 }
 
-function Username({guild, id}: {guild: string, id: string}) {
-	const answer = useLookup(useLookups().people, guild ? `${guild}/${id}` : null);
-	if (!answer || answer.state === "asking") { return "…"; }
-	if (answer.state === "failed" || !answer.result.listed) { return "Discord did not answer"; }
-	const person = answer.result.people.find(one => one.id === id);
-	return person ? <Person {...person} /> : <span className="cr-gone">No longer on this Discord server</span>;
-}
-
-/** Find somebody by the start of their username, or by their Discord user ID. */
-function AddPerson({guild, chosen, onAdd}: {guild: string, chosen: readonly string[], onAdd(id: string): void}) {
-	const [typed, setTyped] = useState("");
-	const [asked, setAsked] = useState("");
-	// Discord is asked when the typing stops, and not for each letter.
-	useEffect(() => {
-		const timer = window.setTimeout(() => setAsked(typed.trim()), 300);
-		return () => window.clearTimeout(timer);
-	}, [typed]);
-	const text = typed.trim();
-	// Results for what was typed before could give access to the wrong person.
-	const current = text === asked;
-	const answer = useLookup(useLookups().people, guild && asked ? `${guild}/${asked}` : null);
-	const found = current && answer?.state === "answered" ? answer.result.people : [];
-	const options = found.map(person => (
-		{value: person.id, label: <><Person {...person} /> · {person.id}</>}
-	));
-	let empty = "Type the start of a username, or a Discord user ID";
-	if (text && (!current || answer?.state === "asking")) {
-		empty = "Searching…";
-	} else if (text) {
-		empty = answer?.state === "answered" && answer.result.listed ? "Nobody found"
-			: "Discord did not answer. Try again later.";
+/** Only a successful lookup can tell us that a member has left. */
+export function Member({guild, id}: {guild: string, id: string}) {
+	const answer = useLookup(useLookups().people, `${guild}/${id}`);
+	if (!answer || answer.state === "asking") { return <Identity id={id}>Loading…</Identity>; }
+	if (answer.state === "failed" || !answer.result.listed) {
+		return <Identity id={id}>Discord did not answer</Identity>;
 	}
-	return <Select aria-label="Add a person" showSearch value={null} placeholder="Add a person"
-		disabled={!guild || chosen.length >= MOST_PEOPLE} searchValue={typed} onSearch={setTyped} filterOption={false}
-		options={options.filter(({value}) => !chosen.includes(value))} notFoundContent={empty}
-		onSelect={(id: string | null) => { if (id) { onAdd(id); } setTyped(""); }} />;
+	const person = answer.result.people.find(one => one.id === id);
+	if (person) { return <Identity id={id} person={person} />; }
+	return <Identity id={id}><span className="cr-gone">No longer on this Discord server</span></Identity>;
 }
 
-/** The people who can use a command. Access goes by their ID, because names can change. */
-export function People({guild, value, onChange}: {
-	guild: string, value: readonly string[], onChange(ids: string[]): void,
+export function Choice({id, selected, onChange, children}: {
+	id: string, selected: string[], onChange(ids: string[]): void, children: React.ReactNode,
 }) {
+	const checked = selected.includes(id);
+	return <Checkbox checked={checked} disabled={!checked && selected.length >= 25}
+		onChange={() => onChange(checked ? selected.filter(item => item !== id) : [...selected, id])}>
+		{children}
+	</Checkbox>;
+}
+
+/** Show selected members at rest. Search results must match both the current server and the latest input. */
+export function People({guild, query, selected, onChange, matchingRoles}: {
+	guild: string, query: string, selected: string[], onChange(ids: string[]): void, matchingRoles: boolean,
+}) {
+	const [asked, setAsked] = useState("");
+	useEffect(() => {
+		const timer = window.setTimeout(() => setAsked(query), 300);
+		return () => window.clearTimeout(timer);
+	}, [query]);
+	const key = guild && query && query === asked ? `${guild}/${query}` : null;
+	const answer = useLookup(useLookups().people, key);
+	if (!query) {
+		if (!selected.length) { return null; }
+		return <>
+			<b className="cr-muted">People</b>
+			{selected.map(id => <Choice key={id} id={id} selected={selected} onChange={onChange}>
+				<Member guild={guild} id={id} />
+			</Choice>)}
+		</>;
+	}
+	if (!answer || answer.state === "asking") { return <span role="status">Searching…</span>; }
+	if (answer.state === "failed" || !answer.result.listed) {
+		return <span role="status">Discord did not answer. Try again later.</span>;
+	}
+	if (!answer.result.people.length) { return matchingRoles ? null : <span role="status">Nobody found</span>; }
 	return <>
-		{value.length > 0 && <table className="cr-form-table" aria-label="People who can use it">
-			<thead><tr><th>Discord user ID</th><th>Username</th><th /></tr></thead>
-			<tbody>{value.map(id => <tr key={id}>
-				<td><code>{id}</code></td>
-				<td><Username guild={guild} id={id} /></td>
-				<td><Button size="small" aria-label={`Remove ${id}`}
-					onClick={() => onChange(value.filter(one => one !== id))}>Remove</Button></td>
-			</tr>)}</tbody>
-		</table>}
-		<AddPerson guild={guild} chosen={value} onAdd={id => onChange([...value, id])} />
+		<b className="cr-muted">People</b>
+		{answer.result.people.map(person => <Choice key={person.id} id={person.id}
+			selected={selected} onChange={onChange}>
+			<Identity id={person.id} person={person} />
+		</Choice>)}
 	</>;
 }

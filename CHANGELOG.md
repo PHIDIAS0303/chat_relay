@@ -16,6 +16,7 @@
 - Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
 - An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
+- The controller log gives the reason when an icon or emoji action, an icon refresh or an icon sync fails.
 
 ### Meta
 

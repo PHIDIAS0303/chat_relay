@@ -7,6 +7,7 @@ import {formatCount} from "./outbound.js";
 import type {ChatRelay, EventDefaults, EventDefinition, Send} from "./pluginApi.js";
 import {pluginValues} from "./pluginTemplates.js";
 import {validName, type Choices} from "./pluginSettings.js";
+import type {Target} from "./sides.js";
 
 /* Checks what another plugin offers as `chatRelay`. Its shape is in pluginApi.ts. */
 
@@ -159,9 +160,10 @@ function wording(raw: unknown, fallback: string, option: string, limit: number) 
 	return raw;
 }
 
-const CHANNELS: Record<NonNullable<EventDefaults["channel"]>, Omit<Choices[string], "enabled">> = {
+// The public interface writes the same words out. This does not compile when the two differ.
+const CHANNELS: Record<Target, Omit<Choices[string], "enabled">> = {
 	chat: {maintenance: false}, maintenance: {maintenance: true}, both: {maintenance: true, both: true},
-};
+} satisfies Record<NonNullable<EventDefaults["channel"]>, object>;
 
 function defaultChoice(raw: unknown): Choices[string] | undefined {
 	if (raw === undefined) { return; }
@@ -171,7 +173,7 @@ function defaultChoice(raw: unknown): Choices[string] | undefined {
 	if (typeof channel !== "string" || !Object.hasOwn(CHANNELS, channel)) {
 		throw new DefinitionError("needs defaults.channel to be chat, maintenance or both");
 	}
-	const choice = {enabled, ...CHANNELS[channel as keyof typeof CHANNELS]};
+	const choice = {enabled, ...CHANNELS[channel as Target]};
 	return choice.enabled || choice.maintenance ? choice : undefined;
 }
 

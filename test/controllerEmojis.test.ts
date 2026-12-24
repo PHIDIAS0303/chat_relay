@@ -3,6 +3,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {Address} from "@clusterio/lib";
+import {applicationEmojis} from "../discord/emojis.js";
 import {DiscordBot, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
 import {
 	AppEmojiNamesRequest, ApplyIconSyncRequest, ExternalEmojisRequest, IconJobRequest, PackIconDoctorRequest,
@@ -17,7 +18,11 @@ const files = vi.hoisted(() => ({directory: ""}));
 vi.mock("../lib/exportedIcons.js", async original => {
 	const {exportedIconLookup} = await original<typeof import("../lib/exportedIcons.js")>();
 	const {artwork} = await import("./lib/graphicsFixture.js");
-	return {exportedIconLookup: () => exportedIconLookup(files.directory, artwork())};
+	return {
+		exportedIconLookup: (...[, , warn]: Parameters<typeof exportedIconLookup>) => (
+			exportedIconLookup(files.directory, artwork(), warn)
+		),
+	};
 });
 
 const app = "100000000000000001";
@@ -357,7 +362,10 @@ describe("Icon sync jobs", () => {
 	it("warn about a failure without repeating what Discord said", async () => {
 		const {call, finished, writes, logger} = await setup();
 		const {id} = await call(new PlanIconSyncRequest(target, [plate], guild));
-		writes.createServer.mockRejectedValueOnce(new Error("private response"));
+		// The session takes out what Discord said, so the failure has to pass through a real one.
+		const refuse = async () => { throw new Error("private response"); };
+		const {server} = applicationEmojis(app, "", {get: refuse, post: refuse});
+		writes.createServer.mockImplementationOnce(server!.create);
 		await call(new ApplyIconSyncRequest(id));
 		expect((await finished()).state).toBe("failed");
 		expect(logger.warn).toHaveBeenCalledWith(

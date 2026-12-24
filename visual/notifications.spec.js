@@ -8,7 +8,7 @@ for (const label of ["Research Complete", "Surface export finished"]) {
 		await page.getByRole("button", {name: "Apply"}).click();
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
-		await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+		await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Changed since your review");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	});
 }
@@ -27,20 +27,20 @@ for (const [outage, label, side] of [
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
 		await expect.poll(() => page.evaluate(() => window.saveError ?? (window.controllerWrites ? "wrote" : "")))
-			.toMatch(/Reload|wrote/);
+			.toMatch(/[Cc]hanged|wrote/);
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
-		expect(await page.evaluate(() => window.saveError)).toContain("Reload");
+		expect(await page.evaluate(() => window.saveError)).toContain("Changed since your review");
 	});
 }
 
-for (const [route, label, side, blocked] of [
-	["default", "Autosaves", "Maintenance", true],
-	["spaces-default", "Autosaves", "Maintenance", true],
-	["instance", "Autosaves", "Regular", true],
-	["aux", "Surface export finished", "Maintenance", true],
-	["default", "Host connections", "Regular", true], // Adds Regular to Maintenance.
-	["aux", "Autosaves", "Regular", false],
-	["instance", "Host connections", "Regular", false],
+for (const [route, label, side, changed] of [
+	["default", "Autosaves", "Maintenance", "Default · Maintenance channel"],
+	["spaces-default", "Autosaves", "Maintenance", "Default · Maintenance channel"],
+	["instance", "Autosaves", "Regular", "Dev One · Chat channel"],
+	["aux", "Surface export finished", "Maintenance", "Dev One · Maintenance channel"],
+	["default", "Host connections", "Regular", "Default · Maintenance channel"], // Adds Regular to Maintenance.
+	["aux", "Autosaves", "Regular"],
+	["instance", "Host connections", "Regular"],
 ]) {
 	test(`confirm ${label} ${side} after ${route} route changes`, async ({page}) => {
 		await openDashboard(page, `provider-route-${route}`);
@@ -50,10 +50,10 @@ for (const [route, label, side, blocked] of [
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
 		await expect.poll(() => page.evaluate(() => window.saveError ?? (window.controllerWrites ? "wrote" : "")))
-			.toMatch(blocked ? /Reload|wrote/ : /^wrote$/);
-		if (blocked) {
+			.toMatch(changed ? /[Cc]hanged|wrote/ : /^wrote$/);
+		if (changed) {
 			expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
-			expect(await page.evaluate(() => window.saveError)).toContain("Reload");
+			expect(await page.evaluate(() => window.saveError)).toContain(`Changed since your review: ${changed}.`);
 			await expect(page.getByRole("button", {name: "Revert"})).toBeEnabled();
 			await expect(routeButton(page, label, side)).toHaveAttribute("aria-pressed", "true");
 		} else {
@@ -404,8 +404,36 @@ test("a stale destination cannot turn a maintenance-only alert into Both", async
 	await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(4);
 	await expect(page.getByRole("dialog")).toContainText("Maintenance");
 	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Changed since your review");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+
+	await expect(maintenance).toHaveAttribute("aria-pressed", "true");
+	await expect(routeButton(page, "Research Complete", "Regular")).toHaveAttribute("aria-pressed", "false");
+	await page.getByRole("button", {name: "Apply"}).click();
+	await expect(page.getByRole("dialog").getByRole("row", {name: "Research Complete · Destination Both Maintenance"}))
+		.toBeVisible();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.maintenance_research_finished": "true", "chat_relay.both_research_finished": "false",
+	});
+});
+
+test("two admins who each keep a different chat direction cannot turn off both", async ({page}) => {
+	await openDashboard(page, "chat-conflict");
+	const [game, discord] = ["Game", "Discord"].map(name => page.getByRole("button", {name, exact: true}));
+	await game.click(); // Keeps only this side. The other admin keeps only Discord.
+	await page.getByRole("button", {name: "Apply"}).click();
+	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Factorio to Discord");
+	await expect(game).toHaveAttribute("aria-pressed", "true");
+	await expect(discord).toHaveAttribute("aria-pressed", "false");
+	await page.getByRole("button", {name: "Apply"}).click();
+	await expect(page.getByRole("dialog", {name: "Review 2 changes"})).toBeVisible();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.factorio_to_discord": "true", "chat_relay.discord_to_factorio": "false",
+	});
 });
 
 test("plugin notices limit preserves dormant settings and explains recovery", async ({page}) => {

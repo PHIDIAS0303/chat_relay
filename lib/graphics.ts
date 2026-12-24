@@ -1,19 +1,23 @@
 import type {ControllerPluginContext} from "@clusterio/controller";
 import type {AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
-import {assetLibrary, loadFailed} from "./assetLibrary.js";
+import {assetLibrary, loadError} from "./assetLibrary.js";
+import {reasonOf} from "./diagnostics.js";
 import {pixelDigest} from "./iconTiles.js";
 
 /** Artwork is optional. Without a connection the relay keeps sending text. */
 export async function connectGraphics({controller, plugins, logger}: ControllerPluginContext) {
 	if (!assetLibrary) {
-		if (loadFailed) { logger.warn("[Chat Relay] Asset Library failed to load. Icons are disabled."); }
+		if (loadError) {
+			const reason = reasonOf(loadError);
+			logger.warn(`[Chat Relay] Asset Library failed to load. Icons are disabled. Reason: ${reason}`);
+		}
 		return null;
 	}
 	try {
 		return await assetLibrary.AssetLibrary.connect({controller, plugins, logger});
-	} catch {
-		logger.warn("[Chat Relay] Asset Library connection failed. Icons are disabled.");
+	} catch (err) {
+		logger.warn(`[Chat Relay] Asset Library connection failed. Icons are disabled. Reason: ${reasonOf(err)}`);
 		return null;
 	}
 }

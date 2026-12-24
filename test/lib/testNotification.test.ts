@@ -41,7 +41,7 @@ describe("Dashboard test notifications", () => {
 			if (field === "chat_relay.default_server_id") { return server; }
 			return saved(true)(field);
 		});
-		await sendTestNotification(bot, test, "Dev One", route);
+		await sendTestNotification(bot, test, "Dev One", route, vi.fn());
 		expect(bot.checkChannel).toHaveBeenCalledExactlyOnceWith(maintenance);
 		expect(bot.send).toHaveBeenCalledExactlyOnceWith(maintenance, expect.stringContaining("-test"));
 	});
@@ -52,14 +52,14 @@ describe("Dashboard test notifications", () => {
 			field === NOTICES.AUTOSAVE.bothField ? true : saved(true)(field)
 		));
 		const bot = botWith();
-		await sendTestNotification(bot, test, "Dev One", route);
+		await sendTestNotification(bot, test, "Dev One", route, vi.fn());
 		expect(bot.send.mock.calls).toEqual([[chat, expect.any(String)], [maintenance, expect.any(String)]]);
 		const wrong = botWith("444444444444444444");
-		await expect(sendTestNotification(wrong, test, "Dev One", route)).rejects.toThrow(/permissions/);
+		await expect(sendTestNotification(wrong, test, "Dev One", route, vi.fn())).rejects.toThrow(/permissions/);
 		expect(wrong.send).not.toHaveBeenCalled();
 		const changed = botWith();
 		const stale = () => (changed.send.mock.calls.length ? live(true)() : route());
-		await expect(sendTestNotification(changed, test, "Dev One", stale)).rejects.toThrow(/changed/);
+		await expect(sendTestNotification(changed, test, "Dev One", stale, vi.fn())).rejects.toThrow(/changed/);
 		expect(changed.send).toHaveBeenCalledExactlyOnceWith(chat, expect.any(String));
 	});
 
@@ -67,7 +67,7 @@ describe("Dashboard test notifications", () => {
 		const bot = botWith();
 		const test = request(null);
 		test.template = "[{host_name}] {instance_name} {content}";
-		await sendTestNotification(bot, test, "Dev One", live(false), undefined, "East");
+		await sendTestNotification(bot, test, "Dev One", live(false), vi.fn(), undefined, "East");
 		expect(bot.send).toHaveBeenCalledWith(chat, "[East] Dev One 💾 `_autosave2.zip` -test");
 	});
 
@@ -84,8 +84,8 @@ describe("Dashboard test notifications", () => {
 			...request(null), kind: "RESEARCH", template: "{content}",
 		});
 		const line = "Mining productivity at level 6 has been researched -test";
-		await sendTestNotification(bot, test, "Dev One", live(false), async () => "tile");
-		await sendTestNotification(bot, test, "Dev One", live(false), async () => undefined);
+		await sendTestNotification(bot, test, "Dev One", live(false), vi.fn(), async () => "tile");
+		await sendTestNotification(bot, test, "Dev One", live(false), vi.fn(), async () => undefined);
 		expect(bot.send.mock.calls).toEqual([[chat, line, {researchIcon: "tile"}], [chat, line]]);
 	});
 
@@ -94,11 +94,11 @@ describe("Dashboard test notifications", () => {
 		const test = request(null);
 		test.kind = "ACHIEVEMENT";
 		const icon = "iVBORw0KGgo=";
-		await sendTestNotification(bot, test, "Dev One", live(false), async () => icon);
+		await sendTestNotification(bot, test, "Dev One", live(false), vi.fn(), async () => icon);
 		expect(bot.send).toHaveBeenCalledWith(chat, expect.any(String), expect.objectContaining({icon}));
 		let valid = true;
 		const route = () => (valid ? live(false)() : null);
-		await expect(sendTestNotification(bot, test, "Dev One", route, async () => {
+		await expect(sendTestNotification(bot, test, "Dev One", route, vi.fn(), async () => {
 			valid = false;
 			return icon;
 		})).rejects.toThrow(/saved route/);
@@ -109,7 +109,7 @@ describe("Dashboard test notifications", () => {
 		const bot = botWith();
 		const test = request(maintenance);
 		test.template = "**{content}**";
-		await sendTestNotification(bot, test, "Dev One", live(true));
+		await sendTestNotification(bot, test, "Dev One", live(true), vi.fn());
 		expect(bot.send).toHaveBeenCalledExactlyOnceWith(maintenance, "**💾 `_autosave2.zip`** -test");
 	});
 
@@ -117,7 +117,7 @@ describe("Dashboard test notifications", () => {
 		const bot = botWith();
 		const test = request(null);
 		test.template = "{instance_name}";
-		await expect(sendTestNotification(bot, test, "Dev One", live(false))).rejects.toThrow(/\{content\}/);
+		await expect(sendTestNotification(bot, test, "Dev One", live(false), vi.fn())).rejects.toThrow(/\{content\}/);
 		expect(bot.checkChannel).not.toHaveBeenCalled();
 		expect(bot.send).not.toHaveBeenCalled();
 	});
@@ -135,7 +135,7 @@ describe("Dashboard test notifications", () => {
 		const bot = botWith();
 		const test = request(maintenance);
 		test.template = "[{instance_name}]\r\n{content}\r\n";
-		await sendTestNotification(bot, test, "Dev One", live(true));
+		await sendTestNotification(bot, test, "Dev One", live(true), vi.fn());
 		expect(bot.send).toHaveBeenCalledExactlyOnceWith(maintenance,
 			"[Dev One]\n💾 `_autosave2.zip` -test");
 	});
@@ -143,7 +143,7 @@ describe("Dashboard test notifications", () => {
 		const bot = botWith();
 		const test = request(null);
 		test.template = `${"x".repeat(MAX_TEMPLATE_LENGTH)}\n{content}`;
-		await expect(sendTestNotification(bot, test, "Dev One", live(false))).rejects.toThrow(/characters/);
+		await expect(sendTestNotification(bot, test, "Dev One", live(false), vi.fn())).rejects.toThrow(/characters/);
 		expect(bot.checkChannel).not.toHaveBeenCalled();
 		expect(bot.send).not.toHaveBeenCalled();
 	});
@@ -153,7 +153,7 @@ describe("Dashboard test notifications", () => {
 		const preview = exampleMessage(kind, "Test map", MessageTemplate.parse(text), 0);
 		expect(preview).not.toMatch(/-test|\[TEST\]|null|undefined/);
 		const test = new TestNotificationRequest(kind, kind === "HOST" ? null : 1, chat, null, server, text);
-		await sendTestNotification(bot, test, "Test map", () => sampleRoute(kind, saved(false)));
+		await sendTestNotification(bot, test, "Test map", () => sampleRoute(kind, saved(false)), vi.fn());
 		const card = kind === "ACHIEVEMENT" ? [{title: "Getting on track", description: "Build a locomotive."}] : [];
 		expect(bot.send).toHaveBeenCalledExactlyOnceWith(chat, `${preview} -test`, ...card);
 	});
@@ -182,39 +182,44 @@ describe("Dashboard test notifications", () => {
 	it("blocks arbitrary overrides and missing or stale routes even after verification starts", async () => {
 		const bot = botWith();
 		const override = request(maintenance);
-		await expect(sendTestNotification(bot, override, "Dev One", live(false))).rejects.toThrow(/saved route/);
-		await expect(sendTestNotification(bot, request(null), "Dev One", live(true))).rejects.toThrow(/saved route/);
-		await expect(sendTestNotification(bot, request(null), "Dev One", () => null)).rejects.toThrow(/saved route/);
+		await expect(sendTestNotification(bot, override, "Dev One", live(false), vi.fn()))
+			.rejects.toThrow(/saved route/);
+		await expect(sendTestNotification(bot, request(null), "Dev One", live(true), vi.fn()))
+			.rejects.toThrow(/saved route/);
+		await expect(sendTestNotification(bot, request(null), "Dev One", () => null, vi.fn()))
+			.rejects.toThrow(/saved route/);
 		expect(bot.checkChannel).not.toHaveBeenCalled();
 		const changed = vi.fn(live(false)).mockImplementationOnce(live(true));
-		await expect(sendTestNotification(bot, override, "Dev One", changed)).rejects.toThrow(/saved route/);
+		await expect(sendTestNotification(bot, override, "Dev One", changed, vi.fn())).rejects.toThrow(/saved route/);
 		expect(bot.checkChannel).toHaveBeenCalledTimes(2);
 		expect(bot.send).not.toHaveBeenCalled();
 	});
 	it.each([maintenance, null])("sends one sample with the selected destination %s", async target => {
 		const bot = botWith();
 		const test = TestNotificationRequest.fromJSON(request(target));
-		await sendTestNotification(bot, test, "Dev One", live(Boolean(target)));
+		await sendTestNotification(bot, test, "Dev One", live(Boolean(target)), vi.fn());
 		expect(bot.send).toHaveBeenCalledExactlyOnceWith(target ?? chat, expect.stringContaining("[Dev One]"));
 	});
 	it.each([chat, "", "off", "bogus", ` ${chat}`])("rejects invalid maintenance %s", async target => {
 		const bot = botWith();
-		await expect(sendTestNotification(bot, request(target), "Dev One", live(true)))
+		await expect(sendTestNotification(bot, request(target), "Dev One", live(true), vi.fn()))
 			.rejects.toThrow(/valid destination/);
 		expect(bot.send).not.toHaveBeenCalled();
 	});
 	it("never falls back to chat for a mismatched maintenance server", async () => {
 		const bot = botWith("444444444444444444");
-		await expect(sendTestNotification(bot, request(maintenance), "Dev One", live(true))).rejects.toThrow(/server/);
+		await expect(sendTestNotification(bot, request(maintenance), "Dev One", live(true), vi.fn()))
+			.rejects.toThrow(/server/);
 		expect(bot.send).not.toHaveBeenCalled();
 	});
 	it("blocks host tests using an instance and reports failed delivery", async () => {
 		const bot = botWith();
 		const test = request(null);
 		test.kind = "HOST";
-		await expect(sendTestNotification(bot, test, "Dev One", live(false))).rejects.toThrow(/Default/);
+		await expect(sendTestNotification(bot, test, "Dev One", live(false), vi.fn())).rejects.toThrow(/Default/);
 		test.instanceId = null;
 		bot.send.mockResolvedValue({sent: 0});
-		await expect(sendTestNotification(bot, test, "Dev One", live(false))).rejects.toThrow(/did not confirm/);
+		await expect(sendTestNotification(bot, test, "Dev One", live(false), vi.fn()))
+			.rejects.toThrow(/did not confirm/);
 	});
 });

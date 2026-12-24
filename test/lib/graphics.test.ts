@@ -30,7 +30,7 @@ describe("optional Graphics controller", () => {
 			expect(connection).toBeNull();
 			expect(connect).toHaveBeenCalledOnce();
 			expect(warn).toHaveBeenCalledOnce();
-			const images = exportedIconLookup(directory, connection);
+			const images = exportedIconLookup(directory, connection, vi.fn());
 			expect(await images.prepare(pack)).toBeUndefined();
 			expect(await images.preview(pack)).toEqual({achievements: 0, research: 0});
 			expect(await images.catalog(pack)).toBeUndefined();
@@ -45,7 +45,7 @@ describe("optional Graphics controller", () => {
 	it("tracks artwork for manual reads without scheduling Discord checks when reconciliation is off", async () => {
 		vi.useFakeTimers();
 		const {provider, publish, listeners} = publishing();
-		const images = exportedIconLookup(directory, provider);
+		const images = exportedIconLookup(directory, provider, vi.fn());
 		const scan = vi.fn(async () => {});
 		const watcher = watchIcons(scan, vi.fn(), new AbortController().signal, false);
 		images.onChange(watcher.changed);
@@ -84,7 +84,7 @@ describe("optional Graphics controller", () => {
 	it("coalesces publications into a scan and unsubscribes on shutdown", async () => {
 		vi.useFakeTimers();
 		const {provider, publish, listeners} = publishing();
-		const images = exportedIconLookup(directory, provider);
+		const images = exportedIconLookup(directory, provider, vi.fn());
 		const read = vi.fn(async () => { await images.preview(pack); });
 		const stop = new AbortController();
 		const warn = vi.fn();
@@ -109,7 +109,7 @@ describe("optional Graphics controller", () => {
 	it("preserves localized names without images when the catalog is unavailable", async () => {
 		const {provider, publish} = publishing();
 		publish();
-		const images = exportedIconLookup(directory, provider);
+		const images = exportedIconLookup(directory, provider, vi.fn());
 		expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
 		expect(images.revision(pack)).toBeUndefined();
 		expect((await images.itemNames(pack))?.size).toBeGreaterThan(0);
@@ -122,7 +122,7 @@ describe("optional Graphics controller", () => {
 	it("selects enhanced-only packs before opening any instances", async () => {
 		const {provider, open} = publishing();
 		const only = {...pack, exportManifest: undefined};
-		const images = exportedIconLookup(directory, provider);
+		const images = exportedIconLookup(directory, provider, vi.fn());
 		expect(await images.prepare(only)).toMatch(/^graphics:/);
 		expect(await images.prepare({...only, id: 43})).toBeUndefined();
 		expect(await images.preview(only)).toMatchObject({achievements: 1, research: 1});
@@ -135,7 +135,7 @@ describe("optional Graphics controller", () => {
 		const {provider, open} = publishing(reader);
 		const pending = Promise.withResolvers<AssetSnapshot>();
 		open.mockReturnValueOnce(pending.promise);
-		const images = exportedIconLookup(directory, provider);
+		const images = exportedIconLookup(directory, provider, vi.fn());
 		let assigned = pack;
 		const result = images.icon(() => assigned, "achievement", "first-step");
 		assigned = {...pack, id: 43};
@@ -148,7 +148,7 @@ describe("optional Graphics controller", () => {
 	it("rejects malformed pixel buffers without hiding good entries", async () => {
 		const reader = replay();
 		const asset = (await reader.getIcon({type: "item", name: plate.id}))!;
-		const images = exportedIconLookup(directory, publishing(reader).provider);
+		const images = exportedIconLookup(directory, publishing(reader).provider, vi.fn());
 		for (const invalid of [{width: 256}, {height: 0}, {toRGBA: async () => Buffer.alloc(1)}]) {
 			reader.getIcon.mockResolvedValueOnce({...asset, ...invalid});
 			expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
@@ -159,7 +159,7 @@ describe("optional Graphics controller", () => {
 	it("discards an already selected image revoked during RGBA conversion", async () => {
 		const reader = replay();
 		const {provider, publish} = publishing(reader);
-		const images = exportedIconLookup(directory, provider);
+		const images = exportedIconLookup(directory, provider, vi.fn());
 		const asset = (await reader.getIcon({type: "item", name: plate.id}))!;
 		reader.getIcon.mockResolvedValueOnce({...asset, toRGBA: async () => {
 			publish();
@@ -173,7 +173,7 @@ describe("optional Graphics controller", () => {
 		const {provider, publish, open} = publishing();
 		const first = Promise.withResolvers<AssetSnapshot>();
 		open.mockReturnValueOnce(first.promise);
-		const images = exportedIconLookup(directory, provider);
+		const images = exportedIconLookup(directory, provider, vi.fn());
 		const pending = images.icon(pack, "item", plate.id);
 		publish();
 		publish(replay());
@@ -187,7 +187,7 @@ describe("optional Graphics controller", () => {
 
 describe("Discord tile preparation", () => {
 	it("composes identical quality badges from encoded and decoded catalog tiles", async () => {
-		const images = exportedIconLookup(directory, publishing().provider);
+		const images = exportedIconLookup(directory, publishing().provider, vi.fn());
 		const base = (await images.icon(pack, "item", plate.id))!;
 		const badge = (await images.icon(pack, "quality", "legendary"))!;
 		expect(readTile(plate, base).digest).toBe(pixelDigest(decode(base)));

@@ -17,7 +17,8 @@ import {MessageTemplate, validateTemplateOverride, type HostEvent} from "./lib/m
 import {formatPings} from "./lib/pings.js";
 import {PresenceDelivery} from "./lib/presenceDelivery.js";
 import {RetrySchedule} from "./lib/retry.js";
-import {Routes, targetForKind, type LiveEvent, type RelayConfig, type Route, type Side} from "./lib/routes.js";
+import {Routes, targetForKind, type LiveEvent, type RelayConfig, type Route} from "./lib/routes.js";
+import type {Side} from "./lib/sides.js";
 import {Serial} from "./lib/serial.js";
 import {TEMPLATE_KINDS, TEMPLATES} from "./lib/templates.js";
 import type {Presence} from "./lib/transferBuffer.js";
@@ -93,10 +94,11 @@ export class Relay {
 	private readonly settingsReport = new ChangeReporter(this.writeDiagnostic);
 	private readonly accessReport = new ChangeReporter(this.writeDiagnostic);
 
-	// Failures that would otherwise repeat on every chat line.
+	// Failures that would otherwise repeat on every chat line or every attempt.
 	private readonly refusedChannels = new OncePerKey<ChannelId>();
 	private readonly unreachableInstances = new OncePerKey<number>();
 	private readonly skippedMaintenance = new OncePerKey<string>();
+	private readonly gatewayErrors = new OncePerKey<string>();
 	private readonly serverIds = new Map<ChannelId, string>();
 
 	/** Per channel: Discord is far chattier than Factorio chat ever is. */
@@ -544,32 +546,52 @@ export class Relay {
 			if (this.cluster.config().toGame === false) { return; }
 			try {
 				await this.cluster.print(instance.id, message.authorName, message.content);
-			} catch (err) {
+			} catch {
 				// An instance that stops mid-send on a busy channel would otherwise be a log flood.
 				this.unreachableInstances.once(instance.id, () => this.logger.error(
-					`[Chat Relay] Failed to relay Discord chat to ${instance.name}:\n${stackOf(err)}`,
+					`[Chat Relay] Failed to relay Discord chat to ${instance.name}.`,
 				));
+				continue;
 			}
+			this.unreachableInstances.forget(instance.id);
 		}
 	}
 
 	// ------------------------------------------------------------- connection
 
 	private queueGateway(): void {
-		this.serial.run(() => this.syncGateway()).catch((err) => {
-			this.logger.error(`[Chat Relay] Discord gateway sync failed:\n${stackOf(err)}`);
-		});
+		void this.serial.run(() => this.syncGateway());
 	}
 
-	// The gateway is only worth holding open while some instance has a channel.
+	// The gateway is only worth holding open while some instance has a channel. An error that the bot did
+	// not expect counts as a gateway that would not open.
+	private async listen(): Promise<boolean> {
+		try {
+			const wanted = this.cluster.config().toGame !== false && this.directory().hasInstanceChannel();
+			return await this.bot.listen(wanted);
+		} catch (err) {
+			// The stack also says who asked, so the same error can come with another stack.
+			this.gatewayErrors.once(String(err), () => this.logger.error(
+				"[Chat Relay] Messages from Discord do not reach the game. Sending to Discord still works." +
+				`${this.gatewayCanRecover ? " Trying again until it works." : ""} Reason:\n${stackOf(err)}`,
+			));
+			return false;
+		}
+	}
+
+	// Without the Message Content intent Discord refuses every time. The gateway is asked for again
+	// when the dashboard finds that the intent was turned on.
+	private get gatewayCanRecover(): boolean {
+		return this.bot.status.readsMessages !== false && !this.shuttingDown;
+	}
+
 	private async syncGateway(): Promise<void> {
 		this.gatewayRetry.cancel();
 
-		if (await this.bot.listen(this.cluster.config().toGame !== false && this.directory().hasInstanceChannel())) {
+		if (await this.listen()) {
 			this.gatewayRetry.reset();
-		} else if (this.bot.status.readsMessages === false || this.shuttingDown) {
-			// Without the Message Content intent Discord refuses every time. The gateway is
-			// asked for again when the dashboard finds that the intent was turned on.
+			this.gatewayErrors.reset();
+		} else if (!this.gatewayCanRecover) {
 			this.gatewayRetry.reset();
 		} else {
 			this.gatewayRetry.schedule();
@@ -596,6 +618,7 @@ export class Relay {
 		}
 
 		this.reconnect.reset();
+		this.gatewayErrors.reset();
 		// Application emojis need the authenticated REST session, even without a gateway.
 		if (this.shuttingDown) { return; }
 		this.cluster.refreshIcons();

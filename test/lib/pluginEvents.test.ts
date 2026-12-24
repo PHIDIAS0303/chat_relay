@@ -2,7 +2,7 @@ import type {ControllerPluginContext} from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 import migrate from "../../migration.js";
 import {plugin as relayPlugin, PluginNoticesRequest} from "../../index.js";
-import {describe, expect, it, vi} from "vitest";
+import {describe, expect, it, onTestFinished, vi} from "vitest";
 import {discoverNotices} from "../../lib/pluginEvents.js";
 import {auditChange} from "../../lib/settings.js";
 import {mockLogger} from "../logger.js";
@@ -270,7 +270,7 @@ describe("Controller plugin notifications v1", () => {
 		expect(deliver).toHaveBeenCalledWith(expect.anything(), key,
 			"Surface export finished for \\*\\*@\u200beveryone\\*\\*", expect.any(Function));
 		expect(JSON.stringify(warn.mock.calls)).not.toContain("private detail");
-		expect(warn.mock.calls.filter(([line]) => String(line).includes("some are dropped"))).toHaveLength(1);
+		expect(warn.mock.calls.filter(([line]) => String(line).includes("some are not posted"))).toHaveLength(1);
 	});
 
 	it("checks a copy of each definition, so that it cannot change after the check", async () => {
@@ -278,6 +278,53 @@ describe("Controller plugin notifications v1", () => {
 		const changing = Object.defineProperty({...event}, "label", {enumerable: true, get: label});
 		const {discover} = harness([changing]);
 		expect(await discover()()).toMatchObject([{label: event.label}]);
+	});
+
+	it("names a plugin that sends too fast once, and again when it does so after a pause", async () => {
+		vi.useFakeTimers({toFake: ["Date", "performance"]});
+		onTestFinished(() => { vi.useRealTimers(); });
+		// All events of a plugin share one limit.
+		const names = [event.name, "import_finished"];
+		const {discover, send, deliver, warn} = harness(names.map(name => ({...event, name})));
+		await discover()();
+		const burst = async (times: number) => {
+			for (let i = 0; i < times; i++) { await send(event.sample, names[i % 2]); }
+		};
+
+		await burst(5);
+		expect(warn).not.toHaveBeenCalled();
+		await burst(3);
+		expect(deliver).toHaveBeenCalledTimes(5);
+		expect(warn.mock.calls).toEqual([[expect.stringMatching(/surface_export: .*too fast/)]]);
+
+		vi.advanceTimersByTime(5000);
+		await burst(6);
+		expect(deliver).toHaveBeenCalledTimes(10);
+		expect(warn).toHaveBeenCalledTimes(2);
+	});
+
+	it("says why a message was not posted, once per event and reason and without its text", async () => {
+		const names = ["a", "b", "c", "d", "e", "f"];
+		const values = (length: number) => Object.fromEntries(names.map(name => [name, "x".repeat(length)]));
+		const {discover, send, deliver, warn} = harness([{
+			...event, message: names.map(name => `{${name}}`).join(""), sample: values(1),
+		}]);
+		await discover()();
+
+		// Exactly 512 characters.
+		await send({...values(85), a: "x".repeat(87)});
+		expect(deliver).toHaveBeenCalledOnce();
+		expect(warn).not.toHaveBeenCalled();
+
+		await send({...values(85), a: "x".repeat(88)});
+		await send(values(100));
+		expect(warn.mock.calls).toEqual([[expect.stringMatching(/surface_export: export_finished .*512 characters/)]]);
+
+		await send({...values(1), a: "private\ndetail"});
+		expect(warn).toHaveBeenCalledTimes(2);
+		expect(warn).toHaveBeenLastCalledWith(expect.stringMatching(/surface_export: export_finished .*sample/));
+		expect(deliver).toHaveBeenCalledOnce();
+		expect(JSON.stringify(warn.mock.calls)).not.toMatch(/xx|private/);
 	});
 
 	it("audits admin choices without recording provider data", () => {

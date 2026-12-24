@@ -265,3 +265,5 @@ On Windows with Node 24, run `pnpm exec playwright install chromium --only-shell
 These tests mount the dashboard with an isolated controller fixture. They simulate token rotation, cross-server changes and recovery from failed Discord lookups and compare desktop and mobile screenshots. No token or running cluster is needed.
 
 CI uses Windows to match the baseline fonts. Review differences in `dist/visual-results` before accepting intentional changes with `pnpm run test:visual --update-snapshots`.
+
+For a [shareable acceptance checklist](docs/discord-visual-review.md#review-dashboard-screenshots), run `pnpm run acceptance`. It captures the dashboard with sample data and prints a link to an offline HTML file.

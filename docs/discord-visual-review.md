@@ -5,6 +5,35 @@ on **Dev One**. We used Chat Relay's formatter, verified application emojis
 and a saved Atlas image from a copy of a factory. Both demos check how Discord
 displays player messages without starting a game or requesting a live map.
 
+## Review dashboard screenshots
+
+Run `pnpm run acceptance` and open the printed **review.html** link. For first-time setup,
+use Node 24, `pnpm install --frozen-lockfile` and `pnpm exec playwright install chromium --only-shell`.
+
+1. Select any screenshot to enlarge it. Check notifications, map pings, shared emojis and player moves.
+2. Mark each group **Pass** or **Needs changes**. Copy the summary before closing the page.
+3. Share just the HTML file for offline feedback. It includes sample data and images. Your notes stay in the browser.
+
+The PNGs and captions are in `dist/acceptance/<id>/`. No cluster or Discord login is needed.
+These are dashboard previews. Use the checks below for actual Discord rendering.
+
+### Optional posting to Chat Relay E2E
+
+Only the **publish** command sends messages. After all four groups pass, the checklist shows
+`pnpm run acceptance:publish --approve <id>`. Run it from the checkout that generated the review.
+It posts the four captions with their screenshots to **Chat Relay E2E → #change-log**.
+
+- Set `CHAT_RELAY_CRE_CHANNEL` to that text channel’s **Copy Channel Link** URL.
+- Supply `CHAT_RELAY_CRE_BOT_TOKEN` through your environment using a test bot with View Channel,
+  Send Messages and Attach Files. Keep the token out of commands, reports and version control.
+- Keep the generated files together and unchanged. The command checks the screenshots, captions and
+  checklist before connecting. It verifies the destination before each post and prints message links.
+
+Repeat runs skip matching posts recorded under `~/.chat-relay/acceptance/<channel-id>/` for this OS user.
+Check Discord first if switching computers. If an upload is uncertain, stop other publishers and check
+#change-log. If the message arrived, replace `pending` in the indicated receipt with its message ID.
+Only if you confirm it never arrived, delete that one receipt. Then rerun the same command.
+
 ## Compare a change in Discord Web
 
 Use an isolated Discord server and channel for development, such as

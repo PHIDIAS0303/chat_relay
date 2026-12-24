@@ -9,6 +9,7 @@ import type {PluginMessage} from "./pluginEvents.js";
 import type {Choices} from "./pluginSettings.js";
 import type {TemplateKind} from "./templates.js";
 import type {Presence} from "./transferBuffer.js";
+import type {Side, Target} from "./sides.js";
 
 // Which channels an event may reach. Discord answers slowly, so settings can change between the
 // moment an event arrives and the moment it is posted. An event keeps the route it arrived with,
@@ -49,9 +50,6 @@ export type LiveEvent =
 		seconds: number,
 	}
 	| {kind: "HOST", hostName: string, event: HostEvent, seconds: number};
-
-export type Target = "chat" | "maintenance" | "both";
-export type Side = "chat" | "maintenance";
 
 /** The part of an event that decides where it goes. */
 export type Routable = LiveEvent | Presence | {kind: ChatKind, instance: InstanceView};

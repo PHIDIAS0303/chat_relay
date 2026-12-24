@@ -3,6 +3,7 @@ import {setTimeout as wait} from "node:timers/promises";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
 import type {CatalogTile} from "./exportedIcons.js";
 import {isDiscordId} from "./channels.js";
+import {reasonOf, type ChangedText} from "./diagnostics.js";
 import {compare, isCatalogIcon} from "./iconDiff.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, type Registry} from "./iconRegistry.js";
@@ -58,21 +59,30 @@ export async function fetchInventory(session: EmojiSession, serverId?: string): 
 	};
 }
 
-/** Keep failures independent. Never put raw Discord or filesystem errors on the control link. */
+/** Keep failures independent. Never put raw Discord or filesystem errors on the control link, only in the log. */
 export async function readInventory(directory: string, session: EmojiSession | undefined, serverId: string | undefined,
-	check: () => void): Promise<Inventory> {
+	check: () => void, unread: ChangedText<string>): Promise<Inventory> {
 	if (!session) { return {applicationId: null, steps: ["Connect the Discord bot and refresh."]}; }
 	const result: Inventory = {applicationId: session.applicationId, steps: []};
+	const scope = serverId ? `server ${serverId}, ` : "";
+	const failed = (key: string, step: string, err: unknown) => {
+		result.steps.push(step);
+		unread.report(key, `[Chat Relay] ${step} Reason: ${scope}${reasonOf(err)}`);
+	};
 	try {
 		result.data = await new IconRegistry(directory, session.applicationId, serverId).read();
-	} catch {
-		result.steps.push("Check the controller registry file and restore a valid backup for this destination.");
+		unread.forget(`${scope}registry`);
+	} catch (err) {
+		failed(`${scope}registry`,
+			"Check the controller registry file and restore a valid backup for this destination.", err);
 	}
 	try {
 		Object.assign(result, await retryEmojiLimit(() => fetchInventory(session, serverId), check));
-	} catch {
-		result.steps.push(serverId === undefined ? "Check Discord application access and retry the inventory read."
-			: "Check the bot’s access to this Discord server and refresh.");
+		unread.forget(`${scope}inventory`);
+	} catch (err) {
+		failed(`${scope}inventory`, serverId === undefined
+			? "Check Discord application access and retry the inventory read."
+			: "Check the bot’s access to this Discord server and refresh.", err);
 	}
 	return result;
 }

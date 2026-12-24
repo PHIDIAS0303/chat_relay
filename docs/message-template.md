@@ -77,7 +77,9 @@ Each layer accepts up to 200 characters. Use `{content}` for the original senten
 | Player transfer | `{user}`, `{from_instance}`, `{to_instance}`, `{online}` |
 | Player reconnect | `{user}`, `{to_instance}`, `{online}` |
 
-Templates of other plugins' events can use that event's own variables. An event without variables can use fixed text. A saved template with the longer spelling, such as `{plugin.item}`, keeps working. See [Connect a plugin to Chat Relay](plugin-notifications.md).
+For plugin events, **Custom variables** lists fields supplied by that event. **Variables** and **More variables** hold the shared choices. An event without variables can use fixed text. A saved template with the longer spelling, such as `{plugin.item}`, keeps working. See [Connect a plugin to Chat Relay](plugin-notifications.md).
+
+If Chat Relay can’t refresh plugin events, the editor keeps your draft visible and makes plugin templates read-only. It checks again when the controller reconnects. You can also select **Retry** without reloading the page.
 
 **Send test** uses saved routes and your current draft, even when the alert is disabled. From **Shared layout**, the test uses the original event message. From an event, the test uses its active formatting. Chat, transfers, reconnects and plugin events are preview-only.
 

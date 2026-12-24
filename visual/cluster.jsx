@@ -135,6 +135,7 @@ function previewResponse(request) {
 	if (request instanceof AtlasShareRequest) { return outage !== "no-atlas"; }
 	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest
 		|| request instanceof PluginTemplateSourcesRequest) {
+		if (window.pluginEventsOffline) { throw new Error("Controller unavailable"); }
 		const events = outage?.startsWith("provider") ? [{
 			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
 			fields: {}, description: "Announce completed exports.",
@@ -144,6 +145,14 @@ function previewResponse(request) {
 			fields: {player: "Ada", built: "1,250", score: "1,200"}, sample: "Ada built 1,250 (score 1,200)",
 			template: "{player} built {built} (score {score})",
 		}] : [], ...outage?.startsWith("provider-defaults") ? guardEvents : []] : [];
+		if (outage === "platform-arrival") {
+			events.push({
+				key: "surface_export.platform_transfer_complete", owner: "surface_export",
+				label: "Platform Transfer Complete", description: "", sample: "`Odyssey` arrived at Gleba",
+				fields: {ship_name: "Odyssey", destination_instance: "Gleba", source_instance: "Nauvis"},
+				template: "`{ship_name}` arrived at {destination_instance}",
+			});
+		}
 		if (request instanceof PluginNoticesRequest) { return events; }
 		const variables = outage?.startsWith("provider-defaults")
 			? [{name: "exp_server_list.display_name", example: "display name"}] : [];
@@ -524,6 +533,7 @@ function instanceConfig(id) {
 }
 
 export const ControlContext = createContext({
+	connector: {on: window.addEventListener.bind(window), off: window.removeEventListener.bind(window)},
 	async sendTo(address, request) {
 		window.sentToGame = {...address, command: request.command};
 		if (outage === "commands-refused") { throw new Error("Session closed"); }

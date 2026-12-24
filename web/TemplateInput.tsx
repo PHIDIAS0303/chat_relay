@@ -38,6 +38,7 @@ interface TemplateFieldProps {
 	settings: RelaySettings;
 	bot: BotStatus | null;
 	state: "loading" | "failed" | "ready";
+	retry: () => void;
 }
 
 function currentValue(item: EditorItem, {value, preview}: TemplateFieldProps) {
@@ -153,23 +154,32 @@ function Variables({current, editor, disabled, unused, content, highlight, share
 	});
 	const [more, setMore] = useState(false);
 	const [selected, setSelected] = useState("");
-	const words = [...current.fields, "content"];
+	const custom = current.plugin ? current.fields : [];
+	const words = current.plugin ? ["content"] : [...current.fields, "content"];
 	if (!current.id) { words.push("instance_name", "datetime"); }
 	const others = [...BASE_VARIABLES].map(([key, {example}]) => ({name: key, example})).concat(shared)
-		.filter(item => !words.includes(item.name));
+		.filter(item => !words.includes(item.name) && !custom.includes(item.name));
 	const name = (word: string) => (current.id ? `Insert ${word} in ${current.label.toLowerCase()}` : word);
-	return <Flex align="center" wrap gap={7} className="cr-variables">
-		<span className="cr-muted">Variables</span>
-		{words.map(key => {
-			const word = `{${key}}`;
-			const value = sampleValue(event, key) ?? BASE_VARIABLES.get(key)?.example;
-			const tip = key === "content" && content ? <DiscordLine text={content} /> : String(value ?? "");
-			return <Tooltip key={word} open={unused === key} title={tip}>
-				<Button size="small" disabled={disabled} {...show(key)}
-					aria-label={name(word)} onClick={() => editor.insert(word, true)}>{word}</Button>
-			</Tooltip>;
-		})}
-		<Button type="link" size="small" onClick={() => setMore(true)}>More variables…</Button>
+	function button(key: string) {
+		const word = `{${key}}`;
+		const value = sampleValue(event, key) ?? BASE_VARIABLES.get(key)?.example;
+		const tip = key === "content" && content ? <DiscordLine text={content} /> : String(value ?? "");
+		return <Tooltip key={word} open={unused === key} title={tip}>
+			<Button size="small" disabled={disabled} {...show(key)}
+				aria-label={name(word)} onClick={() => editor.insert(word, true)}>{word}</Button>
+		</Tooltip>;
+	}
+	return <>
+		{custom.length > 0 && <Flex role="group" aria-label="Custom variables"
+			align="center" wrap gap={7} className="cr-variables">
+			<span className="cr-muted">Custom variables</span>
+			{custom.map(button)}
+		</Flex>}
+		<Flex role="group" aria-label="Variables" align="center" wrap gap={7} className="cr-variables">
+			<span className="cr-muted">Variables</span>
+			{words.map(button)}
+			<Button type="link" size="small" onClick={() => setMore(true)}>More variables…</Button>
+		</Flex>
 		<Modal title="More variables" open={more} onCancel={() => { highlight(); setMore(false); }}
 			footer={null} focusTriggerAfterClose={false}
 			afterClose={() => { if (selected) { editor.insert(selected, true); setSelected(""); } }}>
@@ -182,7 +192,7 @@ function Variables({current, editor, disabled, unused, content, highlight, share
 				</Button>;
 			})}
 		</Modal>
-	</Flex>;
+	</>;
 }
 
 function ChatPings({preview, onPingChange, disabled, settings}: TemplateFieldProps) {
@@ -385,7 +395,12 @@ export function TemplateField(props: TemplateFieldProps) {
 	return <div className="cr-template-grid">
 		<TemplatePicker items={items} current={current} choose={pick} />
 		<div className="cr-template-stack">
-			{state === "failed" && <Text type="warning">Couldn’t load plugin events. Refocus this page to retry.</Text>}
+			{state === "failed" && <Text role="alert" type="warning">
+				Couldn’t load plugin events. Plugin templates are read-only until the controller responds.{" "}
+				<Button type="link" size="small" className="cr-inline-link" onClick={props.retry}
+					aria-label="Retry loading plugin events">Retry</Button>
+			</Text>}
+			{state === "loading" && current.plugin && <Text role="status">Refreshing plugin events…</Text>}
 			{invalid && invalid !== current && <Text role="alert" type="danger">
 				{invalid.label} template is invalid.{" "}
 				<Button type="link" onClick={() => pick(invalid.id)}>Open template</Button>

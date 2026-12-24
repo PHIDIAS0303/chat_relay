@@ -564,12 +564,48 @@ test("plugin drafts wait for the controller merge and retain concurrent edits on
 	});
 });
 
+test("a failed plugin refresh explains the lock and retry or reconnect preserves the draft", async ({page}) => {
+	await openDashboard(page, "platform-arrival");
+	await page.getByRole("button", {name: "Edit Platform Transfer Complete template"}).click();
+	const field = page.getByLabel("Platform Transfer Complete template", {exact: true});
+	const draft = "{ship_name} from {source_instance} arrived at {destination_instance}";
+	await field.fill(draft);
+	for (const recovery of ["retry", "resume", "connect"]) {
+		await page.evaluate(() => {
+			window.pluginEventsOffline = true;
+			window.dispatchEvent(new Event("focus"));
+		});
+		await expect(field).toBeDisabled();
+		await expect(field).toHaveValue(draft);
+		await expect(page.getByText(/Plugin templates are read-only/)).toBeVisible();
+		await page.evaluate(() => { window.pluginEventsOffline = false; });
+		if (recovery === "retry") {
+			await page.getByRole("button", {name: "Retry loading plugin events"}).click();
+		} else {
+			await page.evaluate(event => window.dispatchEvent(new Event(event)), recovery);
+		}
+		await expect(field).toBeEditable();
+		await expect(field).toHaveValue(draft);
+	}
+	await field.press("Home");
+	await field.pressSequentially("Ship ");
+	await expect(field).toHaveValue(`Ship ${draft}`);
+	await expect(page.locator(".cr-preview-card")).toContainText("Ship Odyssey from Nauvis arrived at Gleba");
+	await page.getByRole("button", {name: "Revert", exact: true}).click();
+	await expect(field).toHaveValue("`{ship_name}` arrived at {destination_instance}");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
 test("a plugin event uses its own short variable names beside the base variables", async ({page}) => {
 	for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 900});
 		await openDashboard(page, "provider-variables");
 		await page.getByRole("button", {name: "Edit Session ended template"}).click();
 		const field = page.getByLabel("Session ended template", {exact: true});
+		const custom = page.getByRole("group", {name: "Custom variables", exact: true});
+		const standard = page.getByRole("group", {name: "Variables", exact: true});
+		await expect(custom.getByRole("button")).toHaveText(["{player}", "{built}", "{score}"]);
+		await expect(standard.getByRole("button")).toHaveText(["{content}", "More variables…"]);
 		const preview = page.locator(".cr-preview-card");
 		await expect(preview).toContainText("[Nauvis Hub] Ada built 1,250 (score 1,200)");
 		await page.getByRole("button", {name: "Insert {player} in session ended"}).click();

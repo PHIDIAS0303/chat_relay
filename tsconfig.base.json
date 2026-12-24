@@ -1,4 +1,4 @@
-// The compiler options Clusterio builds its own packages and plugins with.
+// The compiler options Clusterio builds its own packages and plugins with, and two checks more.
 {
 	"compilerOptions": {
 		"composite": true,
@@ -7,6 +7,8 @@
 		"incremental": true,
 		"sourceMap": true,
 		"strict": true,
+		"noImplicitOverride": true,
+		"noFallthroughCasesInSwitch": true,
 		"noUnusedLocals": true,
 		"esModuleInterop": true,
 		"resolveJsonModule": true,

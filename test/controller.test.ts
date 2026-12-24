@@ -29,7 +29,7 @@ const PNG_BASE64 = /^iVBORw0KGgo/;
 
 beforeEach(async () => {
 	files.directory = await mkdtemp(join(tmpdir(), "chat-relay-controller-"));
-	vi.useFakeTimers({now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"]});
+	vi.useFakeTimers({now: NOW, toFake: ["Date", "performance", "setTimeout", "clearTimeout"]});
 });
 afterEach(async () => {
 	vi.useRealTimers();
@@ -450,10 +450,10 @@ describe("The invite", () => {
 		bot.checkInvite.mockRejectedValueOnce(new Error("offline"));
 		await hooks.playerEvent.invoke(records[0], joining);
 		expect(controller.sendTo.mock.calls).toEqual([notice("abc123")]);
-		controller.sendTo.mockRejectedValueOnce(new Error("Instance is not running"));
+		controller.sendTo.mockRejectedValueOnce(new Error("Instance stopped. Rejected https://discord.gg/abc123"));
 		await hooks.playerEvent.invoke(records[0], joining);
 		expect(logger.warn).toHaveBeenLastCalledWith(
-			"[Chat Relay] The invite could not be sent to Ada: Instance is not running",
+			"[Chat Relay] Could not send the Discord invite to instance 1.",
 		);
 	});
 });

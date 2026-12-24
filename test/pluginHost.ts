@@ -10,13 +10,14 @@ import {mockLogger} from "./logger.js";
 
 /** Load one other plugin, named demo, against the real relay. Only Discord is replaced. */
 export async function load(
-	api: (send: {current?: Send}) => unknown, overrides: PluginTemplates = {}, instances?: Map<number, unknown>,
+	api: (send: {current?: Send<unknown>}) => unknown,
+	overrides: PluginTemplates = {}, instances?: Map<number, unknown>,
 	isOn?: (key: string) => boolean,
 ) {
 	const sent: string[] = [];
-	const ref: {current?: Send} = {};
+	const ref: {current?: Send<unknown>} = {};
 	const plugin = {name: "demo", controllerEntrypoint: "controller"};
-	const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Parameters<Send>[0];
+	const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Parameters<Send<unknown>>[0];
 	const instance = {id: 1, running: true, name: "Nauvis", channel: null, details: {version: "2.1.0"}};
 	const logger = mockLogger();
 	const warn = vi.spyOn(logger, "warn");

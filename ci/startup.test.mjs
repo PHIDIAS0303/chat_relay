@@ -146,7 +146,7 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 test("the packed contract kit reads another plugin without Discord or a controller", async () => {
 	const {connect} = await import("@phidias0303/chat_relay/dist/node/contract.js");
 	let send;
-	const chatRelay = {events: {session_ended: {trigger: given => { send = given; }, template: "{player} left"}}};
+	const chatRelay = {events: {session_ended: {subscribe: given => { send = given; }, template: "{player} left"}}};
 	const {events, calls, problems} = connect("statistics", {chatRelay});
 	assert.deepEqual(events, ["session_ended"]);
 	const instance = {id: 1, config: new lib.InstanceConfig("controller")};

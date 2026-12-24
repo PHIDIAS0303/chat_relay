@@ -10,7 +10,7 @@ import {load} from "./pluginHost.js";
 
 /* What other people's plugins rely on. If a test here fails, change the relay and not the test. */
 
-type Instance = Parameters<current.Send>[0];
+type Instance = Parameters<current.Send<unknown>>[0];
 const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Instance;
 
 const identity = {
@@ -77,14 +77,20 @@ describe("A plugin written for", () => {
 
 	it("the released types still fits the current ones, with no option removed or renamed", () => {
 		// The compiler checks these. `Kept` is false when a released option is gone.
+		interface Events {session_ended: {a: number}; day_ended: undefined}
 		type Kept<Old, New> = [Exclude<keyof Old, keyof New>] extends [never] ? true : false;
-		const plugin = (old: released.ChatRelay): current.ChatRelay => old;
+		const plugin = (old: released.ChatRelay<Events>): current.ChatRelay<Events> => old;
 		const event = (old: released.EventDefinition<{a: number}>): current.EventDefinition<{a: number}> => old;
 		const send = (now: current.Send<{a: number}>): released.Send<{a: number}> => now;
 		const kept: [
-			Kept<released.ChatRelay, current.ChatRelay>, Kept<released.EventDefinition, current.EventDefinition>,
+			Kept<released.ChatRelay<Events>, current.ChatRelay<Events>>,
+			Kept<released.EventDefinition<object>, current.EventDefinition<object>>,
 			Kept<released.EventDefaults, current.EventDefaults>,
 		] = [true, true, true];
-		expect([plugin, event, send, kept]).toHaveLength(4);
+		const noData = (now: current.Send<undefined>): released.Send<undefined> => now;
+		const events = (old: released.EventDefinitions<Events>): current.EventDefinitions<Events> => old;
+		const shown = (old: released.Shown): current.Shown => old;
+		const instance = (now: current.Instance): released.Instance => now;
+		expect([plugin, event, events, send, noData, shown, instance, kept]).toHaveLength(8);
 	});
 });

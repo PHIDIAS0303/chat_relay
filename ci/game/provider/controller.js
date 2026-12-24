@@ -16,12 +16,12 @@ export default async function({controller, logger}) {
 		chatRelay: {
 			events: {
 				session_ended: {
-					trigger: send => { announce = send; },
+					subscribe: send => { announce = send; },
 					template: "{player} built {built} and removed {removed} (score {score})",
 					variables: {score: session => session.built - session.removed},
 				},
 				mass_removal: {
-					trigger: send => { warnModerators = send; },
+					subscribe: send => { warnModerators = send; },
 					template: "Check {player}: removed {removed}",
 					defaults: {enabled: true},
 				},

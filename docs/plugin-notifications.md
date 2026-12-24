@@ -27,7 +27,7 @@ export default async function({controller}) {
         chatRelay: {
             events: {
                 session_ended: {
-                    trigger: send => { announce = send; },
+                    subscribe: send => { announce = send; },
                     template: "{player} built {built} and removed {removed} (score {score})",
                     variables: {score: session => session.built - session.removed},
                 },
@@ -45,14 +45,14 @@ If every variable is a field, an event is two lines:
 
 ```js
 session_ended: {
-    trigger: send => { announce = send; },
+    subscribe: send => { announce = send; },
     template: "{player} built {built} and removed {removed}",
 },
 ```
 
 | You write | Chat Relay does the rest |
 | --- | --- |
-| **`trigger`**: setup that runs once, when Chat Relay finds your plugin. Keep the `send` it gives you, and call `send(instance, data)` each time the event happens | Finds your plugin, starts and stops listening, and drops events of a server that is stopped, a template or has your plugin turned off |
+| **`subscribe`**: Chat Relay calls it once, when it finds your plugin. Keep the `send` it gives you, and call `send(instance, data)` each time the event happens | Finds your plugin, starts and stops listening, and drops events of a server that is stopped, a template or has your plugin turned off |
 | **`variables`**, only for calculated values: a name and a function that gets your `data` | Escapes, shortens and formats the values, and leaves a blank if a function fails. Only variables in your template or in `variables` can be shown. The rest of `data` is ignored |
 | **`template`**: the default wording, with fields of your `data` in braces | The dashboard's editor and preview, and the admin's own wording |
 | | The switch, the channels, permissions and rate limits |
@@ -66,21 +66,21 @@ There is one line between the plugins. You keep your half, and Chat Relay keeps 
 
 | | Your plugin | Chat Relay |
 | --- | --- | --- |
-| **1. Register**, once when the controller starts | Has a `chatRelay` object. Its `trigger` keeps `send` and does nothing else | Waits up to 30 seconds for your plugin to load, checks each event and calls its `trigger` once. A bad event is refused with its reason in the log, and the others still work |
+| **1. Register**, once when the controller starts | Has a `chatRelay` object. Its `subscribe` keeps `send` and does nothing else | Waits up to 30 seconds for your plugin to load, checks each event and subscribes to it once. A bad event is refused with its reason in the log, and the others still work |
 | **2. Execute**, each time it happens | Finishes its own work, then calls `send(instance, data)` with the server's record from `controller.instances` | Decides whether the event is on, which channels it goes to and how it looks |
 
 After you call `send`, your part is finished. You never learn whether, where or how often something was posted.
 
-Do not call `send` inside `trigger`. The controller is still starting, so nothing can be posted, and Chat Relay logs it
-as a mistake. An `async` trigger that sends later has the same problem, but without the log. What happens before your
-plugin is registered is not announced later.
+Do not call `send` inside `subscribe`. The controller is still starting, so nothing can be posted, and Chat Relay logs
+it as a mistake. Do not make `subscribe` async either, because its cleanup would never run. That is logged too. What
+happens before your plugin is registered is not announced later.
 
 ### Options of an event
 
 <!-- generated: event options -->
 | Option | Type | What it does |
 | --- | --- | --- |
-| `trigger` (required) | `(send: Send<Data>) => unknown` | Setup that runs once, when Chat Relay finds your plugin. Keep the `send` it gives you for later. |
+| `subscribe` (required) | `(send: Send<Data>) => void \| (() => void)` | Chat Relay subscribes once, when it finds your plugin. Keep the `send` it gives you for later. You can return a function that ends the subscription. |
 | `template` (required) | `string` | The default wording, such as `{player} built {built}`. A name in braces is a field of your data. |
 | `variables` | `Record<string, (data: Data) => Shown>` | Calculated values, by name. Each function gets your data. |
 | `label` | `string` | The name in the dashboard. Without it, `session_ended` becomes "Session ended". |
@@ -144,7 +144,7 @@ above. The same rules apply as for [an event's variables](#variables).
 <!-- generated: chatRelay options -->
 | Option | Type | What it does |
 | --- | --- | --- |
-| `events` | `Record<string, EventDefinition>` | What your plugin can announce, by name. |
+| `events` | `EventDefinitions<Events>` | What your plugin can announce, by name. |
 | `variables` | `Record<string, (instance: Instance) => Shown>` | Facts about a server that every template can use, by name. An admin writes `{your_plugin.name}`. Each function gets the server's instance record. |
 <!-- end: chatRelay options -->
 
@@ -153,16 +153,24 @@ If you use TypeScript, check the object against the published types. They come w
 your plugin still runs without Chat Relay:
 
 ```ts
-import type {ChatRelay} from "@phidias0303/chat_relay/dist/node/lib/pluginApi.js";
+import type {ChatRelay, Send} from "@phidias0303/chat_relay/dist/node/lib/pluginApi.js";
+
+interface Events {
+    session_ended: Session; // What you pass to `send`. Use `undefined` for an event without data.
+}
+
+let announce: Send<Session> | undefined;
 
 const chatRelay = {
     events: {
-        session_ended: {trigger: send => { announce = send; }, template: "{player} left"},
+        session_ended: {subscribe: send => { announce = send; }, template: "{player} left"},
     },
-} satisfies ChatRelay;
+} satisfies ChatRelay<Events>;
 ```
 
-A misspelled or missing option is then a compile error. If you publish `.d.ts` files, they can mention Chat Relay. That
+A misspelled event, option or field of your data is then a compile error. The names inside `template` are text, so only
+Chat Relay checks those. Write `session_ended?: Session` for an event that you do not always offer. If your plugin
+offers only variables, use `ChatRelay` without `Events`. If you publish `.d.ts` files, they can mention Chat Relay. That
 only matters to someone who type-checks against them, and never when your plugin runs.
 
 If you do not want the package, copy
@@ -320,7 +328,7 @@ to make the event happen.
 | `events` | The names of the events that Chat Relay accepts |
 | `calls` | Each time your plugin called `send`, as `{event, instance, data}` |
 | `problems` | What your plugin did wrong in either phase |
-| `stop()` | Disconnects your plugin, as when the controller stops. Call it at the end of a test if your `trigger` starts something, such as a timer, and returns a function that ends it |
+| `stop()` | Disconnects your plugin, as when the controller stops. Call it at the end of a test if your `subscribe` starts something, such as a timer, and returns a function that ends it |
 
 Do not test channels, defaults, wording or how many messages appear. Those are Chat Relay's half, and its own tests cover
 them. Also run your tests without connecting anything, because your plugin must work the same without Chat Relay.

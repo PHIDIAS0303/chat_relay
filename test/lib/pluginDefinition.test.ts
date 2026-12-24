@@ -11,9 +11,9 @@ import {load} from "../pluginHost.js";
 const session = {player: "Ada", built: 1250, removed: 50};
 type Session = typeof session;
 
-function ended(send: {current?: Send}) {
+function ended(send: {current?: Send<unknown>}) {
 	return {
-		trigger: (listener: Send) => { send.current = listener; },
+		subscribe: (listener: Send<unknown>) => { send.current = listener; },
 		template: "{player} built {built} (score {score}) on {instance_name}",
 		variables: {
 			player: (s: Session) => s.player,
@@ -23,7 +23,7 @@ function ended(send: {current?: Send}) {
 	};
 }
 
-const event = (extra: object = {}) => (ref: {current?: Send}) => (
+const event = (extra: object = {}) => (ref: {current?: Send<unknown>}) => (
 	{chatRelay: {events: {session_ended: {...ended(ref), ...extra}}}}
 );
 const wording = (text: string, wrapped = true) => ({"demo.session_ended": {
@@ -43,9 +43,9 @@ describe("The chatRelay definition", () => {
 		expect(warnings()).toEqual([]);
 	});
 
-	it("needs only a trigger and a template when the variables are fields of the data", async () => {
+	it("needs only subscribe and a template when the variables are fields of the data", async () => {
 		const run = await load(ref => ({chatRelay: {events: {session_ended: {
-			trigger: (send: Send) => { ref.current = send; }, template: "{player} built {built} of {total}",
+			subscribe: (send: Send<unknown>) => { ref.current = send; }, template: "{player} built {built} of {total}",
 		}}}}));
 		expect(run.rows[0].fields).toEqual({player: "player", built: "built", total: "total"});
 		await run.send({...session, secret: "hidden"});
@@ -118,7 +118,7 @@ describe("The chatRelay definition", () => {
 		const long = Object.fromEntries("abcdef".split("").map(name => [name, () => "x".repeat(95)]));
 		const {rows, warnings} = await load(ref => ({chatRelay: {events: {
 			session_ended: {...ended(ref), template: "{a} {b} {c} {d} {e} {f}", variables: long, example: {}},
-			other: {trigger: () => {}, template: "{big}", variables: {big: () => 1e200}, example: {}},
+			other: {subscribe: () => {}, template: "{big}", variables: {big: () => 1e200}, example: {}},
 		}}}));
 		expect(rows.map(row => row.key)).toEqual(["demo.other"]);
 		expect(warnings()).toEqual([expect.stringContaining("session_ended has an example that is too long")]);
@@ -223,7 +223,7 @@ describe("The chatRelay definition", () => {
 
 	it("explains a reserved name and accepts an empty description", async () => {
 		const {rows, warnings} = await load(ref => ({chatRelay: {events: {
-			session_ended: {...ended(ref), description: ""}, core: {trigger: () => {}, template: "Hi"},
+			session_ended: {...ended(ref), description: ""}, core: {subscribe: () => {}, template: "Hi"},
 		}}}));
 		expect(rows).toHaveLength(1);
 		expect(warnings()[0]).toContain("reserved");
@@ -233,7 +233,7 @@ describe("The chatRelay definition", () => {
 		const cleanup = vi.fn();
 		const first = await load(event());
 		const second = await load(ref => ({chatRelay: {events: {session_ended: {
-			...ended(ref), trigger: (listener: Send) => { ref.current = listener; return cleanup; },
+			...ended(ref), subscribe: (listener: Send<unknown>) => { ref.current = listener; return cleanup; },
 		}}}}));
 		for (const run of [first, second]) {
 			run.stop.abort();
@@ -247,7 +247,7 @@ describe("The chatRelay definition", () => {
 	it("tells the author what is wrong with one event and keeps the others", async () => {
 		const variables = {player: () => "Ada"};
 		for (const [bad, problem] of [
-			[{trigger: undefined}, "needs a trigger function"],
+			[{subscribe: undefined}, "needs a subscribe function"],
 			[{template: ""}, "needs a template"],
 			[{template: "{Player} left"}, "uses {Player} in its template"],
 			[{template: "at {servertime}"}, "uses {servertime} in its template"],
@@ -264,7 +264,7 @@ describe("The chatRelay definition", () => {
 			[{label: "https://private.example"}, "needs a label of plain text"],
 		] as const) {
 			const {rows, warnings} = await load(ref => ({chatRelay: {events: {
-				session_ended: {...ended(ref), ...bad}, other: {trigger: () => {}, template: "{player}", variables},
+				session_ended: {...ended(ref), ...bad}, other: {subscribe: () => {}, template: "{player}", variables},
 			}}}));
 			expect(rows.map(row => row.key)).toEqual(["demo.other"]);
 			expect(warnings()).toHaveLength(1);
@@ -273,14 +273,29 @@ describe("The chatRelay definition", () => {
 		}
 	});
 
-	it("contains a broken trigger and definition", async () => {
+	it("keeps `this` for a definition that is a class", async () => {
+		class SessionEnded {
+			template = "{player} left";
+			send?: Send<unknown>;
+			subscribe(send: Send<unknown>) { this.send = send; }
+		}
+		const definition = new SessionEnded();
+		const {warnings} = await load(() => ({chatRelay: {events: {session_ended: definition}}}));
+		expect(definition.send).toBeTypeOf("function");
+		expect(warnings()).toEqual([]);
+	});
+
+	it("contains a broken subscribe function and definition", async () => {
 		const fail = () => { throw new Error("private detail"); };
-		for (const trigger of [fail, async () => fail()]) {
+		for (const [subscribe, problem] of [
+			[fail, "subscribing to session_ended failed"],
+			[async () => fail(), "session_ended has an async subscribe function"],
+		] as const) {
 			const {rows, warnings} = await load(ref => ({chatRelay: {events: {
-				session_ended: {...ended(ref), trigger}, other: {trigger: () => {}, template: "Done"},
+				session_ended: {...ended(ref), subscribe}, other: {subscribe: () => {}, template: "Done"},
 			}}}));
 			expect(rows).toHaveLength(2);
-			expect(warnings()).toEqual(["[Chat Relay] demo: the trigger of session_ended failed."]);
+			expect(warnings()).toEqual([`[Chat Relay] demo: ${problem}.`]);
 		}
 		for (const chatRelay of [null, 7, [], {events: []}, {events: {"a.b": {}}}, {get events() { return fail(); }}]) {
 			const {rows, warnings} = await load(() => ({chatRelay}));

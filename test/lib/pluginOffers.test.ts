@@ -32,7 +32,7 @@ async function offer(chatRelay: unknown, name = "demo") {
 	const warnings = () => warn.mock.calls.map(([text]) => String(text));
 	return {notices, offers, unload: () => loaded.clear(), turnOff: () => { enabled = false; }, warnings};
 }
-const event = (defaults?: unknown) => ({events: {found: {trigger: () => {}, template: "Found it", defaults}}});
+const event = (defaults?: unknown) => ({events: {found: {subscribe: () => {}, template: "Found it", defaults}}});
 
 describe("the default choice of an event", () => {
 	it("is off unless its author says otherwise", async () => {

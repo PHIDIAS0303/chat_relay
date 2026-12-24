@@ -7,23 +7,23 @@ import {load} from "./pluginHost.js";
 
 /* Both phases of the contract in docs/plugin-notifications.md. Each example goes through the real relay and the kit. */
 
-type Instance = Parameters<Send>[0];
-type Act = (send: Send, server: Instance) => unknown;
+type Instance = Parameters<Send<unknown>>[0];
+type Act = (send: Send<unknown>, server: Instance) => unknown;
 const record = () => ({id: 1, status: "running", config: {get: () => false}}) as unknown as Instance;
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
 /** An event that is right, with `changes` made to it. */
-const one = (changes: object = {}) => (trigger: unknown) => (
-	{events: {session_ended: {trigger, template: "Session ended", ...changes}}}
+const one = (changes: object = {}) => (subscribe: unknown) => (
+	{events: {session_ended: {subscribe, template: "Session ended", ...changes}}}
 );
 
 /** The same plugin through both. `act` is what it does once it has registered. */
-async function both(offer: (trigger: unknown) => unknown, act?: Act) {
+async function both(offer: (subscribe: unknown) => unknown, act?: Act) {
 	const run = () => {
-		const seen: {send?: Send, results: unknown[]} = {results: []};
-		const trigger = vi.fn((send: Send) => { seen.send = send; });
+		const seen: {send?: Send<unknown>, results: unknown[]} = {results: []};
+		const subscribe = vi.fn((send: Send<unknown>) => { seen.send = send; });
 		return {
-			trigger, seen, plugin: {chatRelay: offer(trigger)},
+			subscribe, seen, plugin: {chatRelay: offer(subscribe)},
 			act: (server: Instance) => { if (act && seen.send) { seen.results.push(act(seen.send, server)); } },
 		};
 	};
@@ -40,49 +40,50 @@ async function both(offer: (trigger: unknown) => unknown, act?: Act) {
 	expect(kit.events).toEqual(host.rows.map(row => row.key.replace("demo.", "")));
 	expect(kit.problems).toEqual(logged);
 	expect(kit.calls).toHaveLength(host.sent.length);
-	expect(tested.trigger.mock.calls).toHaveLength(real.trigger.mock.calls.length);
+	expect(tested.subscribe.mock.calls).toHaveLength(real.subscribe.mock.calls.length);
 	expect(tested.seen.results).toEqual(real.seen.results);
-	return {...kit, sent: host.sent, results: real.seen.results, triggers: real.trigger.mock.calls.length, server};
+	const subscriptions = real.subscribe.mock.calls.length;
+	return {...kit, sent: host.sent, results: real.seen.results, subscriptions, server};
 }
 
 describe("Registering an event", () => {
-	it("lists a valid one and calls its trigger once", async () => {
-		const {events, problems, calls, triggers} = await both(one());
-		expect({events, problems, calls, triggers}).toEqual({
-			events: ["session_ended"], problems: [], calls: [], triggers: 1,
+	it("lists a valid one and subscribes once", async () => {
+		const {events, problems, calls, subscriptions} = await both(one());
+		expect({events, problems, calls, subscriptions}).toEqual({
+			events: ["session_ended"], problems: [], calls: [], subscriptions: 1,
 		});
 	});
 
 	it.each([
-		["no trigger", one({trigger: undefined}), "session_ended needs a trigger function"],
+		["no subscribe", one({subscribe: undefined}), "session_ended needs a subscribe function"],
 		["no template", one({template: undefined}), "session_ended needs a template"],
 		["a bad variable name", one({template: "{Bad Name}"}),
 			"session_ended uses {Bad Name} in its template, which cannot be a variable"],
-		["a bad event name", (trigger: unknown) => ({events: {"Session-Ended": {trigger, template: "Ended"}}}),
+		["a bad event name", (subscribe: unknown) => ({events: {"Session-Ended": {subscribe, template: "Ended"}}}),
 			"an event name is reserved or not lower_snake_case"],
-		["events misspelled", (trigger: unknown) => ({event: one()(trigger).events}),
+		["events misspelled", (subscribe: unknown) => ({event: one()(subscribe).events}),
 			"chatRelay offers no events or variables"],
 		["an empty offer", () => ({}), "chatRelay offers no events or variables"],
 		["no object", () => null, "chatRelay must be an object with events"],
 		["an offer that cannot be read", () => ({get events() { throw new Error("private"); }}),
 			"chatRelay could not be read"],
 	])("refuses %s and says why", async (_name, offer, problem) => {
-		const {events, problems, triggers} = await both(offer);
-		expect({events, problems, triggers}).toEqual({events: [], problems: [problem], triggers: 0});
+		const {events, problems, subscriptions} = await both(offer);
+		expect({events, problems, subscriptions}).toEqual({events: [], problems: [problem], subscriptions: 0});
 	});
 
 	it("keeps the good event beside a bad one", async () => {
-		const {events, problems} = await both(trigger => (
-			{events: {broken: {trigger}, session_ended: {trigger, template: "Session ended"}}}
+		const {events, problems} = await both(subscribe => (
+			{events: {broken: {subscribe}, session_ended: {subscribe, template: "Session ended"}}}
 		));
 		expect(events).toEqual(["session_ended"]);
 		expect(problems).toEqual(["broken needs a template"]);
 	});
 
-	it("ignores an option it does not know, and reports a trigger that fails", async () => {
+	it("ignores an option it does not know, and reports a subscribe function that fails", async () => {
 		expect((await both(one({sound: "bell"}))).problems).toEqual([]);
-		const failing = one({trigger: () => { throw new Error("private"); }});
-		expect((await both(failing)).problems).toEqual(["the trigger of session_ended failed"]);
+		const failing = one({subscribe: () => { throw new Error("private"); }});
+		expect((await both(failing)).problems).toEqual(["subscribing to session_ended failed"]);
 	});
 
 	it("needs no event when the plugin offers a variable or has none right now", async () => {
@@ -124,17 +125,23 @@ describe("Executing an event", () => {
 		expect(problems).toEqual(["session_ended has no usable value for {player}, so it was left blank"]);
 	});
 
-	it("is too early inside the trigger, and says so", async () => {
-		const {calls, problems, sent} = await both(one({trigger: (send: Send) => send(record())}));
+	it("reports an async subscribe, whose cleanup would never run", async () => {
+		for (const subscribe of [async () => () => {}, async () => { throw new Error("private"); }]) {
+			expect((await both(one({subscribe}))).problems).toEqual(["session_ended has an async subscribe function"]);
+		}
+	});
+
+	it("is too early inside subscribe, and says so", async () => {
+		const {calls, problems, sent} = await both(one({subscribe: (send: Send<unknown>) => send(record())}));
 		expect({calls, sent}).toEqual({calls: [], sent: []});
-		expect(problems).toEqual(["session_ended was sent inside its trigger, before anything can be posted"]);
+		expect(problems).toEqual(["session_ended was sent inside subscribe, before anything can be posted"]);
 	});
 
 	it("does nothing after Chat Relay stops, whatever it is given, and ends the plugin's own setup", async () => {
 		const plugin = () => {
-			const seen: {send?: Send, ended: number} = {ended: 0};
-			const trigger = (send: Send) => { seen.send = send; return () => { seen.ended += 1; }; };
-			return {seen, chatRelay: one()(trigger)};
+			const seen: {send?: Send<unknown>, ended: number} = {ended: 0};
+			const subscribe = (send: Send<unknown>) => { seen.send = send; return () => { seen.ended += 1; }; };
+			return {seen, chatRelay: one()(subscribe)};
 		};
 		const real = plugin();
 		const server = record();
@@ -186,8 +193,8 @@ describe("The contract kit", () => {
 		const ended: string[] = [];
 		const slow = async () => { await settled(); ended.push("slow"); };
 		const events = {
-			broken: {trigger: () => () => { throw new Error("private"); }, template: "Broken"},
-			slow: {trigger: () => slow, template: "Slow"},
+			broken: {subscribe: () => () => { throw new Error("private"); }, template: "Broken"},
+			slow: {subscribe: () => slow, template: "Slow"},
 		};
 		const kit = connect("demo", {chatRelay: {events}});
 		await Promise.all([kit.stop(), kit.stop()]);

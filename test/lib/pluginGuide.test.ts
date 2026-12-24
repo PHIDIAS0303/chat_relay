@@ -10,8 +10,9 @@ import {load} from "../pluginHost.js";
 const session = {player: "Ada", built: 1250, removed: 50};
 const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Instance;
 let blocks: string[];
+let guide: string;
 beforeAll(async () => {
-	const guide = await readFile(new URL("../../docs/plugin-notifications.md", import.meta.url), "utf8");
+	guide = await readFile(new URL("../../docs/plugin-notifications.md", import.meta.url), "utf8");
 	blocks = [...guide.matchAll(/```js\r?\n([^]*?)```/g)].map(match => match[1]);
 });
 
@@ -25,6 +26,16 @@ async function use(start: string, around: string) {
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
 describe("The code in the guide", () => {
+	it("has a TypeScript example that the compiler checks", async () => {
+		const [example, ...others] = [...guide.matchAll(/```ts\r?\n([^]*?)```/g)].map(match => match[1]);
+		expect(others).toEqual([]);
+		const checked = await readFile(new URL("../guideExample.ts", import.meta.url), "utf8");
+		const same = (text: string) => text.replaceAll("\r", "").replaceAll("\t", "    ");
+		expect(same(checked)).toContain(
+			same(example).replace("@phidias0303/chat_relay/dist/node/lib/pluginApi.js", "../lib/pluginApi.js"),
+		);
+	});
+
 	it("is all covered here", () => {
 		expect(blocks.map(block => block.trimStart().split("\n")[0].trim())).toEqual([
 			"// controller.js", "session_ended: {", 'defaults: {enabled: true, channel: "maintenance"},',
@@ -59,7 +70,7 @@ describe("The code in the guide", () => {
 		Object.assign(events.session_ended, options);
 		const {rows, sent} = await load(() => ({chatRelay: {events}}), {}, new Map([[1, source]]));
 		expect(rows[0].initial).toEqual({enabled: true, maintenance: true});
-		(send as Send)(source, session);
+		(send as Send<unknown>)(source, session);
 		await settled();
 		expect(sent).toEqual(["[Nauvis] Ada built 1,250 and removed 50"]);
 	});
@@ -90,7 +101,7 @@ describe("The code in the guide", () => {
 
 	it("offers a variable with the author's own fallback", async () => {
 		const {api} = await use("chatRelay: {", "export const api = {CODE};");
-		const {display_name: read} = (api.chatRelay as ChatRelay).variables!;
+		const {display_name: read} = (api.chatRelay as ChatRelay<object>).variables!;
 		const server = (config: Record<string, string>) => (
 			{config: {get: (field: string) => config[field]}} as unknown as Instance
 		);

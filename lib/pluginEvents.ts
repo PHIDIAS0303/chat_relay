@@ -163,7 +163,7 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 		events = pluginEvents(raw, report);
 		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
 			variables = pluginVariables(owner, raw, report);
-			const {events: named, variables: shared} = raw as ChatRelay;
+			const {events: named, variables: shared} = raw as ChatRelay<object>;
 			// A misspelled `events` would otherwise look like a plugin that has nothing to say.
 			if (named === undefined && shared === undefined) { report("chatRelay offers no events or variables"); }
 		}
@@ -184,13 +184,13 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 		start(emit) {
 			const stops: unknown[] = [];
 			const state: {phase: "register" | "execute" | "stopped"} = {phase: "register"};
-			for (const [name, {trigger}] of events) {
-				const failed = () => report(`the trigger of ${name} failed`);
+			for (const [name, {subscribe}] of events) {
+				const failed = () => report(`subscribing to ${name} failed`);
 				try {
-					const stop = trigger((instance, data) => {
+					const stop = subscribe((instance, data) => {
 						if (state.phase === "stopped") { return; }
 						if (state.phase === "register") {
-							report(`${name} was sent inside its trigger, before anything can be posted`);
+							report(`${name} was sent inside subscribe, before anything can be posted`);
 						} else if (isServer(instance)) {
 							void emit(instance, name, data);
 						} else {
@@ -198,7 +198,11 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 						}
 					});
 					if (typeof stop === "function") { stops.push(stop); }
-					void Promise.resolve(stop).catch(failed);
+					if (stop && typeof (stop as {then?: unknown}).then === "function") {
+						// Its cleanup arrives too late to be used, and what it sends early is lost.
+						report(`${name} has an async subscribe function`);
+						Promise.resolve(stop).catch(() => {});
+					}
 				} catch { failed(); }
 			}
 			state.phase = "execute";

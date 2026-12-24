@@ -6,7 +6,7 @@ export default function plugin() {
 		chatRelay: {
 			events: {
 				session_ended: {
-					trigger: send => { announce = send; return () => { announce = undefined; }; },
+					subscribe: send => { announce = send; return () => { announce = undefined; }; },
 					template: "{player} built {built} on {instance_name} (score {score})",
 					variables: {score: session => session.built - session.removed},
 					label: "Session ended",

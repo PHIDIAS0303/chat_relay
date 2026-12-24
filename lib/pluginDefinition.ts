@@ -18,7 +18,7 @@ const MAX_READ = 1000;
 const MAX_EXAMPLE = 512;
 
 export interface PluginEvent {
-	trigger: (send: Send) => unknown;
+	subscribe: (send: Send<unknown>) => unknown;
 	template: string;
 	variables: Readonly<Record<string, (data: unknown) => unknown>>;
 	label: string;
@@ -158,8 +158,8 @@ function defaultChoice(raw: unknown): Choices[string] | undefined {
 function define(name: string, definition: unknown, report: (problem: string) => void): PluginEvent {
 	if (!isRecord(definition)) { throw new DefinitionError("must be an object"); }
 	// Reading an option that is not in the public interface is a type error.
-	const raw = definition as Partial<Record<keyof EventDefinition, unknown>>;
-	if (typeof raw.trigger !== "function") { throw new DefinitionError("needs a trigger function"); }
+	const raw = definition as Partial<Record<keyof EventDefinition<unknown>, unknown>>;
+	if (typeof raw.subscribe !== "function") { throw new DefinitionError("needs a subscribe function"); }
 	const variables = readers(raw.variables, templateNames(raw.template));
 	const words = name.replaceAll("_", " ");
 	let initial: Choices[string] | undefined;
@@ -169,7 +169,7 @@ function define(name: string, definition: unknown, report: (problem: string) => 
 	}
 	const event = {
 		// Keep `this` for a definition that is an object with methods.
-		trigger: (send: Send) => (definition as unknown as PluginEvent).trigger(send),
+		subscribe: (send: Send<unknown>) => (definition as unknown as PluginEvent).subscribe(send),
 		template: raw.template as string, variables,
 		label: wording(raw.label, words[0].toUpperCase() + words.slice(1), "label", LIMITS.label),
 		description: wording(raw.description, "", "description", LIMITS.description),
@@ -215,7 +215,7 @@ type SharedVariables = ReadonlyMap<string, (instance: Instance) => string>;
 
 /** Facts about a server that every template can use. A mistake in one leaves the others working. */
 export function pluginVariables(
-	owner: string, raw: Partial<Record<keyof ChatRelay, unknown>>, invalid: (problem: string) => void,
+	owner: string, raw: Partial<Record<keyof ChatRelay<object>, unknown>>, invalid: (problem: string) => void,
 ): SharedVariables {
 	const variables = new Map<string, (instance: Instance) => string>();
 	if (raw.variables === undefined) { return variables; }

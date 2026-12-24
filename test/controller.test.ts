@@ -195,7 +195,7 @@ describe("What a changed setting does", () => {
 			...quiet, "chat_relay.separate_maintenance_channel": true,
 			"chat_relay.default_maintenance_channel_id": OTHER,
 		}, undefined, undefined, {
-			demo: {chatRelay: {events: {found: {trigger: () => {}, template: "Found it", defaults}}}},
+			demo: {chatRelay: {events: {found: {subscribe: () => {}, template: "Found it", defaults}}}},
 		});
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(bot.inspect.mock.calls.flat()).toContain(OTHER);
@@ -208,10 +208,12 @@ describe("What a changed setting does", () => {
 			[{enabled: true}, {...on, enabled: false}, 0], [undefined, on, 1],
 		] as const) {
 			let send!: (instance: unknown) => void;
-			const trigger = (given: typeof send) => { send = given; };
+			const subscribe = (given: typeof send) => { send = given; };
 			const {bot, controller} = await setup({
 				...saved && {"chat_relay.plugin_notifications": {"demo.found": saved}},
-			}, undefined, undefined, {demo: {chatRelay: {events: {found: {trigger, template: "Found it", defaults}}}}});
+			}, undefined, undefined, {
+				demo: {chatRelay: {events: {found: {subscribe, template: "Found it", defaults}}}},
+			});
 			send(controller.instances.get(1));
 			await vi.advanceTimersByTimeAsync(10);
 			expect(bot.send.mock.calls.map(([channel, text]) => [channel, text]))
@@ -223,7 +225,7 @@ describe("What a changed setting does", () => {
 	it("does not let an event that is off use up the messages of the others", async () => {
 		const send: Record<string, (instance: unknown) => void> = {};
 		const event = (name: string, enabled: boolean) => ({
-			trigger: (given: (instance: unknown) => void) => { send[name] = given; },
+			subscribe: (given: (instance: unknown) => void) => { send[name] = given; },
 			template: name, defaults: {enabled},
 		});
 		const {bot, controller} = await setup({}, undefined, undefined, {

@@ -19,7 +19,7 @@ export interface Connection {
 	calls: Call[];
 	/** What the plugin did wrong, in either phase. */
 	problems: string[];
-	/** Disconnect, as Chat Relay does when the controller stops. It also ends what the plugin's triggers started. */
+	/** Disconnect, as Chat Relay does when the controller stops. It also ends the plugin's subscriptions. */
 	stop: () => Promise<void>;
 }
 

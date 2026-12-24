@@ -17,7 +17,7 @@ export const NOW = new Date("2026-03-04T05:06:07.000Z");
 export function isolated() {
 	beforeEach(async () => {
 		files.directory = await mkdtemp(join(tmpdir(), "chat-relay-controller-"));
-		vi.useFakeTimers({now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"]});
+		vi.useFakeTimers({now: NOW, toFake: ["Date", "performance", "setTimeout", "clearTimeout"]});
 	});
 	afterEach(async () => {
 		vi.useRealTimers();

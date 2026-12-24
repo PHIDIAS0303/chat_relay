@@ -41,8 +41,7 @@ describe("A line from Discord", () => {
 		expect(print.mock.calls).toEqual([[1, "Ada", "hello"]]);
 	});
 
-	// Recorded, not promised: a refused Discord channel is logged again after it worked.
-	it("is lost without a log line when a server fails, works again and fails a second time", async () => {
+	it("is logged again when a server recovers and fails a second time", async () => {
 		const {relay, world, logged} = setup();
 		const receive = async (error: Error | null) => {
 			world.printError = error;
@@ -52,11 +51,11 @@ describe("A line from Discord", () => {
 		await receive(null);
 		expect(world.printed).toHaveLength(1);
 		await receive(new Error("host is gone"));
-		expect(failures(logged)).toBe(1);
+		expect(failures(logged)).toBe(2);
 
 		// Any change of the channel settings starts this over.
 		relay.channelsChanged();
 		await receive(new Error("host is gone"));
-		expect(failures(logged)).toBe(2);
+		expect(failures(logged)).toBe(3);
 	});
 });

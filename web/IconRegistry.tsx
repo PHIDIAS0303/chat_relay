@@ -1,4 +1,5 @@
 import {createContext, useContext, useMemo, useState} from "react";
+import {useGrowingList} from "./useGrowingList.js";
 import {RemovalDialog, removalLabel, SelectionBar, type Progress} from "./EmojiRemoval.js";
 import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
 import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
@@ -306,6 +307,8 @@ function Selection(props: Props) {
 	const showOther = showExternal(props, only);
 	const data = selectionData(props, groups, choices, selected, editing, only);
 	const {visible, blocked, free, showCatalog} = data;
+	const listed = view + filter + query + shared + only;
+	const {shown, more} = useGrowingList(visible, listed);
 	function choose(next: Set<string>) {
 		setSelected(next);
 		setError("");
@@ -337,7 +340,7 @@ function Selection(props: Props) {
 				confirm={setRemoving} submit={items => { void submit(items); }} />
 			{error && <p role="alert">{error}</p>}
 			<div className="ir-list" role="group" aria-label="Factorio icons"
-				key={view + filter + query + shared + only}>
+				key={listed}>
 				<table aria-label="Factorio emojis">
 					<thead><tr>
 						<th scope="col">Factorio object</th>
@@ -345,7 +348,7 @@ function Selection(props: Props) {
 						<th scope="col">Discord emoji</th>
 						<th scope="col">Actions</th>
 					</tr></thead>
-					<tbody>{visible.map(({group, display}) => <IconRow key={keyOf(group.row)} group={group}
+					<tbody>{shown.map(({group, display}) => <IconRow key={keyOf(group.row)} group={group}
 						display={display}
 						checked={!unlinkedMatch(group.row, display) && selected.has(keyOf(group.row))}
 						toggle={canSelect ? () => toggle(group.row) : undefined}
@@ -353,6 +356,7 @@ function Selection(props: Props) {
 						remove={remove ? () => setRemoving([group.row]) : undefined}
 						add={sync ? () => { void submit([group]); } : undefined} />)}</tbody>
 				</table>
+				{more}
 			</div>
 			{!canSelect && <small>Read only</small>}
 		</>}

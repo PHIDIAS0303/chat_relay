@@ -25,18 +25,16 @@ async function start(demo: unknown) {
 }
 
 describe("A message of another plugin", () => {
-	// Recorded, not promised: the author learns nothing about the dropped messages.
-	it("is dropped without a log line when the plugin has sent five at once", async () => {
+	it("is dropped with a warning when the plugin has sent five at once", async () => {
 		let send!: SendEvent;
 		const {posted, server, aboutDemo} = await start({chatRelay: {events: {found: {
 			subscribe: (given: SendEvent) => { send = given; }, template: "Found it",
 		}}}});
 		expect(await posted(() => { for (let i = 0; i < 6; i++) { send(server); } })).toHaveLength(5);
-		expect(aboutDemo()).toEqual([]);
+		expect(aboutDemo()).toEqual([expect.stringContaining("demo: it sends events too fast")]);
 	});
 
-	// Recorded, not promised: the author learns nothing about the dropped message.
-	it("is dropped without a log line when its text is over 512 characters, in the first form", async () => {
+	it("is dropped with a warning when its text is over 512 characters, in the first form", async () => {
 		let emit!: (instance: unknown, name: string, data: unknown) => void;
 		const {posted, server, aboutDemo} = await start({chatRelayV1: {
 			events: [{
@@ -50,7 +48,7 @@ describe("A message of another plugin", () => {
 		});
 		expect(await send(12)).toEqual(["a".repeat(500) + "b".repeat(12)]);
 		expect(await send(13)).toEqual([]);
-		expect(aboutDemo()).toEqual([]);
+		expect(aboutDemo()).toEqual([expect.stringMatching(/demo: found was not posted.*over 512 characters/)]);
 	});
 });
 

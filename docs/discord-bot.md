@@ -17,7 +17,7 @@ What the bot needs
 
 - The invite requests `19456` for chat and achievement cards, or `274877926400` with threads.
 - For an existing bot, grant **Embed Links** in the destination channel. Grant **Attach Files** there to allow thumbnails.
-- Nothing else: no Administrator, no Read Message History, no slash commands.
+- Nothing else: no Administrator, no Read Message History. [Discord commands](discord-commands.md) need no further permission or intent.
 
 Reference: [permissions](https://docs.discord.com/developers/topics/permissions), [privileged intents](https://docs.discord.com/developers/events/gateway#privileged-intents), [bot authorization](https://docs.discord.com/developers/topics/oauth2#bot-authorization-flow).
 

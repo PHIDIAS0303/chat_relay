@@ -10,6 +10,8 @@ type World = ReturnType<typeof setup>;
 
 describe("An unexpected error", () => {
 	const error = new Error("socket hang up");
+	const gateway = "Messages and commands from Discord do not reach the game. Sending to Discord still works. " +
+		"Trying again until it works. Reason";
 
 	it.each<[what: string, doing: string, cause: (world: World) => unknown]>([
 		["while a notice is posted", "Notice failed", ({bot, relay}) => {
@@ -36,7 +38,7 @@ describe("An unexpected error", () => {
 			vi.spyOn(bot, "inspector").mockReturnValueOnce(async () => { throw error; });
 			relay.noticesChanged();
 		}],
-		["while it starts to listen", "Discord gateway sync failed", ({bot, relay}) => {
+		["while it starts to listen", gateway, ({bot, relay}) => {
 			vi.spyOn(bot, "listen").mockRejectedValueOnce(error);
 			relay.gatewayLost();
 		}],
@@ -44,9 +46,9 @@ describe("An unexpected error", () => {
 		const world = setup();
 		await cause(world);
 		await settle();
-		expect(world.logged("error")).toEqual([
-			expect.stringMatching(new RegExp(`^\\[Chat Relay\\] ${doing}:\nError: socket hang up`)),
-		]);
+		const errors = world.logged("error");
+		expect(errors).toHaveLength(1);
+		expect(errors[0].startsWith(`[Chat Relay] ${doing}:\nError: socket hang up`)).toBe(true);
 
 		await world.relay.chat(world.world.instances[0], 1_800_000_000, "still here");
 		expect(world.bot.sent.map(({message}) => message)).toEqual(["[Nauvis] still here"]);

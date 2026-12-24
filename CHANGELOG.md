@@ -15,14 +15,29 @@
 - Factorio artwork is an optional feature that needs the Asset Library, a Clusterio plugin, and covers the controller's default mod pack. Chat, notifications, settings and unlinked emoji management work the same without it, but you no longer see images that came from an ordinary Clusterio export or installed game files: achievement and research thumbnails and the Factorio icons in the Emojis tab, where you add, check and remove registered emojis. Instances using another mod pack also get announcements without thumbnails. #63
 - Emojis already added to Discord stay registered and keep appearing in chat without a catalog. Once you set one up, entries with different artwork show **Changed** and use text until you sync them. You can remove a **Changed** or **Unused** entry to reuse its emoji slot. #63
 - Chat Relay installs `@solarcloud7/clusterio-asset-library` 0.9.0. It remains optional and the relay starts without it. Artwork comes from the Clusterio plugin `asset_library` or from `graphics`, its earlier name. Update Chat Relay before you replace `graphics`. The dashboard and `icons doctor` now call this source **Asset Library**. #63
+- Discord admins, and the roles and people you choose, can run prepared Factorio RCON commands from Discord, such as `/online`. Set them up on the new **Commands** tab, and choose who can use each and on which instances. A command can have parameters: a player, a word or a whole number. Discord suggests the players who are online. None exist until an admin adds one. See [Discord commands](docs/discord-commands.md).
 - Text from Discord reaches a patched save as the parameter of a Chat Relay command, so Factorio never reads it as Lua code. A save without save patching keeps the escaped Lua command.
 
 ### Fixes
 
+- The Emojis tab stays fast with thousands of emojis. It shows the first 100 and adds more as you scroll. Search and **Select all** still cover all of them.
+- Adjusting the controller's clock no longer changes how quickly rate limits refill for Discord chat, plugin events, test notifications and Atlas requests.
+- An unexpected error while Chat Relay starts to receive from Discord no longer keeps the controller from starting. Sending keeps working, the error is logged once, and Chat Relay tries again after 30 seconds and then less often. If the controller's environment has a `SHARDS` or `SHARD_COUNT` that discord.js cannot use, trying again does not help: correct it and restart the controller.
 - Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
 - An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
+- Text that somebody typed no longer starts a heading or a list in Discord, and the names of instances and hosts appear as typed. Formatting in a name is shown as plain text, and custom Discord emojis keep working.
+- A Discord member named `<server>` no longer looks like the server in Factorio when the in-game prefix is empty.
+- A Discord message that was built to be slow to clean no longer delays the games on a host.
+- Chat Relay logs that a plugin sends too many messages, that chat was dropped because Discord was slow, and at each start that a saved choice for an event is invalid, until the settings are saved. Up to 1,000 lines wait for each channel, and a very long line is cut after five messages.
+- Control characters in names, settings files and data from a save no longer reach Discord, the log or the terminal.
 - One invalid saved template for a plugin event no longer erases the others when the controller starts. The controller log names each template that was dropped and why.
+- When two admins edit the settings at the same time, the second save no longer replaces the first without a word. It stops and names what changed. Most drafts stay for another review. Two edits to the same plugin event or plugin template still ask for a reload.
+- The controller log now says when messages are lost: when another plugin sends events too fast, when an event of a plugin that uses `chatRelayV1` is too long or does not match its sample, and when a game server that worked again cannot be reached another time.
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
+- Chat Relay no longer writes incoming Discord chat to the verbose log or repeats chat and invite links in errors when sending them to Factorio.
+- On saves without patching, Chat Relay now reports an error reply from Factorio when sending Discord chat or an invite.
+- The controller log gives the reason when an icon or emoji action, an icon refresh or an icon sync fails.
+- The controller log gives the reason when artwork, an Atlas map or a test notification fails, and a refused test shows it on the dashboard. The instance log names invalid events from the save.
 
 ### Meta
 

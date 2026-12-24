@@ -2,6 +2,7 @@ import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controlle
 import type * as lib from "@clusterio/lib";
 import {Address, ValidationError} from "@clusterio/lib";
 import {DiscordBot} from "./discord/index.js";
+import {registration} from "./discord/commands.js";
 import {ChannelDirectory, type InstanceView} from "./lib/channels.js";
 import {
 	ActiveModPackEvent, ImageExportRequest, PluginNoticesRequest, type NotificationCard,
@@ -22,8 +23,9 @@ import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
 import {AtlasClient} from "./lib/atlas.js";
 import {AtlasShareRequest, formatPings, showsCoordinates} from "./lib/pings.js";
-import {stackOf} from "./lib/diagnostics.js";
+import {ChangedText, reasonOf, stackOf} from "./lib/diagnostics.js";
 import {secondsOf, type InstanceDetails} from "./lib/messages.js";
+import {oneLine} from "./lib/oneLine.js";
 import {
 	auditChange, DEFAULT_SERVER, TO_DISCORD, TO_GAME,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DETECT_TRANSFERS, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
@@ -34,6 +36,11 @@ import {mapTemplates, TEMPLATES} from "./lib/templates.js";
 import {TemplateSaveRequest} from "./lib/templateSave.js";
 import {applyTemplateSave} from "./lib/settingsSave.js";
 import {TokenBuckets} from "./lib/buckets.js";
+import {CommandBook} from "./lib/commandBook.js";
+import {CommandDesk} from "./lib/commandDesk.js";
+import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "./lib/commandMessages.js";
+import {DISCORD_COMMANDS} from "./lib/discordCommands.js";
+import {FindPeopleRequest, ListRolesRequest, PeopleResult, RoleListResult} from "./lib/lookupMessages.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
@@ -68,7 +75,7 @@ export default async function(context: ControllerPluginContext) {
 	});
 	const routeOf = (instance: Readonly<InstanceRecord>): InstanceView => ({
 		id: instance.id,
-		name: instance.config.get("instance.name"),
+		name: oneLine(instance.config.get("instance.name")),
 		hostName: hostOf(instance),
 		running: instance.status === "running",
 		channel: instance.config.get(INSTANCE_CHANNEL),
@@ -76,10 +83,59 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	// The connection to Discord. A line that is written there arrives at the relay.
-	const bot = new DiscordBot(logger, message => relay.receive(message), () => relay.gatewayLost());
+	const bot = new DiscordBot(
+		logger, message => relay.receive(message), () => relay.gatewayLost(), undefined, {
+			ours: (name, guild) => book.get(name)?.guild === guild,
+			use: use => desk.use(use),
+			suggest: request => desk.suggest(request),
+		},
+	);
+
+	const operatorId = (src: lib.Address) => {
+		if (src.type !== Address.control) { throw new Error("This requires a control connection"); }
+		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
+		if (!operator) { throw new Error("Missing control connection"); }
+		return operator;
+	};
+
+	// The commands that people in Discord can run in a game.
+	const commandServer = (id: number) => {
+		const instance = controller.instances.get(id);
+		return !instance || instance.status === "deleted" || instance.config.get("instance.is_template") ? undefined
+			: {name: instance.config.get("instance.name"), running: instance.status === "running"};
+	};
+	const book = new CommandBook({
+		read: () => controller.config.get(DISCORD_COMMANDS),
+		write: commands => { controller.config.set(DISCORD_COMMANDS, commands); },
+		serverExists: id => commandServer(id) !== undefined,
+		session: () => bot.commandSession,
+		existing: (guild, signal) => bot.listCommands(guild, signal),
+		publish: (guild, wanted, removed, signal) => {
+			const names = new Map<number, string>();
+			for (const {id} of controller.instances.values()) {
+				const server = commandServer(id);
+				if (server) { names.set(id, server.name); }
+			}
+			const commands = Object.entries(wanted).map(([name, command]) => registration(name, command, names));
+			return bot.updateCommands(guild, commands, removed, signal);
+		},
+		logger,
+	});
+	const desk = new CommandDesk({
+		command: name => book.get(name),
+		server: commandServer,
+		players: () => [...controller.users.values()].map(({name, instances, instanceStats}) => (
+			{name, online: instances, known: instanceStats}
+		)),
+		run: async (instanceId, line) => await controller.sendTo({instanceId}, new RunCommandRequest(line)) as string,
+	}, logger);
+	controller.handle(DiscordCommandsRequest, async () => book.all());
+	controller.handle(SaveDiscordCommandRequest, async (request: SaveDiscordCommandRequest, src: lib.Address) => (
+		book.save(operatorId(src), request.name, request.command, request.expected, request.replace)
+	));
 
 	const graphics = await connectGraphics(context);
-	const images = exportedIconLookup("static", graphics);
+	const images = exportedIconLookup("static", graphics, text => logger.warn(text));
 	const defaultPackId = () => controller.config.get("controller.default_mod_pack_id");
 	const packById = (id: number | null) => (id === null ? undefined : controller.modPacks.get(id));
 	const configuredPack = (instance: Readonly<InstanceRecord>) => (
@@ -127,6 +183,7 @@ export default async function(context: ControllerPluginContext) {
 			defaultServer: controller.config.get(DEFAULT_SERVER),
 			toGame: controller.config.get(TO_GAME),
 			toDiscord: controller.config.get(TO_DISCORD),
+			commands: Object.keys(controller.config.get(DISCORD_COMMANDS)).length > 0,
 			defaultChannel: controller.config.get(DEFAULT_CHANNEL),
 			maintenance: controller.config.get(SEPARATE_MAINTENANCE) ? {
 				defaultChannel: controller.config.get(DEFAULT_MAINTENANCE),
@@ -166,6 +223,7 @@ export default async function(context: ControllerPluginContext) {
 			checkIconPlanner(user, typeof target !== "number", serverId);
 			return true;
 		},
+		warn: text => logger.warn(text),
 	}, images);
 	controller.handle(IconDoctorRequest, (request: IconDoctorRequest) => icons.doctor(request.instanceId));
 	// Cluster-wide previews and approvals never enumerate or promote an exceptional pack.
@@ -185,8 +243,10 @@ export default async function(context: ControllerPluginContext) {
 		icons.thumbnails(target, selection, revision)
 	));
 	const lastDrift = new Map<string | undefined, string>();
+	const refreshes = new ChangedText<string>(text => logger.warn(text));
 	const scan = async (ids: number[], serverId?: string) => {
 		const reports = await icons.scan(ids, serverId);
+		refreshes.forget(serverId ? `server ${serverId}` : "application");
 		const drift = reports.filter(r => r.exitCode && (r.usable !== null || r.pending))
 			.map(r => `pack ${r.packId} (${r.steps.join(" ")})`).join(", ");
 		if (!drift) { lastDrift.delete(serverId); return; }
@@ -196,7 +256,8 @@ export default async function(context: ControllerPluginContext) {
 			lastDrift.set(serverId, drift);
 		}
 	};
-	const refreshFailed = () => logger.warn("[Chat Relay] Could not refresh item icons. Retrying later.");
+	const refreshFailed = (scope: string, err: unknown) => refreshes.report(scope,
+		`[Chat Relay] Could not refresh item icons. Retrying later. Reason: ${scope}, ${reasonOf(err)}`);
 	const reconcile = process.env.CHAT_RELAY_ICON_RECONCILE !== "false";
 	const iconWatcher = watchIcons(async () => {
 		if (!bot.emojiSession()) { return; }
@@ -204,20 +265,21 @@ export default async function(context: ControllerPluginContext) {
 			.filter(i => i.status !== "deleted" && !i.config.get("instance.is_template"))
 			.map(i => i.id);
 		if (ids.length) { await scan(ids); }
-	}, refreshFailed, shutdown.signal, reconcile);
+	}, err => refreshFailed("application", err), shutdown.signal, reconcile);
 	// Channel checks finish after authentication. Never query servers just because the bot joined them.
 	const serverWatcher = watchIcons(async () => {
 		const session = bot.emojiSession();
 		if (!session) { return; }
 		const registered = await icons.registeredServers();
+		refreshes.forget("servers");
 		const routes = relay.iconServers();
 		for (const serverId of registered) {
 			if (shutdown.signal.aborted || session !== bot.emojiSession()) { return; }
 			const ids = routes.get(serverId);
 			if (!ids) { continue; }
-			try { await scan(ids, serverId); } catch { refreshFailed(); }
+			try { await scan(ids, serverId); } catch (err) { refreshFailed(`server ${serverId}`, err); }
 		}
-	}, refreshFailed, shutdown.signal, reconcile);
+	}, err => refreshFailed("servers", err), shutdown.signal, reconcile);
 	const iconsChanged = () => {
 		iconWatcher.changed();
 		serverWatcher.changed();
@@ -226,12 +288,6 @@ export default async function(context: ControllerPluginContext) {
 		controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconsChanged());
 		images.onChange(iconsChanged);
 	}
-	const operatorId = (src: lib.Address) => {
-		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
-		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
-		if (!operator) { throw new Error("Missing icon operator"); }
-		return operator;
-	};
 	const emojiAccess = (src: lib.Address, check: typeof checkEmojiRename, serverId?: string) => {
 		const operator = operatorId(src);
 		return () => {
@@ -268,11 +324,13 @@ export default async function(context: ControllerPluginContext) {
 			`${scope} (${plan.creates} uploads, plan ${plan.id.slice(0, 8)}).`);
 		return plan;
 	});
-	const jobs = new IconJobs(icons, (operator, job) => {
+	const jobs = new IconJobs(icons, (operator, job, cause) => {
 		const prefix = `[Chat Relay] Icon sync ${job.id.slice(0, 8)} by ${operator}`;
 		const scope = job.serverId ? ` on server ${job.serverId}` : "";
 		const summary = `${prefix}${scope} ${job.state} (${job.created} created).`;
-		if (job.state === "failed") { logger.warn(summary); } else { logger.verbose(summary); }
+		if (job.state === "failed") {
+			logger.warn(`${summary} Reason: ${reasonOf(cause)}`);
+		} else { logger.verbose(summary); }
 	});
 	controller.handle(ApplyIconSyncRequest, async (request: ApplyIconSyncRequest, src: lib.Address) => (
 		jobs.start(operatorId(src), request.reviewId)
@@ -356,7 +414,8 @@ export default async function(context: ControllerPluginContext) {
 		};
 		const route = () => sampleRoute(request.kind, field => controller.config.get(field), instance());
 		const selected = instance();
-		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, async () => {
+		const warn = (text: string) => logger.warn(text);
+		await sendTestNotification(bot, request, selected?.name ?? "Nauvis Hub", route, warn, async () => {
 			const pack = () => packById(defaultPackId());
 			return request.kind === "ACHIEVEMENT" ? images.icon(pack, "achievement", SAMPLE_ACHIEVEMENT_ID)
 				: images.icon(pack, "technology", SAMPLE_TECHNOLOGY_ID);
@@ -381,6 +440,16 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	// The dashboard's channel dropdowns: the channels of one server that the bot can use.
+	controller.handle(FindPeopleRequest, async ({server, text}: FindPeopleRequest) => {
+		const people = await bot.findPeople(server, text);
+		return new PeopleResult(people !== null, people ?? []);
+	});
+
+	controller.handle(ListRolesRequest, async ({server}: ListRolesRequest) => {
+		const roles = await bot.listRoles(server);
+		return new RoleListResult(roles !== null, roles ?? []);
+	});
+
 	controller.handle(ListChannelsRequest, async (request: ListChannelsRequest) => {
 		const channels = await bot.listChannels(request.server);
 		return new ChannelListResult(channels !== null, channels ?? []);
@@ -411,8 +480,8 @@ export default async function(context: ControllerPluginContext) {
 			if (currentInvite() !== code) { return; }
 			const notice = new InviteNoticeEvent(event.name, inviteUrl(code), name);
 			await controller.sendTo({instanceId: instance.id}, notice);
-		} catch (err) {
-			logger.warn(`[Chat Relay] The invite could not be sent to ${event.name}: ${(err as Error).message}`);
+		} catch {
+			logger.warn(`[Chat Relay] Could not send the Discord invite to instance ${instance.id}.`);
 		}
 	});
 
@@ -435,6 +504,8 @@ export default async function(context: ControllerPluginContext) {
 		} else if (NOTICE_FIELDS.includes(field) || field === PLUGIN_NOTIFICATIONS) {
 			if (field === PLUGIN_NOTIFICATIONS) { pluginNotices = storedChoices(curr); }
 			relay.noticesChanged();
+		} else if (field === DISCORD_COMMANDS) {
+			relay.commandsChanged();
 		} else if (field === PLUGIN_TEMPLATES) {
 			pluginTemplates = storedTemplates(curr);
 		} else if (SETTINGS_CHECKED.has(field)) {
@@ -473,7 +544,7 @@ export default async function(context: ControllerPluginContext) {
 				if (instance.config.get("instance.assigned_host") === connection.id) { transfers.flush(instance.id); }
 			}
 		}
-		relay.hostEvent(controller.hosts.get(connection.id)?.name ?? String(connection.id), event);
+		relay.hostEvent(oneLine(controller.hosts.get(connection.id)?.name ?? String(connection.id)), event);
 	});
 
 	controller.hooks.shutdown.attach(plugin.name, async () => {

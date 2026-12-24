@@ -24,7 +24,8 @@ export async function openDashboard(page, outage = "") {
 		return route.fulfill({path: fileURLToPath(new URL(`../dist/visual${file}`, import.meta.url))});
 	});
 	await page.clock.install({time: new Date("2026-12-09T08:05:03Z")});
-	await page.goto(`/?outage=${outage}`);
+	const motion = process.env.COMMANDS_MOTION === "on" ? "&motion=on" : "";
+	await page.goto(`/?outage=${outage}${motion}`);
 	if (outage === "no-instances") {
 		await expect(page.getByRole("row", {name: /Default/}).getByText("#chat", {exact: true})).toBeVisible();
 		return;

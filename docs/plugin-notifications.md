@@ -81,7 +81,7 @@ happens before your plugin is registered is not announced later.
 | Option | Type | What it does |
 | --- | --- | --- |
 | `subscribe` (required) | `(send: Send<Data>) => void \| (() => void)` | Chat Relay subscribes once, when it finds your plugin. Keep the `send` it gives you for later. You can return a function that ends the subscription. |
-| `template` (required) | `string` | The default wording, such as `{player} built {built}`. A name in braces is a field of your data. |
+| `template` (required) | `string` | The default wording, such as `{player} built {built}`. A name in braces is a field of your data. It is one line without a link or a mention. |
 | `variables` | `Record<string, (data: Data) => Shown>` | Calculated values, by name. Each function gets your data. |
 | `label` | `string` | The name in the dashboard. Without it, `session_ended` becomes "Session ended". |
 | `description` | `string` | One line of help above the preview. |
@@ -184,7 +184,7 @@ If you do not want the package, copy
 | Events of one plugin | 32 |
 | Variables that one plugin offers to every template | 16 |
 | Variables of one event, and places its template uses one | 8 |
-| Default template | 200 characters |
+| Default template | 200 characters on one line, without a link or a mention |
 | Text of one variable | 100 characters, then it is shortened |
 | Label and description | 64 and 200 characters |
 | Names | `lower_snake_case`, up to 64 characters. `core`, `chat_relay`, `constructor` and `prototype` are reserved |
@@ -492,7 +492,11 @@ current base-icon policy. No quality artwork is provisioned.
 - Chat Relay validates the source and escapes the text, disables Discord
   mentions and applies its own template, routing and rate limit. A provider
   can burst up to five events and earns one more per second. Excess events
-  are dropped. Delivery is best effort. A completed call is not a receipt.
+  are dropped. The controller logs the first drop and warns again only after
+  the provider has regained all five slots. For each event, it warns once if
+  the data does not match the sample and once if the escaped message is too
+  long. These two warnings reset when the controller restarts. Delivery is
+  best effort. A completed call is not a receipt.
 - Only the enabled provider's controller API receives its emitter. The control
   link exposes display data only. There is no generic remote emit endpoint.
   The emitter accepts a running, non-template instance record and checks the

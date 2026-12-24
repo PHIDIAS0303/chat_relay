@@ -95,6 +95,7 @@
 .ir-list button.ir-shared-count {
 	font-size: 13px; color: #9ccfff; background: #1b3047; border-color: #335379; padding: 3px 8px;
 }
+.ir .ir-more { display: block; margin: 12px auto; }
 .ir-row-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .ir .ir-list button.ir-remove { font-size: 13px; padding: 4px 10px; border-color: transparent; background: transparent; }
 .ir .ir-add { font-size: 13px; padding: 4px 10px; color: #90caff; background: transparent; }

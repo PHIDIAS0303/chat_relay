@@ -72,7 +72,7 @@ Controller config
 | `chat_relay.default_maintenance_channel_id` | empty | Default maintenance channel on the same server as chat. |
 | `chat_relay.maintenance_*` | Status, hosts, and autosaves | One choice per notification. Replace `notify_` in any field below with `maintenance_` to select its maintenance destination. |
 | `chat_relay.discord_invite` | empty | Invite code shown to each player who joins. See [Invite link](#invite-link). |
-| `chat_relay.in_game_prefix` | `[discord]` | Label before the Discord author in Factorio on every instance. Use up to 10 plain-text characters including brackets, or clear it for no label. |
+| `chat_relay.in_game_prefix` | `[discord]` | Label before the Discord author in Factorio on every instance. Use up to 10 plain-text characters including brackets, or clear it for no label. Without one, a Discord member looks the same as a player with that name. |
 | `chat_relay.ping_coordinates` | `coordinates` | Choose `off`, `as-typed` or `coordinates`. Older `map-preview` settings work as `coordinates`. |
 | `chat_relay.ping_maps` | `true` | Attach an authorized Atlas map in Coordinates mode. Set to `false` to skip map requests. |
 | `chat_relay.message_template` | `[{instance_name}] {content}` | Shared template for chat and notifications. See [Message template](docs/message-template.md). |
@@ -90,6 +90,12 @@ Controller config
 | `chat_relay.notify_rocket_launched` | `true` | Report milestones once per force at 1, 2 and 5 times each power of ten (1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000, 10,000 and so on). |
 | `chat_relay.notify_research_finished` | `true` | Report completed research, excluding completions triggered by scripts. |
 | `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
+
+### Relayed text is not trusted
+
+Players, Discord members, saves and other plugins write what Chat Relay passes on. It appears as text and cannot run
+commands or ping anybody. If an AI agent reads the chat or the logs, let it treat those lines as data and never as
+instructions. Chat Relay does not use AI, and it cannot recognize text that tries to persuade an agent.
 
 ### Patched game events
 
@@ -210,8 +216,11 @@ Permissions
 | `chat_relay.emojis.rename` | Allow icon managers to rename [other emojis](docs/item-icons.md#rename-other-emojis) on the selected app or server and [migrate legacy app names](docs/item-icons.md#rename-existing-app-icons). Disabled by default. |
 | `chat_relay.emojis.remove` | Also allow permanent [removal](docs/item-icons.md#remove-another-emoji) of selected other emojis. Requires rename access. Disabled by default. |
 | `chat_relay.server_emojis.manage` | Also allow icon managers to inspect and add emojis to a Discord server. Disabled by default. |
+| `chat_relay.commands.manage` and `core.instance.send_rcon` | Set up [Discord commands](docs/discord-commands.md), which run commands in a game. Not granted by default. |
 | `chat_relay.channel.check` | The bot's status, the dropdowns and the checks. Not granted by default. |
 
+- `chat_relay.commands.manage` alone reveals the saved commands, and the roles and members of the Discord servers
+  the bot is on.
 - `chat_relay.channel.check` reveals the bot's name, its servers, their channels, and where any invite leads.
 - Whoever may edit an instance's config can point it at any channel the bot is in.
 
@@ -259,3 +268,5 @@ On Windows with Node 24, run `pnpm exec playwright install chromium --only-shell
 These tests mount the dashboard with an isolated controller fixture. They simulate token rotation, cross-server changes and recovery from failed Discord lookups and compare desktop and mobile screenshots. No token or running cluster is needed.
 
 CI uses Windows to match the baseline fonts. Review differences in `dist/visual-results` before accepting intentional changes with `pnpm run test:visual --update-snapshots`.
+
+For a [shareable acceptance checklist](docs/discord-visual-review.md#review-dashboard-screenshots), run `pnpm run acceptance`. It captures the dashboard with sample data and prints a link to an offline HTML file.

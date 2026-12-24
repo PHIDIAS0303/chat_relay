@@ -57,6 +57,21 @@ async function setup(cwd) {
 	]));
 }
 
+// Wait for each delivery separately. The log must confirm the route without including the text.
+const expectedDeliveries = new Map(games.map(game => [game, 0]));
+async function deliveries(game) {
+	const log = await ctl("log", "query", "--instance", String(game.id), "--output", "json");
+	assert.ok(!/route-Alpha|route-Bravo|attack-\d|Ada: reconnected/.test(log), "Discord text in instance log");
+	return JSON.parse(log).filter(entry => entry.message === "[Chat Relay] Sent a Discord message to Factorio.").length;
+}
+
+async function sendChat(controller, game, authorName, content) {
+	const expected = expectedDeliveries.get(game) + 1;
+	expectedDeliveries.set(game, expected);
+	controller.send({channelId: game.channel, authorName, content});
+	await until(`delivery ${expected} to ${game.name}`, async () => await deliveries(game) === expected, 20);
+}
+
 /** Alpha has our commands and Bravo does not. Neither may run what somebody writes in Discord. */
 async function checkInjection(game, controller) {
 	const attacks = ['") injected = true --', '\\") injected = true --', '"..(function() injected = true end)().."'];
@@ -64,14 +79,15 @@ async function checkInjection(game, controller) {
 		await instance("send-rcon", String(game.id), "/sc rcon.print(tostring(rawget(_G, 'injected')))")
 	).trim();
 	for (const [index, attack] of attacks.entries()) {
-		const content = `attack-${index} ${attack}`;
-		controller.send({channelId: game.channel, authorName: "Eve", content});
-		// The log is JSON, so its quotes are escaped.
-		const shown = JSON.stringify(`Eve: ${content}`).slice(1, -1);
-		await until(`attack ${index} on ${game.name}`, async () => (await log(game)).includes(shown), 20);
+		await sendChat(controller, game, "Eve", `attack-${index} ${attack}`);
 	}
 	assert.equal(await injected(), "nil", `${game.name} ran a Discord message`);
-	if (game.id !== 1) { return; }
+	if (game.id !== 1) {
+		// The unpatched save sends no reply for a successful /sc command, but does report Lua errors.
+		assert.equal(await instance("send-rcon", "2", '/sc game.print("test")'), "");
+		assert.match(await instance("send-rcon", "2", '/sc error("test error")'), /test error/);
+		return;
+	}
 	// The answer proves that our command ran, and the next one that its error did not stop the server.
 	assert.match(await instance("send-rcon", "1", "/relay-tell {}"), /string expected/);
 	assert.equal((await instance("send-rcon", "1", "/relay-print still here")).trim(), "");
@@ -114,8 +130,6 @@ async function startGame(game, control) {
 	assert.match(await instance("send-rcon", id, "/players online"), /Online players/);
 	process.stdout.write(`${game.name} running\n`);
 }
-
-const log = game => ctl("log", "query", "--instance", String(game.id), "--output", "json");
 
 // RCON enters the game's normal CHAT and SHOUT log paths. Alpha uses a patched save, Bravo does not.
 async function checkPings() {
@@ -262,6 +276,39 @@ async function checkRestart(controller, start) {
 	process.stdout.write("Verified that Off outlives a restart, and a variable of another plugin\n");
 }
 
+const moderators = "200000000000000002";
+const place = {guild: "123456789012345678", roles: [moderators], people: [], servers: [1, 2],
+	enabled: true, allServers: true, parameters: []};
+const commands = {
+	online: {...place, description: "Show who is online", run: "/players online"},
+	allow: {...place, description: "Add a player to the whitelist", run: "/whitelist add",
+		parameters: [{name: "player", type: "player", description: "Who to add"}]},
+};
+
+// Two people, because one can only use three commands in a row.
+const moderator = {id: "300000000000000003", roles: [moderators]};
+const stranger = {id: "300000000000000004", roles: []};
+
+/** Somebody uses a command in Discord. Resolves with what they see. */
+async function useCommand(controller, server, name, values = {}, person = moderator) {
+	const first = events.length;
+	const user = {guild: place.guild, bot: false, ...person};
+	controller.send({command: {name, user, userName: "Ada", server, values}});
+	const answer = () => events.slice(first).find(event => event.answer);
+	await until(`the answer to /${name}`, answer, 20);
+	return answer().answer;
+}
+
+async function checkCommands(controller) {
+	assert.match(await useCommand(controller, 1, "online"), /^```\nOnline players \(0\)/);
+	assert.equal(await useCommand(controller, 1, "online", {}, stranger), "You cannot use this command.");
+	assert.match(await useCommand(controller, "all", "online"), /Alpha:[^]*players \(0\)[^]*Bravo:[^]*players \(0\)/);
+	await useCommand(controller, 1, "allow", {player: "Bob"});
+	assert.match(await instance("send-rcon", "1", "/whitelist get"), /Bob/);
+	assert.doesNotMatch(await instance("send-rcon", "2", "/whitelist get"), /Bob/);
+	process.stdout.write("Verified commands from Discord\n");
+}
+
 async function run() {
 	await setup(directory);
 	await command("controller", "--create-config", "bootstrap", "create-admin", "tester");
@@ -271,6 +318,7 @@ async function run() {
 	const path = `${directory}/config-controller.json`;
 	const config = JSON.parse(await readFile(path));
 	config["chat_relay.ping_coordinates"] = false;
+	config["chat_relay.discord_commands"] = commands;
 	await writeFile(path, JSON.stringify(config));
 	const startController = () => {
 		const child = launch("controller", directory, ["--import", "/suite/discord.mjs"]);
@@ -295,10 +343,10 @@ async function run() {
 		await until(`startup notice for ${game.name}`, started, 10);
 		assert.ok(started().content.startsWith(`${version} ${34190 + game.id} Open Base Game `),
 			`Missing startup details for ${game.name}: ${started().content}`);
-		controller.send({channelId: game.channel, authorName: "Ada", content: `route-${game.name}`});
-		await until(`route to ${game.name}`, async () => (await log(game)).includes(`Ada: route-${game.name}`), 20);
+		await sendChat(controller, game, "Ada", `route-${game.name}`);
 		await checkInjection(game, controller);
 	}
+	await checkCommands(controller);
 	await checkProvider();
 	await checkPings();
 	await checkMilestones();
@@ -306,8 +354,7 @@ async function run() {
 	const before = connections();
 	controller.send("disconnect");
 	await until("gateway reconnect", () => connections() > before);
-	controller.send({channelId: games[1].channel, authorName: "Ada", content: "reconnected"});
-	await until("post-reconnect delivery", async () => (await log(games[1])).includes("Ada: reconnected"), 20);
+	await sendChat(controller, games[1], "Ada", "reconnected");
 	process.stdout.write("Routing verified. Waiting for Alpha's autosave.\n");
 	await instance("send-rcon", "1", "/sc game.auto_save()");
 	const autosaves = () => events.filter(e => e.content?.includes("_autosave"));
@@ -315,8 +362,7 @@ async function run() {
 	const saves = autosaves();
 	assert.deepEqual(saves.map(e => e.channelId), [games[0].channel]);
 	assert.match(saves[0].content, /_autosave\d+\.zip/);
-	assert.doesNotMatch(await log(games[0]), /Ada: (route-Bravo|reconnected)/);
-	assert.doesNotMatch(await log(games[1]), /Ada: route-Alpha/);
+	for (const game of games) { assert.equal(await deliveries(game), expectedDeliveries.get(game)); }
 	process.stdout.write("Verified two-host routing, hostile messages, gateway recovery and autosave filename\n");
 
 	// Change only this disposable game's next-start configuration. The running pack must still win.

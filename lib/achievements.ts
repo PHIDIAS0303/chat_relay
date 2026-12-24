@@ -1,4 +1,5 @@
 import {readFile} from "node:fs/promises";
+import {oneLine} from "./oneLine.js";
 import {parse} from "@clusterio/lib";
 import type {Achievement} from "../index.js";
 
@@ -29,7 +30,7 @@ export function achievementLookup(dataPath: DataPath) {
 	return async (id: string): Promise<Achievement> => {
 		catalog ??= readCatalog(dataPath);
 		const entry = (await catalog).get(id);
-		const fallback = id.replace(/[-_]+/g, " ").trim().replace(/^./, first => first.toUpperCase());
+		const fallback = oneLine(id).replace(/[-_]+/g, " ").trim().replace(/^./, first => first.toUpperCase());
 		const title = entry?.title || fallback || "Achievement";
 		const card: Achievement = {title: title.slice(0, 200)};
 		if (entry?.description && !entry.description.includes("__")) {

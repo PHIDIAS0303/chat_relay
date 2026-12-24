@@ -35,7 +35,7 @@ function BotWarning({bot, onRecheck}: {bot: BotStatus, onRecheck: () => void}) {
 	}
 	if (bot.inbound === "down") {
 		return <Text type="warning">
-			Discord messages aren’t reaching the game. The bot will reconnect automatically.{" "}
+			Nothing from Discord reaches the game. The bot will reconnect automatically.{" "}
 			<Button type="link" size="small" className="cr-inline-link" onClick={onRecheck}>Check again</Button>
 		</Text>;
 	}

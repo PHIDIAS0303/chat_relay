@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type {WebPluginContext} from "@clusterio/web_ui";
+import {LoggerContext} from "./LoggerContext.js";
 import RelayPage from "./RelayPage.js";
 import "./style.css";
 
@@ -8,7 +9,7 @@ import "./style.css";
 // entered. The config pages show only Load Plugin.
 //
 export default async function(context: WebPluginContext) {
-	const {control, plugin} = context;
+	const {control, logger, plugin} = context;
 
 	control.hooks.pages.attach(plugin.name, () => [
 		{
@@ -16,7 +17,7 @@ export default async function(context: WebPluginContext) {
 			sidebarName: "Chat Relay",
 			// The page shows what is in the controller config and in the instance configs.
 			permission: account => account.hasAnyPermission("core.controller.get_config", "core.instance.get_config"),
-			content: <RelayPage />,
+			content: <LoggerContext.Provider value={logger}><RelayPage /></LoggerContext.Provider>,
 		},
 	]);
 }

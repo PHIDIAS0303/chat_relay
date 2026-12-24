@@ -5,7 +5,7 @@ import {decode, pack, publishing, replay} from "./graphicsFixture.js";
 
 it("uses catalog revisions even when the standard manifest changes or advertises absent files", async () => {
 	const {provider, publish, open} = publishing();
-	const images = exportedIconLookup("static", provider);
+	const images = exportedIconLookup("static", provider, vi.fn());
 	const first = await images.catalog(pack);
 	expect(first?.entries).toHaveLength(9);
 	const advertised = {...pack, exportManifest: {assets: {
@@ -30,7 +30,7 @@ it("does not read standard manifest fields when a provider is absent", async () 
 	const current = {...pack, exportManifest: {assets}};
 	const controller = {modPacks: new Map([[pack.id, current]]), instances: new Map(), config: new Map()};
 	const connection = await AssetLibrary.connect({controller});
-	const images = exportedIconLookup("static", connection);
+	const images = exportedIconLookup("static", connection, vi.fn());
 	expect(await images.prepare(current)).toBeUndefined();
 	expect(await images.icon(current, "item", "iron-plate")).toBeUndefined();
 	expect(read).not.toHaveBeenCalled();
@@ -42,7 +42,7 @@ it("rejects a non-catalog inventory instead of mixing it into approved artwork",
 	const [item] = await reader.getInventory(["item"]);
 	// @ts-expect-error The provider promises catalog artwork only.
 	reader.getInventory.mockResolvedValueOnce([{...item, source: "standard"}]);
-	const images = exportedIconLookup("static", publishing(reader).provider);
+	const images = exportedIconLookup("static", publishing(reader).provider, vi.fn());
 	expect(await images.catalog(pack)).toBeUndefined();
 	expect(images.revision(pack)).toBeUndefined();
 	expect((await images.catalog(pack))?.revision).toMatch(/^graphics:/);

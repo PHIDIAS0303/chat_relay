@@ -15,7 +15,7 @@ import type {ChannelEntry, ChannelKind, ChannelPlace, CheckVerdict, ServerEntry}
 
 /** The part of the REST client that is used here. */
 export interface RestReader {
-	get(route: `/${string}`, options?: {query?: URLSearchParams}): Promise<unknown>;
+	get(route: `/${string}`, options?: {query?: URLSearchParams, signal?: AbortSignal}): Promise<unknown>;
 }
 
 /** What was found out about one channel. No problems means the bot can read and send there. */
@@ -107,8 +107,25 @@ const CHANNEL_FAILURES: Partial<Record<number, {readonly problem: string, readon
 };
 
 function errorCode(err: unknown): number | null {
-	if (typeof err !== "object" || err === null || !("code" in err)) { return null; }
-	return typeof err.code === "number" ? err.code : null;
+	try {
+		const code = typeof err === "object" && err && "code" in err ? err.code : null;
+		return typeof code === "number" ? code : null;
+	} catch {
+		return null;
+	}
+}
+
+/** The numbers of a refusal, or an empty text. Discord's message can repeat what was sent, so it is left out. */
+export function refusalCodes(err: unknown): string {
+	// A timeout has a number as its code too, but no status.
+	try {
+		const status = err instanceof Error && "status" in err ? err.status : undefined;
+		if (typeof status !== "number") { return ""; }
+		const code = errorCode(err);
+		return `HTTP ${status}${code === null ? "" : `, Discord code ${code}`}`;
+	} catch {
+		return "";
+	}
 }
 
 function errorMessage(err: unknown): string {

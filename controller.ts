@@ -41,7 +41,7 @@ import {TransferBuffer} from "./lib/transferBuffer.js";
 import {discoverNotices} from "./lib/pluginEvents.js";
 import {PluginTemplatesRequest} from "./lib/notices.js";
 import {PLUGIN_TEMPLATES, storedTemplates} from "./lib/pluginTemplates.js";
-import {PLUGIN_NOTIFICATIONS, storedChoices} from "./lib/pluginSettings.js";
+import {PLUGIN_NOTIFICATIONS, storedChoices, withDefaults} from "./lib/pluginSettings.js";
 
 // Controller-side half of the chat relay: it hands the cluster to the relay (relay.ts), tells it
 // what happens there, and answers what the dashboard asks.
@@ -93,6 +93,7 @@ export default async function(context: ControllerPluginContext) {
 			port: runtime?.gamePort ?? session?.port ?? instance.config.get("factorio.game_port"),
 			whitelist: instance.config.get("factorio.enable_whitelist"),
 			modPack: session?.modPack ?? packLabel(configuredPack(instance)?.name),
+			shared: (name: string) => notices?.shared(name, instance),
 		};
 		return {...routeOf(instance), details};
 	};
@@ -106,6 +107,11 @@ export default async function(context: ControllerPluginContext) {
 	};
 	let pluginNotices = storedChoices(controller.config.get(PLUGIN_NOTIFICATIONS));
 	let pluginTemplates = storedTemplates(controller.config.get(PLUGIN_TEMPLATES));
+	// Other plugins are read once the relay is up. Their events and variables are missing until then.
+	let notices: ReturnType<typeof discoverNotices> | undefined;
+	const chosenNotices = () => (
+		withDefaults(pluginNotices, notices?.defaults() ?? {}, controller.config.get(SEPARATE_MAINTENANCE))
+	);
 	const relay = new Relay(bot, {
 		refreshIcons: () => iconWatcher.connected(),
 		refreshServerIcons: () => serverWatcher.changed(),
@@ -114,7 +120,7 @@ export default async function(context: ControllerPluginContext) {
 			icons.lookup(id, {category, id: prototype}, serverId)
 		),
 		config: () => ({
-			pluginNotices,
+			pluginNotices: chosenNotices(),
 			token: controller.config.get(TOKEN) ?? undefined,
 			pingMode: controller.config.get(PING_COORDINATES),
 			pingMaps: controller.config.get(PING_MAPS),
@@ -484,9 +490,12 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	await relay.start();
-	const listNotices = discoverNotices(context, (instance, key, message, active) => (
+	const offered = discoverNotices(context, (instance, key, message, active) => (
 		relay.pluginNotice(viewOf(instance), key, message, active)
-	), shutdown.signal, () => pluginTemplates);
-	controller.handle(PluginNoticesRequest, () => listNotices());
-	controller.handle(PluginTemplatesRequest, () => listNotices.templates());
+	), shutdown.signal, () => pluginTemplates, key => chosenNotices()[key]?.enabled === true);
+	notices = offered;
+	controller.handle(PluginNoticesRequest, () => offered());
+	controller.handle(PluginTemplatesRequest, () => offered.offers());
+	// A default can need the maintenance channels, which were checked without it.
+	void offered.ready.then(() => { if (Object.keys(offered.defaults()).length) { relay.noticesChanged(); } });
 }

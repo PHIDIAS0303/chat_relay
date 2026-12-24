@@ -69,13 +69,13 @@ describe("Plugin templates", () => {
 		const {list, send, sent} = await load();
 		expect(PluginTemplatesRequest.permission).toBe("core.controller.get_config");
 		const rows = await list.templates();
-		expect(matches(PluginTemplatesRequest.Response.jsonSchema, rows)).toBe(true);
+		expect(matches(PluginTemplatesRequest.Response.jsonSchema, await list.offers())).toBe(true);
 		expect(rows[0].fields).toEqual(example);
 		expect(sent).toEqual([]);
 		await send({item: "Copper", count: 30});
 		expect((await list.templates())[0].fields).toEqual(example);
 		const {call, hooks} = await startController();
-		expect(await call(new PluginTemplatesRequest())).toEqual([]);
+		expect(await call(new PluginTemplatesRequest())).toEqual({events: [], variables: []});
 		await hooks.shutdown.invoke();
 	});
 
@@ -191,8 +191,10 @@ describe("Plugin templates", () => {
 		const over = {...full, ...good};
 		expect(storedTemplates(over, true)).toEqual(over);
 		expect(() => pluginTemplates(over)).toThrow("256");
+		expect(() => pluginTemplates(partial)).toThrow();
+		expect(storedTemplates(partial)).toEqual(good);
 		for (const raw of [
-			partial, {[key]: {schema, override: `${override}x`}}, {[key]: {schema, override: ""}},
+			{[key]: {schema, override: `${override}x`}}, {[key]: {schema, override: ""}},
 			{other: {schema, override}}, {[key]: {schema: "item:object", override}}, "invalid",
 			{[key]: {schema, override, path: "private"}}, {"demo.core": {schema, override}},
 		]) {

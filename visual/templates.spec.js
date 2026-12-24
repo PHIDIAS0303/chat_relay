@@ -561,3 +561,40 @@ test("plugin drafts wait for the controller merge and retain concurrent edits on
 		"another_plugin.ready": {schema: "", override: "Another admin's wording"},
 	});
 });
+
+test("a plugin event uses its own short variable names beside the base variables", async ({page}) => {
+	for (const width of [1040, 390]) {
+		await page.setViewportSize({width, height: 900});
+		await openDashboard(page, "provider-variables");
+		await page.getByRole("button", {name: "Edit Session ended template"}).click();
+		const field = page.getByLabel("Session ended template", {exact: true});
+		const preview = page.locator(".cr-preview-card");
+		await expect(preview).toContainText("[Nauvis Hub] Ada built 1,250 (score 1,200)");
+		await page.getByRole("button", {name: "Insert {player} in session ended"}).click();
+		await expect(field).toHaveValue("{player}");
+		await field.fill("{player} scored {score} on {instance_version}, {plugin.built} built");
+		await expect(preview).toContainText("[Nauvis Hub] Ada scored 1,200 on 2.0.77, 1,250 built");
+		await expect(page.getByText(/Unknown placeholders/)).toHaveCount(0);
+		await page.getByRole("button", {name: "Insert {score} in session ended"}).hover();
+		await expect(preview.locator("mark")).toHaveText("1,200");
+		await field.fill("{player} {plyer}");
+		await expect(page.getByText("Unknown placeholders appear as typed: {plyer}")).toBeVisible();
+	}
+});
+
+test("a variable that a plugin offers works in every template", async ({page}) => {
+	for (const width of [1040, 390]) {
+		await page.setViewportSize({width, height: 900});
+		await openDashboard(page, "provider-defaults");
+		await page.getByRole("button", {name: "Edit Player joins template"}).click();
+		const field = page.getByLabel(/^Player joins? template$/i);
+		await field.fill("{user} is on ");
+		await page.getByRole("button", {name: "More variables…"}).click();
+		await page.getByRole("dialog").getByRole("button", {name: /exp_server_list\.display_name/}).click();
+		await expect(field).toHaveValue(/\{exp_server_list\.display_name\}/);
+		await expect(page.locator(".cr-preview-card")).toContainText("is on display name");
+		await expect(page.getByText(/No loaded plugin offers/)).toHaveCount(0);
+		await field.fill("{user} {gone.name}");
+		await expect(page.getByText("No loaded plugin offers {gone.name}. Discord shows a blank.")).toBeVisible();
+	}
+});

@@ -1,5 +1,5 @@
 import {MessageTemplate} from "../lib/messages.js";
-import {pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
+import {fieldKey, fitsEvent, pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
 import {exampleMessage, sampleInstance, sampleValues} from "../lib/samples.js";
 import {decodeOverride} from "../lib/templateMode.js";
 import {eventVariables, type TemplateKind} from "../lib/templates.js";
@@ -7,22 +7,23 @@ import type {PluginTemplateNotice} from "../index.js";
 import {DiscordLine} from "./DiscordLine.js";
 import type {PreviewProps} from "./TestDialog.js";
 
-export type Samples = Pick<PreviewProps, "templates" | "events" | "pluginOverrides" | "pingMode" | "images"> & {
+type Drafts = "templates" | "events" | "variables" | "pluginOverrides" | "pingMode" | "images";
+export type Samples = Pick<PreviewProps, Drafts> & {
 	template: string | null;
 };
 export type SampleEvent = TemplateKind | PluginTemplateNotice;
 
-const options = {hostName: "Example host", instance: sampleInstance};
-
 function sampleFormat(event: SampleEvent, props: Samples, shared: boolean) {
-	const {template, templates, pluginOverrides} = props;
+	const {template, templates, pluginOverrides, variables} = props;
+	const example = (name: string) => variables.find(item => item.name === name)?.example;
+	const options = {hostName: "Example host", instance: {...sampleInstance, shared: example}};
 	if (typeof event === "string") {
 		return MessageTemplate.forEvent(event, template, shared ? null : templates[event], {
 			...options, values: sampleValues(event),
 		});
 	}
 	const override = pluginOverrides?.[event.key];
-	const valid = override?.schema === pluginSchema(event.fields)
+	const valid = override && fitsEvent(override, pluginSchema(event.fields))
 		&& !validatePluginTemplate(decodeOverride(override.override).text, event.fields);
 	return MessageTemplate.forPlugin(template, valid ? override.override : null, {
 		...options, values: pluginValues(event.fields),
@@ -30,7 +31,10 @@ function sampleFormat(event: SampleEvent, props: Samples, shared: boolean) {
 }
 
 export function sampleValue(event: SampleEvent, key: string) {
-	if (typeof event !== "string") { return key.startsWith("plugin.") ? event.fields[key.slice(7)] : undefined; }
+	if (typeof event !== "string") {
+		const values = pluginValues(event.fields);
+		return values[fieldKey(key, values)]?.label;
+	}
 	if (event === "CHAT" && key === "user") { return "Ada"; }
 	return eventVariables(event, sampleValues(event))[key];
 }
@@ -48,7 +52,8 @@ export function previewLine(event: SampleEvent, props: Samples, shared = false, 
 	// Pick a separator absent from the rendered text, including literals and plugin values.
 	let marker = "\uE000";
 	while (text.includes(marker)) { marker += "\uE001"; }
-	let tagged = render(format.markPreview(key, marker));
+	const field = typeof event === "string" ? key : fieldKey(key, pluginValues(event.fields));
+	let tagged = render(format.markPreview(field, marker));
 	// The default sentence already includes values such as the player and achievement.
 	// Only look inside the generated sentence, never in an admin's literal wording.
 	if (!tagged.includes(marker) && typeof event === "string" && key !== "content") {

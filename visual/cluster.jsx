@@ -49,7 +49,8 @@ if (outage === "provider-route-spaces-default") {
 		instanceOverrides.set(id, {...instanceOverrides.get(id), [fields.INSTANCE_MAINTENANCE]: "   "});
 	}
 }
-if (outage === "provider-full") {
+if (/^provider-defaults.*-single$/.test(outage)) { config[fields.SEPARATE_MAINTENANCE] = false; }
+if (outage === "provider-full" || outage?.startsWith("provider-defaults-full")) {
 	config["chat_relay.plugin_notifications"] = Object.fromEntries(Array.from({length: 256},
 		(_, i) => [`former.event_${i}`, {enabled: true, maintenance: false}]));
 }
@@ -115,14 +116,27 @@ if (outage === "avatars") {
 let statusChecks = 0;
 const graphics = outage === "graphics" || outage === "expired-graphics";
 const revision = `graphics:${fixture.fingerprint}`;
+const guardEvents = [
+	["griefing", "Griefing found", true], ["joined", "Joined", false],
+].map(([name, label, separate]) => ({
+	key: `guard.${name}`, owner: "guard", label, description: "", fields: {}, sample: label,
+	initial: {enabled: true, maintenance: separate, ...outage === "provider-defaults-full-single" && {both: true}},
+}));
 function previewResponse(request) {
 	if (request instanceof AtlasShareRequest) { return outage !== "no-atlas"; }
 	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest) {
-		return outage?.startsWith("provider") ? [{
+		const events = outage?.startsWith("provider") ? [{
 			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
 			fields: {}, description: "Announce completed exports.",
 			sample: "Surface export finished for Nauvis\\_7 \\*ok\\*",
-		}] : [];
+		}, ...outage === "provider-variables" ? [{
+			key: "statistics.session_ended", owner: "statistics", label: "Session ended", description: "",
+			fields: {player: "Ada", built: "1,250", score: "1,200"}, sample: "Ada built 1,250 (score 1,200)",
+		}] : [], ...outage?.startsWith("provider-defaults") ? guardEvents : []] : [];
+		if (request instanceof PluginNoticesRequest) { return events; }
+		const variables = outage?.startsWith("provider-defaults")
+			? [{name: "exp_server_list.display_name", example: "display name"}] : [];
+		return {events, variables};
 	}
 	if (request instanceof ImageExportRequest) { return imageExport(); }
 	return iconResponse(request);

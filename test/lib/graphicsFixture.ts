@@ -89,9 +89,9 @@ export function publishing(initial: AssetSnapshot = replay(), ids: number[] = [p
 					return () => listeners.delete(listener);
 				},
 				async snapshot() {
-					if (!ids.includes(id)) { throw new Error("Unknown pack"); }
 					const epoch = generation;
-					const reader = await open();
+					// The library has no artwork for another pack, and no error either.
+					const reader = ids.includes(id) ? await open() : replay([]);
 					return {
 						...reader, identity: `${id}/${reader.identity}/${epoch}`,
 						assertCurrent() {

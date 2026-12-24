@@ -1,5 +1,5 @@
 import {Check as matches} from "@sinclair/typebox/value";
-import {describe, expect, it} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {ChatEvent, plugin, TestNotificationRequest} from "../../index.js";
 import {MessageTemplate} from "../../lib/messages.js";
 import {
@@ -113,7 +113,7 @@ describe("event variables", () => {
 			const request = TestNotificationRequest.fromJSON(JSON.parse(JSON.stringify(
 				new TestNotificationRequest("JOIN", 1, chat, null, server, template, false, custom),
 			)));
-			await sendTestNotification(bot, request, "Dev One", chatRoute(chat, server));
+			await sendTestNotification(bot, request, "Dev One", chatRoute(chat, server), vi.fn());
 			return bot.send.mock.calls[0][1];
 		};
 		const preview = (base: string, own: string | null) => exampleMessage("JOIN", "Dev One",

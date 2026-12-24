@@ -1,4 +1,5 @@
 import type {Actor, ChatEvent} from "./chatMessages.js";
+import {oneLine} from "./oneLine.js";
 import type {InstanceView} from "./channels.js";
 
 // Only controller receipt order matters. Different game clocks can be minutes apart.
@@ -25,10 +26,13 @@ type Hold<T> = {event: T, deadline: number, timer: ReturnType<typeof setTimeout>
 function presenceOf(
 	instance: InstanceView, {kind, values, message}: ChatEvent, name: string, seconds: number,
 ): Presence | undefined {
-	if ((kind !== "JOIN" && kind !== "LEAVE") || name !== values?.player) { return; }
+	if ((kind !== "JOIN" && kind !== "LEAVE") || !values) { return; }
+	// Older hosts send the exact name. Newer ones clean the display, never the key used for pairing.
+	const player = oneLine(name);
+	if (values.player !== name && values.player !== player) { return; }
 	const {online} = values;
 	if (online === undefined || !Number.isSafeInteger(online) || online < (kind === "JOIN" ? 1 : 0)) { return; }
-	return {instance, kind, seconds, message, values: {player: name, online}};
+	return {instance, kind, seconds, message, values: {player, online}};
 }
 
 /**

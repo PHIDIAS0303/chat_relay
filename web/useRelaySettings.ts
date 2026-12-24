@@ -1,22 +1,23 @@
-import {useCallback, useContext, useEffect, useState} from "react";
+import {useCallback, useContext, useEffect, useState, type ContextType} from "react";
 import * as lib from "@clusterio/lib";
 import {ControlContext, notifyErrorHandler} from "@clusterio/web_ui";
 import {PLUGIN_TEMPLATES} from "../lib/pluginTemplates.js";
-import {changedChoices, PLUGIN_NOTIFICATIONS, type Choices} from "../lib/pluginSettings.js";
+import {changedChoices, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {
-	TOKEN, SEPARATE_MAINTENANCE, batches, keyOf, valuesOf, withEdit, withoutStored,
+	TOKEN, batches, keyOf, valuesOf, withEdit, withoutStored,
 	type Edit, type Owner, type Value,
 } from "../lib/settings.js";
 import {
-	templateRequest, templateFields, affectedFields, controllerUpdate, editsRouting, mergeNotices,
-	reviewedSettings, reviewScopes, verifyDefaultChannels,
-	verifyInstanceChannels, verifyReviewed,
+	templateRequest, affectedFields, controllerUpdate, mergeNotices, rebaseEdits, reviewedChannels, reviewedSettings,
+	reviewScopes, verifyReviewed, type Setting,
 } from "../lib/settingsSave.js";
 
 /** What a save is told by the page that asks for it. */
 export interface SaveOptions {
 	/** Whether an edit holds a value that cannot be used. Nothing is stored while one does. */
 	isRefused: (edit: Edit) => Promise<boolean>;
+	/** What the page calls the row of an owner. A refusal names the channel that changed with it. */
+	nameOf: (owner: Owner) => string;
 	/** The token was stored. It is not kept here: the controller tries it and says how that went. */
 	onTokenStored: () => void;
 	/** Every edit there was when the save began is stored. */
@@ -43,6 +44,11 @@ export interface RelaySettings {
 	save: (options: SaveOptions) => Promise<void>;
 }
 
+const readConfig = (control: ContextType<typeof ControlContext>, owner: Owner): Promise<unknown> => (
+	owner === null
+		? control.send(new lib.ControllerConfigGetRequest()) : control.send(new lib.InstanceConfigGetRequest(owner))
+);
+
 /**
  * The settings of the Chat Relay page: the controller config when `readController`, and the
  * config of each of `instanceIds`. They are read once, and again when the instances change.
@@ -53,16 +59,8 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const [saved, setSaved] = useState<ReadonlyMap<string, Value> | null>(null);
 	const [unread, setUnread] = useState<ReadonlySet<Owner>>(new Set());
 	const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
-	const [noticeBase, setNoticeBase] = useState<Value>(null);
-	const [routeBase, setRouteBase] = useState(new Map<string, Value>());
-	const [templateBase, setTemplateBase] = useState<Map<string, Value> | null>(null);
-	const [modeBase, setModeBase] = useState<Value>(null);
-	// A background reload must not silently rebase a draft on somebody else's text.
-	const drafting = templateFields.some(field => edits.has(keyOf(null, field)));
-	const reviewed = reviewedSettings({
-		saved: drafting && templateBase ? new Map([...saved ?? [], ...templateBase]) : saved,
-		edits, modeBase, noticeBase, routeBase,
-	});
+	const [base, setBase] = useState<ReadonlyMap<string, Value>>(new Map());
+	const reviewed = reviewedSettings({saved, edits, base});
 	const {savedOf, get} = reviewed;
 	const [saving, setSaving] = useState(false);
 	const [asked, setAsked] = useState(0);
@@ -74,10 +72,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 
 		const read = async (owner: Owner) => {
 			try {
-				const config = owner === null
-					? await control.send(new lib.ControllerConfigGetRequest())
-					: await control.send(new lib.InstanceConfigGetRequest(owner));
-				return {owner, values: valuesOf(owner, config), error: null};
+				return {owner, values: valuesOf(owner, await readConfig(control, owner)), error: null};
 			} catch (err) {
 				return {owner, values: null, error: err instanceof Error ? err : new Error(String(err))};
 			}
@@ -109,38 +104,34 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	}, [control, ids, readController, asked]);
 
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
-		if (!drafting && templateFields.some(field => field in fields)) {
-			setTemplateBase(new Map(templateFields.map(field => [keyOf(null, field), savedOf(null, field)])));
-		}
-		if (editsRouting(field => field in fields)) { setModeBase(savedOf(null, SEPARATE_MAINTENANCE)); }
-		if (PLUGIN_NOTIFICATIONS in fields) { setNoticeBase(savedOf(null, PLUGIN_NOTIFICATIONS)); }
-		const routes = affectedFields(field => field in fields);
-		if (routes.length) {
-			const base = new Map(routeBase);
-			for (const field of routes) { base.set(field, savedOf(null, field)); }
-			setRouteBase(base);
-		}
+		setBase(before => new Map([...before, ...affectedFields(owner, field => field in fields).map(
+			(field): [string, Value] => [keyOf(owner, field), savedOf(owner, field)],
+		)]));
 		setEdits(before => Object.entries(fields).reduce(
 			(next, [field, value]) => withEdit(next, savedOf(owner, field), {owner, field, value}), before,
 		));
 	};
 
-	async function checkChannels(latest: ReadonlyMap<string, Value>, plugins?: Choices) {
-		const scopes = reviewScopes(reviewed, plugins);
-		verifyDefaultChannels(reviewed, latest, scopes, instanceIds.length > 0);
-		const maintenance = scopes.get("instance");
-		if (maintenance === undefined) { return; }
-		await Promise.all(instanceIds.map(async id => {
-			const config = await control.send(new lib.InstanceConfigGetRequest(id));
-			verifyInstanceChannels(reviewed, latest, maintenance, id, config);
-		}));
+	/** The next review starts from these values, so a refused draft can be saved after another look. */
+	function rebase(latest: ReadonlyMap<string, Value>) {
+		const keys = reviewed.pending.map(({owner, field}) => keyOf(owner, field));
+		setSaved(before => new Map([...before ?? [], ...latest]));
+		setBase(before => new Map([...before, ...keys.map((key): [string, Value] => [key, latest.get(key) ?? null])]));
+		setEdits(before => rebaseEdits(before, reviewed, latest));
+	}
+
+	/** Read every config again that has one of these settings. */
+	async function readAgain(settings: readonly Setting[]) {
+		const owners = [...new Set(settings.map(({owner}) => owner))];
+		const configs = await Promise.all(owners.map(async owner => valuesOf(owner, await readConfig(control, owner))));
+		return new Map(configs.flat());
 	}
 
 	/**
 	 * Store every value that was changed. Nothing is stored while one of them cannot be used.
 	 * A value that fails to store keeps its edit, with every one after it.
 	 */
-	async function save({isRefused, onTokenStored, onAllStored}: SaveOptions) {
+	async function save({isRefused, nameOf, onTokenStored, onAllStored}: SaveOptions) {
 		setSaving(true);
 		// What this save stored. The page can be typed in while it runs, so only these are
 		// taken out of the edits afterwards, and nothing that was typed in the meantime.
@@ -153,14 +144,17 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 
 			const writes = batches(edits.values());
 			const noticeDraft = writes.get(null)?.[PLUGIN_NOTIFICATIONS];
-			const patch = noticeDraft ? changedChoices(noticeBase, noticeDraft) : undefined;
-			const fresh = reviewed.routingEdited || reviewed.pending.length
-				? await control.send(new lib.ControllerConfigGetRequest()) : {};
-			const latest = new Map(valuesOf(null, fresh));
-			verifyReviewed(reviewed, latest);
-			const mergedNotices = patch && mergeNotices(noticeBase, fresh[PLUGIN_NOTIFICATIONS], patch);
-			await checkChannels(latest, patch);
-			// Check templates before any per-instance writes, even when routing was edited first.
+			const patch = noticeDraft ? changedChoices(savedOf(null, PLUGIN_NOTIFICATIONS), noticeDraft) : undefined;
+			const relied = [
+				...reviewed.pending, ...reviewedChannels(reviewed, reviewScopes(reviewed, patch), instanceIds),
+			];
+			const latest = await readAgain(relied);
+			rebase(latest);
+			verifyReviewed(reviewed, relied, latest, nameOf);
+			const mergedNotices = patch && mergeNotices(
+				savedOf(null, PLUGIN_NOTIFICATIONS), latest.get(keyOf(null, PLUGIN_NOTIFICATIONS)), patch,
+			);
+			// The controller can still refuse its settings, so they go before any per-instance writes.
 			const ordered = [...writes].sort(([a], [b]) => Number(b === null) - Number(a === null));
 			for (const [owner, fields] of ordered) {
 				if (owner === null) {
@@ -193,8 +187,11 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			const error = err instanceof Error ? err : new Error(String(err));
 			notifyErrorHandler("Error saving the Chat Relay settings")(error);
 		} finally {
-			setTemplateBase(before => before && new Map([
-				...before, ...[...stored].filter(([key]) => before.has(key)),
+			// A setting that was edited again meanwhile is now an edit of what this save stored. Not so for plugin
+			// notifications: other admins' events are stored with them, and the newer draft would turn those off.
+			// Plugin templates are stored the same way, but cannot be edited while a save runs.
+			setBase(before => new Map([
+				...before, ...[...stored].filter(([key]) => key !== keyOf(null, PLUGIN_NOTIFICATIONS)),
 			]));
 			setSaved(before => new Map([...before ?? [], ...stored]));
 			setEdits(before => withoutStored(before, done));

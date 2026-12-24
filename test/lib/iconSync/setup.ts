@@ -31,7 +31,7 @@ export const catalogIcons = [
 	tile("quality", "legendary", "nauvis"), tile("quality", "normal", "iron-plate"),
 ];
 export function lookup() {
-	return exportedIconLookup(directory, catalog.provider);
+	return exportedIconLookup(directory, catalog.provider, vi.fn());
 }
 
 /** Point the next lookup at another catalog. Everything that was made before keeps the old one. */
@@ -76,6 +76,7 @@ export function setup() {
 		pack: instancePack,
 		packById: id => packs.get(id),
 		mayManage,
+		warn: vi.fn(),
 	}, lookup());
 	const engine = restart();
 	const registry = new IconRegistry(directory, app);

@@ -1,5 +1,6 @@
 import {useSyncExternalStore} from "react";
 import {maintenanceRow, rowChannel, type RowChannel} from "../lib/places.js";
+import {SIDE_NAMES, type Side} from "../lib/sides.js";
 import {channelLabel} from "./ChannelLabel.js";
 import {useLookups, type Lookups} from "./DiscordLookupContext.js";
 import type {ChannelRow} from "./useChannelRouting.js";
@@ -7,10 +8,11 @@ import type {ChannelRow} from "./useChannelRouting.js";
 export type Route = (NonNullable<RowChannel["place"]> & {channelId: string}) | "missing" | "checking" | "unavailable";
 type Target = ReturnType<typeof noticeTargets>[number];
 
-function summarize(targets: Target[], key: "regular" | "maintenance") {
-	const name = key === "regular" ? "Regular" : "Maintenance";
-	const routes = targets.map(target => target[key]);
-	const isSkipped = (target: Target) => key === "maintenance" && target.skipped;
+function summarize(targets: Target[], side: Side) {
+	const name = SIDE_NAMES[side];
+	const words = name.toLowerCase();
+	const routes = targets.map(target => target[side]);
+	const isSkipped = (target: Target) => side === "maintenance" && target.skipped;
 	const skipped = targets.filter(isSkipped);
 	const warning = skipped.length ? `Maintenance channel skipped for ${skipped.map(t => t.name).join(", ")}` : "";
 	if (routes.length && routes.every(route => route === "missing")) {
@@ -22,12 +24,12 @@ function summarize(targets: Target[], key: "regular" | "maintenance") {
 	const multiple = active.some(place => place.channelId !== first.channelId);
 	const single = first ? channelLabel(first.channelName, first.kind) : name;
 	const label = multiple ? "Multiple channels" : single;
-	const missing = targets.filter(target => target[key] === "missing" && !isSkipped(target));
+	const missing = targets.filter(target => target[side] === "missing" && !isSkipped(target));
 	function problem() {
 		if (!targets.length) { return "All instances are off"; }
 		if (routes.includes("checking")) { return "Checking channels…"; }
-		if (routes.includes("unavailable")) { return `Check ${key} channel access`; }
-		const unset = missing.length ? `No ${key} channel for ${missing.map(t => t.name).join(", ")}` : "";
+		if (routes.includes("unavailable")) { return `Check ${words} channel access`; }
+		const unset = missing.length ? `No ${words} channel for ${missing.map(t => t.name).join(", ")}` : "";
 		return [warning, unset].filter(Boolean).join(" · ");
 	}
 	const hint = <><strong>{name}</strong>{targets.map((target, i) => {
@@ -51,17 +53,17 @@ export function noticeTargets(rows: readonly ChannelRow[], channels: Lookups["ch
 
 	return rows.map(({cells, name, unread, owner}) => {
 		const {selection, maintenance, defaultServer} = cells;
-		const chat = rowChannel(selection, selection.id ? channels.get(selection.id) : undefined);
+		const selected = rowChannel(selection, selection.id ? channels.get(selection.id) : undefined);
 		const invalid = unread || ["incomplete", "invalid", "unknown"].includes(selection.assignment);
-		const regular = invalid ? "unavailable" : verified(chat);
-		const server = selection.assignment === "unset" ? defaultServer : chat.server;
+		const chat = invalid ? "unavailable" : verified(selected);
+		const server = selection.assignment === "unset" ? defaultServer : selected.server;
 		const aux = maintenance?.selection;
-		const row = aux && maintenanceRow({...chat, server}, aux, aux.id ? channels.get(aux.id) : undefined);
+		const row = aux && maintenanceRow({...selected, server}, aux, aux.id ? channels.get(aux.id) : undefined);
 		let destination: Route = row ? verified(row) : "missing";
-		if (regular === "checking") { destination = "checking"; }
-		if (regular === "unavailable" || aux?.assignment === "invalid") { destination = "unavailable"; }
+		if (chat === "checking") { destination = "checking"; }
+		if (chat === "unavailable" || aux?.assignment === "invalid") { destination = "unavailable"; }
 		const skipped = Boolean(aux?.id && destination === "missing");
-		return {name, owner, regular, maintenance: destination, skipped, off: selection.assignment === "off"};
+		return {name, owner, chat, maintenance: destination, skipped, off: selection.assignment === "off"};
 	});
 }
 
@@ -71,7 +73,7 @@ export function useNoticeRoutes(rows: ChannelRow[]) {
 	const targets = noticeTargets(rows, channels).filter(row => !row.off);
 	const group = (host: boolean) => {
 		const scope = targets.filter(row => (row.owner === null) === (host || rows.length === 1));
-		return [summarize(scope, "regular"), summarize(scope, "maintenance")] as const;
+		return [summarize(scope, "chat"), summarize(scope, "maintenance")] as const;
 	};
 	return {host: group(true), instances: group(false)};
 }

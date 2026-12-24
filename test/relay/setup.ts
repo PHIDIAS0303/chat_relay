@@ -19,7 +19,7 @@ export class FakeBot implements RelayBot {
 	/** What `connect` returns, one per call. The last one stays. */
 	connects: boolean[] = [true];
 	/** What `listen` returns, one per call. The last one stays. */
-	listens: boolean[] = [true];
+	listens: (boolean | Error)[] = [true];
 	intentChanged = false;
 	outcome: SendOutcome = {sent: 1};
 	access: ChannelAccess = {label: "#chat in Factory", problems: []};
@@ -29,7 +29,7 @@ export class FakeBot implements RelayBot {
 	readonly sent: {channelId: string, message: string}[] = [];
 	readonly inspected: string[] = [];
 
-	private next(answers: boolean[]): boolean {
+	private next<T>(answers: T[]): T {
 		return answers.length > 1 ? answers.shift()! : answers[0]!;
 	}
 
@@ -46,9 +46,11 @@ export class FakeBot implements RelayBot {
 		return this.intentChanged;
 	}
 
-	async listen(wanted: boolean): Promise<boolean> {
-		this.calls.push(`listen ${wanted}`);
-		return this.next(this.listens);
+	async listen(chat: boolean, commands: boolean): Promise<boolean> {
+		this.calls.push(`listen ${chat}${commands ? " with commands" : ""}`);
+		const answer = this.next(this.listens);
+		if (answer instanceof Error) { throw answer; }
+		return answer;
 	}
 
 	async send(

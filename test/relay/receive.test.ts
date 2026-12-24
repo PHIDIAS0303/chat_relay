@@ -1,4 +1,4 @@
-import {describe, expect, it} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {DEFAULT, fakeClock, instance, OTHER, setup} from "./setup.js";
 
 fakeClock();
@@ -20,6 +20,15 @@ describe("Relay: Discord to game", () => {
 		]);
 	});
 
+	it("still prints on the next instance when the first one is unreachable", async () => {
+		const {relay, cluster, world} = setup([instance(1, "Nauvis"), instance(2, "Gleba")]);
+		vi.spyOn(cluster, "print").mockRejectedValueOnce(new Error("offline"));
+
+		await relay.receive(message(DEFAULT));
+
+		expect(world.printed).toEqual([{instanceId: 2, authorName: "Ada", message: "hello"}]);
+	});
+
 	it("prints nothing for a channel no instance uses", async () => {
 		const {relay, world} = setup();
 
@@ -37,14 +46,31 @@ describe("Relay: Discord to game", () => {
 		expect(logged("warn").filter(text => text.includes("Rate limiting"))).toHaveLength(1);
 	});
 
-	it("says once that an instance could not be reached", async () => {
+	it("reports an unreachable instance once without repeating the failed message", async () => {
 		const {relay, world, logged} = setup();
-		world.printError = new Error("instance is stopping");
+		world.printError = new Error("instance is stopping, rejected: private line");
 
-		await relay.receive(message(DEFAULT));
-		await relay.receive(message(DEFAULT));
+		await relay.receive(message(DEFAULT, "private line"));
+		await relay.receive(message(DEFAULT, "private line"));
 
+		expect(logged("error").join(" ")).not.toContain("private line");
 		expect(logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"))).toHaveLength(1);
+	});
+
+	it("says it again when an instance cannot be reached after it took a line", async () => {
+		const {relay, world, logged} = setup();
+		const failures = () => logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"));
+
+		world.printError = new Error("instance is stopping");
+		await relay.receive(message(DEFAULT));
+		world.printError = null;
+		await relay.receive(message(DEFAULT));
+		expect(world.printed).toHaveLength(1);
+		world.printError = new Error("instance is stopping");
+		await relay.receive(message(DEFAULT));
+		await relay.receive(message(DEFAULT));
+
+		expect(failures()).toHaveLength(2);
 	});
 
 	it("follows a channel that was changed", async () => {

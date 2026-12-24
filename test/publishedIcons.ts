@@ -5,4 +5,6 @@ import {artwork} from "./lib/graphicsFixture.js";
 const actual = await vi.importActual<typeof import("../lib/exportedIcons.js")>("../lib/exportedIcons.js");
 
 export const files = {directory: ""};
-export const exportedIconLookup = () => actual.exportedIconLookup(files.directory, artwork());
+export const exportedIconLookup: typeof actual.exportedIconLookup = (...[, , warn]) => (
+	actual.exportedIconLookup(files.directory, artwork(), warn)
+);

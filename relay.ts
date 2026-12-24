@@ -6,6 +6,7 @@ import {
 import {NOTICE_KINDS, type NotificationCard, type BotStatus, type ChatKind} from "./index.js";
 import type {EventValues} from "./lib/chatMessages.js";
 import type {MapLoader} from "./lib/atlas.js";
+import {Backlog} from "./lib/backlog.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {ChannelDirectory, sameServer, type ChannelId, type InstanceView} from "./lib/channels.js";
 import {ChangeReporter, OncePerKey, stackOf, type Diagnostic} from "./lib/diagnostics.js";
@@ -16,7 +17,8 @@ import {MessageTemplate, validateTemplateOverride, type HostEvent} from "./lib/m
 import {formatPings} from "./lib/pings.js";
 import {PresenceDelivery} from "./lib/presenceDelivery.js";
 import {RetrySchedule} from "./lib/retry.js";
-import {Routes, targetForKind, type LiveEvent, type RelayConfig, type Route, type Side} from "./lib/routes.js";
+import {Routes, targetForKind, type LiveEvent, type RelayConfig, type Route} from "./lib/routes.js";
+import type {Side} from "./lib/sides.js";
 import {Serial} from "./lib/serial.js";
 import {TEMPLATE_KINDS, TEMPLATES} from "./lib/templates.js";
 import type {Presence} from "./lib/transferBuffer.js";
@@ -47,6 +49,9 @@ export type {RelayConfig} from "./lib/routes.js";
 const INBOUND_BUCKET_SIZE = 5;
 const INBOUND_REFILL_PER_SEC = 0.5;
 
+// Chat lines that may wait for one Discord channel at the same time.
+const MAX_WAITING_CHAT = 1000;
+
 // How long to wait before Discord is asked again after it could not be reached.
 const RECONNECT_FIRST_MS = 30_000;
 const RECONNECT_MAX_MS = 15 * 60_000;
@@ -57,7 +62,7 @@ export interface RelayBot {
 	markConnecting(): void;
 	connect(token: string | undefined): Promise<boolean>;
 	refreshIntent(): Promise<boolean>;
-	listen(wanted: boolean): Promise<boolean>;
+	listen(chat: boolean, commands: boolean): Promise<boolean>;
 	send(channelId: ChannelId, message: string, card?: NotificationCard, current?: () => boolean): Promise<SendOutcome>;
 	inspector(): ((channelId: ChannelId) => Promise<ChannelAccess>) | null;
 	close(): Promise<void>;
@@ -89,15 +94,21 @@ export class Relay {
 	private readonly settingsReport = new ChangeReporter(this.writeDiagnostic);
 	private readonly accessReport = new ChangeReporter(this.writeDiagnostic);
 
-	// Failures that would otherwise repeat on every chat line.
+	// Failures that would otherwise repeat on every chat line or every attempt.
 	private readonly refusedChannels = new OncePerKey<ChannelId>();
 	private readonly unreachableInstances = new OncePerKey<number>();
 	private readonly skippedMaintenance = new OncePerKey<string>();
+	private readonly gatewayErrors = new OncePerKey<string>();
 	private readonly serverIds = new Map<ChannelId, string>();
 
 	/** Per channel: Discord is far chattier than Factorio chat ever is. */
 	private readonly buckets = new TokenBuckets(INBOUND_BUCKET_SIZE, INBOUND_REFILL_PER_SEC, (channelId) => {
 		this.logger.warn(`[Chat Relay] Rate limiting inbound chat from channel ${channelId}; dropping.`);
+	});
+
+	/** Chat that waits for Discord. After a lost connection, one instance can send 200 lines at once. */
+	private readonly chatBacklog = new Backlog<ChannelId>(MAX_WAITING_CHAT, channelId => {
+		this.logger.warn(`[Chat Relay] Discord is slow to take chat for channel ${channelId}; dropping lines.`);
 	});
 
 	// Serialise reconnects so two quick config changes can't interleave and have
@@ -474,7 +485,7 @@ export class Relay {
 		if (!route) { return; }
 		const {target, chat, maintenance} = route;
 		if (event.kind === "CHAT") {
-			if (chat) { await this.postChat(event, chat, route, config); }
+			if (chat) { await this.chatBacklog.run(chat, () => this.postChat(event, chat, route, config)); }
 			return;
 		}
 		const source = sourceOf(event);
@@ -535,36 +546,64 @@ export class Relay {
 			if (this.cluster.config().toGame === false) { return; }
 			try {
 				await this.cluster.print(instance.id, message.authorName, message.content);
-			} catch (err) {
+			} catch {
 				// An instance that stops mid-send on a busy channel would otherwise be a log flood.
 				this.unreachableInstances.once(instance.id, () => this.logger.error(
-					`[Chat Relay] Failed to relay Discord chat to ${instance.name}:\n${stackOf(err)}`,
+					`[Chat Relay] Failed to relay Discord chat to ${instance.name}.`,
 				));
+				continue;
 			}
+			this.unreachableInstances.forget(instance.id);
 		}
 	}
 
 	// ------------------------------------------------------------- connection
 
 	private queueGateway(): void {
-		this.serial.run(() => this.syncGateway()).catch((err) => {
-			this.logger.error(`[Chat Relay] Discord gateway sync failed:\n${stackOf(err)}`);
-		});
+		void this.serial.run(() => this.syncGateway());
 	}
 
-	// The gateway is only worth holding open while some instance has a channel.
+	// The gateway is only worth holding open while some instance has a channel, or for commands. An error
+	// that the bot did not expect counts as a gateway that would not open.
+	private async listen(): Promise<boolean> {
+		try {
+			const {toGame, commands} = this.cluster.config();
+			const chat = toGame !== false && this.directory().hasInstanceChannel();
+			return await this.bot.listen(chat, Boolean(commands));
+		} catch (err) {
+			// The stack also says who asked, so the same error can come with another stack.
+			this.gatewayErrors.once(String(err), () => this.logger.error(
+				"[Chat Relay] Messages and commands from Discord do not reach the game." +
+				" Sending to Discord still works." +
+				`${this.gatewayCanRecover ? " Trying again until it works." : ""} Reason:\n${stackOf(err)}`,
+			));
+			return false;
+		}
+	}
+
+	// Without the Message Content intent Discord refuses chat every time, but not commands. The gateway is
+	// asked for again when the dashboard finds that the intent was turned on.
+	private get gatewayCanRecover(): boolean {
+		if (this.shuttingDown) { return false; }
+		return this.bot.status.readsMessages !== false || Boolean(this.cluster.config().commands);
+	}
+
 	private async syncGateway(): Promise<void> {
 		this.gatewayRetry.cancel();
 
-		if (await this.bot.listen(this.cluster.config().toGame !== false && this.directory().hasInstanceChannel())) {
+		if (await this.listen()) {
 			this.gatewayRetry.reset();
-		} else if (this.bot.status.readsMessages === false || this.shuttingDown) {
-			// Without the Message Content intent Discord refuses every time. The gateway is
-			// asked for again when the dashboard finds that the intent was turned on.
+			this.gatewayErrors.reset();
+		} else if (!this.gatewayCanRecover) {
 			this.gatewayRetry.reset();
 		} else {
 			this.gatewayRetry.schedule();
 		}
+	}
+
+	/** The first command was added or the last one removed. */
+	commandsChanged(): void {
+		this.queueGateway();
 	}
 
 	/** An open gateway is gone, and discord.js will not open it again. */
@@ -587,6 +626,7 @@ export class Relay {
 		}
 
 		this.reconnect.reset();
+		this.gatewayErrors.reset();
 		// Application emojis need the authenticated REST session, even without a gateway.
 		if (this.shuttingDown) { return; }
 		this.cluster.refreshIcons();

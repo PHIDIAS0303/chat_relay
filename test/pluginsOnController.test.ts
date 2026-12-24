@@ -24,6 +24,19 @@ describe("An event that its plugin turned on for the maintenance channel alone",
 	});
 });
 
+it("keeps the name of an instance on one line in what the relay posts and logs", async () => {
+	const {found, logger, controller} = await startWithDemo({
+		instances: [{id: 1, settings: {"instance.name": "Nauvis\n# Big"}}],
+		settings: {"chat_relay.message_template": "[{instance_name}] {content}"},
+		event: {defaults: {enabled: true}},
+	});
+	expect(controller.instances.get(1)!.config.get("instance.name")).toContain("\n");
+	expect(await found()).toEqual([{channel: CHAT, text: "[Nauvis # Big] Found it"}]);
+	const calls = [logger.verbose, logger.info, logger.warn].flatMap(({mock}) => mock.calls);
+	const lines = calls.map(([line]) => String(line));
+	expect(lines.filter(line => line.includes("# Big"))).toEqual([expect.stringContaining("Used by Nauvis # Big")]);
+});
+
 describe("A server variable that a plugin offers", () => {
 	it("appears in a chat message with the value of the server that it came from", async () => {
 		const nickname = ({id}: {id: number}) => `Server ${id}`;

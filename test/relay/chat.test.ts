@@ -6,6 +6,19 @@ import {DEFAULT, fakeClock, instance, OTHER, settle, setup} from "./setup.js";
 fakeClock();
 
 describe("Relay: game to Discord", () => {
+	it("limits the chat that waits while Discord is slow, but still sends a notice", async () => {
+		const {relay, world, bot, logged} = setup();
+		const send = vi.spyOn(bot, "send").mockReturnValue(new Promise(() => {}));
+		for (let line = 0; line < 1100; line++) { void relay.chat(world.instances[0], 123, "hi"); }
+		await settle();
+		expect(send).toHaveBeenCalledTimes(1000);
+		expect(logged("warn").filter(line => line.includes("dropping lines"))).toHaveLength(1);
+
+		void relay.chat(world.instances[0], 123, "joined", "JOIN");
+		await settle();
+		expect(send).toHaveBeenCalledTimes(1001);
+	});
+
 	it("uses the same instance details across shared, player and event templates", async () => {
 		const game = {...instance(1, "One"), details: {
 			version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus",

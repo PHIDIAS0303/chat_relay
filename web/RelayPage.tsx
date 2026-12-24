@@ -5,18 +5,19 @@ import {Button, Space, Spin, Tabs, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
-	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, PluginTemplatesRequest,
+	CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION, MANAGE_ICONS_PERMISSION, PluginTemplatesRequest,
 	SERVER_EMOJI_PERMISSION,
 } from "../index.js";
 import {DirectionButtons} from "./DirectionButtons.js";
+import {CommandsTab} from "./Commands.js";
 import {Notifications} from "./Notifications.js";
 import {EmojiTab} from "./EmojiTab.js";
 import {HasRelayDraft} from "./IconRegistry.js";
 import {AtlasShareRequest, DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE,
-	TEMPLATE, TOKEN,
+	DEFAULT_ROW_NAME, TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, PING_MAPS,
+	reviewLabel, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {mapTemplates, TEMPLATES, templateKind} from "../lib/templates.js";
 import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
@@ -25,7 +26,7 @@ import {useLookup} from "./SelectById.js";
 import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
-import {reviewLabel, SettingsReview} from "./SettingsReview.js";
+import {SettingsReview} from "./SettingsReview.js";
 import {useDiscord} from "./useDiscord.js";
 import {InviteField} from "./InviteInput.js";
 import {GamePrefixField} from "./GamePrefixField.js";
@@ -35,9 +36,16 @@ import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 
 const {Paragraph} = Typography;
 
-const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
+const DEFAULT_ROW: Row = {key: "default", owner: null, name: DEFAULT_ROW_NAME};
 
-export type Tab = "settings" | "templates" | "emojis";
+export type Tab = "settings" | "templates" | "emojis" | "commands";
+
+/** The tabs that are saved together. The others save each change by itself. */
+const SHARED_DRAFT: ReadonlySet<Tab> = new Set<Tab>(["settings", "templates"]);
+
+const commandsTab = (allowed: boolean, children: React.ReactNode) => (
+	allowed ? [{key: "commands", label: "Commands", children}] : []
+);
 
 function SettingsHeader({tab, bot, showBot, mayWrite}: {
 	tab: Tab, bot: BotRowProps, showBot: boolean, mayWrite: boolean,
@@ -112,7 +120,9 @@ function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, 
 	const [params, navigate] = useSearchParams();
 	const account = useAccount();
 	const active = params.get("tab");
-	const tab: Tab = canRead && (active === "templates" || active === "emojis") ? active : "settings";
+	const commands = Boolean(canRead && account.hasPermission(MANAGE_COMMANDS_PERMISSION));
+	const open = (canRead && (active === "templates" || active === "emojis")) || (commands && active === "commands");
+	const tab: Tab = open ? active : "settings";
 	const servers = Boolean(canEdit && account.hasPermission(MANAGE_ICONS_PERMISSION)
 		&& account.hasPermission(SERVER_EMOJI_PERMISSION) && account.hasPermission("core.mod_pack.list"));
 	const requested = params.get("server");
@@ -132,6 +142,7 @@ function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, 
 		settings: [{name: "Chat Relay"}],
 		templates: [home, {name: "Templates"}],
 		emojis: [home, {name: "Emojis", path: path("emojis")}, {name}],
+		commands: [home, {name: "Commands"}],
 	}[tab];
 	const setTab = (to: string, event?: string) => {
 		const next = location(to, serverId);
@@ -139,7 +150,7 @@ function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, 
 		navigate(next);
 	};
 	return {
-		tab, nav, setTab, event: params.get("event") ?? "",
+		tab, nav, setTab, commands, event: params.get("event") ?? "",
 		// A link hides the panel it was in. Continue at the top of the other one.
 		openTab: (to: Tab, event?: string) => {
 			setTab(to, event);
@@ -165,7 +176,7 @@ export default function RelayPage() {
 	} = useRelayPermissions();
 	const [instances] = useInstances();
 	const [rotating, setRotating] = useState(false);
-
+	const leaveCommands = useRef<() => Promise<boolean>>();
 
 	// Templates are never started, so they relay nothing.
 	const relaying = canReadInstances
@@ -186,7 +197,7 @@ export default function RelayPage() {
 		canReadController, canWriteController, canWriteInstances,
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
-	const {tab, setTab, openTab, nav, destination, event} = useTabNavigation(lookups,
+	const {tab, setTab, openTab, nav, destination, commands, event} = useTabNavigation(lookups,
 		canChooseServer, canReadController, bot?.name);
 	const {images, refreshImages} = useImageExport(canReadController);
 	const typedToken = text(null, TOKEN);
@@ -219,7 +230,7 @@ export default function RelayPage() {
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
 	// Settings and Templates share one draft, so they share the bar that saves it.
-	const editing = shown && tab !== "emojis";
+	const editing = shown && SHARED_DRAFT.has(tab);
 	const review = mayWrite && <SettingsReview
 		settings={settings}
 		events={events}
@@ -298,10 +309,17 @@ export default function RelayPage() {
 			Couldn’t read controller settings.{" "}
 			<Button type="link" size="small" className="cr-inline-link" onClick={settings.reload}>Try again</Button>
 		</Paragraph>}
-		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={setTab} items={[
+		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={async next => {
+			if (!leaveCommands.current || await leaveCommands.current()) { setTab(next); }
+		}} items={[
 			{key: "settings", label: "Settings", children: dashboard},
 			{key: "templates", label: "Templates", children: editor},
 			{key: "emojis", label: "Emojis", children: emojis},
+			...commandsTab(commands, <LookupContext.Provider value={lookups}>
+				<CommandsTab leave={leaveCommands} active={tab === "commands"}
+					servers={[...instances.values()].filter(instance => !instance.isTemplate)
+						.map(({id, name, status}) => ({id, name, running: status === "running"}))} />
+			</LookupContext.Provider>),
 		]} /> : dashboard)}
 		{editing && review}
 	</PageLayout>;

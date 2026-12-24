@@ -466,6 +466,7 @@ test("a saved full message stays full while it is retyped, until the change is r
 	await expect(toggle).not.toBeChecked();
 	await field.fill("");
 	await save();
+	await expect(field).toHaveValue("**`{user}`** {action} · {online} online");
 	await expect(toggle).toBeChecked();
 	await field.fill("Hi {user}");
 	await toggle.click();

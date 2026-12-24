@@ -41,8 +41,15 @@ it("toggles all valid spellings without deleting unrelated text or breaking a fi
 	expect(toggle("{datetime} {instance_name} {datetime:T}{content}", "{datetime}")).toBe("{instance_name} {content}");
 	expect(toggle("{datetime} - [{instance_name}] {content}", "{datetime}")).toBe("[{instance_name}] {content}");
 	expect(toggle("[{instance_name}] {content}", "{instance_name}")).toBe("{content}");
-	expect(toggle("{plugin.item} and {item}", "{item}")).toBe("and");
+	expect(togglePlaceholder("{plugin.item} and {item}", "{item}", 0, 0, true).next).toBe("and");
 	expect(toggle("{datetime:x} {utctime} {datetime}", "{datetime}")).toBe("{datetime:x} {utctime}");
 	expect(toggle("{plugin.instance_name} {instance_name}", "{instance_name}")).toBe("{plugin.instance_name}");
 	expect(togglePlaceholder("A B", "{user}", 1, 1).next).toBe("A {user} B");
+});
+
+it.each([
+	["{utctime:T} - {content}", "{datetime}"],
+	["{plugin.user} {action}", "{user}"],
+])("inserts at the cursor and preserves unrelated fields in %s", (text, word) => {
+	expect(togglePlaceholder(text, word, text.length, text.length).next).toBe(`${text} ${word}`);
 });

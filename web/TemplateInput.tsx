@@ -11,7 +11,7 @@ import {
 	fitsEvent, ownVariables, PLUGIN_TEMPLATES, pluginSchema, pluginValues, validatePluginTemplate, variableName,
 } from "../lib/pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
-import {DEFAULT_BODIES, type TemplateKind} from "../lib/templates.js";
+import {editableBody, type TemplateKind} from "../lib/templates.js";
 import {DiscordLine} from "./DiscordLine.js";
 import {previewLine, sampleValue} from "./PreviewMessage.js";
 import {ExtendedPreview} from "./ExtendedPreview.js";
@@ -75,7 +75,7 @@ interface HighlightProps {
 function tokens(text: string, current: EditorItem, shared: PreviewProps["variables"]) {
 	const allowed = new Set([...BASE_VARIABLES.keys(), ...current.fields, ...shared.map(item => item.name)]);
 	return [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].flatMap(match => {
-		const key = variableKey(match[0]);
+		const key = variableKey(match[0], Boolean(current.plugin));
 		if (!key || !allowed.has(key) || (match[0].startsWith("{plugin.") && !current.plugin)) { return []; }
 		return [{word: match[0], start: match.index, key}];
 	});
@@ -270,9 +270,10 @@ function useLayoutChoice({text, wrapped}: {text: string, wrapped: boolean}, edit
 	return {original: text, wrapped: text ? wrapped : cleared, keepChoice};
 }
 
-function defaultBody(current: EditorItem, cleared: boolean) {
+function defaultBody(current: EditorItem, cleared: boolean, layout: string) {
 	if (cleared) { return ""; }
-	return current.kind ? DEFAULT_BODIES[current.kind] : current.plugin?.template ?? "";
+	if (current.kind) { return editableBody(current.kind, validateTemplate(layout).effective); }
+	return current.plugin?.template ?? "";
 }
 
 function MessageEditor({current, props, editLayout, back, focus, highlight, unused, content}: HighlightProps & {
@@ -284,14 +285,16 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 	const saved = props.preview.pluginOverrides?.[id];
 	const changed = plugin && saved && !fitsEvent(saved, pluginSchema(plugin.fields));
 	const [cleared, setCleared] = useState(false);
+	// Saving a cleared override restores the inherited wording, even without switching events.
+	useLayoutEffect(() => { setCleared(false); }, [current.saved]);
 	const update = (value: string, wrap = wrapped) => {
 		if (disabled) { return; }
 		setCleared(!value);
 		keepChoice(value, wrap);
 		updateOverride(props, current, value, wrap);
 	};
-	const displayed = original || defaultBody(current, cleared);
-	const editor = useTemplateEditor(displayed, update, current.kind);
+	const displayed = original || defaultBody(current, cleared, props.value);
+	const editor = useTemplateEditor(displayed, update, current.kind, Boolean(plugin));
 	const {text, clocks} = editor;
 	const problem = problemOf(current, props);
 	return <section className="cr-panel cr-template">

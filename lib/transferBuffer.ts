@@ -17,7 +17,7 @@ export type Presence = {
 	instance: InstanceView;
 	seconds: number;
 	message: string;
-	values: {player: string, online: number};
+	values: {player: string, online: number, action?: string};
 };
 
 type Hold<T> = {event: T, deadline: number, timer: ReturnType<typeof setTimeout>};
@@ -32,7 +32,7 @@ function presenceOf(
 	if (values.player !== name && values.player !== player) { return; }
 	const {online} = values;
 	if (online === undefined || !Number.isSafeInteger(online) || online < (kind === "JOIN" ? 1 : 0)) { return; }
-	return {instance, kind, seconds, message, values: {player, online}};
+	return {instance, kind, seconds, message, values: {player, online, action: values.action}};
 }
 
 /**

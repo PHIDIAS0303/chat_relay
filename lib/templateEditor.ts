@@ -66,20 +66,20 @@ export function analyzeTemplate(raw: string, kind?: TemplateKind) {
 }
 
 /** Use the same field identity for highlighting, button state and removal. */
-export function variableKey(word: string) {
+export function variableKey(word: string, plugin = false) {
 	const key = word.slice(1, -1);
 	if (/^(datetime|utctime|utc)(:|$)/.test(key)) {
 		const clock = WHOLE_PLACEHOLDER.exec(word)?.[2];
 		return clock === "utc" ? "utctime" : clock;
 	}
-	if (key.startsWith("plugin.") && !isBaseVariable(key.slice(7))) { return key.slice(7); }
+	if (plugin && key.startsWith("plugin.") && !isBaseVariable(key.slice(7))) { return key.slice(7); }
 	return key;
 }
 
-export function togglePlaceholder(text: string, word: string, start: number, end: number) {
-	const key = variableKey(word);
-	const matches = [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].filter(m => variableKey(m[0]) === key);
-	if (!matches.length) { return insertPlaceholder(text, word, start, end); }
+export function togglePlaceholder(text: string, word: string, start: number, end: number, plugin = false) {
+	const key = variableKey(word, plugin);
+	const matches = [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].filter(m => variableKey(m[0], plugin) === key);
+	if (!matches.length) { return insertAtCursor(text, word, start, end); }
 	let next = text;
 	let caret = start;
 	for (const match of matches.reverse()) {
@@ -105,9 +105,7 @@ export function togglePlaceholder(text: string, word: string, start: number, end
 
 /** A selected range is intentional. Otherwise, guard against duplicate fields and broken placeholders. */
 export function insertPlaceholder(text: string, word: string, start: number, end: number) {
-	if (start !== end) {
-		return {next: text.slice(0, start) + word + text.slice(end), caret: start + word.length};
-	}
+	if (start !== end) { return insertAtCursor(text, word, start, end); }
 	const clock = WHOLE_PLACEHOLDER.exec(word)?.[2];
 	if (clock) { return templateClocks(text).insert(word, clock); }
 
@@ -118,6 +116,13 @@ export function insertPlaceholder(text: string, word: string, start: number, end
 		if (existing >= 0) { return {next: text, caret: existing + spelling.length}; }
 	}
 
+	return insertAtCursor(text, word, start, end);
+}
+
+function insertAtCursor(text: string, word: string, start: number, end: number) {
+	if (start !== end) {
+		return {next: text.slice(0, start) + word + text.slice(end), caret: start + word.length};
+	}
 	// Don't split a token if the caret happens to be inside its braces.
 	const token = [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].find(m => m.index < start && start < m.index + m[0].length);
 	const at = token ? token.index + token[0].length : start;

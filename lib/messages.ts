@@ -3,7 +3,9 @@ import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
 import {BASE_FIELDS, BASE_VARIABLES, type InstanceDetails} from "./baseVariables.js";
 import type {EventValues} from "./chatMessages.js";
 import {requiredText} from "./notices.js";
-import {EVENT_PLACEHOLDERS, eventVariables, requiredVariables, TEMPLATES, type TemplateKind} from "./templates.js";
+import {
+	EVENT_PLACEHOLDERS, eventVariables, namesSource, requiredVariables, TEMPLATES, type TemplateKind,
+} from "./templates.js";
 import {ownVariables, pluginText, type PluginValue} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
@@ -285,9 +287,7 @@ export class MessageTemplate {
 
 	/** Keep the source visible on shared channels even for a content-only template. */
 	private notice(kind: "HOST" | "INSTANCE", name: string, status: string, seconds: number) {
-		const named = [this.text, this.layout].some(layer => (
-			layer?.includes("{instance_name}") || (kind === "HOST" && layer?.includes("{host_name}"))
-		));
+		const named = namesSource(kind, this.text) || namesSource(kind, this.layout);
 		const source = named ? kind : `${kind} ${escapeServerName(oneLine(name))}`;
 		return this.compose(name, `**${source} ${status}**`, seconds,
 			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance,

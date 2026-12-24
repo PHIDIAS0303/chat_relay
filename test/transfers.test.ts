@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {DiscordBot} from "../discord/index.js";
 import {ChatEvent, type ChatKind} from "../index.js";
 import type {Actor} from "../lib/chatMessages.js";
+import {TEMPLATES} from "../lib/templates.js";
 import {fromInstance, startController} from "./controller.js";
 
 const chat = "111111111111111111";
@@ -52,6 +53,16 @@ async function setup(settings = {}, second = chat) {
 }
 
 describe("detect moves from actor events without using rosters or cross-host time", () => {
+	it.each(["JOIN", "LEAVE"] as const)("retains {action} for an unmatched buffered %s", async kind => {
+		const {call, lines} = await setup({[TEMPLATES[kind].field]: "Custom {user} {action}"});
+		const action = kind === "JOIN" ? "joined the game" : "left the game";
+		await call(new ChatEvent("Hub", "2026-12-21T01:02:03Z", "fallback", kind, undefined, undefined, undefined,
+			{player: "Ada", online: 2, action}, {id: "1", name: "Ada", delayed: false}), fromInstance(1));
+		expect(lines()).toEqual([]);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(lines()).toEqual([[chat, `Custom Ada ${action}`]]);
+	});
+
 	it("matches original player names even when two displays look the same", async () => {
 		const {post, lines} = await setup();
 		const name = "Ada  Test";

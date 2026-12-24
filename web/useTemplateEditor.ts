@@ -6,7 +6,9 @@ import {
 	analyzeTemplate, insertPlaceholder, normalizeBold, styleContent, styleText, togglePlaceholder, type ClockMode,
 } from "../lib/templateEditor.js";
 
-export function useTemplateEditor(value: string, onChange: (next: string) => void, kind?: TemplateKind) {
+export function useTemplateEditor(
+	value: string, onChange: (next: string) => void, kind?: TemplateKind, plugin = false,
+) {
 	const analysis = analyzeTemplate(value, kind);
 	const {text, clocks} = analysis;
 	const input = useRef<ComponentRef<typeof Input.TextArea>>(null);
@@ -39,7 +41,7 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 		const field = input.current?.resizableTextArea?.textArea;
 		if (!field) { return; }
 		const edit = toggle ? togglePlaceholder : insertPlaceholder;
-		const {next, caret} = edit(text, word, field.selectionStart, field.selectionEnd);
+		const {next, caret} = edit(text, word, field.selectionStart, field.selectionEnd, plugin);
 		if (next !== text) {
 			apply(next, caret);
 			return;

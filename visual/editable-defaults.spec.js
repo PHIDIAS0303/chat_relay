@@ -3,6 +3,8 @@ import {editEvent, openDashboard, openTemplates} from "./helpers.js";
 
 async function hoverField(page, name) {
 	const token = page.locator(`.cr-template-mirror [data-field="${name}"]`).first();
+	await page.locator("#cr-template").evaluate(el => el.scrollIntoView({block: "center"}));
+	await token.waitFor({state: "visible"});
 	const box = await token.boundingBox();
 	expect(box).toBeTruthy();
 	await page.mouse.move(box.x + 5, box.y + box.height / 2);
@@ -43,10 +45,28 @@ for (const width of [1040, 390]) {
 test("a plugin’s inherited template uses field names and highlights its example", async ({page}) => {
 	await openDashboard(page, "provider-variables");
 	await openTemplates(page);
+	await page.getByLabel("Message template", {exact: true}).fill("{instance_name} - {instance_modpack} {content}");
 	const field = await editEvent(page, "Session ended");
 	await expect(field).toHaveValue("{player} built {built} (score {score})");
 	await expect(await hoverField(page, "built")).toHaveText("1,250");
 	await field.fill("{plugin.built} and {built} by {player}");
 	await page.getByRole("button", {name: "Insert {built} in session ended"}).click();
 	await expect(field).toHaveValue("and by {player}");
+});
+
+test("editable defaults keep the source on a content-only layout and isolate chat content", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	await page.getByLabel("Message template", {exact: true}).fill("{content}");
+	await editEvent(page, "Player chat");
+	const body = await hoverField(page, "content");
+	await expect(body.first()).toContainText("Copper is running low");
+	expect((await body.allTextContents()).join("")).not.toContain("Ada");
+	const field = await editEvent(page, "Instance status");
+	await expect(field).toHaveValue("**INSTANCE {instance_name} {status}**");
+	await field.press("End");
+	await field.press("!");
+	await expect(page.locator(".cr-preview-card .cr-message")).toHaveText("INSTANCE Vulcanus STARTED!");
+	await expect(await hoverField(page, "status")).toHaveText("STARTED");
+	await expect(await editEvent(page, "Host connections")).toHaveValue("**HOST {host_name} {status}**");
 });

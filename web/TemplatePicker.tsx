@@ -28,6 +28,7 @@ export interface EditorItem {
 	dirty: boolean;
 	/** Whether its message has an edit. Player chat is also dirty when only the pings changed. */
 	edited: boolean;
+	saved?: boolean;
 	fields: readonly string[];
 	kind?: TemplateKind;
 	plugin?: PreviewProps["events"][number];
@@ -47,7 +48,7 @@ export function editorItems(settings: RelaySettings, preview: PreviewProps): Edi
 		items.push({
 			id: kind, kind, label: item.label, group: groups[categories[kind]?.[0] ?? 2],
 			fields: item.placeholders, custom: Boolean(preview.templates[kind]),
-			edited: changed(item.field),
+			edited: changed(item.field), saved: Boolean(settings.savedOf(null, item.field)),
 			dirty: changed(item.field) || (kind === "CHAT" && (changed(PING_COORDINATES) || changed(PING_MAPS))),
 		});
 	}
@@ -60,7 +61,7 @@ export function editorItems(settings: RelaySettings, preview: PreviewProps): Edi
 		items.push({
 			id: key, plugin, label: plugin?.label ?? key, group: plugin?.owner.replaceAll("_", " ") ?? "Unavailable",
 			custom: Boolean(plugins[key]), fields: Object.keys(plugin?.fields ?? {}).map(variableName),
-			dirty: edited, edited,
+			dirty: edited, edited, saved: Boolean(original[key]),
 		});
 	}
 	return items;

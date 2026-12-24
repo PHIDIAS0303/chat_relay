@@ -62,6 +62,18 @@ export const DEFAULT_BODIES: Record<TemplateKind, string> = {
 	HOST: "**HOST {status}**",
 	AUTOSAVE: "Autosave complete · {filename}",
 };
+
+export function namesSource(kind: "HOST" | "INSTANCE", layout?: string | null) {
+	return layout?.includes("{instance_name}") || (kind === "HOST" && layout?.includes("{host_name}"));
+}
+
+export function editableBody(kind: TemplateKind, layout?: string | null) {
+	if ((kind === "HOST" || kind === "INSTANCE") && !namesSource(kind, layout)) {
+		return kind === "HOST" ? "**HOST {host_name} {status}**" : "**INSTANCE {instance_name} {status}**";
+	}
+	return DEFAULT_BODIES[kind];
+}
+
 export const TEMPLATE_KINDS = Object.keys(TEMPLATES) as readonly TemplateKind[];
 export const EVENT_PLACEHOLDERS: ReadonlySet<string> = new Set(
 	Object.values(TEMPLATES).flatMap(item => item.placeholders),

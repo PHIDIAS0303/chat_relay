@@ -2,7 +2,7 @@ import {MessageTemplate} from "../lib/messages.js";
 import {fieldKey, fitsEvent, pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
 import {exampleMessage, sampleInstance, sampleValues} from "../lib/samples.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
-import {DEFAULT_BODIES, eventVariables, type TemplateKind} from "../lib/templates.js";
+import {editableBody, eventVariables, type TemplateKind} from "../lib/templates.js";
 import type {PluginTemplateNotice} from "../index.js";
 import {DiscordLine} from "./DiscordLine.js";
 import type {PreviewProps} from "./TestDialog.js";
@@ -55,14 +55,16 @@ export function previewLine(event: SampleEvent, props: Samples, shared = false, 
 	const field = typeof event === "string" ? key : fieldKey(key, pluginValues(event.fields));
 	let tagged = render(format.markPreview(field, marker));
 	// Mark substitutions in inherited wording without ever changing a saved template.
-	if (!shared && key !== "content" && !tagged.includes(marker)) {
-		const body = typeof event === "string" ? DEFAULT_BODIES[event] : event.template;
+	if (!shared && (key === "content" ? event === "CHAT" : !tagged.includes(marker))) {
+		const body = typeof event === "string" ? editableBody(event, props.template) : event.template;
 		const custom = typeof event === "string" ? props.templates[event] : props.pluginOverrides?.[event.key];
 		if (body && !custom) {
 			const override = encodeOverride(body, true);
 			const inherited = typeof event === "string"
 				? sampleFormat(event, {...props, templates: {...props.templates, [event]: override}}, false)
-				: MessageTemplate.forPlugin(props.template, override, {values: pluginValues(event.fields)});
+				: sampleFormat(event, {...props, pluginOverrides: {
+					[event.key]: {schema: pluginSchema(event.fields), override},
+				}}, false);
 			const marked = render(inherited.markPreview(field, marker));
 			if (marked.replaceAll(marker, "") === text) { tagged = marked; }
 		}

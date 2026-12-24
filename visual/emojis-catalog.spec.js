@@ -389,3 +389,19 @@ test("partly linked artwork stays one row and links just the remaining alias", a
 	await expect.poll(() => page.evaluate(() => window.review)).toEqual([{category: "entity", id: "placed-plate"}]);
 	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
 });
+
+test("a long list shows its first rows, adds more on scrolling, and still searches and selects all", async ({page}) => {
+	const tab = await openIcons(page, "many-emojis");
+	const rows = tab.getByRole("table", {name: "Factorio emojis"}).locator("tbody tr");
+	await expect(rows).toHaveCount(100);
+	await tab.getByRole("button", {name: /Show more/}).scrollIntoViewIfNeeded();
+	await expect(rows).toHaveCount(200);
+	await tab.getByRole("searchbox").fill("sample 24");
+	await expect(rows).toHaveCount(100);
+	await tab.getByRole("searchbox").fill("sample 2499");
+	await expect(rows).toHaveCount(1);
+	await expect(tab.getByRole("button", {name: /Show more/})).toHaveCount(0);
+	await tab.getByRole("searchbox").fill("sample 24");
+	await tab.getByRole("checkbox", {name: /Select all matching/}).check();
+	await expect(tab).toContainText("111 selected");
+});

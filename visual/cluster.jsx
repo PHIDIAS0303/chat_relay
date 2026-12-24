@@ -202,6 +202,9 @@ function aliasFixture(rows, scope) {
 	}
 }
 
+/** More rows than fit on the screen. A mod pack has thousands. */
+const samples = outage === "many-emojis" ? 2500 : 120 * Number(graphics);
+
 function iconReport(request) {
 	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
 	const destination = [server, remote].find(s => s.id === request.serverId);
@@ -238,9 +241,7 @@ function iconReport(request) {
 		synced.set(scope, new Set(initial));
 		saved.set(scope, new Set(initial));
 	}
-	if (graphics) {
-		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
-	}
+	for (let n = 0; n < samples; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
 	for (const row of rows) { if (synced.get(scope).has(row[0])) { row[2] = "unchanged"; } }
 	aliasFixture(rows, scope);
 	if (outage === "shared-art") {

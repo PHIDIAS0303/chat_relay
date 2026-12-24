@@ -1,4 +1,4 @@
-import {ValidationError} from "@clusterio/lib";
+import {timeout, ValidationError} from "@clusterio/lib";
 import {stackOf} from "./diagnostics.js";
 import {InvalidValue, readCommand, valuesOf, type Commands, type DiscordCommand} from "./discordCommands.js";
 import {Serial} from "./serial.js";
@@ -124,17 +124,15 @@ export class CommandBook {
 	}
 
 	private async publish(guild: string, wanted: Commands, removed: readonly string[]) {
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const late = new Promise<never>((_resolve, reject) => {
-			timer = setTimeout(() => reject(new Error("Discord did not answer in time")), DISCORD_PATIENCE_MS);
-		});
-		let connected: boolean;
+		let connected: boolean | "late";
 		try {
-			connected = await Promise.race([this.keep.publish(guild, wanted, removed), late]);
+			connected = await timeout<boolean | "late">(
+				this.keep.publish(guild, wanted, removed), DISCORD_PATIENCE_MS, "late");
+			if (connected === "late") { throw new Error("Discord did not answer in time"); }
 		} catch (err) {
 			this.keep.warn(`[Chat Relay] Discord did not take a change to its commands:\n${stackOf(err)}`);
 			throw new Error("Discord did not take the command. The controller's log says why.", {cause: err});
-		} finally { clearTimeout(timer); }
+		}
 		if (!connected) { throw new ValidationError("The bot is not connected to Discord. Try again when it is."); }
 	}
 }

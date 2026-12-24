@@ -90,7 +90,7 @@ describe("Discord chat printed in Factorio", () => {
 
 		instance.sendRcon.mockResolvedValue("");
 		await receive(new ChatFromDiscordEvent("Ada", "back online", ""));
-		expect(logger.verbose).toHaveBeenCalledExactlyOnceWith("[Chat Relay] Printed a Discord message in game.");
+		expect(logger.verbose).toHaveBeenCalledExactlyOnceWith("[Chat Relay] Sent a Discord message to Factorio.");
 		expect(logger.info).not.toHaveBeenCalled();
 	});
 
@@ -104,7 +104,7 @@ describe("Discord chat printed in Factorio", () => {
 		const {instance} = await setup();
 		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
 		await receive(new ChatFromDiscordEvent(name, "𝖍𝖎"));
-		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${expected}: 𝖍𝖎`), false);
+		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${expected}: 𝖍𝖎`), true);
 	});
 
 	it("keeps the name, prefix and message separate when printing to the game", async () => {
@@ -114,8 +114,8 @@ describe("Discord chat printed in Factorio", () => {
 		await receive(new ChatFromDiscordEvent("［color=red", "] hi", ""));
 		await receive(new ChatFromDiscordEvent("Ada", "[item=iron-plate]", "[Team]"));
 		expect(instance.sendRcon.mock.calls).toEqual([
-			['/sc game.print("[Team] n0t49a1n: hi")', false],
-			['/sc game.print("Discord user: ] hi")', false],
+			['/sc game.print("[Team] n0t49a1n: hi")', true],
+			['/sc game.print("Discord user: ] hi")', true],
 		]);
 	});
 
@@ -136,6 +136,26 @@ describe("Discord chat printed in Factorio", () => {
 		}));
 		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(
 			'/relay-tell {"player":"Ada","text":"The \\"Hub\\" • Discord: https://discord.gg/abc"}', true,
+		);
+	});
+
+	it.each([false, true])("treats an RCON error reply as a failed print (patched %s)", async patched => {
+		const {instance, logger} = await setup(true, patched);
+		const chat = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
+		const invite = instance.handle.mock.calls.find(([event]) => event === InviteNoticeEvent)![1];
+		// Clusterio returns a nonempty reply unless the caller requires an empty one.
+		instance.sendRcon.mockImplementation(async (command: string, expectEmpty: boolean) => {
+			const reply = `Error running command: ${command}`;
+			if (expectEmpty) { throw new Error(reply); }
+			return reply;
+		});
+		await chat(new ChatFromDiscordEvent("Ada", "private line"));
+		await invite(new InviteNoticeEvent("Ada", "https://discord.gg/Private123"));
+		expect(logger.verbose).not.toHaveBeenCalled();
+		expect(logger.error).toHaveBeenCalledExactlyOnceWith("[Chat Relay] Failed to print Discord message in game. " +
+			"The RCON command failed.");
+		expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+			"[Chat Relay] Failed to print the Discord invite. The RCON command failed.",
 		);
 	});
 

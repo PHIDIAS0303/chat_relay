@@ -62,7 +62,7 @@ const expectedDeliveries = new Map(games.map(game => [game, 0]));
 async function deliveries(game) {
 	const log = await ctl("log", "query", "--instance", String(game.id), "--output", "json");
 	assert.ok(!/route-Alpha|route-Bravo|attack-\d|Ada: reconnected/.test(log), "Discord text in instance log");
-	return JSON.parse(log).filter(entry => entry.message === "[Chat Relay] Printed a Discord message in game.").length;
+	return JSON.parse(log).filter(entry => entry.message === "[Chat Relay] Sent a Discord message to Factorio.").length;
 }
 
 async function sendChat(controller, game, authorName, content) {
@@ -82,7 +82,12 @@ async function checkInjection(game, controller) {
 		await sendChat(controller, game, "Eve", `attack-${index} ${attack}`);
 	}
 	assert.equal(await injected(), "nil", `${game.name} ran a Discord message`);
-	if (game.id !== 1) { return; }
+	if (game.id !== 1) {
+		// The unpatched save sends no reply for a successful /sc command, but does report Lua errors.
+		assert.equal(await instance("send-rcon", "2", '/sc game.print("test")'), "");
+		assert.match(await instance("send-rcon", "2", '/sc error("test error")'), /test error/);
+		return;
+	}
 	// The answer proves that our command ran, and the next one that its error did not stop the server.
 	assert.match(await instance("send-rcon", "1", "/relay-tell {}"), /string expected/);
 	assert.equal((await instance("send-rcon", "1", "/relay-print still here")).trim(), "");

@@ -537,8 +537,8 @@ export class DiscordBot {
 		newClient.on("messageCreate", (message) => {
 			// Ignore a late event from a gateway whose token was removed or replaced.
 			if (this.client !== newClient) { return; }
-			this.receive(message).catch((err) => {
-				this.logger.error(`[Chat Relay] Inbound handler failed:\n${stackOf(err)}`);
+			this.receive(message).catch(() => {
+				this.logger.error("[Chat Relay] Failed to process an incoming Discord message.");
 			});
 		});
 

@@ -111,7 +111,7 @@ export default async function(context: InstancePluginContext) {
 	);
 
 	// Log-once guard: a busy channel plus a stopped instance or dead RCON would
-	// otherwise write one error per message. Re-armed on controller connect.
+	// otherwise write one error per message. Re-armed by a printed line and on controller connect.
 	const warnedPrintFail = new Set<string>();
 
 	const flush = async () => {
@@ -194,6 +194,14 @@ export default async function(context: InstancePluginContext) {
 		}
 	});
 
+	// Clusterio can include the full command in an RCON error, including chat or an invite.
+	const printFailure = () => {
+		if (!patched && !instance.config.get("factorio.enable_script_commands")) {
+			return "Save patching and script commands are both disabled.";
+		}
+		return "The RCON command failed.";
+	};
+
 	instance.handle(ChatFromDiscordEvent, async (event: ChatFromDiscordEvent) => {
 		const line = gameChatLine(event.prefix, event.author_name, event.message);
 		if (!line) { return; }
@@ -201,15 +209,17 @@ export default async function(context: InstancePluginContext) {
 		try {
 			// game.print reaches every player and does NOT fire on_console_chat,
 			// so this cannot echo back out through the outbound half.
-			// Our own command answers nothing. An answer means that the save does not have it.
-			await instance.sendRcon(printCommand(line, patched), patched);
-			logger.verbose(`[Chat Relay] ${line}`);
-		} catch (err) {
+			// Both the save command and /sc are silent on success. Have Clusterio reject any reply.
+			await instance.sendRcon(printCommand(line, patched), true);
+			logger.verbose("[Chat Relay] Sent a Discord message to Factorio.");
+		} catch {
 			if (!warnedPrintFail.has(instance.name)) {
 				warnedPrintFail.add(instance.name);
-				logger.error(`[Chat Relay] Failed to print Discord message in game:\n${(err as Error).stack}`);
+				logger.error(`[Chat Relay] Failed to print Discord message in game. ${printFailure()}`);
 			}
+			return;
 		}
+		warnedPrintFail.delete(instance.name);
 	});
 
 	instance.handle(InviteNoticeEvent, async (event: InviteNoticeEvent) => {
@@ -221,9 +231,9 @@ export default async function(context: InstancePluginContext) {
 
 		try {
 			const command = inviteNoticeCommand(player, setting.code, event.server_name || instance.name, patched);
-			await instance.sendRcon(command, patched);
-		} catch (err) {
-			logger.warn(`[Chat Relay] Failed to print the Discord invite to ${player}: ${(err as Error).message}`);
+			await instance.sendRcon(command, true);
+		} catch {
+			logger.warn(`[Chat Relay] Failed to print the Discord invite. ${printFailure()}`);
 		}
 	});
 }

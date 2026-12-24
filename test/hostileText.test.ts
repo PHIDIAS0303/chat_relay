@@ -135,8 +135,11 @@ describe("A plugin's definition", () => {
 
 	it("cannot change after the check, because each part is read once", () => {
 		const variables = changing({b: () => "x"}, "not a function");
-		const definition = changing({subscribe, template: "hi {a}", label: "Hi", variables}, 42);
+		let send = (_instance: unknown, _data: unknown) => {};
+		const keep = (given: typeof send) => { send = given; };
+		const definition = changing({subscribe: keep, template: "hi {a}", label: "Hi", variables}, 42);
 		const {events: accepted, problems} = events(definition);
+		send({id: 1, config: {get: () => false}}, {a: "Ada"});
 		expect({accepted, problems}).toEqual({accepted: ["found"], problems: []});
 	});
 });

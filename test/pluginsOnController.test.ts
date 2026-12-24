@@ -32,7 +32,9 @@ it("keeps the name of an instance on one line in what the relay posts and logs",
 	});
 	expect(controller.instances.get(1)!.config.get("instance.name")).toContain("\n");
 	expect(await found()).toEqual([{channel: CHAT, text: "[Nauvis # Big] Found it"}]);
-	expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("\\n# Big");
+	const calls = [logger.verbose, logger.info, logger.warn].flatMap(({mock}) => mock.calls);
+	const lines = calls.map(([line]) => String(line));
+	expect(lines.filter(line => line.includes("# Big"))).toEqual([expect.stringContaining("Used by Nauvis # Big")]);
 });
 
 describe("A server variable that a plugin offers", () => {

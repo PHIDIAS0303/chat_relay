@@ -16,7 +16,8 @@ import {MessageTemplate, validateTemplateOverride, type HostEvent} from "./lib/m
 import {formatPings} from "./lib/pings.js";
 import {PresenceDelivery} from "./lib/presenceDelivery.js";
 import {RetrySchedule} from "./lib/retry.js";
-import {Routes, targetForKind, type LiveEvent, type RelayConfig, type Route, type Side} from "./lib/routes.js";
+import {Routes, targetForKind, type LiveEvent, type RelayConfig, type Route} from "./lib/routes.js";
+import type {Side} from "./lib/sides.js";
 import {Serial} from "./lib/serial.js";
 import {TEMPLATE_KINDS, TEMPLATES} from "./lib/templates.js";
 import type {Presence} from "./lib/transferBuffer.js";

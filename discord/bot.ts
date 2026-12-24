@@ -1,5 +1,6 @@
 import {
-	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type Message, type RawFile,
+	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type Interaction, type Message,
+	type RawFile,
 } from "discord.js";
 import {
 	BotStatus, NOTICES, type NotificationCard, type ChannelEntry, type InboundState, type ServerEntry,
@@ -13,6 +14,8 @@ import {
 } from "./access.js";
 import {checkInvite, type InviteCheck} from "./invites.js";
 import {applicationEmojis, type EmojiSession} from "./emojis.js";
+import {answerInteraction, syncCommands, type CommandRest, type Registration} from "./commands.js";
+import type {CommandUse} from "../lib/commandDesk.js";
 
 // The plugin's connection to Discord, and the only place that holds one.
 //
@@ -220,6 +223,7 @@ async function postCard(
 /** The part of a gateway client that is used here. discord.js's own fits. */
 export interface GatewayClient {
 	on(event: "messageCreate", listener: (message: Message) => void): unknown;
+	on(event: "interactionCreate", listener: (interaction: Interaction) => void): unknown;
 	on(event: "error", listener: (err: Error) => void): unknown;
 	/** discord.js says this when the connection is gone and it will not open it again. */
 	on(event: "shardDisconnect", listener: () => void): unknown;
@@ -229,7 +233,7 @@ export interface GatewayClient {
 
 /** Where the bot gets its two connections from. The tests hand it ones that do not reach Discord. */
 export interface DiscordConnections {
-	rest(token: string): RestClient;
+	rest(token: string): RestClient & Pick<CommandRest, "delete">;
 	gateway(): GatewayClient;
 }
 
@@ -247,7 +251,7 @@ const DISCORD_JS: DiscordConnections = {
 
 export class DiscordBot {
 	private emojis?: EmojiSession;
-	private rest: RestClient | null = null;
+	private rest: RestClient & Pick<CommandRest, "delete"> | null = null;
 	private client: GatewayClient | null = null;
 	private token: string | null = null;
 	private botUserId: string | null = null;
@@ -268,6 +272,8 @@ export class DiscordBot {
 		/** Called when an open gateway is gone and discord.js will not open it again. */
 		private readonly onGatewayLost: () => void = () => {},
 		private readonly discord: DiscordConnections = DISCORD_JS,
+		/** Called for each command that is used while the bot is listening. Returns the answer. */
+		private readonly onCommand: (use: CommandUse) => Promise<string> = async () => "Commands are not available.",
 	) {}
 
 	get status(): BotStatus {
@@ -432,6 +438,16 @@ export class DiscordBot {
 		return {sent};
 	}
 
+	/** Put commands on a Discord server, and take removed ones off it. False while the bot is not connected. */
+	async updateCommands(
+		guild: string, wanted: readonly Registration[], removed: readonly string[],
+	): Promise<boolean> {
+		const discord = this.rest;
+		if (!discord || !this.botUserId || this.closed) { return false; }
+		await syncCommands(discord, this.botUserId, guild, wanted, removed);
+		return true;
+	}
+
 	/**
 	 * What the bot may do in a channel, for a run of channels: what is read about a server is
 	 * read once per run. Null while the bot is not connected.
@@ -539,6 +555,13 @@ export class DiscordBot {
 			if (this.client !== newClient) { return; }
 			this.receive(message).catch((err) => {
 				this.logger.error(`[Chat Relay] Inbound handler failed:\n${stackOf(err)}`);
+			});
+		});
+
+		newClient.on("interactionCreate", (interaction) => {
+			if (this.client !== newClient || this.closed) { return; }
+			answerInteraction(interaction, this.onCommand).catch((err) => {
+				this.logger.error(`[Chat Relay] A Discord command was not answered:\n${stackOf(err)}`);
 			});
 		});
 

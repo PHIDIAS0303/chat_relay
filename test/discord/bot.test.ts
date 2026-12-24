@@ -83,6 +83,7 @@ function fakeDiscord() {
 					if (files) { world.files.push(...files.map(file => file.name)); }
 					world.posts.push({route, body});
 				},
+				delete: async () => undefined,
 			};
 		},
 		gateway: () => {
@@ -100,9 +101,10 @@ function setup() {
 	const logger = mockLogger();
 	const onMessage = vi.fn(async () => {});
 	const onGatewayLost = vi.fn();
-	const bot = new DiscordBot(logger, onMessage, onGatewayLost, connections);
+	const onCommand = vi.fn(async () => "Kicked.");
+	const bot = new DiscordBot(logger, onMessage, onGatewayLost, connections, onCommand);
 
-	return {bot, world, logger, onMessage, onGatewayLost};
+	return {bot, world, logger, onMessage, onGatewayLost, onCommand};
 }
 
 /** A line somebody wrote in a server, as discord.js hands it over. */
@@ -116,6 +118,13 @@ const written = (over: Record<string, unknown> = {}) => ({
 	channelId: CHANNEL,
 	...over,
 }) as unknown as Message;
+
+/** Somebody used a command, as discord.js hands it over. */
+const usedCommand = () => ({
+	isChatInputCommand: () => true, commandName: "kick", guildId: "1", member: null,
+	user: {id: "2", username: "ada", bot: false}, options: {getString: () => null, getInteger: () => null},
+	deferReply: vi.fn(), editReply: vi.fn(),
+});
 
 describe("DiscordBot.connect", () => {
 	it("is connected as the bot Discord names, and reads messages with the intent", async () => {
@@ -408,6 +417,26 @@ describe("DiscordBot receiving", () => {
 		expect(onMessage).not.toHaveBeenCalled();
 	});
 
+	it("answers a command, and none from a gateway that was replaced", async () => {
+		const {bot, world, onCommand} = await listening();
+		const interaction = usedCommand();
+		world.gateways[0].emit("interactionCreate", interaction);
+		await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalledTimes(1));
+		await bot.connect("token-2");
+		world.gateways[0].emit("interactionCreate", interaction);
+		await new Promise(resolve => setImmediate(resolve));
+		expect(onCommand).toHaveBeenCalledTimes(1);
+	});
+
+	it("logs an answer that Discord did not take", async () => {
+		const {world, logger} = await listening();
+		world.gateways[0].emit("interactionCreate", {
+			...usedCommand(), deferReply: async () => { throw new Error("Unknown interaction"); },
+		});
+		await vi.waitFor(() => expect(logger.error).toHaveBeenCalledTimes(1));
+		expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("Unknown interaction"));
+	});
+
 	it("hands over nothing once it is closed", async () => {
 		const {bot, world, onMessage} = await listening();
 		await bot.close();
@@ -590,6 +619,25 @@ describe("DiscordBot.send", () => {
 		await bot.close();
 
 		expect(await bot.send(CHANNEL, "hi")).toEqual({sent: 0});
+		expect(world.posts).toEqual([]);
+	});
+});
+
+describe("DiscordBot.updateCommands", () => {
+	const command = {name: "online", description: "Who is online", default_member_permissions: "0", options: []};
+
+	it("puts them on the Discord server as the bot itself", async () => {
+		const {bot, world} = setup();
+		await bot.connect("token-1");
+		expect(await bot.updateCommands("100000000000000001", [command], [])).toBe(true);
+		expect(world.posts).toEqual([{
+			route: Routes.applicationGuildCommands("42", "100000000000000001"), body: command,
+		}]);
+	});
+
+	it("does nothing while the bot is not connected", async () => {
+		const {bot, world} = setup();
+		expect(await bot.updateCommands("100000000000000001", [command], [])).toBe(false);
 		expect(world.posts).toEqual([]);
 	});
 });

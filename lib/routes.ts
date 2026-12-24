@@ -23,6 +23,8 @@ export interface RelayConfig {
 	readonly defaultServer?: string | null;
 	readonly toDiscord?: boolean;
 	readonly toGame?: boolean;
+	/** Whether somebody in Discord can use a command. */
+	readonly commands?: boolean;
 	readonly defaultChannel: unknown;
 	readonly maintenance: {
 		readonly defaultChannel: unknown;

@@ -552,11 +552,12 @@ export class Relay {
 		});
 	}
 
-	// The gateway is only worth holding open while some instance has a channel.
+	// The gateway is only worth holding open while some instance has a channel, or for commands.
 	private async syncGateway(): Promise<void> {
 		this.gatewayRetry.cancel();
 
-		if (await this.bot.listen(this.cluster.config().toGame !== false && this.directory().hasInstanceChannel())) {
+		const {toGame, commands} = this.cluster.config();
+		if (await this.bot.listen(Boolean(commands) || (toGame !== false && this.directory().hasInstanceChannel()))) {
 			this.gatewayRetry.reset();
 		} else if (this.bot.status.readsMessages === false || this.shuttingDown) {
 			// Without the Message Content intent Discord refuses every time. The gateway is
@@ -565,6 +566,11 @@ export class Relay {
 		} else {
 			this.gatewayRetry.schedule();
 		}
+	}
+
+	/** The first command was added or the last one removed. */
+	commandsChanged(): void {
+		this.queueGateway();
 	}
 
 	/** An open gateway is gone, and discord.js will not open it again. */

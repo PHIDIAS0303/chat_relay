@@ -1466,3 +1466,26 @@ describe("Relay: what is wrong with the settings", () => {
 		expect(logged("warn").some(text => text.includes("the bot may not send messages there"))).toBe(true);
 	});
 });
+
+describe("the gateway for commands", () => {
+	it.each([
+		["no chat goes to the game", {toGame: false}],
+		["no instance has a channel", {defaultChannel: ""}],
+	])("is open when %s, and only with commands", async (_what, config) => {
+		const withCommands = setup(undefined, {...config, commands: true});
+		await withCommands.relay.start();
+		expect(withCommands.bot.calls).toContain("listen true");
+
+		const without = setup(undefined, config);
+		await without.relay.start();
+		expect(without.bot.calls).toContain("listen false");
+	});
+
+	it("follows the first command and the last one", async () => {
+		const {world, relay, bot} = setup(undefined, {toGame: false});
+		await relay.start();
+		world.config = {...world.config, commands: true};
+		relay.commandsChanged();
+		await vi.waitFor(() => expect(bot.calls.at(-1)).toBe("listen true"));
+	});
+});

@@ -13,7 +13,7 @@ import {
 import {AtlasShareRequest} from "../lib/pings";
 import {TemplateSaveRequest} from "../lib/templateSave";
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages";
-import {ListRolesRequest} from "../lib/lookupMessages";
+import {FindPeopleRequest, ListRolesRequest} from "../lib/lookupMessages";
 import * as fields from "../lib/settings";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
@@ -424,10 +424,12 @@ function listedServer() {
 
 const moderators = {id: "300000000000000001", name: "Moderators"};
 const commands = {kick: {
-	enabled: false, description: "Remove a player", run: "/kick {player} {number}", servers: [1], guild: server.id,
+	enabled: false, allServers: false,
+	description: "Remove a player", run: "/kick {player} {number}", servers: [1], guild: server.id,
 	roles: [moderators.id], people: [],
 }, online: {
-	enabled: true, description: "Show who is online", run: "/players online", servers: [1, 2], guild: server.id,
+	enabled: true, allServers: false,
+	description: "Show who is online", run: "/players online", servers: [1, 2], guild: server.id,
 	roles: [moderators.id], people: [],
 }};
 const commandAccess = permission => (
@@ -436,6 +438,16 @@ const commandAccess = permission => (
 );
 function commandResponse(request) {
 	if (request instanceof DiscordCommandsRequest) { return {...commands}; }
+	if (request instanceof FindPeopleRequest) {
+		window.peopleAsked = [...window.peopleAsked ?? [], request.text];
+		const all = [
+			{id: "400000000000000001", name: "Ada", username: "ada_l"},
+			{id: "400000000000000002", name: "Adam", username: "adam"},
+		];
+		return {listed: true, people: all.filter(({id, name}) => (
+			id === request.text || name.toLowerCase().startsWith(request.text.toLowerCase())
+		))};
+	}
 	if (request instanceof ListRolesRequest) {
 		return {listed: true, roles: [moderators, {id: "300000000000000002", name: "Helpers"}]};
 	}

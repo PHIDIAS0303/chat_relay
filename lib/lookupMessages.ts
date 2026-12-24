@@ -262,6 +262,43 @@ export class ListRolesRequest {
 	}
 }
 
+/** People on one Discord server, to choose who may use a command. */
+export class PeopleResult {
+	constructor(
+		/** False when Discord could not be asked: nothing is known, and `people` is empty. */
+		public listed: boolean,
+		public people: {id: string, name: string, username: string}[],
+	) {}
+
+	static jsonSchema = Type.Object({
+		"listed": Type.Boolean(),
+		"people": Type.Array(Type.Object({"id": Type.String(), "name": Type.String(), "username": Type.String()})),
+	});
+
+	static fromJSON(json: Static<typeof PeopleResult.jsonSchema>) {
+		return new this(json.listed, json.people);
+	}
+}
+
+/** Asked by the dashboard: the people whose name starts with this text, or the one with this Discord ID. */
+export class FindPeopleRequest {
+	declare ["constructor"]: typeof FindPeopleRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = MANAGE_COMMANDS_PERMISSION;
+	static Response = PeopleResult;
+
+	constructor(public server: string, public text: string) {}
+
+	static jsonSchema = Type.Object({"server": Type.String(), "text": Type.String({minLength: 1, maxLength: 100})});
+
+	static fromJSON(json: Static<typeof FindPeopleRequest.jsonSchema>) {
+		return new this(json.server, json.text);
+	}
+}
+
 /** Asked by the dashboard: the channels of a server, for the dropdown a channel is chosen from. */
 export class ListChannelsRequest {
 	declare ["constructor"]: typeof ListChannelsRequest;

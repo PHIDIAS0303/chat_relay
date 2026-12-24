@@ -39,7 +39,7 @@ import {CommandBook} from "./lib/commandBook.js";
 import {CommandDesk} from "./lib/commandDesk.js";
 import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "./lib/commandMessages.js";
 import {DISCORD_COMMANDS} from "./lib/discordCommands.js";
-import {ListRolesRequest, RoleListResult} from "./lib/lookupMessages.js";
+import {FindPeopleRequest, ListRolesRequest, PeopleResult, RoleListResult} from "./lib/lookupMessages.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
 import {sendTestNotification} from "./lib/testNotification.js";
 import {Relay} from "./relay.js";
@@ -425,6 +425,11 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	// The dashboard's channel dropdowns: the channels of one server that the bot can use.
+	controller.handle(FindPeopleRequest, async ({server, text}: FindPeopleRequest) => {
+		const people = await bot.findPeople(server, text);
+		return new PeopleResult(people !== null, people ?? []);
+	});
+
 	controller.handle(ListRolesRequest, async ({server}: ListRolesRequest) => {
 		const roles = await bot.listRoles(server);
 		return new RoleListResult(roles !== null, roles ?? []);

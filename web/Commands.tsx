@@ -7,6 +7,7 @@ import {
 	commandLine, InvalidValue, readCommand, valuesOf, type Commands, type CommandValues, type DiscordCommand,
 } from "../lib/discordCommands.js";
 import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
+import {PeopleSelect} from "./PeopleSelect.js";
 import {useLookup} from "./SelectById.js";
 
 const {Text} = Typography;
@@ -39,7 +40,7 @@ function useCommands() {
 }
 
 const EMPTY: DiscordCommand = {
-	enabled: true, description: "", run: "/", servers: [], guild: "", roles: [], people: [],
+	enabled: true, description: "", run: "/", servers: [], allServers: false, guild: "", roles: [], people: [],
 };
 
 function Field({label, hint, children}: {label: string, hint?: string, children: React.ReactNode}) {
@@ -94,6 +95,10 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 					options={servers.map(({id, name: label}) => ({value: id, label}))}
 					onChange={next => set({servers: next})} />
 			</Field>
+			{draft.servers.length > 1 && <label className="cr-all-servers">
+				<Switch size="small" checked={draft.allServers} onChange={allServers => set({allServers})} />
+				Offer “All servers”, which runs it on all of these at once
+			</label>}
 			<Field label="Discord server">
 				<Select aria-label="Discord server" value={draft.guild || undefined}
 					loading={guilds?.state === "asking"}
@@ -108,10 +113,9 @@ function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 					optionFilterProp="label" options={roles?.map(({id, name: label}) => ({value: id, label}))}
 					onChange={next => set({roles: next})} />
 			</Field>
-			<Field label="People who can use it"
-				hint="Discord user IDs. In Discord, turn on Developer Mode, then right-click a person.">
-				<Select aria-label="People who can use it" mode="tags" open={false} suffixIcon={null}
-					tokenSeparators={[",", " "]} value={draft.people} onChange={next => set({people: next})} />
+			<Field label="People who can use it" hint="Search by name, or enter a Discord user ID.">
+				<PeopleSelect aria-label="People who can use it" guild={draft.guild} value={draft.people}
+					onChange={people => set({people})} />
 			</Field>
 			{problem && <Text type="danger" role="alert">{problem}</Text>}
 		</div>
@@ -174,7 +178,7 @@ function audience({roles, people}: DiscordCommand) {
 	return ["Admins", ...count(roles, "role", "roles"), ...count(people, "person", "people")].join(", ");
 }
 
-/** The commands that chosen people in Discord can run in a game. */
+/** The commands that people in Discord can run in a game. */
 export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 	const {commands, problem, load, save} = useCommands();
 	const [editing, setEditing] = useState<{name: string, command: DiscordCommand | null} | null>(null);
@@ -211,7 +215,7 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 			<tbody>{entries.map(([name, command]) => <tr key={name}>
 				<td><b>/{name}</b><div className="cr-muted">{command.description}</div></td>
 				<td><code>{command.run}</code></td>
-				<td>{command.servers.map(nameOf).join(", ")}</td>
+				<td>{command.servers.map(nameOf).join(", ")}{command.allServers && " · all at once"}</td>
 				<td>{audience(command)}</td>
 				<td><Switch size="small" aria-label={`/${name} is on`} checked={command.enabled} disabled={!maySave}
 					onChange={enabled => attempt(change(name, {...command, enabled}, command))} /></td>

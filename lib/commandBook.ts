@@ -23,7 +23,7 @@ export interface BookKeeping {
 
 /** What Discord is told about a command. It never hears whether one is on, or who may use it. */
 const inDiscord = (command: DiscordCommand) => (
-	JSON.stringify([command.guild, command.description, command.servers, valuesOf(command)])
+	JSON.stringify([command.guild, command.description, command.servers, command.allServers, valuesOf(command)])
 );
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -131,7 +131,7 @@ export class CommandBook {
 	private async showStored(guild: string, name: string) {
 		const stored = this.get(name);
 		const here = stored?.guild === guild;
-		// A failure is in the log. The next save of this command repairs it.
+		// A failure is in the log. The next save that Discord hears about repairs it.
 		await this.publish(guild, here ? {[name]: stored} : {}, here ? [] : [name]).catch(() => {});
 	}
 

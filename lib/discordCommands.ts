@@ -11,8 +11,10 @@ export const CommandSchema = Type.Object({
 	description: Type.String({minLength: 1, maxLength: 100}),
 	/** What the game runs, such as `/players online` or `/build-score {player}`. */
 	run: Type.String({maxLength: 500}),
-	/** The IDs of the instances it can run on. */
-	servers: Type.Array(Type.Integer(), {minItems: 1, maxItems: 25}),
+	/** The IDs of the instances it can run on. Discord shows 25 choices, and one of them can be all servers. */
+	servers: Type.Array(Type.Integer(), {minItems: 1, maxItems: 24}),
+	/** Whether one use can run it on all of them. */
+	allServers: Type.Boolean(),
 	/** The Discord server that the roles belong to. */
 	guild: Type.String(),
 	roles: Type.Array(Type.String(), {maxItems: 25}),
@@ -100,12 +102,23 @@ export function commandLine(command: DiscordCommand, values: CommandValues): str
 }
 
 const MAX_ANSWER = 1900;
+const cut = (text: string, length: number) => (
+	text.length > length ? `${text.slice(0, length).replace(/[\uD800-\uDBFF]$/, "")}…` : text
+);
+
+/** The replies of several servers in one answer. Each gets the same room, so that none pushes another one out. */
+export function answersText(answers: readonly {readonly server: string, readonly reply: string}[]): string {
+	const room = Math.floor(MAX_ANSWER / answers.length) - 2;
+	return answerText(answers.map(({server, reply}) => {
+		const text = reply.trimEnd() || "Done.";
+		return cut(`${server}:${text.includes("\n") ? "\n" : " "}${text}`, room);
+	}).join("\n"));
+}
 
 /** The game's reply as Discord shows it: in a box, where nothing is formatting or a mention. */
 export function answerText(reply: string): string {
 	// An invisible character between two backticks keeps them from closing the box.
 	const text = reply.trimEnd().replace(/`(?=`)/g, "`\u200b");
 	if (!text.trim()) { return "Done. The game sent no reply."; }
-	const short = text.length > MAX_ANSWER ? `${text.slice(0, MAX_ANSWER).replace(/[\uD800-\uDBFF]$/, "")}…` : text;
-	return `\`\`\`\n${short}\n\`\`\``;
+	return `\`\`\`\n${cut(text, MAX_ANSWER)}\n\`\`\``;
 }

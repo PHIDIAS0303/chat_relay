@@ -263,7 +263,8 @@ async function checkRestart(controller, start) {
 }
 
 const moderators = "200000000000000002";
-const place = {guild: "123456789012345678", roles: [moderators], people: [], servers: [1, 2], enabled: true};
+const place = {guild: "123456789012345678", roles: [moderators], people: [], servers: [1, 2],
+	enabled: true, allServers: true};
 const commands = {
 	online: {...place, description: "Show who is online", run: "/players online"},
 	allow: {...place, description: "Add a player to the whitelist", run: "/whitelist add {player}"},
@@ -282,6 +283,7 @@ async function useCommand(controller, server, name, values = {}, roles = [modera
 async function checkCommands(controller) {
 	assert.match(await useCommand(controller, 1, "online"), /^```\nOnline players \(0\)/);
 	assert.equal(await useCommand(controller, 1, "online", {}, []), "You cannot use this command.");
+	assert.match(await useCommand(controller, "all", "online"), /Alpha:[^]*players \(0\)[^]*Bravo:[^]*players \(0\)/);
 	await useCommand(controller, 1, "allow", {player: "Bob"});
 	assert.match(await instance("send-rcon", "1", "/whitelist get"), /Bob/);
 	assert.doesNotMatch(await instance("send-rcon", "2", "/whitelist get"), /Bob/);

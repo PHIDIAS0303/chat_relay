@@ -8,7 +8,7 @@ import type {DiscordCommand} from "../../lib/discordCommands.js";
 const guild = "100000000000000001";
 const role = "200000000000000002";
 const kick: DiscordCommand = {
-	enabled: true,
+	enabled: true, allServers: false,
 	description: "Remove a player", run: "/kick {player}", servers: [1, 2], guild, roles: [role], people: [],
 };
 const names = new Map([[1, "Alpha"], [2, "Bravo"]]);
@@ -28,6 +28,15 @@ describe("a command in Discord", () => {
 				},
 			],
 		});
+	});
+
+	it("offers all servers only when an admin allowed it", () => {
+		const [server] = registration("kick", {...kick, allServers: true}, names).options;
+		expect(server).toMatchObject({
+			choices: [{name: "Alpha"}, {name: "Bravo"}, {name: "All servers", value: "all"}],
+		});
+		const {options} = registration("online", {...kick, allServers: true, run: "/x", servers: [1]}, names);
+		expect(options).toEqual([]);
 	});
 
 	it("asks for nothing when there is nothing to choose", () => {
@@ -96,6 +105,11 @@ describe("somebody who uses a command", () => {
 			name: "kick", server: 1, userName: "Ada", values: {player: "Bob"},
 			user: {guild, id: "300000000000000003", roles: [role, guild], bot: false, admin: false},
 		});
+	});
+
+	it("can choose all servers", async () => {
+		const options = {getString: (name: string) => (name === "server" ? "all" : null), getInteger: () => null};
+		expect(await answer(used({options}))).toHaveBeenCalledWith(expect.objectContaining({server: "all"}));
 	});
 
 	it("has the same roles when Discord sends them as a list", async () => {

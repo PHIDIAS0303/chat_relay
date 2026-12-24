@@ -26,7 +26,7 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 	await form.getByRole("button", {name: "Save"}).click();
 	await expect(form).toBeHidden();
 	const command = {
-		enabled: true, description: "Remove a player", run: "/warn {player}", servers: [1],
+		enabled: true, allServers: false, description: "Remove a player", run: "/warn {player}", servers: [1],
 		guild: "100000000000000001", roles: ["300000000000000001"], people: [],
 	};
 	expect(await saved(page)).toEqual({name: "warn", command, expected: null});
@@ -56,6 +56,38 @@ test("a command that cannot work is refused before it is sent, and a refusal kee
 	await form.getByRole("button", {name: "Save"}).click();
 	await expect(form).toBeHidden();
 	expect((await saved(page)).expected.description).toBe("Changed by Bo");
+});
+
+test("people are found by name or ID, and shown by name", async ({page}) => {
+	await openCommands(page);
+	await page.getByRole("button", {name: "Edit /online"}).click();
+	const form = page.getByRole("dialog", {name: "Edit /online"});
+	const field = form.getByRole("combobox", {name: "People who can use it"});
+	const options = page.locator(".ant-select-dropdown:visible .ant-select-item-option");
+	await field.pressSequentially("ada");
+	await page.clock.runFor(400);
+	await expect(options).toHaveText(["Ada (ada_l)", "Adam (adam)"]);
+	expect(await page.evaluate(() => window.peopleAsked)).toEqual(["ada"]);
+	await options.first().click();
+	await field.fill("400000000000000002");
+	await page.clock.runFor(400);
+	await options.filter({hasText: "Adam"}).click();
+	await field.fill("999999999999999999");
+	await page.clock.runFor(400);
+	await options.filter({hasText: "Use the ID"}).click();
+	const chosen = form.locator(".ant-select").filter({
+		has: page.getByRole("combobox", {name: "People who can use it"}),
+	}).locator(".ant-select-selection-item");
+	await expect(chosen).toHaveText(["Ada", "Adam", "999999999999999999"]);
+	await page.clock.runFor(1000);
+	await page.screenshot({path: "dist/commands-people.png"});
+	await form.getByText("Offer “All servers”").click();
+	await form.getByRole("button", {name: "Save"}).click();
+	await expect(form).toBeHidden();
+	expect((await saved(page)).command).toMatchObject({
+		people: ["400000000000000001", "400000000000000002", "999999999999999999"], allServers: true,
+	});
+	await expect(page.getByRole("row", {name: /online/})).toContainText("all at once");
 });
 
 test("a new command cannot take the name of another one", async ({page}) => {

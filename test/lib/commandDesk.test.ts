@@ -7,7 +7,7 @@ const guild = "100000000000000001";
 const moderators = "200000000000000002";
 const ada = {guild, id: "300000000000000003", roles: [moderators], bot: false, admin: false};
 const kick: DiscordCommand = {
-	enabled: true,
+	enabled: true, allServers: false,
 	description: "Remove a player", run: "/kick {player}", servers: [1, 2], guild, roles: [moderators], people: [],
 };
 
@@ -60,6 +60,48 @@ describe("a use of a command", () => {
 		expect(await use(over)).toBe(answer);
 		expect(run).not.toHaveBeenCalled();
 		expect(logger.audit).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("was refused"));
+	});
+
+	describe("on all servers at once", () => {
+		it("gives one answer with a line for each, and logs each", async () => {
+			const {commands, servers, use, run, logger} = setup();
+			commands.set("kick", {...kick, allServers: true, servers: [1, 2, 3, 4, 9]});
+			servers.set(3, {name: "Charlie", running: true}).set(4, {name: "Delta", running: true});
+			run.mockImplementation(async server => {
+				if (server === 4) { throw new Error("gone"); }
+				return server === 1 ? "Kicked." : "One\nTwo\n";
+			});
+			expect(await use({server: "all"})).toBe([
+				"```", "Alpha: Kicked.", "Bravo: not running", "Charlie:", "One", "Two",
+				"Delta: The game did not answer, so the command may or may not have run." +
+				" The controller's log says why.", "```",
+			].join("\n"));
+			expect(run.mock.calls).toEqual([[1, "/kick Bob"], [3, "/kick Bob"], [4, "/kick Bob"]]);
+			expect(logger.audit.mock.calls.filter(([line]) => line.includes(" runs /kick on "))).toHaveLength(3);
+		});
+
+		it("is refused unless an admin allowed it", async () => {
+			const {use, run} = setup();
+			expect(await use({server: "all"})).toBe("Choose a server.");
+			expect(run).not.toHaveBeenCalled();
+		});
+
+		it("says when none is running", async () => {
+			const {commands, use} = setup();
+			commands.set("kick", {...kick, allServers: true, servers: [2, 9]});
+			expect(await use({server: "all"})).toBe("Bravo is not running.");
+		});
+
+		it("leaves room for each server in one message", async () => {
+			const {commands, servers, use, run} = setup();
+			const ids = Array.from({length: 24}, (_, i) => i + 1);
+			commands.set("kick", {...kick, allServers: true, servers: ids});
+			for (const id of ids) { servers.set(id, {name: `Server ${id}`, running: true}); }
+			run.mockResolvedValue("x".repeat(5000));
+			const answer = await use({server: "all"});
+			expect(answer.length).toBeLessThan(2000);
+			for (const id of ids) { expect(answer).toContain(`Server ${id}: x`); }
+		});
 	});
 
 	it("is checked again each time, so a removed role counts at once", async () => {

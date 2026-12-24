@@ -1,5 +1,6 @@
 import {
-	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type APIRole, type Interaction,
+	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type APIGuildMember,
+	type APIRole, type Interaction,
 	type Message, type RawFile,
 } from "discord.js";
 import {
@@ -535,6 +536,27 @@ export class DiscordBot {
 				.sort((a, b) => b.position - a.position).map(({id, name}) => ({id, name}));
 		} catch (err) {
 			this.logger.warn(`[Chat Relay] Discord would not list the roles of server ${server}:\n${stackOf(err)}`);
+			return null;
+		}
+	}
+
+	/**
+	 * People on one server whose name starts with this text, or the one with this ID. Null when Discord cannot be
+	 * asked. Searching needs no privileged intent, but a list of everybody would.
+	 */
+	async findPeople(server: string, text: string): Promise<{id: string, name: string, username: string}[] | null> {
+		const discord = this.rest;
+		if (!discord || this.closed || !isDiscordId(server)) { return null; }
+		try {
+			const query = new URLSearchParams({query: text, limit: "20"});
+			const members = isDiscordId(text) ? [await discord.get(Routes.guildMember(server, text))]
+				: await discord.get(Routes.guildMembersSearch(server), {query}) as unknown[];
+			return (members as APIGuildMember[]).filter(({user}) => !user.bot).map(({nick, user}) => (
+				{id: user.id, name: nick ?? user.global_name ?? user.username, username: user.username}
+			));
+		} catch (err) {
+			if ((err as {code?: unknown}).code === RESTJSONErrorCodes.UnknownMember) { return []; }
+			this.logger.warn(`[Chat Relay] Discord would not search the people of server ${server}:\n${stackOf(err)}`);
 			return null;
 		}
 	}

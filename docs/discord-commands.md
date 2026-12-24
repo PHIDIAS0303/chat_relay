@@ -8,11 +8,11 @@ You need the Clusterio permissions `chat_relay.commands.manage` and `core.instan
 
 1. Open **Chat Relay → Commands → Add command**.
 2. Enter a name, a description and the game command, such as `/players online`.
-3. Choose the game servers, the Discord server, and the roles or people who can use it. Admins of that Discord server always can.
+3. Choose the game servers. With **Offer “All servers”**, people can also run it on all of them at once and get one answer with a line for each. Then choose the Discord server, and the roles or people who can use it. Admins of that Discord server always can.
 4. **Save**. If Discord refuses the command, it is not saved.
 5. At first, only Discord admins see it. To show it to others, open **Server Settings → Integrations** in Discord and choose your bot.
 
-Step 5 only decides who sees the command. Chat Relay checks the roles and people from step 3 at every use, so somebody who loses a role cannot use it any more.
+Step 5 only decides who sees the command. Chat Relay checks the roles and people from step 3 at every use, so losing a role counts at once.
 
 The bot does not need the Message Content intent for commands.
 
@@ -31,7 +31,7 @@ For example, `/whitelist add {player}`. A command that runs Lua, such as `/sc`, 
 
 ## What to know
 
-- The game runs the command as the server. The game and other plugins do not check who asked, so the roles and people you choose are the only protection. Everybody with Discord's **Administrator** permission on that server can use every command that is on.
+- The game runs the command as the server. The game and other plugins do not check who asked, so the only protection is who can use it: the roles and people you choose, and everybody with Discord's **Administrator** permission on that server.
 - Only the person who used a command sees the answer. Long answers are cut.
 - Each person can use three commands at once, then one every ten seconds.
 - The controller's log has each use at the `audit` level, with the person, the server, the command and the start of the reply. It also has refused uses, and who saved or deleted a command. Of somebody who is too fast, it only says that.

@@ -53,6 +53,8 @@ function fakeDiscord() {
 		files: [] as string[],
 		rejectCard: false,
 		roles: null as unknown,
+		/** What Discord answers about members, by route and query. */
+		members: (_asked: string): unknown => { throw new Error("Discord has no members"); },
 		gateways: [] as FakeGateway[],
 		/** What Discord answers when the bot asks who it is, in place of the bot. */
 		meError: null as unknown,
@@ -68,12 +70,13 @@ function fakeDiscord() {
 		rest: (token) => {
 			world.tokens.push(token);
 			return {
-				get: async (route) => {
+				get: async (route, options) => {
 					if (route === Routes.user("@me")) {
 						if (world.meError) { throw world.meError; }
 						return {id: "42", username: "Relay", avatar: "a1b2"};
 					}
 					if (world.roles && route.endsWith("/roles")) { return world.roles; }
+					if (route.includes("/members/")) { return world.members(`${route}?${options?.query ?? ""}`); }
 					if (route === "/applications/@me") {
 						if (world.flagsError) { throw world.flagsError; }
 						return {flags: world.flags};
@@ -730,5 +733,50 @@ describe("DiscordBot.listRoles", () => {
 		await bot.connect("token-1");
 		world.roles = [];
 		expect(await bot.listRoles("1/../../users/@me")).toBeNull();
+	});
+});
+
+describe("DiscordBot.findPeople", () => {
+	const guild = "100000000000000001";
+	const ada = {nick: "Ada", user: {id: "300000000000000003", username: "ada_l", global_name: "Ada Lovelace"}};
+
+	async function asking(answer: (asked: string) => unknown) {
+		const all = setup();
+		await all.bot.connect("token-1");
+		all.world.members = vi.fn(answer);
+		return all;
+	}
+
+	it("searches by the start of a name, shows it as on that server and leaves out bots", async () => {
+		const {bot, world} = await asking(() => [
+			ada, {user: {id: "4", username: "adam", global_name: null}},
+			{user: {id: "5", username: "adbot", bot: true}},
+		]);
+		expect(await bot.findPeople(guild, "ad & x")).toEqual([
+			{id: ada.user.id, name: "Ada", username: "ada_l"}, {id: "4", name: "adam", username: "adam"},
+		]);
+		expect(world.members)
+			.toHaveBeenCalledExactlyOnceWith(`/guilds/${guild}/members/search?query=ad+%26+x&limit=20`);
+	});
+
+	it("finds one person by Discord ID", async () => {
+		const {bot, world} = await asking(() => ada);
+		expect(await bot.findPeople(guild, ada.user.id)).toEqual([{id: ada.user.id, name: "Ada", username: "ada_l"}]);
+		expect(world.members).toHaveBeenCalledExactlyOnceWith(`/guilds/${guild}/members/${ada.user.id}?`);
+	});
+
+	it("finds nobody for the ID of somebody who is not there", async () => {
+		const {bot} = await asking(() => {
+			throw Object.assign(new Error("Unknown Member"), {code: RESTJSONErrorCodes.UnknownMember});
+		});
+		expect(await bot.findPeople(guild, ada.user.id)).toEqual([]);
+	});
+
+	it("knows nothing when Discord cannot be asked, or for what is not a server", async () => {
+		const {bot, world, logger} = await asking(() => { throw new Error("Missing Access"); });
+		expect(await bot.findPeople(guild, "ada")).toBeNull();
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Missing Access"));
+		expect(await bot.findPeople("1/../2", "ada")).toBeNull();
+		expect(world.members).toHaveBeenCalledTimes(1);
 	});
 });

@@ -10,7 +10,8 @@ import {
 } from "./lib/iconMessages.js";
 import {IconDoctorRequest} from "./lib/iconReport.js";
 import {
-	CheckChannelRequest, CheckInviteRequest, ListChannelsRequest, ListRolesRequest, ListServersRequest,
+	CheckChannelRequest, CheckInviteRequest, FindPeopleRequest, ListChannelsRequest, ListRolesRequest,
+	ListServersRequest,
 } from "./lib/lookupMessages.js";
 import {pluginTemplates} from "./lib/pluginTemplates.js";
 import {transferFields} from "./lib/templates.js";
@@ -131,7 +132,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 		[DISCORD_COMMANDS]: {
 			title: "Discord commands",
-			description: "Commands that chosen people in Discord can run in a game. Saved on the Chat Relay page.",
+			description: "Commands that people in Discord can run in a game. Saved on the Chat Relay page.",
 			// Only the controller writes it, after SaveDiscordCommandRequest has checked who asks.
 			type: "object", initialValue: {}, hidden: true, readonly: ["controller"],
 		},
@@ -289,6 +290,7 @@ export const plugin: lib.PluginDeclaration = {
 		CheckInviteRequest,
 		InviteNoticeEvent,
 		ListChannelsRequest,
+		FindPeopleRequest,
 		ListRolesRequest,
 		ListServersRequest,
 		TestNotificationRequest,

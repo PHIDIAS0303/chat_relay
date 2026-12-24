@@ -2,7 +2,7 @@ import {
 	ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits, Routes,
 	type ChatInputCommandInteraction, type Interaction,
 } from "discord.js";
-import type {CommandUse} from "../lib/commandDesk.js";
+import {ALL_SERVERS, type CommandUse} from "../lib/commandDesk.js";
 import {valuesOf, type CommandValue, type DiscordCommand} from "../lib/discordCommands.js";
 
 const VALUE_OPTIONS = {
@@ -22,6 +22,7 @@ const VALUE_OPTIONS = {
 export function registration(name: string, command: DiscordCommand, serverNames: ReadonlyMap<number, string>) {
 	const choices = command.servers.filter(id => serverNames.has(id))
 		.map(id => ({name: serverNames.get(id)!.slice(0, 100), value: String(id)}));
+	if (command.allServers) { choices.push({name: "All servers", value: ALL_SERVERS}); }
 	const server = {
 		type: ApplicationCommandOptionType.String, name: "server", description: "Where to run it",
 		required: true, choices,
@@ -80,7 +81,7 @@ function readUse(interaction: ChatInputCommandInteraction): CommandUse {
 			admin: interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false,
 		},
 		userName: (member && ("displayName" in member ? member.displayName : member.nick)) || user.username,
-		server: server === null ? null : Number(server),
+		server: server === null || server === ALL_SERVERS ? server : Number(server),
 		values: {...player === null ? {} : {player}, ...number === null ? {} : {number}},
 	};
 }

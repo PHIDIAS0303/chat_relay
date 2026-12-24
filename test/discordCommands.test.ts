@@ -4,7 +4,7 @@ import {DiscordBot} from "../discord/bot.js";
 import type {CommandHandler} from "../discord/commands.js";
 import type {CommandUse} from "../lib/commandDesk.js";
 import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
-import {ListRolesRequest} from "../lib/lookupMessages.js";
+import {FindPeopleRequest, ListRolesRequest} from "../lib/lookupMessages.js";
 import {DISCORD_COMMANDS, type DiscordCommand} from "../lib/discordCommands.js";
 import {controllerConfig, fromControl, operator, startController} from "./controller.js";
 
@@ -13,7 +13,7 @@ import {controllerConfig, fromControl, operator, startController} from "./contro
 const guild = "100000000000000001";
 const role = "200000000000000002";
 const kick: DiscordCommand = {
-	enabled: true,
+	enabled: true, allServers: false,
 	description: "Remove a player", run: "/kick {player}", servers: [1], guild, roles: [role], people: [],
 };
 const use: CommandUse = {
@@ -57,6 +57,7 @@ describe("who may save a command", () => {
 	it("is told apart from who may see the commands and the roles", () => {
 		expect(DiscordCommandsRequest.permission).toBe("chat_relay.commands.manage");
 		expect(ListRolesRequest.permission).toBe("chat_relay.commands.manage");
+		expect(FindPeopleRequest.permission).toBe("chat_relay.commands.manage");
 	});
 
 	it("is nobody through Clusterio's own settings", () => {
@@ -184,6 +185,7 @@ describe("taking access away", () => {
 		["turning a command off", {enabled: false}],
 		["removing a role", {roles: []}],
 		["changing what runs", {run: "/warn {player}"}],
+		["choosing other people", {roles: [], people: ["300000000000000003"]}],
 	])("by %s counts at once and does not need Discord, which never knew about it", async (_what, change) => {
 		const {save, stored} = await setup({kick});
 		publish.mockRejectedValue(new Error("Discord is down"));
@@ -253,9 +255,10 @@ it("opens the connection for commands with the first one", async () => {
 	await vi.waitFor(() => expect(listen).toHaveBeenLastCalledWith(false, true));
 });
 
-it("says when Discord did not list the roles, so that the form can ask for IDs", async () => {
+it("says when Discord did not list roles or people, so that the form can ask for IDs", async () => {
 	const {call} = await setup();
 	expect(await call(new ListRolesRequest(guild))).toEqual({listed: false, roles: []});
+	expect(await call(new FindPeopleRequest(guild, "ada"))).toEqual({listed: false, people: []});
 });
 
 describe("using a saved command", () => {

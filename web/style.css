@@ -428,6 +428,7 @@
 .cr-command-actions { white-space: nowrap; }
 .cr-command-actions .ant-btn + .ant-btn { margin-left: 8px; }
 .cr-command-form { display: grid; gap: 14px; }
+.cr-all-servers { display: flex; align-items: center; gap: 8px; }
 .cr-command-reply { margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
 	.cr-commands thead { display: none; }

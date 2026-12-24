@@ -17,9 +17,9 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 	await expect(table.getByRole("row", {name: /online/})).toContainText("Dev One, Dev Two");
 	await page.getByRole("button", {name: "Add command"}).click();
 	const form = page.getByRole("dialog", {name: "Add a command"});
-	await form.getByLabel("Name in Discord").fill("kick");
+	await form.getByLabel("Name in Discord").fill("warn");
 	await form.getByLabel("Description").fill("Remove a player");
-	await form.getByLabel("Game command").fill("/kick {player}");
+	await form.getByLabel("Game command").fill("/warn {player}");
 	await choose(page, "Game servers", "Dev One");
 	await choose(page, "Discord server", "Solar");
 	await form.getByRole("button", {name: "Save"}).click();
@@ -29,16 +29,16 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 	await form.getByRole("button", {name: "Save"}).click();
 	await expect(form).toBeHidden();
 	const command = {
-		enabled: true, description: "Remove a player", run: "/kick {player}", servers: [1],
+		enabled: true, description: "Remove a player", run: "/warn {player}", servers: [1],
 		guild: "100000000000000001", roles: ["300000000000000001"], people: [],
 	};
-	expect(await saved(page)).toEqual({name: "kick", command, expected: null});
-	const row = table.getByRole("row", {name: /kick/});
+	expect(await saved(page)).toEqual({name: "warn", command, expected: null});
+	const row = table.getByRole("row", {name: /warn/});
 	await expect(row).toContainText("1 role");
 	await row.getByRole("switch").click();
 	await expect(row.getByRole("switch")).not.toBeChecked();
-	expect(await saved(page)).toEqual({name: "kick", command: {...command, enabled: false}, expected: command});
-	await row.getByRole("button", {name: "Delete /kick"}).click();
+	expect(await saved(page)).toEqual({name: "warn", command: {...command, enabled: false}, expected: command});
+	await row.getByRole("button", {name: "Delete /warn"}).click();
 	await page.getByRole("tooltip").getByRole("button", {name: "Delete"}).click();
 	await expect(row).toHaveCount(0);
 });
@@ -58,10 +58,42 @@ test("a command that cannot work is refused before it is sent, and a refusal kee
 	await expect(form.getByLabel("Game command")).toHaveValue("/players");
 });
 
+const sent = page => page.evaluate(() => window.sentToGame);
+
+test("Run now asks for the values, runs one line on the chosen server and shows the reply", async ({page}) => {
+	await openCommands(page);
+	await page.getByRole("button", {name: "Run /kick now"}).click();
+	const dialog = page.getByRole("dialog", {name: "Run /kick now"});
+	await dialog.getByLabel("Player").fill("Ada /quit");
+	await dialog.getByLabel("Number").fill("5");
+	await dialog.getByRole("button", {name: "Run now"}).click();
+	await expect(dialog.getByRole("alert")).toContainText("without spaces");
+	expect(await sent(page)).toBeUndefined();
+	await dialog.getByLabel("Player").fill("Ada");
+	await dialog.getByRole("button", {name: "Run now"}).click();
+	await expect(dialog.getByLabel("Reply")).toContainText("Ada (online)");
+	expect(await sent(page)).toEqual({instanceId: 1, command: "/kick Ada 5"});
+	await page.clock.runFor(1000);
+	await page.screenshot({path: "dist/commands-run.png"});
+});
+
+test("Run now cannot choose a stopped server, and says that a command without a reply may have run", async ({page}) => {
+	await openCommands(page, "commands-refused");
+	await page.getByRole("button", {name: "Run /online now"}).click();
+	const dialog = page.getByRole("dialog", {name: "Run /online now"});
+	await dialog.locator(".ant-select").click();
+	await expect(page.locator(".ant-select-item-option-disabled")).toHaveText("Dev Two (not running)");
+	await page.keyboard.press("Escape");
+	await dialog.getByRole("button", {name: "Run now"}).click();
+	await expect(dialog.getByRole("alert")).toContainText("may or may not have run");
+	await expect(dialog.getByRole("alert")).toContainText("Session closed");
+});
+
 test("without Send RCON the commands are read only, and without the permission there is no tab", async ({page}) => {
 	const table = await openCommands(page, "commands-reader");
-	await expect(table.getByRole("switch")).toBeDisabled();
+	await expect(table.getByRole("row", {name: /online/}).getByRole("switch")).toBeDisabled();
 	await expect(page.getByRole("button", {name: "Add command"})).toBeDisabled();
+	await expect(page.getByRole("button", {name: "Run /online now"})).toBeDisabled();
 	await openDashboard(page);
 	await expect(page.getByRole("tab", {name: "Templates"})).toBeVisible();
 	await expect(page.getByRole("tab", {name: "Commands"})).toHaveCount(0);

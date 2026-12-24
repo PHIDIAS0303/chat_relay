@@ -14,6 +14,10 @@ You need the Clusterio permissions `chat_relay.commands.manage` and `core.instan
 
 Step 5 only decides who sees the command. Chat Relay checks the roles and people from step 3 at every use, so somebody who loses a role cannot use it any more.
 
+## Try a command
+
+**Run now** runs a saved command from the dashboard and shows the game's reply, also while the command is turned off in Discord. It needs the same permissions as saving one. Clusterio sends it to the game directly, so it does not test the roles, and it is not in Chat Relay's log.
+
 ## Values
 
 | In the command | What people can enter |

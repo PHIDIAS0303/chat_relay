@@ -33,7 +33,9 @@ const lunarChat = {id: "200000000000000002", name: "lunar-chat", category: null}
 const lunarOps = {id: "200000000000000003", name: "lunar-ops", category: null};
 const remoteChannels = [lunarChat, lunarOps];
 const instanceOverrides = new Map([[2, {[fields.INSTANCE_CHANNEL]: second.id}]]);
-const instances = new Map([[1, {id: 1, name: "Dev One"}], [2, {id: 2, name: "Dev Two"}]]);
+const instances = new Map([
+	[1, {id: 1, name: "Dev One", status: "running"}], [2, {id: 2, name: "Dev Two", status: "stopped"}],
+]);
 const config = {
 	[fields.DEFAULT_CHANNEL]: chat.id,
 	[fields.TEMPLATE]: DEFAULT_TEMPLATE,
@@ -421,7 +423,10 @@ function listedServer() {
 }
 
 const moderators = {id: "300000000000000001", name: "Moderators"};
-const commands = {online: {
+const commands = {kick: {
+	enabled: false, description: "Remove a player", run: "/kick {player} {number}", servers: [1], guild: server.id,
+	roles: [moderators.id], people: [],
+}, online: {
 	enabled: true, description: "Show who is online", run: "/players online", servers: [1, 2], guild: server.id,
 	roles: [moderators.id], people: [],
 }};
@@ -444,6 +449,11 @@ function commandResponse(request) {
 }
 
 export const ControlContext = createContext({
+	async sendTo(address, request) {
+		window.sentToGame = {...address, command: request.command};
+		if (outage === "commands-refused") { throw new Error("Session closed"); }
+		return "Online players (1):\n  Ada (online)\n";
+	},
 	async send(request) {
 		const response = previewResponse(request);
 		if (response !== undefined) { return response; }

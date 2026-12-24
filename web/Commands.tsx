@@ -1,8 +1,11 @@
 import {useCallback, useContext, useEffect, useState} from "react";
+import {InstanceSendRconRequest} from "@clusterio/lib";
 import {ControlContext, useAccount} from "@clusterio/web_ui";
-import {Button, Input, Modal, Popconfirm, Select, Spin, Switch, Typography} from "antd";
+import {Button, Input, InputNumber, Modal, Popconfirm, Select, Spin, Switch, Typography} from "antd";
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
-import {readCommand, type Commands, type DiscordCommand} from "../lib/discordCommands.js";
+import {
+	commandLine, InvalidValue, readCommand, valuesOf, type Commands, type CommandValues, type DiscordCommand,
+} from "../lib/discordCommands.js";
 import {ListRolesRequest, type RoleListResult} from "../lib/lookupMessages.js";
 import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
 import {useLookup} from "./SelectById.js";
@@ -13,6 +16,7 @@ const problemOf = (err: unknown) => (err instanceof Error ? err.message : String
 export interface CommandServer {
 	readonly id: number;
 	readonly name: string;
+	readonly running: boolean;
 }
 
 function useCommands() {
@@ -129,6 +133,54 @@ function CommandForm({name: saved, command, servers, onSave, onClose}: {
 	</Modal>;
 }
 
+/**
+ * Try a command from the dashboard, also while it is turned off in Discord. It goes through Clusterio's own request,
+ * which checks for the Send RCON permission.
+ */
+function RunDialog({name, command, servers, onClose}: {
+	name: string, command: DiscordCommand, servers: readonly CommandServer[], onClose(): void,
+}) {
+	const control = useContext(ControlContext);
+	const [server, setServer] = useState(servers.find(({running}) => running)?.id);
+	const [values, setValues] = useState<CommandValues>({});
+	const [reply, setReply] = useState<string | null>(null);
+	const [problem, setProblem] = useState("");
+	const [running, setRunning] = useState(false);
+	const run = async (instanceId: number) => {
+		setProblem("");
+		setReply(null);
+		setRunning(true);
+		try {
+			setReply(await control.sendTo({instanceId}, new InstanceSendRconRequest(commandLine(command, values))));
+		} catch (err) {
+			setProblem(err instanceof InvalidValue ? err.message
+				: `No reply, so the command may or may not have run. ${problemOf(err)}`);
+		} finally { setRunning(false); }
+	};
+	return <Modal open title={`Run /${name} now`} okText="Run now" cancelText="Close" onCancel={onClose}
+		okButtonProps={{loading: running, disabled: server === undefined}}
+		onOk={() => { if (server !== undefined) { void run(server); } }}
+	>
+		<div className="cr-command-form">
+			<code>{command.run}</code>
+			<Field label="Game server">
+				<Select aria-label="Game server" value={server} onChange={setServer} placeholder="No server is running"
+					options={servers.map(({id, name: label, running: up}) => (
+						{value: id, label: up ? label : `${label} (not running)`, disabled: !up}
+					))} />
+			</Field>
+			{valuesOf(command).map(value => (value === "player"
+				? <Field key={value} label="Player"><Input aria-label="Player"
+					onChange={event => setValues({...values, player: event.target.value})} /></Field>
+				: <Field key={value} label="Number"><InputNumber aria-label="Number"
+					onChange={number => setValues({...values, number})} /></Field>))}
+			{problem && <Text type="danger" role="alert">{problem}</Text>}
+			{reply !== null && <pre className="cr-command-reply" aria-label="Reply" role="status">
+				{reply.trim() || "Done. The game sent no reply."}</pre>}
+		</div>
+	</Modal>;
+}
+
 /** Who can use a command, in a few words. */
 function audience({roles, people}: DiscordCommand) {
 	const count = (items: readonly string[], one: string, many: string) => (
@@ -141,6 +193,7 @@ function audience({roles, people}: DiscordCommand) {
 export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 	const {commands, problem, load, save} = useCommands();
 	const [editing, setEditing] = useState<{name: string, command: DiscordCommand | null} | null>(null);
+	const [trying, setTrying] = useState("");
 	const [failed, setFailed] = useState("");
 	const maySave = Boolean(useAccount().hasPermission("core.instance.send_rcon"));
 	const attempt = (work: Promise<void>) => { setFailed(""); work.catch(err => setFailed(problemOf(err))); };
@@ -171,6 +224,8 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 				<td><Switch size="small" aria-label={`/${name} is on`} checked={command.enabled} disabled={!maySave}
 					onChange={enabled => attempt(save(name, {...command, enabled}, command))} /></td>
 				<td className="cr-command-actions">
+					<Button size="small" disabled={!maySave} aria-label={`Run /${name} now`}
+						onClick={() => setTrying(name)}>Run now</Button>
 					<Button size="small" disabled={!maySave} aria-label={`Edit /${name}`}
 						onClick={() => setEditing({name, command})}>Edit</Button>
 					<Popconfirm title={`Delete /${name}?`} okText="Delete"
@@ -180,6 +235,8 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 				</td>
 			</tr>)}</tbody>
 		</table> : <p>No commands yet.</p>}
+		{commands[trying] && <RunDialog name={trying} command={commands[trying]} onClose={() => setTrying("")}
+			servers={servers.filter(({id}) => commands[trying].servers.includes(id))} />}
 		{editing && <CommandForm {...editing} servers={servers} onClose={() => setEditing(null)}
 			onSave={(name, next) => save(name, next, editing.command)} />}
 	</section>;

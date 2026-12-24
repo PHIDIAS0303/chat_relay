@@ -6,3 +6,4 @@ export class ControllerConfigSetRequest {
 	constructor(fields) { this.fields = fields; }
 }
 export class InstanceConfigSetRequest {}
+export class InstanceSendRconRequest { constructor(command) { this.command = command; } }

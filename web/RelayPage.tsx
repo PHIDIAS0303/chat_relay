@@ -314,7 +314,8 @@ export default function RelayPage() {
 			{key: "templates", label: "Templates", children: editor},
 			{key: "emojis", label: "Emojis", children: emojis},
 			...commandsTab(commands, <LookupContext.Provider value={lookups}>
-				<CommandsTab servers={[...instances.values()].filter(instance => !instance.isTemplate)} />
+				<CommandsTab servers={[...instances.values()].filter(instance => !instance.isTemplate)
+					.map(({id, name, status}) => ({id, name, running: status === "running"}))} />
 			</LookupContext.Provider>),
 		]} /> : dashboard)}
 		{editing && review}

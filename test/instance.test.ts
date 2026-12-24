@@ -94,6 +94,24 @@ describe("Discord chat printed in Factorio", () => {
 		expect(logger.info).not.toHaveBeenCalled();
 	});
 
+	it("reports a new RCON failure after a line was printed", async () => {
+		const {instance, logger} = await setup();
+		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
+		const send = (line: string) => receive(new ChatFromDiscordEvent("Ada", line));
+		instance.sendRcon.mockRejectedValue(new Error("offline"));
+		await send("lost");
+		expect(logger.error).toHaveBeenCalledTimes(1);
+
+		instance.sendRcon.mockResolvedValueOnce("");
+		await send("printed");
+		expect(logger.error).toHaveBeenCalledTimes(1);
+		await send("lost again");
+		expect(logger.error).toHaveBeenCalledTimes(2);
+		expect(logger.error).toHaveBeenLastCalledWith(expect.stringContaining("Failed to print Discord"));
+		await send("still offline");
+		expect(logger.error).toHaveBeenCalledTimes(2);
+	});
+
 	it.each([
 		["𝖓0𝖙49𝖆1𝖓", "n0t49a1n"],
 		["李明", "李明"],

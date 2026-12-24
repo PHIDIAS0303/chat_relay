@@ -541,7 +541,9 @@ export class Relay {
 				this.unreachableInstances.once(instance.id, () => this.logger.error(
 					`[Chat Relay] Failed to relay Discord chat to ${instance.name}.`,
 				));
+				continue;
 			}
+			this.unreachableInstances.forget(instance.id);
 		}
 	}
 

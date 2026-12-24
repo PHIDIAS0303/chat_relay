@@ -111,7 +111,7 @@ export default async function(context: InstancePluginContext) {
 	);
 
 	// Log-once guard: a busy channel plus a stopped instance or dead RCON would
-	// otherwise write one error per message. Re-armed on controller connect.
+	// otherwise write one error per message. Re-armed by a printed line and on controller connect.
 	const warnedPrintFail = new Set<string>();
 
 	const flush = async () => {
@@ -217,7 +217,9 @@ export default async function(context: InstancePluginContext) {
 				warnedPrintFail.add(instance.name);
 				logger.error(`[Chat Relay] Failed to print Discord message in game. ${printFailure()}`);
 			}
+			return;
 		}
+		warnedPrintFail.delete(instance.name);
 	});
 
 	instance.handle(InviteNoticeEvent, async (event: InviteNoticeEvent) => {

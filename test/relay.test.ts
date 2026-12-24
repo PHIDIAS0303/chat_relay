@@ -1047,6 +1047,15 @@ describe("Relay: Discord to game", () => {
 		]);
 	});
 
+	it("still prints on the next instance when the first one is unreachable", async () => {
+		const {relay, cluster, world} = setup([instance(1, "Nauvis"), instance(2, "Gleba")]);
+		vi.spyOn(cluster, "print").mockRejectedValueOnce(new Error("offline"));
+
+		await relay.receive(message(DEFAULT));
+
+		expect(world.printed).toEqual([{instanceId: 2, authorName: "Ada", message: "hello"}]);
+	});
+
 	it("prints nothing for a channel no instance uses", async () => {
 		const {relay, world} = setup();
 
@@ -1073,6 +1082,22 @@ describe("Relay: Discord to game", () => {
 
 		expect(logged("error").join(" ")).not.toContain("private line");
 		expect(logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"))).toHaveLength(1);
+	});
+
+	it("says it again when an instance cannot be reached after it took a line", async () => {
+		const {relay, world, logged} = setup();
+		const failures = () => logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"));
+
+		world.printError = new Error("instance is stopping");
+		await relay.receive(message(DEFAULT));
+		world.printError = null;
+		await relay.receive(message(DEFAULT));
+		expect(world.printed).toHaveLength(1);
+		world.printError = new Error("instance is stopping");
+		await relay.receive(message(DEFAULT));
+		await relay.receive(message(DEFAULT));
+
+		expect(failures()).toHaveLength(2);
 	});
 
 	it("follows a channel that was changed", async () => {

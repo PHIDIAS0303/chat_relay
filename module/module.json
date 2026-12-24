@@ -1,4 +1,4 @@
 {
 	"name": "chat_relay",
-	"load": ["events.lua"]
+	"load": ["events.lua", "commands.lua"]
 }

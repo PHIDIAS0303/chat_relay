@@ -57,6 +57,26 @@ async function setup(cwd) {
 	]));
 }
 
+/** Alpha has our commands and Bravo does not. Neither may run what somebody writes in Discord. */
+async function checkInjection(game, controller) {
+	const attacks = ['") injected = true --', '\\") injected = true --', '"..(function() injected = true end)().."'];
+	const injected = async () => (
+		await instance("send-rcon", String(game.id), "/sc rcon.print(tostring(rawget(_G, 'injected')))")
+	).trim();
+	for (const [index, attack] of attacks.entries()) {
+		const content = `attack-${index} ${attack}`;
+		controller.send({channelId: game.channel, authorName: "Eve", content});
+		// The log is JSON, so its quotes are escaped.
+		const shown = JSON.stringify(`Eve: ${content}`).slice(1, -1);
+		await until(`attack ${index} on ${game.name}`, async () => (await log(game)).includes(shown), 20);
+	}
+	assert.equal(await injected(), "nil", `${game.name} ran a Discord message`);
+	if (game.id !== 1) { return; }
+	// The answer proves that our command ran, and the next one that its error did not stop the server.
+	assert.match(await instance("send-rcon", "1", "/relay-tell {}"), /string expected/);
+	assert.equal((await instance("send-rcon", "1", "/relay-print still here")).trim(), "");
+}
+
 async function startGame(game, control) {
 	const cwd = `${directory}/${game.name}`;
 	await setup(cwd);
@@ -277,6 +297,7 @@ async function run() {
 			`Missing startup details for ${game.name}: ${started().content}`);
 		controller.send({channelId: game.channel, authorName: "Ada", content: `route-${game.name}`});
 		await until(`route to ${game.name}`, async () => (await log(game)).includes(`Ada: route-${game.name}`), 20);
+		await checkInjection(game, controller);
 	}
 	await checkProvider();
 	await checkPings();
@@ -296,7 +317,7 @@ async function run() {
 	assert.match(saves[0].content, /_autosave\d+\.zip/);
 	assert.doesNotMatch(await log(games[0]), /Ada: (route-Bravo|reconnected)/);
 	assert.doesNotMatch(await log(games[1]), /Ada: route-Alpha/);
-	process.stdout.write("Verified two-host routing, gateway recovery and autosave filename\n");
+	process.stdout.write("Verified two-host routing, hostile messages, gateway recovery and autosave filename\n");
 
 	// Change only this disposable game's next-start configuration. The running pack must still win.
 	const packs = JSON.parse(await ctl("mod-pack", "list", "--output", "json"));

@@ -111,6 +111,14 @@ function errorCode(err: unknown): number | null {
 	return typeof err.code === "number" ? err.code : null;
 }
 
+/** The numbers of a refusal, or an empty text. Discord's message can repeat what was sent, so it is left out. */
+export function refusalCodes(err: unknown): string {
+	// A timeout has a number as its code too, but no status.
+	if (!(err instanceof Error) || !("status" in err) || typeof err.status !== "number") { return ""; }
+	const code = errorCode(err);
+	return `HTTP ${err.status}${code === null ? "" : `, Discord code ${code}`}`;
+}
+
 function errorMessage(err: unknown): string {
 	return err instanceof Error ? err.message : String(err);
 }

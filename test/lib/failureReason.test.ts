@@ -8,6 +8,15 @@ it("gives the reason of any thrown value on one line", () => {
 	expect(reasonOf(new TypeError())).toBe("TypeError");
 });
 
+it("still reports failures when an error cannot be inspected", () => {
+	const inaccessible = Object.defineProperty(new Error(), "cause", {get() { throw new Error(); }});
+	const wrapped = new Error("offline", {cause: Object.create(null)});
+	for (const err of [Object.create(null), {toString: 1}, inaccessible, wrapped]) {
+		expect(reasonOf(err)).toBe("unknown error");
+		expect(networkCode(err)).toBe("");
+	}
+});
+
 it("adds what caused a failed connection", () => {
 	const refused = Object.assign(new AggregateError([]), {code: "ECONNREFUSED"});
 	expect(reasonOf(new TypeError("fetch failed", {cause: refused}))).toBe("fetch failed (ECONNREFUSED)");

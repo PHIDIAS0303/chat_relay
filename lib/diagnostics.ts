@@ -19,9 +19,17 @@ function errorText(err: unknown): string {
 
 /** Why something failed, to end a log line with. The text can be foreign, so it is kept short and on one line. */
 export function reasonOf(err: unknown): string {
-	const cause = err instanceof Error && err.cause ? ` (${errorText(err.cause)})` : "";
-	const chars = [...`${errorText(err)}${cause}`.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()];
-	return chars.length > REASON_LIMIT ? `${chars.slice(0, REASON_LIMIT).join("")}…` : chars.join("");
+	try {
+		const cause = err instanceof Error ? err.cause : undefined;
+		const text = cause ? `${errorText(err)} (${errorText(cause)})` : errorText(err);
+		// Bound the work before cleaning foreign text, even if it consists mostly of whitespace.
+		const prefix = text.slice(0, 2 * (REASON_LIMIT + 1));
+		const chars = [...prefix.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()];
+		const truncated = prefix.length < text.length || chars.length > REASON_LIMIT;
+		return chars.slice(0, REASON_LIMIT).join("") + (truncated ? "…" : "");
+	} catch {
+		return "unknown error";
+	}
 }
 
 /**
@@ -29,11 +37,16 @@ export function reasonOf(err: unknown): string {
  * message may hold an address or what was sent.
  */
 export function networkCode(err: unknown): string {
-	const source = err instanceof Error && err.cause instanceof Error ? err.cause : err;
-	if (!(source instanceof Error)) { return ""; }
-	if (source.name === "AbortError" || source.name === "TimeoutError") { return "timeout"; }
-	const code = "code" in source ? source.code : undefined;
-	return typeof code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? code : "";
+	try {
+		const cause = err instanceof Error ? err.cause : undefined;
+		const source = cause instanceof Error ? cause : err;
+		if (!(source instanceof Error)) { return ""; }
+		if (source.name === "AbortError" || source.name === "TimeoutError") { return "timeout"; }
+		const code = "code" in source ? source.code : undefined;
+		return typeof code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? code : "";
+	} catch {
+		return "";
+	}
 }
 
 /**

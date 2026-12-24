@@ -1,11 +1,11 @@
 import {describe, expect, it, vi} from "vitest";
-import {fakeClock, settle, setup, UNREACHABLE} from "./setup.js";
+import {CONNECTED, fakeClock, settle, setup, UNREACHABLE} from "./setup.js";
 
 fakeClock();
 
 type World = ReturnType<typeof setup>;
 
-/* An error nobody expected is logged with what Chat Relay was doing, and the next line is still posted. */
+/* An error nobody expected is logged with what Chat Relay was doing. The next line is still posted, and a new token still connects the bot. */
 
 describe("An unexpected error", () => {
 	const error = new Error("socket hang up");
@@ -39,7 +39,7 @@ describe("An unexpected error", () => {
 			vi.spyOn(bot, "listen").mockRejectedValueOnce(error);
 			relay.gatewayLost();
 		}],
-	])("%s is logged once as \"%s\", and chat goes on", async (_what, doing, cause) => {
+	])("%s is logged once as \"%s\", and chat and the connection go on", async (_what, doing, cause) => {
 		const world = setup();
 		await cause(world);
 		await settle();
@@ -49,5 +49,13 @@ describe("An unexpected error", () => {
 
 		await world.relay.chat(world.world.instances[0], 1_800_000_000, "still here");
 		expect(world.bot.sent.map(({message}) => message)).toEqual(["[Nauvis] still here"]);
+
+		const connect = vi.spyOn(world.bot, "connect").mockClear();
+		const listen = vi.spyOn(world.bot, "listen").mockClear();
+		world.bot.status = CONNECTED;
+		world.relay.tokenChanged();
+		await settle();
+		expect(connect).toHaveBeenCalledOnce();
+		expect(listen).toHaveBeenCalledOnce();
 	});
 });

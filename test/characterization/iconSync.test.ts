@@ -1,6 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {AppEmojiNamesRequest} from "../../index.js";
-import {admin, app, catalog, elsewhere, plate, setup, target, temporaryCatalog, unit} from "../lib/iconSync/setup.js";
+import {replay} from "../lib/graphicsFixture.js";
+import {admin, app, catalog, catalogIcons, elsewhere, plate, setup, target, temporaryCatalog, unit} from "../lib/iconSync/setup.js";
 
 // What the emoji sync does today, seen through its public methods, Discord's emoji list and what is uploaded.
 // lib/iconSync.ts can be split without a change here.
@@ -49,7 +50,7 @@ describe("Readable emoji names", () => {
 		const names = () => engine.names(() => {}, new AppEmojiNamesRequest(app, target.packId, false));
 		expect(await names()).toEqual([]);
 		list.mockImplementationOnce(async () => {
-			catalog.publish();
+			catalog.publish(replay(catalogIcons));
 			return inventory;
 		});
 		await expect(names()).rejects.toThrow("Could not confirm app emoji names. Preview again before retrying.");

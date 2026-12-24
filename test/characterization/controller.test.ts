@@ -73,44 +73,68 @@ describe("The controller shuts down", () => {
 });
 
 describe("The version, port and mod pack of a game", () => {
-	/** A server that is set to version 2.0.1, port 1000 and Pack 42, and that is stopping a game with others. */
-	async function played() {
-		const {hooks, records: [server], call, bot} = await setup({
+	const PLAYED = {factorioVersion: "2.0.77", gamePort: 34200} as const;
+	const SET = {factorioVersion: "2.0.1", gamePort: 1000} as const;
+	type Status = "starting" | "running" | "stopping" | "stopped";
+
+	/** A server that is set to version 2.0.1, port 1000 and Pack 42. */
+	async function server(status: Status) {
+		const {hooks, records: [record], call, bot} = await setup({
 			"chat_relay.message_template": "{instance_version} {instance_port} {instance_modpack}: {content}",
 			"controller.default_mod_pack_id": 42,
 		}, [{
-			id: 1, status: "starting", factorioVersion: "2.0.77", gamePort: 34200,
-			settings: {"factorio.version": "2.0.1", "factorio.game_port": 1000},
+			id: 1, status, ...PLAYED, settings: {"factorio.version": SET.factorioVersion, "factorio.game_port": SET.gamePort},
 		}], [modPack(42)]);
-		const change = async (status: typeof server.status) => {
-			const previous = server.status;
-			server.status = status;
-			// The host has nothing to report about a game that is not running.
-			if (status !== "running") { Object.assign(server, {factorioVersion: undefined, gamePort: undefined}); }
+		const posted = () => bot.send.mock.calls.map(([channel, text]) => [channel, text]);
+		const change = async (next: Status, game: typeof PLAYED | typeof SET = PLAYED) => {
+			const previous = record.status;
+			// Clusterio always reports the port. The version is the real one only while the game is running.
+			Object.assign(record, game, {status: next}, next === "running" ? {} : {factorioVersion: SET.factorioVersion});
 			bot.send.mockClear();
-			await hooks.instanceStatusChanged.invoke(server, previous);
+			await hooks.instanceStatusChanged.invoke(record, previous);
 			await settled();
-			return bot.send.mock.calls.map(([channel, text]) => [channel, text]);
+			return posted();
 		};
+		return {call, change, posted};
+	}
+
+	/** The server while it runs a game with other values than those that are set. */
+	async function played() {
+		const {call, change} = await server("starting");
 		await call(new ActiveModPackEvent("Space Age"), fromInstance(1));
 		await change("running");
-		await change("stopping");
 		return change;
 	}
 
 	it("are still those of the game that ended in the notice that it stopped", async () => {
 		const change = await played();
+		await change("stopping");
 		expect(await change("stopped")).toEqual([
 			[CHAT, "2.0.77 34200 Space Age: **INSTANCE Instance 1 STOPPED**"],
 		]);
 	});
 
+	it("are still those of the game that ended without shutting down", async () => {
+		const change = await played();
+		expect(await change("stopped")).toEqual([
+			[CHAT, "2.0.77 34200 Space Age: **INSTANCE Instance 1 STOPPED WITHOUT SHUTTING DOWN**"],
+		]);
+	});
+
 	it("are those that are set for the next start once the server has stopped", async () => {
 		const change = await played();
+		await change("stopping");
 		await change("stopped");
-		await change("starting");
-		expect(await change("running")).toEqual([
+		await change("starting", SET);
+		expect(await change("running", SET)).toEqual([
 			[CHAT, "2.0.1 1000 Pack 42: **INSTANCE Instance 1 STARTED**"],
 		]);
+	});
+
+	it("are the real version and port of a game that was running before the controller started", async () => {
+		const {call, posted} = await server("running");
+		await call(new ChatEvent("Nauvis", NOW.toISOString(), "Ada: hi", "CHAT"), fromInstance(1));
+		await settled();
+		expect(posted()).toEqual([[CHAT, "2.0.77 34200 Pack 42: Ada: hi"]]);
 	});
 });

@@ -92,10 +92,11 @@ const NOT_IN_A_TEMPLATE: readonly (readonly [what: string, pattern: RegExp])[] =
 	["a line break", /[\r\n\p{Zl}\p{Zp}]/u],
 	// Values are filled in later, so half of a link or a mention is enough.
 	["a link", /\/\/|\]\(|www\.|discord\.gg|discord(?:app)?\.com\/invite/i],
-	["a mention", /<(?:[{@#:/]|a:|id:)|@everyone|@here/],
+	["a mention", /<(?:[@#:/]|a:|id:)|@(?:everyone|here)\b/],
+	["a variable after <", /<\{/],
 	["a control character", /\p{Cc}/u],
-	// Some scripts and flags need the ones that are left out here.
-	["a hidden character", /(?![\u200c-\u200f\u{e0020}-\u{e007f}])\p{Cf}/u],
+	// Some scripts need the ones that are left out here, and a flag such as Scotland's is a black flag with tags.
+	["a hidden character", /(?![\u200c-\u200f])(?<!\u{1f3f4}[\u{e0020}-\u{e007e}]*)\p{Cf}/u],
 ];
 
 /** The names a template uses beside the base variables. */

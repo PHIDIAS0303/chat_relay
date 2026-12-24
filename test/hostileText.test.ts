@@ -99,11 +99,12 @@ describe("The wording of another plugin", () => {
 		["a link", "{a} discord.gg/abc"],
 		["a link", "{a} discord.com/invite/abc"],
 		["a mention", "{a} <@&9>"],
-		["a mention", "<{a}>"],
 		["a mention", "{a} </command:1>"],
 		["a mention", "{a} <id:customize>"],
 		["a mention", "@everyone {a}"],
 		["a hidden character", "{a} \u202eevil"],
+		["a hidden character", "{a} \u{e0068}\u{e0069}"],
+		["a variable after <", "<{a}>"],
 	])("cannot contain %s", (what, template) => {
 		const {events: accepted, problems} = events({subscribe, template});
 		expect(accepted).toEqual([]);
@@ -114,7 +115,7 @@ describe("The wording of another plugin", () => {
 		["formatting and a slash", "**{a}** built {b}/{c} (score: {d})"],
 		["emojis of several parts", "{a} ❤️ 👩‍🚀 🏴󠁧󠁢󠁥󠁮󠁧󠁿"],
 		["Persian and Hebrew", "{a} می‌شود \u200fשלום"],
-		["signs that also start a mention", "{a} < 3 @ 5 #1"],
+		["signs that also start a mention", "{a} < 3 @ 5 #1 mail@herefordshire"],
 	])("can use %s", (_, template) => {
 		expect(events({subscribe, template}).problems).toEqual([]);
 	});
@@ -146,14 +147,15 @@ describe("A plugin's definition", () => {
 
 describe("The name of a Discord member in the game", () => {
 	it.each([
-		"<server>", "＜server＞", " < <server>", "<server>: Restarting",
-	])("%s does not look like the server", name => {
+		"<server>", "＜server＞", " < <server>", "<server>: Restarting", "\u200b<server>", "\u2060\u3164<server>",
+	])("%j does not look like the server without a prefix", name => {
 		expect(gameChatLine("", name, "hi")).toMatch(/^server>/);
 	});
 
 	it("keeps other signs", () => {
 		expect(gameChatLine("", "Ada <3", "hi")).toBe("Ada <3: hi");
 		expect(gameChatLine("", "<<", "hi")).toBe("Discord user: hi");
+		expect(gameChatLine("[discord]", "<3 Ada", "hi")).toBe("[discord] <3 Ada: hi");
 	});
 });
 

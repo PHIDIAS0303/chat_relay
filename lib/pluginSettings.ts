@@ -64,7 +64,7 @@ export function choices(raw: unknown): Choices {
 export function recoverChoices(raw: unknown) {
 	const kept: Choices = {};
 	const problems: string[] = [];
-	if (raw === null || raw === undefined || raw === "") { return {kept, problems}; }
+	if (raw === "") { return {kept, problems}; }
 	let stored: Record<string, unknown>;
 	try { stored = readObject(raw); } catch {
 		return {kept, problems: ["Dropped all saved choices for plugin events, because they could not be read"]};

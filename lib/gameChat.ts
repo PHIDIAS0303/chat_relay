@@ -20,16 +20,18 @@ export function validateGamePrefix(raw: unknown = DEFAULT_GAME_PREFIX) {
 	return {effective: problem ? DEFAULT_GAME_PREFIX : text, problem};
 }
 
+// The server's own lines start with `<server>`. Without a prefix, a name must not, also not after a blank sign.
+const LIKE_SERVER = /^[<\s\p{Cf}\u1160\u3164]+/u;
+
 /** Shared by the preview and the instance. Sanitize at the point of printing, regardless of the sender. */
 export function gameChatLine(prefix: string | null, author: string, message: string) {
 	const body = sanitiseForFactorio(message);
 	if (!body) { return null; }
 
 	// NFKC can expose tag syntax. An unfinished tag must not consume text from the message.
-	// Only the server's own lines start with `<server>`, so a name cannot start that way.
-	const name = sanitiseForFactorio(author.normalize("NFKC"), 40)
-		.replace(/\[[^\]]*=[^\]]*$/, "").replace(/^[<\s]+/, "").trimEnd();
+	const clean = sanitiseForFactorio(author.normalize("NFKC"), 40).replace(/\[[^\]]*=[^\]]*$/, "").trimEnd();
 	const {effective} = validateGamePrefix(prefix);
+	const name = effective ? clean : clean.replace(LIKE_SERVER, "");
 	const line = `${name || "Discord user"}: ${body}`;
 	return effective ? `${effective} ${line}` : line;
 }

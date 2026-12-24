@@ -202,10 +202,15 @@ describe("rebaseEdits", () => {
 			{[AUTOSAVE.maintenanceField]: true, [AUTOSAVE.bothField]: true}, {}, {[AUTOSAVE.bothField]: false}],
 		["joins with leaves", {[JOIN.field]: false}, {[LEAVE.field]: false}, {[JOIN.field]: true, [LEAVE.field]: true},
 			{[JOIN.field]: false, [LEAVE.field]: true}],
-		["ping coordinates with maps", {[PING_COORDINATES]: "coordinates"}, {[PING_MAPS]: false},
-			{[PING_COORDINATES]: "off", [PING_MAPS]: true}, {[PING_COORDINATES]: "coordinates", [PING_MAPS]: true}],
 	])("keeps the complete state that was chosen for %s", (_, fields, theirs, config, expected) => {
 		expect(draft(fields, theirs, config)).toEqual(expected);
+	});
+
+	it("keeps only the ping setting that was edited, because Coordinates and Map are two controls", () => {
+		const config = {[PING_COORDINATES]: "off", [PING_MAPS]: true};
+		expect(draft({[PING_COORDINATES]: "coordinates"}, {[PING_MAPS]: false}, config))
+			.toEqual({[PING_COORDINATES]: "coordinates"});
+		expect(draft({[PING_MAPS]: false}, {[PING_COORDINATES]: "coordinates"}, config)).toEqual({[PING_MAPS]: false});
 	});
 
 	it("keeps an edit without turning back the shared layout or the maintenance switch it was reviewed with", () => {

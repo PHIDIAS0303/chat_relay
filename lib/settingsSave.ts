@@ -110,12 +110,14 @@ const routePairs = Object.values(NOTICES).map(({maintenanceField, bothField}) =>
 const fieldsOf = (notice: typeof NOTICES[keyof typeof NOTICES]) => [
 	notice.field, notice.maintenanceField, notice.bothField,
 ];
-const groups = [
+// One control on the page sets every value of a choice, so a refused draft keeps all of them.
+const choiceGroups = [
 	[TO_DISCORD, TO_GAME],
-	[PING_COORDINATES, PING_MAPS],
 	[...fieldsOf(NOTICES.JOIN), ...fieldsOf(NOTICES.LEAVE)],
 	...Object.values(NOTICES).filter(n => n !== NOTICES.JOIN && n !== NOTICES.LEAVE).map(fieldsOf),
 ];
+// Values with a control each are only reviewed together. An edit of one says nothing about the others.
+const groups = [...choiceGroups, [PING_COORDINATES, PING_MAPS]];
 
 export const editsRouting = (changed: (field: string) => boolean) => routingFields.some(changed);
 
@@ -175,15 +177,15 @@ export function reviewedSettings({saved, edits, base}: ReviewState): ReviewedSet
 }
 
 /**
- * The edits, made on `latest` instead of on what was reviewed. A button selects a complete state, so what the
- * admin saw in the rest of an edited choice stays too. What is stored by now is no edit any more.
+ * The edits, made on `latest` instead of on what was reviewed. What the admin saw in the rest
+ * of an edited choice stays too, see `choiceGroups`. What is stored by now is no edit any more.
  */
 export function rebaseEdits(
 	edits: ReadonlyMap<string, Edit>, {pending, savedOf}: ReviewedSettings, latest: ReadonlyMap<string, Value>,
 ) {
 	return pending.reduce((next, {owner, field}) => {
 		const key = keyOf(owner, field);
-		const chosen = groups.flat().includes(field) ? {owner, field, value: savedOf(owner, field)} : undefined;
+		const chosen = choiceGroups.flat().includes(field) ? {owner, field, value: savedOf(owner, field)} : undefined;
 		const edit = edits.get(key) ?? chosen;
 		return edit ? withEdit(next, latest.get(key) ?? null, edit) : next;
 	}, edits);

@@ -26,7 +26,7 @@ export default async function({controller, logger}) {
 					defaults: {enabled: true},
 				},
 			},
-			variables: {
+			serverVariables: {
 				nickname: instance => `Server *${instance.id}*`,
 			},
 		},

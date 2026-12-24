@@ -1,5 +1,5 @@
 /* The TypeScript example in docs/plugin-notifications.md, for the compiler. pluginGuide.test.ts compares the two. */
-import type {ChatRelay, Send} from "../lib/pluginApi.js";
+import type {ChatRelay, Send} from "../contract.js";
 
 interface Events {
 	session_ended: Session; // What you pass to `send`. Use `undefined` for an event without data.

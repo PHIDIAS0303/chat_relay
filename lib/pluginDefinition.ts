@@ -1,8 +1,9 @@
+import type {InstanceRecord} from "@clusterio/controller";
 import {BASE_VARIABLES, isBaseVariable} from "./baseVariables.js";
 import {MessageTemplate, WHOLE_PLACEHOLDER, type EventMessage} from "./messages.js";
 import {MAX_TEMPLATE_LENGTH} from "./notices.js";
 import {formatCount} from "./outbound.js";
-import type {ChatRelay, EventDefaults, EventDefinition, Instance, Send} from "./pluginApi.js";
+import type {ChatRelay, EventDefaults, EventDefinition, Send} from "./pluginApi.js";
 import {pluginValues} from "./pluginTemplates.js";
 import {validName, type Choices} from "./pluginSettings.js";
 
@@ -211,20 +212,21 @@ export function pluginEvents(raw: unknown, invalid: (problem: string) => void): 
 	return events;
 }
 
-type SharedVariables = ReadonlyMap<string, (instance: Instance) => string>;
+type SharedVariables = ReadonlyMap<string, (instance: Readonly<InstanceRecord>) => string>;
 
 /** Facts about a server that every template can use. A mistake in one leaves the others working. */
 export function pluginVariables(
 	owner: string, raw: Partial<Record<keyof ChatRelay<object>, unknown>>, invalid: (problem: string) => void,
 ): SharedVariables {
-	const variables = new Map<string, (instance: Instance) => string>();
-	if (raw.variables === undefined) { return variables; }
-	if (!isRecord(raw.variables)) { invalid("chatRelay.variables must be an object"); return variables; }
+	const variables = new Map<string, (instance: Readonly<InstanceRecord>) => string>();
+	const {serverVariables} = raw;
+	if (serverVariables === undefined) { return variables; }
+	if (!isRecord(serverVariables)) { invalid("chatRelay.serverVariables must be an object"); return variables; }
 	// `{plugin.name}` is a field of the event itself.
-	if (owner === "plugin") { invalid("a plugin with this name cannot offer variables"); return variables; }
-	const entries = Object.entries(raw.variables);
+	if (owner === "plugin") { invalid("a plugin with this name cannot offer server variables"); return variables; }
+	const entries = Object.entries(serverVariables);
 	if (entries.length > LIMITS.shared) {
-		invalid(`chatRelay offers more than ${LIMITS.shared} variables`);
+		invalid(`chatRelay offers more than ${LIMITS.shared} server variables`);
 		return variables;
 	}
 	for (const [name, read] of entries) {

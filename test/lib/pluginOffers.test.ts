@@ -129,7 +129,7 @@ describe("the default choice of an event", () => {
 });
 
 describe("a variable that a plugin offers to every template", () => {
-	const servers = {variables: {
+	const servers = {serverVariables: {
 		display_name: (instance: {id: number}) => (instance.id === 1 ? "Main *server*" : ""),
 		resets: () => 1250, broken: () => { throw new Error("private"); }, link: () => "https://example.com",
 	}};
@@ -180,7 +180,7 @@ describe("a variable that a plugin offers to every template", () => {
 	});
 
 	it("tells the author what is wrong with one variable and keeps the others", async () => {
-		const {offers, warnings} = await offer({variables: {Name: () => "a", fixed: "text", good: () => "b"}});
+		const {offers, warnings} = await offer({serverVariables: {Name: () => "a", fixed: "text", good: () => "b"}});
 		expect(offers.variables.map(({name}) => name)).toEqual(["demo.good"]);
 		expect(warnings()).toEqual([
 			expect.stringContaining("demo: a variable name is reserved or not lower_snake_case"),
@@ -191,6 +191,8 @@ describe("a variable that a plugin offers to every template", () => {
 	it("cannot take over the names of an event's own fields", async () => {
 		const {offers, warnings} = await offer(servers, "plugin");
 		expect(offers.variables).toEqual([]);
-		expect(warnings()).toEqual([expect.stringContaining("plugin: a plugin with this name cannot offer variables")]);
+		expect(warnings()).toEqual([
+			expect.stringContaining("plugin: a plugin with this name cannot offer server variables"),
+		]);
 	});
 });

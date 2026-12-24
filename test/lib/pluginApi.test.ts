@@ -1,5 +1,6 @@
 import {describe, expect, it} from "vitest";
-import type {ChatRelay, Instance, Send} from "../../lib/pluginApi.js";
+import type {InstanceRecord} from "@clusterio/controller";
+import type {ChatRelay, Send} from "../../contract.js";
 
 /* The compiler checks these. Each `@ts-expect-error` fails the type check when its mistake is accepted. */
 
@@ -14,7 +15,7 @@ describe("The public types", () => {
 			events: {
 				session_ended: {
 					subscribe: send => {
-						const use = (server: Instance) => {
+						const use = (server: InstanceRecord) => {
 							send(server, {player: "Ada", built: 1});
 							// @ts-expect-error A misspelled field.
 							send(server, {player: "Ada", bilt: 1});
@@ -29,9 +30,9 @@ describe("The public types", () => {
 					variables: {double: session => session.built * 2},
 					example: {player: "Ada", built: 1},
 				},
-				day_ended: {subscribe: send => { void ((server: Instance) => send(server)); }, template},
+				day_ended: {subscribe: send => { void ((server: InstanceRecord) => send(server)); }, template},
 			},
-			variables: {nickname: server => `Server ${server.id}`},
+			serverVariables: {nickname: server => `Server ${server.id}`},
 		} satisfies ChatRelay<Events>;
 		expect(Object.keys(offer.events)).toEqual(["session_ended", "day_ended"]);
 	});
@@ -66,15 +67,15 @@ describe("The public types", () => {
 			// @ts-expect-error An example that is not like the data.
 			{events: {session_ended: {...session, example: {player: "Ada"}}}} satisfies Offer,
 			// @ts-expect-error A misspelled field of the server.
-			{variables: {nickname: server => server.nam}} satisfies ChatRelay,
+			{serverVariables: {nickname: server => server.nam}} satisfies ChatRelay,
 			// @ts-expect-error Neither text nor a number.
-			{variables: {ready: () => true}} satisfies ChatRelay,
+			{serverVariables: {ready: () => true}} satisfies ChatRelay,
 		];
 		expect(mistakes).toHaveLength(6);
 	});
 
-	it("let a plugin offer only variables, and then refuse any event", () => {
-		const offer = {variables: {nickname: () => "Main"}} satisfies ChatRelay;
+	it("let a plugin offer only server variables, and then refuse any event", () => {
+		const offer = {serverVariables: {nickname: () => "Main"}} satisfies ChatRelay;
 		// @ts-expect-error An event needs its data declared.
 		const undeclared = {events: {day_ended: {subscribe, template}}} satisfies ChatRelay;
 		expect([offer, undeclared]).toHaveLength(2);
@@ -86,7 +87,7 @@ describe("The public types", () => {
 				session_ended: {
 					subscribe: send => {
 						// @ts-expect-error No data.
-						void ((server: Instance) => send(server));
+						void ((server: InstanceRecord) => send(server));
 					},
 					template,
 				},
@@ -94,7 +95,7 @@ describe("The public types", () => {
 		} satisfies ChatRelay<{session_ended?: Session}>;
 		const none = {events: {}} satisfies ChatRelay<{session_ended?: Session}>;
 		const maybe: Send<Session | undefined> = () => {};
-		void ((server: Instance) => maybe(server));
+		void ((server: InstanceRecord) => maybe(server));
 		expect([offer, none]).toHaveLength(2);
 	});
 });

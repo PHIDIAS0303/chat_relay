@@ -318,7 +318,7 @@ describe("The chatRelay definition", () => {
 
 	it("ignores options from a newer version", async () => {
 		const {rows, warnings} = await load(ref => ({chatRelay: {
-			variables: {later: () => ""}, ...event({defaults: {enabled: true}})(ref).chatRelay,
+			serverVariables: {later: () => ""}, ...event({defaults: {enabled: true}})(ref).chatRelay,
 		}}));
 		expect(rows).toHaveLength(1);
 		expect(warnings()).toEqual([]);

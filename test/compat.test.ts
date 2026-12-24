@@ -90,7 +90,6 @@ describe("A plugin written for", () => {
 		const noData = (now: current.Send<undefined>): released.Send<undefined> => now;
 		const events = (old: released.EventDefinitions<Events>): current.EventDefinitions<Events> => old;
 		const shown = (old: released.Shown): current.Shown => old;
-		const instance = (now: current.Instance): released.Instance => now;
-		expect([plugin, event, events, send, noData, shown, instance, kept]).toHaveLength(8);
+		expect([plugin, event, events, send, noData, shown, kept]).toHaveLength(7);
 	});
 });

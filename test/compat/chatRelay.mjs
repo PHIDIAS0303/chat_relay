@@ -15,7 +15,7 @@ export default function plugin() {
 					defaults: {enabled: true, channel: "maintenance"},
 				},
 			},
-			variables: {nickname: instance => `Server ${instance.id}`},
+			serverVariables: {nickname: instance => `Server ${instance.id}`},
 		},
 		finish: (instance, player) => announce?.(instance, {player, built: 1250, removed: 50, secret: "private"}),
 	};

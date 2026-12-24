@@ -9,7 +9,7 @@ import {
 	fitsEvent, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
 } from "./pluginTemplates.js";
 import type {ChatRelay} from "./pluginApi.js";
-import {initialChoices, MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
+import {initialChoices, INVALID_PLUGIN_NAME, MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
 import {
 	eventMessage, LIMITS, plain, pluginEvents, pluginVariables, readVariables, type PluginEvent,
 } from "./pluginDefinition.js";
@@ -163,9 +163,11 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 		events = pluginEvents(raw, report);
 		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
 			variables = pluginVariables(owner, raw, report);
-			const {events: named, variables: shared} = raw as ChatRelay<object>;
+			const {events: named, serverVariables} = raw as ChatRelay<object>;
 			// A misspelled `events` would otherwise look like a plugin that has nothing to say.
-			if (named === undefined && shared === undefined) { report("chatRelay offers no events or variables"); }
+			if (named === undefined && serverVariables === undefined) {
+				report("chatRelay offers no events or server variables");
+			}
 		}
 	} catch { report("chatRelay could not be read"); }
 	const offer = (name: string, event: PluginEvent): Offer => ({
@@ -254,7 +256,6 @@ export function discoverNotices(
 		variables: Offers["variables"];
 	}>();
 	const limit = new TokenBuckets(LIMITS.burst, LIMITS.perSecond, () => {});
-	const warn = (owner: string) => logger.warn(`[Chat Relay] Cannot use notifications from ${owner}.`);
 	const reported = new Set<string>();
 	// A busy event can repeat the same mistake. Its author needs to read it once.
 	const report = (owner: string, problem: string) => {
@@ -262,32 +263,46 @@ export function discoverNotices(
 		if (!reported.has(text)) { reported.add(text); logger.warn(text); }
 	};
 	const owners = (controller.pluginInfos ?? []).filter(info => (
-		info.controllerEntrypoint && validName(info.name) && plugins.checkEnabled(info.name)
+		info.controllerEntrypoint && info.name !== "chat_relay" && plugins.checkEnabled(info.name)
 	));
 	let total = 0;
 	// Do not hold up plugin loading or create a dependency cycle with a waiting provider.
 	const ready = Promise.all(owners.map(async info => {
 		const owner = info.name;
+		// The error itself is not logged, because the other plugin wrote it. This says what we were doing.
+		let failure = "it did not load, so any events it has are missing";
 		try {
 			const api = await plugins.waitFor<{chatRelay?: unknown, chatRelayV1?: Provider}>(owner);
 			if (signal.aborted) { return; }
+			failure = "chatRelay could not be read";
 			// A plugin can offer both, so that an older Chat Relay still finds the first form.
 			const offered = api?.chatRelay;
+			if (!validName(owner)) {
+				if (offered !== undefined || api?.chatRelayV1) { report(owner, INVALID_PLUGIN_NAME); }
+				return;
+			}
 			let offers = offered === undefined ? undefined
 				: readOffers(owner, offered, problem => report(owner, problem));
+			failure = "chatRelayV1 cannot be used";
 			if (!offers?.events.size && api?.chatRelayV1) {
 				offers = {...firstForm(owner, api.chatRelayV1), ...offers && {variables: offers.variables}};
 			}
 			if (!offers || !(offers.events.size || offers.variables.size)) { return; }
 			const {events, variables, start} = offers;
-			if (groups.has(owner) || events.size + total > MAX_PLUGIN_NOTICES) {
-				throw new Error("Invalid provider or capacity");
+			if (groups.has(owner)) { report(owner, "another plugin has the same name"); return; }
+			if (events.size + total > MAX_PLUGIN_NOTICES) {
+				report(owner, `there is no room for its events, because all plugins share ${MAX_PLUGIN_NOTICES}`);
+				return;
 			}
 			const field = `${owner}.load_plugin` as const;
 			const offering = () => !signal.aborted && groups.has(owner) && controller.config.get(field) === true;
 			const active = () => offering() && controller.loadedPlugins.has(info);
 			const stop = start(async (instance, name, payload, icons) => {
 				try {
+					const own = instance && controller.instances.get(instance.id);
+					if (own && own !== instance && active()) {
+						report(owner, `${name} was sent with a copy of the server's record from controller.instances`);
+					}
 					const event = events.get(name);
 					const current = () => active() && controller.instances.get(instance.id) === instance
 						&& instance.status === "running" && !instance.config.get("instance.is_template")
@@ -299,14 +314,15 @@ export function discoverNotices(
 						payload, saved && fitsEvent(saved, event.schema) ? saved.override : undefined, icons,
 					);
 					if (message) { await deliver(instance, key, message, current); }
-				} catch { warn(owner); }
+				} catch { report(owner, `a message of ${name} could not be prepared or sent`); }
 			});
 			total += events.size;
 			groups.set(owner, {active, offering, events: [...events.values()], variables});
 			signal.addEventListener("abort", () => {
-				try { void Promise.resolve((stop as () => unknown)()).catch(() => warn(owner)); } catch { warn(owner); }
+				const failed = () => report(owner, "its cleanup failed");
+				try { void Promise.resolve((stop as () => unknown)()).catch(failed); } catch { failed(); }
 			}, {once: true});
-		} catch { warn(owner); }
+		} catch { report(owner, failure); }
 	}));
 	const templates = async () => {
 		await ready;

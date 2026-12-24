@@ -159,9 +159,11 @@ test("the packed contract kit reads another plugin without Discord or a controll
 	assert.equal(calls.length, 1);
 	assert.equal(problems.length, 1);
 	assert.equal(connect("statistics", {chatRelay: {event: {}}}).problems.length, 1);
-	// The types of the kit, and the only file they need.
+	// The types come through the same file. They need only one more.
 	const root = await realpath(join(import.meta.dirname, "node_modules/@phidias0303/chat_relay/dist/node"));
 	const types = await readFile(join(root, "contract.d.ts"), "utf8");
-	assert.deepEqual([...types.matchAll(/from "(.*?)"/g)].map(match => match[1]), ["./lib/pluginApi.js"]);
+	assert.match(types, /export type \* from "\.\/lib\/pluginApi\.js"/);
+	assert.deepEqual([...types.matchAll(/from "(.*?)"/g)].map(match => match[1]).filter(path => path.startsWith(".")),
+		["./lib/pluginApi.js"]);
 	assert.match(await readFile(join(root, "lib/pluginApi.d.ts"), "utf8"), /interface ChatRelay/);
 });

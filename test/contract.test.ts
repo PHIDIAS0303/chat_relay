@@ -9,6 +9,7 @@ import {load} from "./pluginHost.js";
 
 type Instance = Parameters<Send<unknown>>[0];
 type Act = (send: Send<unknown>, server: Instance) => unknown;
+let copy: () => void;
 const record = () => ({id: 1, status: "running", config: {get: () => false}}) as unknown as Instance;
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
@@ -62,8 +63,8 @@ describe("Registering an event", () => {
 		["a bad event name", (subscribe: unknown) => ({events: {"Session-Ended": {subscribe, template: "Ended"}}}),
 			"an event name is reserved or not lower_snake_case"],
 		["events misspelled", (subscribe: unknown) => ({event: one()(subscribe).events}),
-			"chatRelay offers no events or variables"],
-		["an empty offer", () => ({}), "chatRelay offers no events or variables"],
+			"chatRelay offers no events or server variables"],
+		["an empty offer", () => ({}), "chatRelay offers no events or server variables"],
 		["no object", () => null, "chatRelay must be an object with events"],
 		["an offer that cannot be read", () => ({get events() { throw new Error("private"); }}),
 			"chatRelay could not be read"],
@@ -86,8 +87,8 @@ describe("Registering an event", () => {
 		expect((await both(failing)).problems).toEqual(["subscribing to session_ended failed"]);
 	});
 
-	it("needs no event when the plugin offers a variable or has none right now", async () => {
-		expect((await both(() => ({variables: {nickname: () => "Main"}}))).problems).toEqual([]);
+	it("needs no event when the plugin offers a server variable or has none right now", async () => {
+		expect((await both(() => ({serverVariables: {nickname: () => "Main"}}))).problems).toEqual([]);
 		expect((await both(() => ({events: {}}))).problems).toEqual([]);
 	});
 });
@@ -158,6 +159,59 @@ describe("Executing an event", () => {
 		await settled();
 		expect([host.sent, host.warnings()]).toEqual([[], []]);
 		expect([kit.calls, kit.problems]).toEqual([[], []]);
+	});
+});
+
+describe("The log", () => {
+	const log = async (...args: Parameters<typeof load>) => (await load(...args)).warnings();
+
+	it("says that a plugin's name cannot be used, as the kit does", async () => {
+		const chatRelay = one()(() => {});
+		const problem = "the plugin's name is reserved or not lower_snake_case";
+		expect(await log(() => ({chatRelay}), {}, undefined, undefined, "my-plugin"))
+			.toEqual([`[Chat Relay] my-plugin: ${problem}.`]);
+		expect(connect("my-plugin", {chatRelay}).problems).toEqual([problem]);
+		expect(await log(() => ({}), {}, undefined, undefined, "my-plugin")).toEqual([]);
+	});
+
+	it("says once that a copy of the server's record was sent, and posts nothing", async () => {
+		const {send: _send, ...host} = await load(ref => {
+			copy = () => ref.current!({...record()} as Instance);
+			return {chatRelay: one()((send: Send<unknown>) => { ref.current = send; })};
+		}, {}, new Map([[1, record()]]));
+		copy();
+		copy();
+		await settled();
+		expect([host.sent, host.warnings()]).toEqual([[], [
+			"[Chat Relay] demo: session_ended was sent with a copy of the server's record from controller.instances.",
+		]]);
+	});
+
+	it("stays quiet when the first form names no server, as before", async () => {
+		let emit: ((...args: unknown[]) => void) | undefined;
+		const {warnings, sent} = await load(() => ({chatRelayV1: {
+			events: [{name: "done", label: "Done", description: "Done.", message: "Done", sample: {}}],
+			subscribe: (send: typeof emit) => { emit = send; return () => {}; },
+		}}));
+		for (const wrong of [undefined, null, {}]) { emit?.(wrong, "done", {}); }
+		await settled();
+		expect([emit, sent, warnings()]).toEqual([expect.any(Function), [], []]);
+	});
+
+	it("says what failed while a plugin is read", async () => {
+		const fail = (): never => { throw new Error("private"); };
+		expect(await log(fail)).toEqual(["[Chat Relay] demo: it did not load, so any events it has are missing."]);
+		expect(await log(() => ({get chatRelay() { return fail(); }})))
+			.toEqual(["[Chat Relay] demo: chatRelay could not be read."]);
+		expect(await log(() => ({chatRelayV1: {events: 7, subscribe: () => {}}})))
+			.toEqual(["[Chat Relay] demo: chatRelayV1 cannot be used."]);
+	});
+
+	it("says when the plugin's cleanup failed", async () => {
+		const host = await load(() => ({chatRelay: one()(() => () => { throw new Error("private"); })}));
+		host.stop.abort();
+		await settled();
+		expect(host.warnings()).toEqual(["[Chat Relay] demo: its cleanup failed."]);
 	});
 });
 

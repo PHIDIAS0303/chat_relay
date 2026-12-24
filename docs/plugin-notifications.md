@@ -129,7 +129,7 @@ offer it by name:
 
 ```js
 chatRelay: {
-    variables: {
+    serverVariables: {
         display_name: instance => instance.config.get("server_list.display_name") || instance.config.get("instance.name"),
     },
 },
@@ -145,7 +145,7 @@ above. The same rules apply as for [an event's variables](#variables).
 | Option | Type | What it does |
 | --- | --- | --- |
 | `events` | `EventDefinitions<Events>` | What your plugin can announce, by name. |
-| `variables` | `Record<string, (instance: Instance) => Shown>` | Facts about a server that every template can use, by name. An admin writes `{your_plugin.name}`. Each function gets the server's instance record. |
+| `serverVariables` | `Record<string, (instance: InstanceRecord) => Shown>` | Facts about a server that every template can use, by name. An admin writes `{your_plugin.name}`. Each function gets the server's instance record. |
 <!-- end: chatRelay options -->
 
 If you use TypeScript, check the object against the published types. They come with the
@@ -153,7 +153,7 @@ If you use TypeScript, check the object against the published types. They come w
 your plugin still runs without Chat Relay:
 
 ```ts
-import type {ChatRelay, Send} from "@phidias0303/chat_relay/dist/node/lib/pluginApi.js";
+import type {ChatRelay, Send} from "@phidias0303/chat_relay/dist/node/contract.js";
 
 interface Events {
     session_ended: Session; // What you pass to `send`. Use `undefined` for an event without data.
@@ -170,7 +170,7 @@ const chatRelay = {
 
 A misspelled event, option or field of your data is then a compile error. The names inside `template` are text, so only
 Chat Relay checks those. Write `session_ended?: Session` for an event that you do not always offer. If your plugin
-offers only variables, use `ChatRelay` without `Events`. If you publish `.d.ts` files, they can mention Chat Relay. That
+offers only server variables, use `ChatRelay` without `Events`. If you publish `.d.ts` files, they can mention Chat Relay. That
 only matters to someone who type-checks against them, and never when your plugin runs.
 
 If you do not want the package, copy

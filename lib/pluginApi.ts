@@ -5,7 +5,7 @@ import type {InstanceRecord} from "@clusterio/controller";
 /**
  * Return this as `chatRelay` from your controller plugin. Every part is optional. `Events` names each event with its
  * data, such as `{session_ended: Session}`. Use `undefined` for an event without data. Leave `Events` out if your
- * plugin offers only variables.
+ * plugin offers only server variables.
  */
 export interface ChatRelay<Events extends object = never> {
 	/** What your plugin can announce, by name. */
@@ -14,7 +14,7 @@ export interface ChatRelay<Events extends object = never> {
 	 * Facts about a server that every template can use, by name. An admin writes `{your_plugin.name}`. Each function
 	 * gets the server's instance record.
 	 */
-	variables?: Record<string, (instance: Instance) => Shown>;
+	serverVariables?: Record<string, (instance: InstanceRecord) => Shown>;
 }
 
 /** A definition for each event, checked against that event's data. */
@@ -58,10 +58,9 @@ export interface EventDefaults {
  * Call this each time the event happens, with the server's own record from `controller.instances`, not a copy or its
  * ID. It returns nothing, never throws and never makes you wait.
  */
-export type Send<Data> = (instance: Instance, ...data: undefined extends Data ? [data?: Data] : [data: Data]) => void;
+export type Send<Data> = (
+	instance: InstanceRecord, ...data: undefined extends Data ? [data?: Data] : [data: Data]
+) => void;
 
 /** Text or a number, right away. Nothing becomes a blank. */
 export type Shown = string | number | null | undefined;
-
-/** The record of a server from `controller.instances`. */
-export type Instance = Readonly<InstanceRecord>;

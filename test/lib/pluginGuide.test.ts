@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {beforeAll, describe, expect, it} from "vitest";
-import {connect} from "../../contract.js";
-import type {ChatRelay, Instance, Send} from "../../lib/pluginApi.js";
+import type {InstanceRecord} from "@clusterio/controller";
+import {connect, type ChatRelay, type Send} from "../../contract.js";
 import {load} from "../pluginHost.js";
 
 /* Every piece of code in docs/plugin-notifications.md, run as it is written there. */
 
 const session = {player: "Ada", built: 1250, removed: 50};
-const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Instance;
+const source = {id: 1, status: "running", config: {get: () => false}} as unknown as InstanceRecord;
 let blocks: string[];
 let guide: string;
 beforeAll(async () => {
@@ -32,7 +32,7 @@ describe("The code in the guide", () => {
 		const checked = await readFile(new URL("../guideExample.ts", import.meta.url), "utf8");
 		const same = (text: string) => text.replaceAll("\r", "").replaceAll("\t", "    ");
 		expect(same(checked)).toContain(
-			same(example).replace("@phidias0303/chat_relay/dist/node/lib/pluginApi.js", "../lib/pluginApi.js"),
+			same(example).replace("@phidias0303/chat_relay/dist/node/contract.js", "../contract.js"),
 		);
 	});
 
@@ -101,9 +101,9 @@ describe("The code in the guide", () => {
 
 	it("offers a variable with the author's own fallback", async () => {
 		const {api} = await use("chatRelay: {", "export const api = {CODE};");
-		const {display_name: read} = (api.chatRelay as ChatRelay<object>).variables!;
+		const {display_name: read} = (api.chatRelay as ChatRelay<object>).serverVariables!;
 		const server = (config: Record<string, string>) => (
-			{config: {get: (field: string) => config[field]}} as unknown as Instance
+			{config: {get: (field: string) => config[field]}} as unknown as InstanceRecord
 		);
 		expect(read(server({"server_list.display_name": "Main", "instance.name": "a"}))).toBe("Main");
 		expect(read(server({"server_list.display_name": "", "instance.name": "a"}))).toBe("a");

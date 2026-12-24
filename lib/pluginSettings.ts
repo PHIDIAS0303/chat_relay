@@ -4,6 +4,9 @@ import {Check as matches} from "@sinclair/typebox/value";
 export const PLUGIN_NOTIFICATIONS = "chat_relay.plugin_notifications";
 export const MAX_PLUGIN_NOTICES = 256;
 const reserved = new Set(["core", "chat_relay", "constructor", "prototype"]);
+/** Logged by the relay and reported by the contract kit. */
+export const INVALID_PLUGIN_NAME = "the plugin's name is reserved or not lower_snake_case";
+
 export function validName(name: string) {
 	return /^[a-z][a-z0-9_]{0,63}$/.test(name) && !reserved.has(name);
 }

@@ -12,11 +12,11 @@ import {mockLogger} from "./logger.js";
 export async function load(
 	api: (send: {current?: Send<unknown>}) => unknown,
 	overrides: PluginTemplates = {}, instances?: Map<number, unknown>,
-	isOn?: (key: string) => boolean,
+	isOn?: (key: string) => boolean, owner = "demo",
 ) {
 	const sent: string[] = [];
 	const ref: {current?: Send<unknown>} = {};
-	const plugin = {name: "demo", controllerEntrypoint: "controller"};
+	const plugin = {name: owner, controllerEntrypoint: "controller"};
 	const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Parameters<Send<unknown>>[0];
 	const instance = {id: 1, running: true, name: "Nauvis", channel: null, details: {version: "2.1.0"}};
 	const logger = mockLogger();

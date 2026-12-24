@@ -1,14 +1,16 @@
-import type {Instance} from "./lib/pluginApi.js";
+import type {InstanceRecord} from "@clusterio/controller";
 import {readOffers} from "./lib/pluginEvents.js";
-import {validName} from "./lib/pluginSettings.js";
+import {INVALID_PLUGIN_NAME, validName} from "./lib/pluginSettings.js";
 
-/* For the tests of other plugins. It reads a plugin with the relay's own code. */
+// What other plugins may import, during development only: the types of the contract and `connect` for their tests.
+// `connect` reads a plugin with the relay's own code.
+export type * from "./lib/pluginApi.js";
 
 /** One time the plugin called `send`. */
 export interface Call {
 	event: string;
 	/** What the plugin passed. Compare it with the server's own record, because the relay drops a copy. */
-	instance: Instance;
+	instance: InstanceRecord;
 	data: unknown;
 }
 
@@ -35,7 +37,7 @@ export function connect(name: string, plugin: unknown): Connection {
 		report(problem);
 		return {events: [], calls, problems, stop: async () => {}};
 	};
-	if (!validName(name)) { return refused("the plugin's name is reserved or not lower_snake_case"); }
+	if (!validName(name)) { return refused(INVALID_PLUGIN_NAME); }
 	let chatRelay: unknown;
 	try { ({chatRelay} = (plugin ?? {}) as {chatRelay?: unknown}); } catch {
 		return refused("chatRelay could not be read");

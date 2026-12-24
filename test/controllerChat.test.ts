@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from "vitest";
 import type {DiscordMessage} from "../discord/index.js";
-import {ChatEvent, ChatFromDiscordEvent} from "../index.js";
+import {ActiveModPackEvent, ChatEvent, ChatFromDiscordEvent} from "../index.js";
 import {AtlasClient} from "../lib/atlas.js";
 import {AtlasShareRequest} from "../lib/pings.js";
 import {fromInstance, modPack, writeInDiscord, type InstanceSetup} from "./controller.js";
@@ -72,6 +72,18 @@ describe("Lines from an instance", () => {
 		await call(line("Ada: hello"), fromInstance(1));
 		expect(bot.send).toHaveBeenCalledOnce();
 		expect(bot.send.mock.calls[0].slice(0, 2)).toEqual([CHAT, "[Instance 1] Ada: hello"]);
+	});
+
+	it("show the mod pack that the game has loaded, not the one that is set for its next start", async () => {
+		const {call, bot} = await setup({
+			"chat_relay.message_template": "[{instance_modpack}] {content}", "controller.default_mod_pack_id": 42,
+		}, [{id: 1}], [modPack(42)]);
+		await call(line("Ada: before"), fromInstance(1));
+		await call(new ActiveModPackEvent("Space Age"), fromInstance(1));
+		await call(line("Ada: after"), fromInstance(1));
+		expect(bot.send.mock.calls.map(([, text]) => text)).toEqual([
+			"[Pack 42] Ada: before", "[Space Age] Ada: after",
+		]);
 	});
 
 	it("fill a join template, and fall back to the shared one for a host that reports no values", async () => {

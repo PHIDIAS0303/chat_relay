@@ -10,7 +10,7 @@ import {
 	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
 	withUnlinked, type Group, type View,
 } from "./emojiCatalog.js";
-import {CheckCircleFilled, LinkOutlined, PlusOutlined} from "@ant-design/icons";
+import {CheckCircleFilled, DeleteOutlined, LinkOutlined, PlusOutlined} from "@ant-design/icons";
 import {
 	iconSource, ICON_CAPACITY, type IconReport, type IconState, type ReportRow,
 } from "../lib/iconReport.js";
@@ -147,7 +147,7 @@ function IconRow({group, checked, toggle, busy, remove, add, full, display}: {
 		<td><div className="ir-row-actions">
 			{remove && !unlinked && removable(row) && <button className="ir-remove" disabled={busy}
 				aria-label={`Remove from Discord for ${display.label}`} aria-description={kind}
-				onClick={remove}>Remove from Discord</button>}
+				onClick={remove}><DeleteOutlined aria-hidden /> Remove from Discord</button>}
 			{add && (unlinked || addable(row)) && <button className="ir-add"
 				disabled={busy || (full && !unlinked && !row.reusable)}
 				aria-label={`${action} for ${display.label}`} aria-description={kind} onClick={add}>

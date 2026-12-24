@@ -1,6 +1,20 @@
 import {test, expect} from "@playwright/test";
 import {allMatches, openIcons, syncAction, chooseDestination} from "./helpers.js";
 
+for (const width of [1040, 390]) {
+	test(`emoji removal has a visible button and trash icon at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 900});
+		const tab = await openIcons(page, "synced");
+		const remove = tab.getByRole("button", {name: "Remove from Discord for Iron plate"});
+		await expect(remove).toBeVisible();
+		await expect(remove).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+		await expect(remove).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+		await expect(remove.locator(".anticon-delete[aria-hidden=true]")).toBeVisible();
+		await expect(remove).toHaveCSS("white-space", "nowrap");
+		expect(await remove.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
+	});
+}
+
 test("remove one app emoji only after confirmation and refresh the remaining slots", async ({page}) => {
 	const tab = await openIcons(page, "synced");
 	const remove = tab.getByRole("button", {name: "Remove from Discord for Iron plate"});

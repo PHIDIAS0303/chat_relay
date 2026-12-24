@@ -97,7 +97,10 @@
 }
 .ir .ir-more { display: block; margin: 12px auto; }
 .ir-row-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-.ir .ir-list button.ir-remove { font-size: 13px; padding: 4px 10px; border-color: transparent; background: transparent; }
+.ir .ir-list button.ir-remove {
+	display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px;
+	white-space: nowrap; font-size: 13px; background: #301e22;
+}
 .ir .ir-add { font-size: 13px; padding: 4px 10px; color: #90caff; background: transparent; }
 .ir-add .anticon { margin-right: 3px; }
 .ir-state { color: #acbfd8; font-size: 12px; }

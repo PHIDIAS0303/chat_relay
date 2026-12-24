@@ -89,10 +89,11 @@ export class Relay {
 	private readonly settingsReport = new ChangeReporter(this.writeDiagnostic);
 	private readonly accessReport = new ChangeReporter(this.writeDiagnostic);
 
-	// Failures that would otherwise repeat on every chat line.
+	// Failures that would otherwise repeat on every chat line or every attempt.
 	private readonly refusedChannels = new OncePerKey<ChannelId>();
 	private readonly unreachableInstances = new OncePerKey<number>();
 	private readonly skippedMaintenance = new OncePerKey<string>();
+	private readonly gatewayErrors = new OncePerKey<string>();
 	private readonly serverIds = new Map<ChannelId, string>();
 
 	/** Per channel: Discord is far chattier than Factorio chat ever is. */
@@ -547,22 +548,41 @@ export class Relay {
 	// ------------------------------------------------------------- connection
 
 	private queueGateway(): void {
-		this.serial.run(() => this.syncGateway()).catch((err) => {
-			this.logger.error(`[Chat Relay] Discord gateway sync failed:\n${stackOf(err)}`);
-		});
+		void this.serial.run(() => this.syncGateway());
 	}
 
-	// The gateway is only worth holding open while some instance has a channel, or for commands.
+	// The gateway is only worth holding open while some instance has a channel, or for commands. An error
+	// that the bot did not expect counts as a gateway that would not open.
+	private async listen(): Promise<boolean> {
+		try {
+			const {toGame, commands} = this.cluster.config();
+			const chat = toGame !== false && this.directory().hasInstanceChannel();
+			return await this.bot.listen(chat, Boolean(commands));
+		} catch (err) {
+			// The stack also says who asked, so the same error can come with another stack.
+			this.gatewayErrors.once(String(err), () => this.logger.error(
+				"[Chat Relay] Messages and commands from Discord do not reach the game." +
+				" Sending to Discord still works." +
+				`${this.gatewayCanRecover ? " Trying again until it works." : ""} Reason:\n${stackOf(err)}`,
+			));
+			return false;
+		}
+	}
+
+	// Without the Message Content intent Discord refuses chat every time, but not commands. The gateway is
+	// asked for again when the dashboard finds that the intent was turned on.
+	private get gatewayCanRecover(): boolean {
+		if (this.shuttingDown) { return false; }
+		return this.bot.status.readsMessages !== false || Boolean(this.cluster.config().commands);
+	}
+
 	private async syncGateway(): Promise<void> {
 		this.gatewayRetry.cancel();
 
-		const {toGame, commands} = this.cluster.config();
-		const chat = toGame !== false && this.directory().hasInstanceChannel();
-		if (await this.bot.listen(chat, Boolean(commands))) {
+		if (await this.listen()) {
 			this.gatewayRetry.reset();
-		} else if ((this.bot.status.readsMessages === false && !commands) || this.shuttingDown) {
-			// Without the Message Content intent Discord refuses every time. The gateway is
-			// asked for again when the dashboard finds that the intent was turned on.
+			this.gatewayErrors.reset();
+		} else if (!this.gatewayCanRecover) {
 			this.gatewayRetry.reset();
 		} else {
 			this.gatewayRetry.schedule();
@@ -594,6 +614,7 @@ export class Relay {
 		}
 
 		this.reconnect.reset();
+		this.gatewayErrors.reset();
 		// Application emojis need the authenticated REST session, even without a gateway.
 		if (this.shuttingDown) { return; }
 		this.cluster.refreshIcons();

@@ -25,8 +25,8 @@ class FakeBot implements RelayBot {
 	status = CONNECTED;
 	/** What `connect` returns, one per call. The last one stays. */
 	connects: boolean[] = [true];
-	/** What `listen` returns, one per call. The last one stays. */
-	listens: boolean[] = [true];
+	/** What `listen` returns, or the error it fails with, one per call. The last one stays. */
+	listens: (boolean | Error)[] = [true];
 	intentChanged = false;
 	outcome: SendOutcome = {sent: 1};
 	access: ChannelAccess = {label: "#chat in Factory", problems: []};
@@ -36,7 +36,7 @@ class FakeBot implements RelayBot {
 	readonly sent: {channelId: string, message: string}[] = [];
 	readonly inspected: string[] = [];
 
-	private next(answers: boolean[]): boolean {
+	private next<T>(answers: T[]): T {
 		return answers.length > 1 ? answers.shift()! : answers[0]!;
 	}
 
@@ -55,7 +55,9 @@ class FakeBot implements RelayBot {
 
 	async listen(chat: boolean, commands: boolean): Promise<boolean> {
 		this.calls.push(`listen ${chat}${commands ? " with commands" : ""}`);
-		return this.next(this.listens);
+		const answer = this.next(this.listens);
+		if (answer instanceof Error) { throw answer; }
+		return answer;
 	}
 
 	async send(channelId: ChannelId, message: string): Promise<SendOutcome> {
@@ -1410,6 +1412,208 @@ describe("Relay: the connection", () => {
 		await vi.advanceTimersByTimeAsync(3_600_000);
 
 		expect(bot.calls).toEqual(["connect token-one", "listen true", "close"]);
+	});
+});
+
+// discord.js can throw before it asks Discord anything, for example when the controller's environment
+// has a SHARDS or SHARD_COUNT that it cannot use. Trying again does not cure that one, but sending still works.
+describe("Relay: a gateway that fails with an unexpected error", () => {
+	const crash = new Error("no client could be made");
+
+	/** A relay that runs, with an attempt to open the gateway that has no answer yet. */
+	async function duringAttempt() {
+		const {bot, relay} = setup();
+		await relay.start();
+		await settle();
+		const attempt = Promise.withResolvers<boolean>();
+		const listen = vi.spyOn(bot, "listen").mockReturnValueOnce(attempt.promise);
+		relay.gatewayLost();
+		await settle();
+		return {relay, attempt, listen};
+	}
+
+	it("starts, sends and checks channels, and receives as soon as the gateway opens", async () => {
+		const {cluster, logger, world} = setup();
+		const posted: string[] = [];
+		const gateway = {on: vi.fn(), login: vi.fn(async () => {}), destroy: async () => {}};
+		const makeGateway = vi.fn(() => gateway).mockImplementationOnce(() => { throw crash; });
+		const asked: string[] = [];
+		const bot = new DiscordBot(logger, async () => {}, () => {}, {
+			rest: () => ({
+				get: async route => {
+					asked.push(route);
+					return {id: "42", username: "FactoBot"};
+				},
+				post: async route => { posted.push(route); },
+			}),
+			gateway: makeGateway,
+		});
+		const relay = new Relay(bot, cluster, logger);
+
+		await relay.start();
+		await settle();
+		await relay.chat(world.instances[0], 100, "hello");
+		expect(posted).toEqual([`/channels/${DEFAULT}/messages`]);
+		expect(asked).toContain(`/channels/${DEFAULT}`);
+		expect(bot.status.inbound).toBe("down");
+
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(bot.status.inbound).toBe("listening");
+		await relay.shutdown();
+	});
+
+	it.each<[string, number, (relay: Relay) => void]>([
+		["another token is stored", 1, relay => relay.tokenChanged()],
+		["a channel changes", 0, relay => relay.channelsChanged()],
+		["Discord closes the gateway", 0, relay => relay.gatewayLost()],
+	])("is asked for again after 30 seconds, then after twice as long, when %s", async (_when, logins, happens) => {
+		const {bot, relay} = setup();
+		await relay.start();
+		await settle();
+		bot.listens = [crash, crash, true];
+		bot.calls.length = 0;
+		const attempts = () => bot.count("listen true");
+
+		happens(relay);
+		await vi.advanceTimersByTimeAsync(29_999);
+		expect(attempts()).toBe(1);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(attempts()).toBe(2);
+		await vi.advanceTimersByTimeAsync(59_999);
+		expect(attempts()).toBe(2);
+		await vi.advanceTimersByTimeAsync(3_600_000);
+		expect(attempts()).toBe(3);
+		// The login was fine, so only the gateway is asked for again.
+		expect(bot.count("connect token-one")).toBe(logins);
+	});
+
+	it("is logged once, however often it comes back, with what works and where it happened", async () => {
+		const {bot, relay, logged} = setup();
+		// discord.js makes a new error each time.
+		const listen = vi.spyOn(bot, "listen").mockImplementation(async () => { throw new Error("no client"); });
+
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(24 * 3_600_000);
+
+		expect(listen.mock.calls.length).toBeGreaterThan(90);
+		expect(logged("error")).toHaveLength(1);
+		const [line] = logged("error");
+		expect(line).toContain("Messages and commands from Discord do not reach the game");
+		expect(line).toContain("Sending to Discord still works");
+		expect(line).toContain("Trying again until it works");
+		expect(line).toMatch(/Reason:\nError: no client\n\s+at /);
+	});
+
+	it("is logged again when it comes back after the gateway worked", async () => {
+		const {bot, relay, logged} = setup();
+		bot.listens = [crash, true, crash];
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(logged("error")).toHaveLength(1);
+
+		relay.gatewayLost();
+		await settle();
+
+		expect(logged("error")).toHaveLength(2);
+	});
+
+	it("is logged again for a new token, because the new bot can fail the same way", async () => {
+		const {bot, relay, logged} = setup();
+		bot.listens = [crash, crash];
+		await relay.start();
+		expect(logged("error")).toHaveLength(1);
+
+		relay.tokenChanged();
+		await settle();
+
+		expect(logged("error")).toHaveLength(2);
+	});
+
+	it("is logged again when the next attempt fails with a different error", async () => {
+		const {bot, relay, logged} = setup();
+		const other = new Error("out of memory");
+		bot.listens = [crash, other];
+
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(3_600_000);
+
+		expect(logged("error")).toEqual([
+			expect.stringContaining(crash.stack!), expect.stringContaining(other.stack!),
+		]);
+	});
+
+	it("does not promise another attempt while the Message Content intent is missing", async () => {
+		const {bot, relay, logged} = setup();
+		bot.status = NO_INTENT;
+		bot.listens = [crash];
+
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(3_600_000);
+
+		expect(bot.count("listen true")).toBe(1);
+		expect(logged("error")).toEqual([expect.stringContaining(crash.stack!)]);
+		expect(logged("error")[0]).not.toContain("Trying again");
+	});
+
+	it("is followed by another attempt for commands, also while the Message Content intent is missing", async () => {
+		const {bot, relay, logged} = setup(undefined, {commands: true});
+		bot.status = NO_INTENT;
+		bot.listens = [crash, true];
+
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(30_000);
+
+		expect(bot.count("listen true with commands")).toBe(2);
+		expect(logged("error")).toEqual([expect.stringContaining("Trying again until it works")]);
+	});
+
+	it("still tells the dashboard how the bot stands", async () => {
+		const {bot, relay} = setup();
+		await relay.start();
+		bot.intentChanged = true;
+		bot.listens = [crash];
+
+		expect(await relay.botStatus()).toBe(CONNECTED);
+	});
+
+	it("is not asked for again when the controller shuts down during the attempt", async () => {
+		const {relay, attempt, listen} = await duringAttempt();
+
+		await relay.shutdown();
+		attempt.reject(crash);
+		await vi.advanceTimersByTimeAsync(3_600_000);
+
+		expect(listen).toHaveBeenCalledOnce();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it.each<[string, (relay: Relay) => void]>([
+		["token", relay => relay.tokenChanged()],
+		["channel", relay => relay.channelsChanged()],
+	])("is not asked for again once another %s replaced the attempt", async (_what, replace) => {
+		const {relay, attempt, listen} = await duringAttempt();
+
+		replace(relay);
+		attempt.reject(crash);
+		await vi.advanceTimersByTimeAsync(3_600_000);
+
+		expect(listen).toHaveBeenCalledTimes(2);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("is not asked for again with a token that Discord refused", async () => {
+		const {bot, relay, world} = setup();
+		bot.listens = [crash];
+		await relay.start();
+
+		world.config = {...world.config, token: "token-two"};
+		bot.connects = [false];
+		bot.status = REFUSED;
+		relay.tokenChanged();
+		await vi.advanceTimersByTimeAsync(3_600_000);
+
+		expect(bot.calls).toEqual(["connect token-one", "listen true", "markConnecting", "connect token-two"]);
+		expect(vi.getTimerCount()).toBe(0);
 	});
 });
 

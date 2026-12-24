@@ -26,8 +26,8 @@ export interface PluginEvent {
 	description: string;
 	/** Shown in the dashboard. */
 	examples: Readonly<Record<string, string>>;
-	/** The default sentence with the examples. */
-	sample: string;
+	/** The default sentence with the examples and the time now. */
+	sample: () => string;
 	/** The author's choice, or nothing when the event starts off. */
 	initial?: Choices[string];
 }
@@ -181,11 +181,12 @@ function define(name: string, definition: unknown, report: (problem: string) => 
 		: readVariables(event, raw.example, key => {
 			throw new DefinitionError(`cannot work out {${key}} from its example`);
 		});
-	const sample = exampleText(event, examples);
-	if (sample.length > MAX_EXAMPLE) {
+	const sample = () => exampleText(event, examples);
+	if (sample().length > MAX_EXAMPLE) {
 		throw new DefinitionError("has an example that is too long for the dashboard");
 	}
-	return {...event, examples, sample};
+	// A date can be longer on another day. One row over the limit would make Clusterio refuse them all.
+	return {...event, examples, sample: () => cut(sample(), MAX_EXAMPLE)};
 }
 
 /** Check one plugin's definition. A mistake in one event leaves its other events working. */

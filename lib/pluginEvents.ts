@@ -44,7 +44,10 @@ interface Provider {
 }
 /** One event, whichever form its plugin offers it in. */
 interface Offer {
+	key: string;
 	schema: string;
+	/** The author's choice. It is read for every message, so it is apart from the preview. */
+	initial?: PluginTemplateNotice["initial"];
 	preview: () => PluginTemplateNotice;
 	message: (data: unknown, override?: string, icons?: Icons) => PluginMessage | undefined;
 }
@@ -171,10 +174,10 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 		}
 	} catch { report("chatRelay could not be read"); }
 	const offer = (name: string, event: PluginEvent): Offer => ({
-		schema: pluginSchema(event.examples),
+		key: `${owner}.${name}`, schema: pluginSchema(event.examples), initial: event.initial,
 		preview: () => ({
 			owner, key: `${owner}.${name}`, label: event.label, description: event.description,
-			sample: event.sample, fields: event.examples, ...event.initial && {initial: event.initial},
+			sample: event.sample(), fields: event.examples, ...event.initial && {initial: event.initial},
 		}),
 		message: (data, override) => eventMessage(event, readVariables(event, data, variable => (
 			report(`${name} has no usable value for {${variable}}, so it was left blank`)
@@ -234,7 +237,7 @@ function definitions(owner: string, raw: unknown) {
 			throw new Error("Invalid or duplicate event");
 		}
 		events.set(name, {
-			schema: pluginSchema(event.sample),
+			key: `${owner}.${name}`, schema: pluginSchema(event.sample),
 			preview: () => ({owner, key: `${owner}.${name}`, label, description, sample, fields: event.sample}),
 			message: (data, override, icons) => render(event, data, icons, override),
 		});
@@ -344,7 +347,7 @@ export function discoverNotices(
 	};
 	/** What the authors chose, for events that no admin has decided about. */
 	const defaults = () => initialChoices([...groups.values()].filter(group => group.offering())
-		.flatMap(group => group.events.map(event => event.preview())));
+		.flatMap(group => group.events));
 	/** The value of `{owner.name}` for one server. */
 	const shared = (name: string, instance: Source) => {
 		const [owner, variable] = name.split(".");

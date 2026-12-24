@@ -1,4 +1,5 @@
 import type {Achievement, ChatKind, EventValues} from "./chatMessages.js";
+import {oneLine} from "./oneLine.js";
 import {escapeMarkup, escapeServerName} from "./markup.js";
 export const formatCount = new Intl.NumberFormat("en-US");
 
@@ -31,7 +32,8 @@ function nameSpan(name: string): string {
 }
 
 /** Used by the live transfer and its preview. Instance names are text, never markup. */
-export function transferLine(player: string, online: number, to: string, from?: string) {
+export function transferLine(actor: string, online: number, to: string, from?: string) {
+	const player = oneLine(actor);
 	const action = from === undefined ? "reconnected" : `moved from ${escapeServerName(from)}`;
 	return {
 		message: `${nameSpan(player)} ${action} to ${escapeServerName(to)} · ${online} online`,
@@ -66,7 +68,7 @@ export function rocketLine(count: number): OutboundLine {
 
 export function researchLine(technology: string, level?: number): OutboundLine {
 	// Prototype names are stable strings. LocalisedString values can be Lua tables.
-	const base = level === undefined ? technology : technology.replace(/-\d+$/, "");
+	const base = level === undefined ? oneLine(technology) : oneLine(technology).replace(/-\d+$/, "");
 	const name = base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase());
 	const number = level === undefined ? "" : formatCount.format(level);
 	return {

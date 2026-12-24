@@ -178,14 +178,14 @@ function defaultChoice(raw: unknown): Choices[string] | undefined {
 function define(name: string, definition: unknown, report: (problem: string) => void): PluginEvent {
 	if (!isRecord(definition)) { throw new DefinitionError("must be an object"); }
 	// Read each option once, so that it cannot change after the check. An unknown option here is a type error.
-	const {subscribe, template, variables: calculated, label, description, example, defaults} =
+	const {subscribe, template, variables: calculated, label, description, example} =
 		definition as Partial<Record<keyof EventDefinition<unknown>, unknown>>;
 	if (typeof subscribe !== "function") { throw new DefinitionError("needs a subscribe function"); }
 	const variables = readers(calculated, templateNames(template));
 	const words = name.replaceAll("_", " ");
 	let initial: Choices[string] | undefined;
 	// A later version may add a channel. The event still works here, and starts off.
-	try { initial = defaultChoice(defaults); } catch (err) {
+	try { initial = defaultChoice(definition.defaults); } catch (err) {
 		report(`starts off because it ${err instanceof DefinitionError ? err.message : "has unreadable defaults"}`);
 	}
 	const event = {

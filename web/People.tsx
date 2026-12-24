@@ -1,16 +1,29 @@
-import {useEffect, useState} from "react";
-import {Button, Select} from "antd";
+import {useEffect, useState, type ReactNode} from "react";
+import {Avatar, Button, Select} from "antd";
+import {discordImageUrl} from "../index.js";
 import {isDiscordId} from "../lib/channels.js";
+import type {PeopleResult} from "../lib/lookupMessages.js";
 import {useLookups} from "./DiscordLookupContext.js";
 import {useLookup} from "./SelectById.js";
 
 const MOST_PEOPLE = 25;
 
+/** Somebody as Discord shows them, without the nickname that they chose for a server. */
+function Person({id, username, avatar}: PeopleResult["people"][number]) {
+	return <span className="cr-person">
+		<Avatar size="small" src={discordImageUrl("avatars", id, avatar)} alt="">
+			{username.charAt(0).toUpperCase()}
+		</Avatar>
+		<span>{username}</span>
+	</span>;
+}
+
 function Username({guild, id}: {guild: string, id: string}) {
 	const answer = useLookup(useLookups().people, guild ? `${guild}/${id}` : null);
 	if (!answer || answer.state === "asking") { return "…"; }
 	if (answer.state === "failed" || !answer.result.listed) { return "Discord did not answer"; }
-	return answer.result.people.find(person => person.id === id)?.username ?? "Nobody on this Discord server";
+	const person = answer.result.people.find(one => one.id === id);
+	return person ? <Person {...person} /> : "Nobody on this Discord server";
 }
 
 /** Find somebody by the start of their username, or by their Discord user ID. */
@@ -27,7 +40,9 @@ function AddPerson({guild, chosen, onAdd}: {guild: string, chosen: readonly stri
 	const current = text === asked;
 	const answer = useLookup(useLookups().people, guild && asked ? `${guild}/${asked}` : null);
 	const found = current && answer?.state === "answered" ? answer.result.people : [];
-	const options = found.map(({id, username}) => ({value: id, label: `${username} · ${id}`}));
+	const options: {value: string, label: ReactNode}[] = found.map(person => (
+		{value: person.id, label: <><Person {...person} /> · {person.id}</>}
+	));
 	// Somebody can be chosen before they join, or while Discord cannot be asked.
 	if (current && isDiscordId(text) && !found.length && answer?.state !== "asking") {
 		options.push({value: text, label: `Use the ID ${text}`});

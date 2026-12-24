@@ -9,6 +9,7 @@ import {
 import {escapeMarkup} from "../lib/markup.js";
 import {isDiscordId, type ChannelId} from "../lib/channels.js";
 import {stackOf} from "../lib/diagnostics.js";
+import type {PeopleResult} from "../lib/lookupMessages.js";
 import {
 	ChannelInspector, channelFailure, checkChannel, hasMessageContentIntent, listServers,
 	type ChannelAccess, type ChannelCheck, type RestReader,
@@ -544,11 +545,13 @@ export class DiscordBot {
 	 * People on one server whose username starts with this text, or the one with this ID. Null when Discord cannot be
 	 * asked. Searching needs no privileged intent, but a list of everybody would.
 	 */
-	async findPeople(server: string, text: string): Promise<{id: string, username: string}[] | null> {
+	async findPeople(server: string, text: string): Promise<PeopleResult["people"] | null> {
 		const discord = this.rest;
 		if (!discord || this.closed || !isDiscordId(server)) { return null; }
 		try {
-			const people = ({user}: APIGuildMember) => (user.bot ? [] : [{id: user.id, username: user.username}]);
+			const people = ({user: {id, username, avatar, bot}}: APIGuildMember) => (
+				bot ? [] : [{id, username, avatar: avatar ?? null}]
+			);
 			if (isDiscordId(text)) {
 				return people(await discord.get(Routes.guildMember(server, text)) as APIGuildMember);
 			}

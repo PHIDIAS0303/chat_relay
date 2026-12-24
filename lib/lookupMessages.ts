@@ -267,12 +267,14 @@ export class PeopleResult {
 	constructor(
 		/** False when Discord could not be asked: nothing is known, and `people` is empty. */
 		public listed: boolean,
-		public people: {id: string, username: string}[],
+		public people: {id: string, username: string, avatar: string | null}[],
 	) {}
 
 	static jsonSchema = Type.Object({
 		"listed": Type.Boolean(),
-		"people": Type.Array(Type.Object({"id": Type.String(), "username": Type.String()})),
+		"people": Type.Array(Type.Object({
+			"id": Type.String(), "username": Type.String(), "avatar": Type.Union([Type.String(), Type.Null()]),
+		})),
 	});
 
 	static fromJSON(json: Static<typeof PeopleResult.jsonSchema>) {

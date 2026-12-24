@@ -447,7 +447,8 @@ function commandResponse(request) {
 		window.peopleAsked = [...window.peopleAsked ?? [], request.text];
 		if (outage === "commands-offline") { return {listed: false, people: []}; }
 		const all = [
-			{id: "400000000000000001", username: "ada_l"}, {id: "400000000000000002", username: "adam"},
+			{id: "400000000000000001", username: "ada_l", avatar: "a1b2"},
+			{id: "400000000000000002", username: "adam", avatar: null},
 		];
 		return {listed: true, people: all.filter(({id, username}) => (
 			id === request.text || username.startsWith(request.text.toLowerCase())

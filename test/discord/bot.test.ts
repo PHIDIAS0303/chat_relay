@@ -738,7 +738,9 @@ describe("DiscordBot.listRoles", () => {
 
 describe("DiscordBot.findPeople", () => {
 	const guild = "100000000000000001";
-	const ada = {nick: "Ada", user: {id: "300000000000000003", username: "ada_l", global_name: "Ada Lovelace"}};
+	const ada = {nick: "Ada", user: {
+		id: "300000000000000003", username: "ada_l", global_name: "Ada Lovelace", avatar: "a1b2",
+	}};
 
 	async function asking(answer: (asked: string) => unknown) {
 		const all = setup();
@@ -755,7 +757,8 @@ describe("DiscordBot.findPeople", () => {
 			{user: {id: "7", username: "trent", global_name: "Ada"}},
 		]);
 		expect(await bot.findPeople(guild, "AD")).toEqual([
-			{id: ada.user.id, username: "ada_l"}, {id: "8", username: "Adam_Old"},
+			{id: ada.user.id, username: "ada_l", avatar: "a1b2"},
+			{id: "8", username: "Adam_Old", avatar: null},
 		]);
 		expect(world.members)
 			.toHaveBeenCalledExactlyOnceWith(`/guilds/${guild}/members/search?query=AD&limit=100`);
@@ -767,7 +770,9 @@ describe("DiscordBot.findPeople", () => {
 
 	it("finds one person by Discord ID", async () => {
 		const {bot, world} = await asking(() => ada);
-		expect(await bot.findPeople(guild, ada.user.id)).toEqual([{id: ada.user.id, username: "ada_l"}]);
+		expect(await bot.findPeople(guild, ada.user.id)).toEqual([
+			{id: ada.user.id, username: "ada_l", avatar: "a1b2"},
+		]);
 		expect(world.members).toHaveBeenCalledExactlyOnceWith(`/guilds/${guild}/members/${ada.user.id}?`);
 	});
 

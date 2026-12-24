@@ -65,6 +65,10 @@ test("a command that cannot work is refused before it is sent, and a refusal kee
 
 test("people are found by username or ID, and listed with both", async ({page}) => {
 	await openCommands(page);
+	const picture = "<svg xmlns='http://www.w3.org/2000/svg'><rect width='64' height='64' fill='#479dff'/></svg>";
+	await page.route("https://cdn.discordapp.com/avatars/**", route => route.fulfill({
+		contentType: "image/svg+xml", body: picture,
+	}));
 	await page.getByRole("button", {name: "Edit /online"}).click();
 	const form = page.getByRole("dialog", {name: "Edit /online"});
 	const field = form.getByRole("combobox", {name: "Add a person"});
@@ -76,7 +80,7 @@ test("people are found by username or ID, and listed with both", async ({page}) 
 	};
 	await field.pressSequentially("ada");
 	await page.clock.runFor(400);
-	await expect(options).toHaveText(["ada_l · 400000000000000001", "adam · 400000000000000002"]);
+	await expect(options).toHaveText(["ada_l · 400000000000000001", "Aadam · 400000000000000002"]);
 	expect(await page.evaluate(() => window.peopleAsked)).toEqual(["ada"]);
 	// Results for what was typed before cannot be chosen any more.
 	await field.fill("bob");
@@ -86,13 +90,17 @@ test("people are found by username or ID, and listed with both", async ({page}) 
 	await options.first().click();
 	await field.fill("ada");
 	await page.clock.runFor(400);
-	await expect(options).toHaveText(["adam · 400000000000000002"]);
+	await expect(options).toHaveText(["Aadam · 400000000000000002"]);
 	await add("400000000000000002", "adam");
 	await add("999999999999999999", "Use the ID");
 	const rows = form.getByRole("table", {name: "People who can use it"}).locator("tbody tr");
 	await expect(rows).toContainText([
 		/400000000000000001.*ada_l/, /400000000000000002.*adam/, /999999999999999999.*Nobody on this Discord server/,
 	]);
+	// A picture where there is one, and otherwise a letter.
+	await expect(rows.first().locator("img"))
+		.toHaveAttribute("src", "https://cdn.discordapp.com/avatars/400000000000000001/a1b2.png?size=64");
+	await expect(rows.nth(1).locator("img")).toHaveCount(0);
 	await page.clock.runFor(1000);
 	await rows.first().scrollIntoViewIfNeeded();
 	await page.screenshot({path: "dist/commands-people.png"});

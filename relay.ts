@@ -89,10 +89,11 @@ export class Relay {
 	private readonly settingsReport = new ChangeReporter(this.writeDiagnostic);
 	private readonly accessReport = new ChangeReporter(this.writeDiagnostic);
 
-	// Failures that would otherwise repeat on every chat line.
+	// Failures that would otherwise repeat on every chat line or every attempt.
 	private readonly refusedChannels = new OncePerKey<ChannelId>();
 	private readonly unreachableInstances = new OncePerKey<number>();
 	private readonly skippedMaintenance = new OncePerKey<string>();
+	private readonly gatewayErrors = new OncePerKey<string>();
 	private readonly serverIds = new Map<ChannelId, string>();
 
 	/** Per channel: Discord is far chattier than Factorio chat ever is. */
@@ -557,9 +558,19 @@ export class Relay {
 			const wanted = this.cluster.config().toGame !== false && this.directory().hasInstanceChannel();
 			return await this.bot.listen(wanted);
 		} catch (err) {
-			this.logger.error(`[Chat Relay] Discord gateway sync failed:\n${stackOf(err)}`);
+			// The stack also says who asked, so the same error can come with another stack.
+			this.gatewayErrors.once(String(err), () => this.logger.error(
+				"[Chat Relay] Messages from Discord do not reach the game. Sending to Discord still works." +
+				`${this.gatewayCanRecover ? " Trying again until it works." : ""} Reason:\n${stackOf(err)}`,
+			));
 			return false;
 		}
+	}
+
+	// Without the Message Content intent Discord refuses every time. The gateway is asked for again
+	// when the dashboard finds that the intent was turned on.
+	private get gatewayCanRecover(): boolean {
+		return this.bot.status.readsMessages !== false && !this.shuttingDown;
 	}
 
 	private async syncGateway(): Promise<void> {
@@ -567,9 +578,8 @@ export class Relay {
 
 		if (await this.listen()) {
 			this.gatewayRetry.reset();
-		} else if (this.bot.status.readsMessages === false || this.shuttingDown) {
-			// Without the Message Content intent Discord refuses every time. The gateway is
-			// asked for again when the dashboard finds that the intent was turned on.
+			this.gatewayErrors.reset();
+		} else if (!this.gatewayCanRecover) {
 			this.gatewayRetry.reset();
 		} else {
 			this.gatewayRetry.schedule();

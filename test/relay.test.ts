@@ -1420,6 +1420,18 @@ describe("Relay: the connection", () => {
 describe("Relay: a gateway that fails with an unexpected error", () => {
 	const crash = new Error("no client could be made");
 
+	/** A relay that runs, with an attempt to open the gateway that has no answer yet. */
+	async function duringAttempt() {
+		const {bot, relay} = setup();
+		await relay.start();
+		await settle();
+		const attempt = Promise.withResolvers<boolean>();
+		const listen = vi.spyOn(bot, "listen").mockReturnValueOnce(attempt.promise);
+		relay.gatewayLost();
+		await settle();
+		return {relay, attempt, listen};
+	}
+
 	it("starts, sends and checks channels, and receives as soon as the gateway opens", async () => {
 		const {cluster, logger, world} = setup();
 		const posted: string[] = [];
@@ -1475,14 +1487,60 @@ describe("Relay: a gateway that fails with an unexpected error", () => {
 		expect(bot.count("connect token-one")).toBe(logins);
 	});
 
-	it("is logged once for each attempt, with its stack", async () => {
+	it("is logged once, however often it comes back, with what works and where it happened", async () => {
 		const {bot, relay, logged} = setup();
+		// discord.js makes a new error each time.
+		const listen = vi.spyOn(bot, "listen").mockImplementation(async () => { throw new Error("no client"); });
+
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(24 * 3_600_000);
+
+		expect(listen.mock.calls.length).toBeGreaterThan(90);
+		expect(logged("error")).toHaveLength(1);
+		const [line] = logged("error");
+		expect(line).toContain("Messages from Discord do not reach the game");
+		expect(line).toContain("Sending to Discord still works");
+		expect(line).toContain("Trying again until it works");
+		expect(line).toMatch(/Reason:\nError: no client\n\s+at /);
+	});
+
+	it("is logged again when it comes back after the gateway worked", async () => {
+		const {bot, relay, logged} = setup();
+		bot.listens = [crash, true, crash];
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(logged("error")).toHaveLength(1);
+
+		relay.gatewayLost();
+		await settle();
+
+		expect(logged("error")).toHaveLength(2);
+	});
+
+	it("is logged again when the next attempt fails with a different error", async () => {
+		const {bot, relay, logged} = setup();
+		const other = new Error("out of memory");
+		bot.listens = [crash, other];
+
+		await relay.start();
+		await vi.advanceTimersByTimeAsync(3_600_000);
+
+		expect(logged("error")).toEqual([
+			expect.stringContaining(crash.stack!), expect.stringContaining(other.stack!),
+		]);
+	});
+
+	it("does not promise another attempt while the Message Content intent is missing", async () => {
+		const {bot, relay, logged} = setup();
+		bot.status = NO_INTENT;
 		bot.listens = [crash];
 
 		await relay.start();
+		await vi.advanceTimersByTimeAsync(3_600_000);
+
+		expect(bot.count("listen true")).toBe(1);
 		expect(logged("error")).toEqual([expect.stringContaining(crash.stack!)]);
-		await vi.advanceTimersByTimeAsync(30_000);
-		expect(logged("error")).toHaveLength(2);
+		expect(logged("error")[0]).not.toContain("Trying again");
 	});
 
 	it("still tells the dashboard how the bot stands", async () => {
@@ -1495,13 +1553,7 @@ describe("Relay: a gateway that fails with an unexpected error", () => {
 	});
 
 	it("is not asked for again when the controller shuts down during the attempt", async () => {
-		const {bot, relay} = setup();
-		await relay.start();
-		await settle();
-		const attempt = Promise.withResolvers<boolean>();
-		const listen = vi.spyOn(bot, "listen").mockReturnValue(attempt.promise);
-		relay.gatewayLost();
-		await settle();
+		const {relay, attempt, listen} = await duringAttempt();
 
 		await relay.shutdown();
 		attempt.reject(crash);
@@ -1515,13 +1567,7 @@ describe("Relay: a gateway that fails with an unexpected error", () => {
 		["token", relay => relay.tokenChanged()],
 		["channel", relay => relay.channelsChanged()],
 	])("is not asked for again once another %s replaced the attempt", async (_what, replace) => {
-		const {bot, relay} = setup();
-		await relay.start();
-		await settle();
-		const attempt = Promise.withResolvers<boolean>();
-		const listen = vi.spyOn(bot, "listen").mockReturnValueOnce(attempt.promise);
-		relay.gatewayLost();
-		await settle();
+		const {relay, attempt, listen} = await duringAttempt();
 
 		replace(relay);
 		attempt.reject(crash);

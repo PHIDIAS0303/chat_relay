@@ -38,5 +38,5 @@ it("writes the cause of a refused test notification in the controller log", asyn
 	const request = new TestNotificationRequest("AUTOSAVE", null, channel, null, "222222222222222222", "{content}");
 	await expect(call(request)).rejects.toThrow("Reason: can't send.");
 	expect(logger.warn).toHaveBeenCalledWith(
-		`[Chat Relay] Test notification to channel ${channel} failed. Reason: ${problems[0]}`);
+		`[Chat Relay] Test notification to channel ${channel} failed. Reason: can't send`);
 });

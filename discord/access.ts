@@ -107,16 +107,25 @@ const CHANNEL_FAILURES: Partial<Record<number, {readonly problem: string, readon
 };
 
 function errorCode(err: unknown): number | null {
-	if (typeof err !== "object" || err === null || !("code" in err)) { return null; }
-	return typeof err.code === "number" ? err.code : null;
+	try {
+		const code = typeof err === "object" && err && "code" in err ? err.code : null;
+		return typeof code === "number" ? code : null;
+	} catch {
+		return null;
+	}
 }
 
 /** The numbers of a refusal, or an empty text. Discord's message can repeat what was sent, so it is left out. */
 export function refusalCodes(err: unknown): string {
 	// A timeout has a number as its code too, but no status.
-	if (!(err instanceof Error) || !("status" in err) || typeof err.status !== "number") { return ""; }
-	const code = errorCode(err);
-	return `HTTP ${err.status}${code === null ? "" : `, Discord code ${code}`}`;
+	try {
+		const status = err instanceof Error && "status" in err ? err.status : undefined;
+		if (typeof status !== "number") { return ""; }
+		const code = errorCode(err);
+		return `HTTP ${status}${code === null ? "" : `, Discord code ${code}`}`;
+	} catch {
+		return "";
+	}
 }
 
 function errorMessage(err: unknown): string {

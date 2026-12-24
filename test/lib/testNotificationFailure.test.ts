@@ -26,13 +26,13 @@ async function attempt(check: ChannelCheck, outcome: SendOutcome = {sent: 1}) {
 	return {shown, logged: warn.mock.calls.flat().map(text => text.replace(start, "log: "))};
 }
 
-it("shows why the bot cannot use the channel of a test, and logs the details", async () => {
+it("shows why the bot cannot use the channel of a test, and keeps Discord responses out of the log", async () => {
 	const problems = ["the bot cannot see it", "raw details"];
 	expect(await attempt({...ok, verdict: "refused", brief: "no access", problems})).toEqual({
-		shown: `${CHECK} Reason: no access.`, logged: ["log: the bot cannot see it; raw details"],
+		shown: `${CHECK} Reason: no access.`, logged: ["log: no access"],
 	});
 	expect(await attempt({...ok, verdict: "unchecked", problems: ["raw details"]})).toEqual({
-		shown: CHECK, logged: ["log: raw details"],
+		shown: CHECK, logged: ["log: the channel could not be checked"],
 	});
 	expect(await attempt({...ok, place: {...place, guildId: "444444444444444444"}})).toEqual({
 		shown: CHECK, logged: ["log: it is not on the selected server"],
@@ -49,8 +49,15 @@ it("shows why Discord refused a test, and logs any other failure", async () => {
 		shown: SEND, logged: ["log: HTTP 400, Discord code 50035"],
 	});
 	expect(await attempt(ok, {sent: 0, stopped: {kind: "failed", error: new Error("socket closed")}})).toEqual({
-		shown: SEND, logged: ["log: socket closed"],
+		shown: SEND, logged: ["log: send failed"],
 	});
+	const network = Object.assign(new Error("private"), {code: "ECONNRESET"});
+	const invalid = Object.defineProperty(new Error(), "status", {get() { throw new Error(); }});
+	for (const [failure, details] of [[network, "ECONNRESET"], [invalid, "send failed"]] as const) {
+		expect(await attempt(ok, {sent: 0, stopped: {kind: "failed", error: failure}})).toEqual({
+			shown: SEND, logged: [`log: ${details}`],
+		});
+	}
 	expect(await attempt(ok, {sent: 0})).toEqual({shown: SEND, logged: ["log: nothing was sent"]});
 });
 

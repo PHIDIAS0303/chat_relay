@@ -3,7 +3,7 @@ import {ValidationError} from "@clusterio/lib";
 import {MAX_MESSAGE_LENGTH, refusalCodes, type DiscordBot, type SendOutcome} from "../discord/index.js";
 import type {NotificationCard, TestNotificationRequest, TestKind} from "../index.js";
 import {isDiscordId, parseChannelSetting, sameServer} from "./channels.js";
-import {reasonOf} from "./diagnostics.js";
+import {networkCode, reasonOf} from "./diagnostics.js";
 import {MessageTemplate, validateTemplate, type InstanceDetails} from "./messages.js";
 import {exampleMessage, sampleAchievement, sampleValues, type sampleRoute} from "./samples.js";
 
@@ -44,7 +44,7 @@ interface Failure {
 function sendFailure({stopped}: SendOutcome): Failure {
 	if (!stopped) { return {details: "nothing was sent"}; }
 	if (stopped.kind === "refused") { return {details: stopped.reason, shown: stopped.reason}; }
-	return {details: refusalCodes(stopped.error) || reasonOf(stopped.error)};
+	return {details: refusalCodes(stopped.error) || networkCode(stopped.error) || "send failed"};
 }
 
 export async function sendTestNotification(
@@ -83,7 +83,9 @@ export async function sendTestNotification(
 		const check = await bot.checkChannel(id);
 		if (check.verdict !== "ok" || !sameServer(check.place?.guildId, server)) {
 			refuse(id, "Check the selected server and the bot’s channel permissions.", {
-				details: check.problems.join("; ") || "it is not on the selected server", shown: check.brief,
+				details: check.verdict === "ok" ? "it is not on the selected server"
+					: check.brief ?? "the channel could not be checked",
+				shown: check.brief,
 			});
 		}
 	}

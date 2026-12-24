@@ -26,6 +26,13 @@ it("logs once why a mod pack has no catalog, and again after it worked", async (
 	expect(written()).toEqual([`${CATALOG}service offline`, `${CATALOG}service offline`]);
 });
 
+it("falls back to text even if a catalog error cannot be converted to a string", async () => {
+	const {images, open, written} = setup();
+	open.mockRejectedValue(Object.create(null));
+	expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
+	expect(written()).toEqual([`${CATALOG}unknown error`]);
+});
+
 it("logs a different reason for the same mod pack", async () => {
 	const {images, open, written} = setup();
 	open.mockRejectedValueOnce(new Error("service offline")).mockRejectedValueOnce(new Error("access denied"));

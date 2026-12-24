@@ -25,17 +25,34 @@ export class AtlasClient {
 		private readonly warn: (message: string) => void,
 	) {}
 
-	forPing(source: Source, enabled: () => boolean): MapLoader | undefined {
+	private share() {
 		const env = this.env;
-		if (!enabled() || !source.worldId || source.worldId !== env.CHAT_RELAY_ATLAS_WORLD
-			|| String(source.instanceId) !== env.CHAT_RELAY_ATLAS_INSTANCE
-			|| !Number.isFinite(source.sentAt) || Math.abs(Date.now() - source.sentAt) > 15000) { return; }
 		const shareId = env.CHAT_RELAY_ATLAS_SHARE;
 		const token = env.CHAT_RELAY_ATLAS_TOKEN;
 		const endpoint = env.CHAT_RELAY_ATLAS_URL;
 		const url = URL.parse(endpoint ?? "");
 		if (!shareId || !token || !url || url.username || url.password
 			|| (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1"))) { return; }
+		const instance = env.CHAT_RELAY_ATLAS_INSTANCE;
+		const channel = env.CHAT_RELAY_ATLAS_CHANNEL;
+		const world = env.CHAT_RELAY_ATLAS_WORLD;
+		if (!instance || !channel || !world) { return; }
+		return {instance, channel, world, url, endpoint, token, shareId};
+	}
+
+	configuredFor(channelFor: (id: number) => string | null) {
+		const share = this.share();
+		if (!share) { return false; }
+		const id = Number(share.instance);
+		return Number.isSafeInteger(id) && String(id) === share.instance && channelFor(id) === share.channel;
+	}
+
+	forPing(source: Source, enabled: () => boolean): MapLoader | undefined {
+		if (!enabled() || !Number.isFinite(source.sentAt) || Math.abs(Date.now() - source.sentAt) > 15000) { return; }
+		const share = this.share();
+		if (!share || source.worldId !== share.world || String(source.instanceId) !== share.instance) { return; }
+		const {url, endpoint, token, shareId} = share;
+		const env = this.env;
 		return async (channelId, allowed) => {
 			const current = () => enabled() && env.CHAT_RELAY_ATLAS_CHANNEL === channelId
 				&& env.CHAT_RELAY_ATLAS_SHARE === shareId && env.CHAT_RELAY_ATLAS_WORLD === source.worldId

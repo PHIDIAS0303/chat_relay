@@ -502,3 +502,96 @@ test("every event and destination has its own reviewed change", async ({page}) =
 	await page.getByText("Revert").click();
 	await expect(page.locator(".change-review")).toHaveCount(0);
 });
+
+test("a plugin's default turns its event on until an admin turns it off", async ({page}) => {
+	for (const width of [1040, 390]) {
+		await page.setViewportSize({width, height: 900});
+		await openDashboard(page, "provider-defaults");
+		const joined = routeButton(page, "Joined", "Regular");
+		const griefing = page.locator(".cr-notice", {hasText: "Griefing found"});
+		await expect(joined).toHaveAttribute("aria-pressed", "true");
+		await expect(routeButton(page, "Griefing found", "Maintenance")).toHaveAttribute("aria-pressed", "true");
+		// Without its own channel, a message for moderators would go to regular chat.
+		await page.getByText("Single channel", {exact: true}).click();
+		await expect(griefing).toContainText("For moderators. Starts once maintenance has its own channel.");
+		await page.getByRole("button", {name: "Revert"}).click();
+		await expect(griefing).not.toContainText("For moderators");
+
+		// Back to the default is no change at all.
+		await joined.click();
+		await joined.click();
+		await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+		await joined.click();
+		await page.getByRole("button", {name: "Apply"}).click();
+		const row = page.getByRole("dialog").getByRole("row", {name: /Plugin notifications guard\.joined/});
+		await expect(row).toContainText("Chat");
+		await expect(row).toContainText("Off");
+		await page.getByText("Confirm save").click();
+		await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.plugin_notifications"]))
+			.toEqual({"guard.joined": {enabled: false, maintenance: false}});
+	}
+});
+
+test("a default that waits for a maintenance channel can be refused and is reviewed when it starts", async ({page}) => {
+	for (const width of [1040, 390]) {
+		await page.setViewportSize({width, height: 900});
+		await openDashboard(page, "provider-defaults-single");
+		const griefing = page.locator(".cr-notice", {hasText: "Griefing found"});
+		const review = page.getByRole("dialog").getByRole("row", {name: /Plugin notifications guard\.griefing/});
+		await expect(griefing).toContainText("Starts once maintenance has its own channel.");
+		await page.getByText("Separate maintenance channel", {exact: true}).click();
+		await page.getByRole("button", {name: "Apply"}).click();
+		await expect(review).toContainText("Waits for a maintenance channel");
+		await expect(review).toContainText("Maintenance");
+		await page.getByRole("dialog").getByRole("button", {name: "Back to editing"}).click();
+		await page.getByRole("button", {name: "Revert"}).click();
+
+		// On and Off again is still a refusal, although it looks like the start.
+		for (const refuse of [
+			() => page.getByRole("button", {name: "Keep Griefing found off"}).click(),
+			async () => {
+				await routeButton(page, "Griefing found", "Regular").click();
+				await routeButton(page, "Griefing found", "Regular").click();
+			},
+		]) {
+			await refuse();
+			await expect(griefing).not.toContainText("Starts once");
+			await page.getByText("Separate maintenance channel", {exact: true}).click();
+			await expect(routeButton(page, "Griefing found", "Maintenance")).toHaveAttribute("aria-pressed", "false");
+			await page.getByRole("button", {name: "Revert"}).click();
+		}
+	}
+});
+
+test("with every place taken, a default can still be turned off and back on", async ({page}) => {
+	await openDashboard(page, "provider-defaults-full");
+	const regular = routeButton(page, "Griefing found", "Regular");
+	const maintenance = routeButton(page, "Griefing found", "Maintenance");
+	// Another route needs a place of its own.
+	await regular.click();
+	await expect(regular).toHaveAttribute("aria-pressed", "false");
+	await expect(maintenance).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+
+	await maintenance.click();
+	await expect(maintenance).toHaveAttribute("aria-pressed", "false");
+	await maintenance.click();
+	await expect(maintenance).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+	await maintenance.click();
+	await page.getByRole("button", {name: "Apply"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.controllerWrites?.["chat_relay.plugin_notifications"]))
+		.toEqual({"guard.griefing": {enabled: false, maintenance: false}});
+});
+
+test("a single channel turns a default for both places back on when every place is taken", async ({page}) => {
+	await openDashboard(page, "provider-defaults-full-single");
+	const button = page.locator(".cr-panel").getByRole("button", {name: /^Griefing found/});
+	await expect(button).toHaveAttribute("aria-pressed", "true");
+	await button.click();
+	await expect(button).toHaveAttribute("aria-pressed", "false");
+	await button.click();
+	await expect(button).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+});

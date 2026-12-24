@@ -9,6 +9,7 @@ import {
 } from "../index.js";
 import type {IconPack} from "../lib/iconPack.js";
 import {IconSync} from "../lib/iconSync.js";
+import {AtlasShareRequest} from "../lib/pings.js";
 import {AtlasClient} from "../lib/atlas.js";
 import {Relay} from "../relay.js";
 import {fromControl, fromInstance, modPack, startController, type InstanceSetup} from "./controller.js";
@@ -33,6 +34,7 @@ beforeEach(async () => {
 afterEach(async () => {
 	vi.useRealTimers();
 	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 	await rm(files.directory, {recursive: true, force: true});
 });
@@ -62,11 +64,12 @@ const invited = (guildName: string): InviteCheckResult => ({
 
 async function setup(
 	settings: Record<string, unknown> = {}, instances: InstanceSetup[] = [{id: 1}], packs: IconPack[] = [],
+	others: Record<string, unknown> = {},
 ) {
 	const bot = stubBot();
 	const cluster = await startController({
 		settings: {"chat_relay.default_channel_id": CHAT, "chat_relay.message_template": "{content}", ...settings},
-		instances, packs,
+		instances, packs, others,
 	});
 	const logged = () => Object.values(cluster.logger).flatMap(({mock}) => mock.calls.flat());
 	return {...cluster, bot, logged};
@@ -99,6 +102,7 @@ describe("What a changed setting does", () => {
 		// Read for every line, with nothing to check or to reconnect.
 		["chat_relay.in_game_prefix", "[D]", []],
 		["chat_relay.ping_coordinates", "off", []],
+		["chat_relay.ping_maps", false, []],
 		...events.flatMap((event): [string, unknown, Effect[]][] => [
 			[`chat_relay.notify_${event}`, event === "autosaves", ["notices"]],
 			[`chat_relay.maintenance_${event}`,
@@ -184,6 +188,55 @@ describe("What a changed setting does", () => {
 		expect(bot.inspect.mock.calls.slice(1)).toEqual([[CHAT], [OTHER]]);
 	});
 
+	it("checks the channel that only the default of another plugin needs, once at startup", async () => {
+		const quiet = Object.fromEntries(events.map(event => [`chat_relay.maintenance_${event}`, false]));
+		const defaults = {enabled: true, channel: "maintenance"};
+		const {bot} = await setup({
+			...quiet, "chat_relay.separate_maintenance_channel": true,
+			"chat_relay.default_maintenance_channel_id": OTHER,
+		}, undefined, undefined, {
+			demo: {chatRelay: {events: {found: {subscribe: () => {}, template: "Found it", defaults}}}},
+		});
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(bot.inspect.mock.calls.flat()).toContain(OTHER);
+	});
+
+	it("posts what another plugin sends by its default, unless an admin saved a choice", async () => {
+		const on = {enabled: true, maintenance: false};
+		for (const [defaults, saved, posts] of [
+			[undefined, undefined, 0], [{enabled: true}, undefined, 1],
+			[{enabled: true}, {...on, enabled: false}, 0], [undefined, on, 1],
+		] as const) {
+			let send!: (instance: unknown) => void;
+			const subscribe = (given: typeof send) => { send = given; };
+			const {bot, controller} = await setup({
+				...saved && {"chat_relay.plugin_notifications": {"demo.found": saved}},
+			}, undefined, undefined, {
+				demo: {chatRelay: {events: {found: {subscribe, template: "Found it", defaults}}}},
+			});
+			send(controller.instances.get(1));
+			await vi.advanceTimersByTimeAsync(10);
+			expect(bot.send.mock.calls.map(([channel, text]) => [channel, text]))
+				.toEqual(Array(posts).fill([CHAT, "Found it"]));
+			vi.restoreAllMocks();
+		}
+	});
+
+	it("does not let an event that is off use up the messages of the others", async () => {
+		const send: Record<string, (instance: unknown) => void> = {};
+		const event = (name: string, enabled: boolean) => ({
+			subscribe: (given: (instance: unknown) => void) => { send[name] = given; },
+			template: name, defaults: {enabled},
+		});
+		const {bot, controller} = await setup({}, undefined, undefined, {
+			demo: {chatRelay: {events: {quiet: event("quiet", false), found: event("found", true)}}},
+		});
+		for (let i = 0; i < 10; i++) { send.quiet(controller.instances.get(1)); }
+		send.found(controller.instances.get(1));
+		await vi.advanceTimersByTimeAsync(10);
+		expect(bot.send.mock.calls.map(([, text]) => text)).toEqual(["found"]);
+	});
+
 	it("reads the inventory when mod packs change, unless scheduled checks are turned off", async () => {
 		const first = await watched();
 		await first.hooks.modPacksUpdated.invoke();
@@ -215,6 +268,37 @@ describe("Lines from an instance", () => {
 	const line = (message: string, extra: Partial<ChatEvent> = {}) => (
 		Object.assign(new ChatEvent("Payload name", NOW.toISOString(), message, "CHAT"), extra)
 	);
+
+	it.each([
+		["default", {}, "coop", CHAT, true],
+		["saved coordinates", {"chat_relay.ping_coordinates": "coordinates"}, "coop", CHAT, true],
+		["legacy", {"chat_relay.ping_coordinates": "map-preview"}, "coop", CHAT, true],
+		["disabled", {"chat_relay.ping_maps": false}, "coop", CHAT, false],
+		["legacy disabled", {"chat_relay.ping_coordinates": "map-preview", "chat_relay.ping_maps": false},
+			"coop", CHAT, false],
+		["missing share", {"chat_relay.ping_maps": true}, "", CHAT, false],
+		["different route", {}, "coop", OTHER, false],
+	] as const)("sends GPS text with a map only when allowed (%s)", async (_, fields, share, channel, attach) => {
+		vi.stubEnv("CHAT_RELAY_ATLAS_URL", "https://atlas.invalid/v1/ping");
+		vi.stubEnv("CHAT_RELAY_ATLAS_TOKEN", "test");
+		vi.stubEnv("CHAT_RELAY_ATLAS_SHARE", share);
+		vi.stubEnv("CHAT_RELAY_ATLAS_CHANNEL", channel);
+		vi.stubEnv("CHAT_RELAY_ATLAS_INSTANCE", "1");
+		vi.stubEnv("CHAT_RELAY_ATLAS_WORLD", "test-world");
+		const jpeg = Buffer.from([255, 216, 255, 217]);
+		const request = vi.fn(async () => new Response(jpeg, {headers: {
+			"content-type": "image/jpeg", "content-length": "4", "x-atlas-size": "512x512",
+			"x-atlas-instance": "1", "x-atlas-channel": CHAT, "x-atlas-share": "coop", "x-atlas-world": "test-world",
+		}}));
+		vi.stubGlobal("fetch", request);
+		const {call, bot} = await setup(fields);
+		expect(await call(new AtlasShareRequest())).toBe(Boolean(share && channel === CHAT));
+		bot.inspect.mockResolvedValue({label: "#chat", problems: [], canAttach: true});
+		await call(line("Ada: here \\[gps=1,2,nauvis\\]", {atlasWorld: "test-world"}), fromInstance(1));
+		expect(request).toHaveBeenCalledTimes(attach ? 1 : 0);
+		expect(bot.send).toHaveBeenCalledExactlyOnceWith(CHAT, expect.stringContaining("Nauvis (1, 2)"),
+			attach ? {mapJpeg: jpeg} : undefined, expect.any(Function));
+	});
 
 	it.each(["coordinates", "map-preview", "as-typed", "off"])("checks Atlas for readable GPS (%s)", async mode => {
 		const lookup = vi.spyOn(AtlasClient.prototype, "forPing").mockReturnValue(undefined);

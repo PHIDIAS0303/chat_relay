@@ -6,6 +6,11 @@
 
 - Edit each message on the Templates tab, including those from other plugins. New wording can use the shared layout or replace it. Existing custom messages keep their full format. Deaths, achievements, rockets and research gain `{cause}`, `{achievement}`, `{count}` and `{technology}`. Older hosts fall back to the original message when required data is unavailable.
 - An export that uses the new wording is version 2, which Chat Relay 2.2.1 and older cannot import. Version 1 exports still import.
+- Other plugins can offer an event with one small `chatRelay` object: when it happens, its variables and its default wording. Chat Relay works out the rest and logs what is wrong with a definition. Plugins that use `chatRelayV1` keep working. #112
+- Authors of other plugins can import types for their events, and test their link with `connect`, from `dist/node/contract.js`. It reads a plugin with Chat Relay's own code, so an update that no longer fits fails their tests. #112
+- A plugin can start its event switched on and choose where it goes. An admin's choice always wins. An event for the maintenance channel alone waits until maintenance has its own channel. #112
+- A plugin can offer variables to every template, such as `{exp_server_list.display_name}`. They are under **More variables**, and stay blank without the plugin. A saved template with text such as `{file.txt}` now shows a blank there. #73
+- An import changes only the plugin events that its file mentions. It used to turn the others off. To turn an event off, list it with `"enabled": false`.
 - Quick moves and reconnects combine into one announcement in channels that receive both events. Detection is on by default. Turn it off under Player joins and leaves for immediate, separate announcements.
 - Factorio artwork is an optional feature that needs the Asset Library service and its Clusterio plugin, and covers the controller's default mod pack. Chat, notifications, settings and unlinked emoji management work the same without it. Without them, you no longer see images that came from an ordinary Clusterio export or installed game files: achievement and research thumbnails and the Factorio icons in the Emojis tab, where you add, check and remove registered emojis. Instances using another mod pack also get announcements without thumbnails. #63
 - Emojis already added to Discord stay registered and keep appearing in chat without a catalog. Once you set one up, entries with different artwork show **Changed** and use text until you sync them. You can remove a **Changed** or **Unused** entry to reuse its emoji slot. #63
@@ -15,6 +20,7 @@
 
 - Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
 - An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
+- One invalid saved template for a plugin event no longer erases the others when the controller starts. The controller log names each template that was dropped and why.
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
 
 ### Meta

@@ -23,7 +23,7 @@ import {
 	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, REMOVE_APP_ICON_PERMISSION, REMOVE_EMOJI_PERMISSION,
 	REMOVE_SERVER_ICON_PERMISSION, RENAME_EMOJI_PERMISSION, SERVER_EMOJI_PERMISSION,
 } from "./lib/permissions.js";
-import {DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
+import {AtlasShareRequest, DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
 import {choices, type Choices, PLUGIN_NOTIFICATIONS} from "./lib/pluginSettings.js";
 
 // Shared declarations for the chat relay plugin.
@@ -52,7 +52,7 @@ export {
 } from "./lib/lookupMessages.js";
 export {
 	MAINTENANCE_FIELDS, MAX_TEMPLATE_LENGTH, NOTICE_KINDS, NOTICES, PluginNoticesRequest, TestNotificationRequest,
-	mapNotices, LayeredTestRequest, PluginTemplatesRequest, type PluginTemplateNotice,
+	mapNotices, LayeredTestRequest, PluginTemplatesRequest, type PluginTemplateNotice, type SharedVariable,
 	type NoticeKind, type PluginNotice, type TestKind,
 } from "./lib/notices.js";
 export {
@@ -74,6 +74,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.discord_invite": string | null;
 		"chat_relay.in_game_prefix": string | null;
 		"chat_relay.ping_coordinates": PingMode;
+		"chat_relay.ping_maps": boolean;
 		"chat_relay.message_template": string;
 		"chat_relay.player_chat_template": string | null;
 		"chat_relay.plugin_templates": string | null;
@@ -207,11 +208,16 @@ export const plugin: lib.PluginDeclaration = {
 		},
 		"chat_relay.ping_coordinates": {
 			title: "Ping coordinates",
-			description: "Hide GPS tags, keep them or show coordinates with an automatic map when authorized.",
+			description: "Hide GPS tags, keep them or show coordinates.",
 			type: "string",
 			enum: [...PING_MODES],
 			initialValue: DEFAULT_PING_MODE,
 			hidden: true,
+		},
+		"chat_relay.ping_maps": {
+			title: "Ping maps",
+			description: "Attach a map to coordinates when the operator has configured an Atlas share.",
+			type: "boolean", initialValue: true, hidden: true,
 		},
 		"chat_relay.plugin_templates": {
 			validator: value => { pluginTemplates(value); },
@@ -262,6 +268,7 @@ export const plugin: lib.PluginDeclaration = {
 		IconJobRequest,
 		ImageExportRequest,
 		BotStatusRequest,
+		AtlasShareRequest,
 		ActiveModPackEvent,
 		ChatEvent,
 		ChatFromDiscordEvent,

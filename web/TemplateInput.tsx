@@ -4,8 +4,11 @@ import {Button, Flex, Input, Modal, Radio, Switch, Tooltip, Typography} from "an
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, NOTICES, type BotStatus} from "../index.js";
 import {GuidePopup} from "./ImageExport.js";
 import {PING_LABELS, PING_MODES, showsCoordinates, type PingMode} from "../lib/pings.js";
+import {BASE_VARIABLES} from "../lib/baseVariables.js";
 import {validateTemplate} from "../lib/messages.js";
-import {PLUGIN_TEMPLATES, pluginSchema, validatePluginTemplate} from "../lib/pluginTemplates.js";
+import {
+	fitsEvent, ownVariables, PLUGIN_TEMPLATES, pluginSchema, pluginValues, validatePluginTemplate, variableName,
+} from "../lib/pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {DiscordLine} from "./DiscordLine.js";
@@ -14,6 +17,7 @@ import {ExtendedPreview} from "./ExtendedPreview.js";
 import {editorItems, TemplateIcon, TemplatePicker, type EditorItem} from "./TemplatePicker.js";
 import type {PreviewProps} from "./TestDialog.js";
 import {TimestampGuide} from "./TimestampGuide.js";
+import {PING_MAPS} from "../lib/settings.js";
 import type {RelaySettings} from "./useRelaySettings.js";
 import {useTemplateEditor} from "./useTemplateEditor.js";
 import "./TemplateInput.css";
@@ -59,12 +63,6 @@ function updateOverride(props: TemplateFieldProps, item: EditorItem, text: strin
 	props.settings.set(null, PLUGIN_TEMPLATES, entries.length ? JSON.stringify(Object.fromEntries(entries)) : null);
 }
 
-const examples: Record<string, string> = {
-	content: "Original message", instance_name: "Nauvis Hub", host_name: "Example host", instance_version: "2.0.77",
-	instance_port: "34200", instance_whitelist: "Whitelist Only", instance_modpack: "Vanilla Plus",
-	datetime: "Discord time", utctime: "UTC time",
-};
-
 type Editor = ReturnType<typeof useTemplateEditor>;
 
 interface HighlightProps {
@@ -73,8 +71,8 @@ interface HighlightProps {
 	highlight: (key?: string) => void;
 }
 
-function Variables({current, editor, disabled, unused, content, highlight}: HighlightProps & {
-	current: EditorItem, editor: Editor, disabled: boolean,
+function Variables({current, editor, disabled, unused, content, highlight, shared}: HighlightProps & {
+	current: EditorItem, editor: Editor, disabled: boolean, shared: PreviewProps["variables"],
 }) {
 	const event = current.plugin ?? current.kind ?? "JOIN";
 	const show = (key: string) => ({
@@ -85,12 +83,14 @@ function Variables({current, editor, disabled, unused, content, highlight}: High
 	const [selected, setSelected] = useState("");
 	const words = [...current.fields, "content"];
 	if (!current.id) { words.push("instance_name", "datetime"); }
+	const others = [...BASE_VARIABLES].map(([key, {example}]) => ({name: key, example})).concat(shared)
+		.filter(item => !words.includes(item.name));
 	const name = (word: string) => (current.id ? `Insert ${word} in ${current.label.toLowerCase()}` : word);
 	return <Flex align="center" wrap gap={7} className="cr-variables">
 		<span className="cr-muted">{disabled ? "Variables" : "Insert"}</span>
 		{words.map(key => {
 			const word = `{${key}}`;
-			const value = sampleValue(event, key) ?? examples[key];
+			const value = sampleValue(event, key) ?? BASE_VARIABLES.get(key)?.example;
 			const tip = key === "content" && content ? <DiscordLine text={content} /> : String(value ?? "");
 			return <Tooltip key={word} open={unused === key} title={tip}>
 				<Button size="small" disabled={disabled} {...show(key)}
@@ -101,7 +101,7 @@ function Variables({current, editor, disabled, unused, content, highlight}: High
 		<Modal title="More variables" open={more} onCancel={() => { highlight(); setMore(false); }}
 			footer={null} focusTriggerAfterClose={false}
 			afterClose={() => { if (selected) { editor.insert(selected); setSelected(""); } }}>
-			{Object.entries(examples).filter(([key]) => !words.includes(key)).map(([key, example]) => {
+			{others.map(({name: key, example}) => {
 				const word = `{${key}}`;
 				return <Button key={word} type="text" block className="cr-variable-choice" {...show(key)}
 					aria-label={name(word)} disabled={disabled}
@@ -113,7 +113,7 @@ function Variables({current, editor, disabled, unused, content, highlight}: High
 	</Flex>;
 }
 
-function ChatPings({preview, onPingChange, disabled}: TemplateFieldProps) {
+function ChatPings({preview, onPingChange, disabled, settings}: TemplateFieldProps) {
 	const mode = showsCoordinates(preview.pingMode) ? "coordinates" : preview.pingMode;
 	return <div className="cr-clock">
 		<div className="cr-clock-label">Pings
@@ -129,6 +129,15 @@ function ChatPings({preview, onPingChange, disabled}: TemplateFieldProps) {
 				<Radio.Button key={value} value={value}>{PING_LABELS[value]}</Radio.Button>
 			))}
 		</Radio.Group>
+		<label className="cr-clock-label cr-map-toggle">Map
+			<Switch aria-label="Map" size="small" disabled={disabled || mode !== "coordinates"}
+				checked={mode === "coordinates" && preview.pingMaps}
+				onChange={value => settings.set(null, PING_MAPS, value)} />
+		</label>
+		{mode === "coordinates" && preview.atlasShare === false
+			&& <small className="cr-muted">Coordinates only. Ask an operator to set up an Atlas share for chat.</small>}
+		{mode === "coordinates" && preview.atlasShare === null
+			&& <small className="cr-muted">Couldn’t check the Atlas share. Maps require an approved share.</small>}
 	</div>;
 }
 
@@ -143,12 +152,19 @@ function TextTools({editor, disabled}: {editor: Editor, disabled: boolean}) {
 	</Flex>;
 }
 
-function EditorWarnings({editor, current, problem}: {editor: Editor, current: EditorItem, problem?: string}) {
+function EditorWarnings({editor, current, problem, shared}: {
+	editor: Editor, current: EditorItem, problem?: string, shared?: PreviewProps["variables"],
+}) {
 	const {text, repeated, unknown, hint} = editor;
 	const {label, plugin} = current;
-	const missing = unknown.filter(word => !current.fields.includes(word.slice(1, -1)));
-	const duplicates = plugin ? current.fields.map(name => `{${name}}`)
-		.filter(word => text.indexOf(word) !== text.lastIndexOf(word)) : [];
+	// A saved template can still name a plugin's variable in full.
+	const known = plugin ? current.fields.flatMap(name => [name, `plugin.${name}`]) : current.fields;
+	const missing = unknown.filter(word => !known.includes(word.slice(1, -1)));
+	const absent = shared ? [...new Set(text.match(/\{(?!plugin\.)[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\}/g) ?? [])]
+		.filter(word => !shared.some(item => word === `{${item.name}}`)) : [];
+	const own = plugin ? ownVariables(text, pluginValues(plugin.fields)) : text;
+	const duplicates = plugin ? Object.keys(plugin.fields).filter(name => own.split(`{plugin.${name}}`).length > 2)
+		.map(name => `{${variableName(name)}}`) : [];
 	const repeatedFields = [...repeated, ...duplicates];
 	return <>
 		{problem && <Text role="alert" type="danger">{label} template is invalid. {problem}</Text>}
@@ -156,6 +172,9 @@ function EditorWarnings({editor, current, problem}: {editor: Editor, current: Ed
 			Repeated placeholders will repeat their values in Discord. Check {repeatedFields.join(", ")}.
 		</Text>}
 		{missing.length > 0 && <Text type="warning">Unknown placeholders appear as typed: {missing.join(", ")}</Text>}
+		{absent.length > 0 && <Text type="warning">
+			No loaded plugin offers {absent.join(", ")}. Discord shows a blank.
+		</Text>}
 		{hint && <Text role="status" type="secondary">{hint}</Text>}
 	</>;
 }
@@ -188,7 +207,7 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 	const {id, label, plugin} = current;
 	const disabled = props.disabled || Boolean(plugin && props.state !== "ready");
 	const saved = props.preview.pluginOverrides?.[id];
-	const changed = plugin && saved && saved.schema !== pluginSchema(plugin.fields);
+	const changed = plugin && saved && !fitsEvent(saved, pluginSchema(plugin.fields));
 	const update = (value: string, wrap = wrapped) => {
 		if (disabled) { return; }
 		keepChoice(value, wrap);
@@ -237,8 +256,9 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 				status={problem ? "error" : undefined} onFocus={editor.clearHint}
 				onChange={e => editor.typeText(e.target.value)} />
 		</div>
-		<EditorWarnings editor={editor} current={current} problem={problem} />
-		<Variables current={current} editor={editor} disabled={disabled}
+		<EditorWarnings editor={editor} current={current} problem={problem}
+			shared={props.state === "ready" ? props.preview.variables : undefined} />
+		<Variables current={current} editor={editor} disabled={disabled} shared={props.preview.variables}
 			unused={unused} content={content} highlight={highlight} />
 		<TemplateHelp id={id} />
 		{!id && <div className="cr-modes"><TimestampGuide disabled={disabled} insert={editor.insert}

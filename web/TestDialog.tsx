@@ -4,6 +4,7 @@ import {Button, Modal, Select, Typography, message} from "antd";
 import {SendOutlined} from "@ant-design/icons";
 import {
 	LayeredTestRequest, type TestKind, type ChannelPlace, type ImageExport, type PluginTemplateNotice,
+	type SharedVariable,
 } from "../index.js";
 import {validateTemplate, validateTemplateOverride} from "../lib/messages.js";
 import type {TemplateKind} from "../lib/templates.js";
@@ -19,8 +20,12 @@ import type {Row} from "./useChannelRouting.js";
 export interface PreviewProps {
 	templates: Record<TemplateKind, string | null>;
 	events: PluginTemplateNotice[];
+	/** What plugins offer to every template. */
+	variables: SharedVariable[];
 	pluginOverrides?: import("../lib/pluginTemplates.js").PluginTemplates;
 	pingMode: PingMode;
+	pingMaps: boolean;
+	atlasShare: boolean | null | undefined;
 	images?: ImageExport | null;
 	rows: Row[];
 	savedOf: RelaySettings["savedOf"];

@@ -540,6 +540,44 @@ describe("Relay: game to Discord", () => {
 		}
 	});
 
+	it("drops a pending image when Map is switched off and keeps the coordinates", async () => {
+		const {relay, bot, world} = setup();
+		const send = vi.spyOn(bot, "send");
+		await relay.chat(instance(1, "Nauvis"), 100, "\\[gps=1,2\\]", "CHAT", undefined, async () => {
+			world.config = {...world.config, pingMaps: false};
+			return Buffer.from("old map");
+		});
+		expect(send).toHaveBeenCalledExactlyOnceWith(DEFAULT, "[Nauvis] 📍 (1, 2)", undefined, expect.any(Function));
+	});
+
+	it.each([false, true])("keeps text after Map is disabled during the first post (refused: %s)", async refused => {
+		const {world, cluster, logger} = setup();
+		const posts: string[] = [];
+		let attachments = 0;
+		const bot = new DiscordBot(logger, vi.fn(), vi.fn(), {
+			gateway: vi.fn(),
+			rest: () => ({
+				get: async () => ({id: "42", username: "Relay", flags: 0}),
+				post: async (_, {body, files}) => {
+					if (files) {
+						attachments += 1;
+						world.config = {...world.config, pingMaps: false};
+						if (refused) { throw Object.assign(new Error("Permission changed"), {code: 50013}); }
+					}
+					posts.push((body as {content: string}).content);
+				},
+			}),
+		});
+		await bot.connect("test");
+		const relay = new Relay(bot, cluster, logger);
+		const message = `\\[gps=1,2\\] ${"word ".repeat(420)}end`;
+		await relay.chat(world.instances[0], 100, message, "CHAT", undefined, async () => Buffer.from("map"));
+		expect(attachments).toBe(1);
+		expect(posts).toHaveLength(2);
+		expect(posts[0]).toContain("📍 (1, 2)");
+		expect(posts[1]).toMatch(/end$/);
+	});
+
 	it("does not deliver a pending map through a replacement bot", async () => {
 		const {relay, bot, world} = setup();
 		await relay.chat(instance(1, "Nauvis"), 100, "\\[gps=1,2\\]", "CHAT", undefined, async () => {

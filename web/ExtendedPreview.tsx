@@ -35,7 +35,7 @@ export function ExtendedPreview(props: Preview) {
 	function sample(kind: TemplateKind, message = previewLine(kind, props)) {
 		return <>
 			<DiscordLine {...message} />
-			{kind === "CHAT" && showsCoordinates(props.pingMode)
+			{kind === "CHAT" && showsCoordinates(props.pingMode) && props.pingMaps && props.atlasShare
 				&& <div className="cr-atlas-example"><img className="cr-map-preview" src={atlasExample}
 					alt="Sample Atlas map centered on the first ping" /><small>Example with Atlas</small></div>}
 			{kind === "ACHIEVEMENT" && images !== undefined

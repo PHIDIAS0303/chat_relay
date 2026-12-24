@@ -1,5 +1,17 @@
+import {Type} from "@sinclair/typebox";
 import {CHAT_PREFIX} from "./outbound.js";
 import type {ChatKind} from "./chatMessages.js";
+
+/** Only report whether the operator configured a share for a saved chat route. */
+export class AtlasShareRequest {
+	declare ["constructor"]: typeof AtlasShareRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = "core.controller.get_config" as const;
+	static Response = {jsonSchema: Type.Boolean(), fromJSON: (configured: boolean) => configured};
+}
 
 export const PING_MODES = ["off", "as-typed", "coordinates", "map-preview"] as const;
 export type PingMode = typeof PING_MODES[number];

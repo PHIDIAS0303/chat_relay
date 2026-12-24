@@ -6,16 +6,16 @@ import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
 	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, PluginTemplatesRequest,
-	SERVER_EMOJI_PERMISSION, type PluginTemplateNotice,
+	SERVER_EMOJI_PERMISSION,
 } from "../index.js";
 import {DirectionButtons} from "./DirectionButtons.js";
 import {Notifications} from "./Notifications.js";
 import {EmojiTab} from "./EmojiTab.js";
 import {HasRelayDraft} from "./IconRegistry.js";
-import {DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
+import {AtlasShareRequest, DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, SEPARATE_MAINTENANCE,
+	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE,
 	TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {mapTemplates, TEMPLATES, templateKind} from "../lib/templates.js";
@@ -66,9 +66,11 @@ function SettingsHeader({tab, bot, showBot, mayWrite}: {
 	</div>;
 }
 
+type PluginOffers = Pick<PreviewProps, "events" | "variables">;
+
 function usePluginNotices(read: boolean) {
 	const control = useContext(ControlContext);
-	const [events, setEvents] = useState<PluginTemplateNotice[]>([]);
+	const [{events, variables}, setOffers] = useState<PluginOffers>({events: [], variables: []});
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 	useEffect(() => {
 		if (!read) { return; }
@@ -78,7 +80,7 @@ function usePluginNotices(read: boolean) {
 			const request = generation;
 			try {
 				const result = await control.send(new PluginTemplatesRequest());
-				if (request === generation) { setEvents(result); setState("ready"); }
+				if (request === generation) { setOffers(result); setState("ready"); }
 			} catch {
 				if (request === generation) { setState("failed"); }
 			}
@@ -87,7 +89,7 @@ function usePluginNotices(read: boolean) {
 		window.addEventListener("focus", refresh);
 		return () => { generation += 1; window.removeEventListener("focus", refresh); };
 	}, [control, read]);
-	return {events, state};
+	return {events, variables, state};
 }
 
 function useRelayPermissions() {
@@ -173,7 +175,7 @@ export default function RelayPage() {
 		: [];
 	const settings = useRelaySettings(relaying.map(instance => instance.id), canReadController);
 	const {text, set} = settings;
-	const {events, state} = usePluginNotices(canReadController);
+	const {events, variables, state} = usePluginNotices(canReadController);
 
 	const instanceRows: Row[] = relaying.map(instance => ({
 		key: String(instance.id), owner: instance.id, name: instance.name, unread: settings.unread.has(instance.id),
@@ -199,9 +201,11 @@ export default function RelayPage() {
 	const controllerUnread = settings.unread.has(null);
 	const shown = settings.loaded && !controllerUnread;
 
+	const atlasShare = useAtlasShare(tab, shown, settings.saving);
 	const preview = {
+		atlasShare, pingMaps: settings.get(null, PING_MAPS) === true,
 		templates: mapTemplates(item => text(null, item.field)),
-		events, pluginOverrides: storedTemplates(text(null, PLUGIN_TEMPLATES), true),
+		events, variables, pluginOverrides: storedTemplates(text(null, PLUGIN_TEMPLATES), true),
 		images, pingMode: parsePingMode(settings.get(null, PING_COORDINATES)) ?? DEFAULT_PING_MODE,
 		rows: rows.filter(row => !row.unread),
 		savedOf: settings.savedOf,
@@ -218,6 +222,7 @@ export default function RelayPage() {
 	const editing = shown && tab !== "emojis";
 	const review = mayWrite && <SettingsReview
 		settings={settings}
+		events={events}
 		rows={channelRows}
 		lookups={lookups}
 		bot={bot}
@@ -313,6 +318,22 @@ function SavedTemplateWarning({settings, open}: {settings: RelaySettings, open: 
 		the {field === TEMPLATE ? "default" : "shared"} template.{" "}
 		<Button type="link" size="small" className="cr-inline-link" onClick={() => open(field)}>Open Templates</Button>
 	</Typography.Text>;
+}
+
+function useAtlasShare(tab: Tab, shown: boolean, saving: boolean) {
+	const active = tab === "templates" && shown && !saving;
+	const control = useContext(ControlContext);
+	const [configured, setConfigured] = useState<boolean | null>();
+	useEffect(() => {
+		if (!active) { setConfigured(undefined); return; }
+		let current = true;
+		control.send(new AtlasShareRequest()).then(
+			value => { if (current) { setConfigured(value); } },
+			() => { if (current) { setConfigured(null); } },
+		);
+		return () => { current = false; };
+	}, [control, active]);
+	return configured;
 }
 
 function Templates({settings, disabled, preview, event, choose, bot, state}: {

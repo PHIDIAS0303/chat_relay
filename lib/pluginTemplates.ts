@@ -47,9 +47,13 @@ export function validatePluginTemplate(text: string, fields: Fields): string | u
 	}
 }
 
-function parseRow(key: string, row: unknown, draft: boolean) {
+function isEventKey(key: string) {
 	const parts = key.split(".");
-	if (parts.length !== 2 || !parts.every(validName) || !row || typeof row !== "object"
+	return parts.length === 2 && parts.every(validName);
+}
+
+function parseRow(key: string, row: unknown, draft: boolean) {
+	if (!isEventKey(key) || !row || typeof row !== "object"
 		|| Object.keys(row).length !== 2 || !("schema" in row) || typeof row.schema !== "string"
 		|| !("override" in row) || typeof row.override !== "string") {
 		throw new Error("Expected plugin.event with schema and override");
@@ -63,25 +67,59 @@ function parseRow(key: string, row: unknown, draft: boolean) {
 	return {schema: row.schema, override: encodeOverride(text, wrapped)};
 }
 
-/** Retain overrides for absent providers. Validate writes without needing a running provider. */
-export function pluginTemplates(raw: unknown, draft = false): PluginTemplates {
+function readRows(raw: unknown): Record<string, unknown> {
 	if (raw === null || raw === undefined || raw === "") { return {}; }
 	if (typeof raw === "string") {
 		try { raw = JSON.parse(raw); } catch { throw new Error("Invalid plugin template JSON"); }
 	}
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) { throw new Error("Expected plugin templates"); }
-	const keys = Object.keys(raw).sort();
+	return raw as Record<string, unknown>;
+}
+
+/** Retain overrides for absent providers. Validate writes without needing a running provider. */
+export function pluginTemplates(raw: unknown, draft = false): PluginTemplates {
+	const rows = readRows(raw);
+	const keys = Object.keys(rows).sort();
 	// A draft can exceed the limit if it retains an absent plugin's template. Keep the rows editable.
 	if (!draft && keys.length > MAX_PLUGIN_NOTICES) {
 		throw new Error(`Expected up to ${MAX_PLUGIN_NOTICES} plugin templates`);
 	}
 	const result: PluginTemplates = {};
 	for (const key of keys) {
-		result[key] = parseRow(key, (raw as Record<string, unknown>)[key], draft);
+		result[key] = parseRow(key, rows[key], draft);
 	}
 	return result;
 }
 
-export function storedTemplates(raw: unknown, draft = false): PluginTemplates {
-	try { return pluginTemplates(raw, draft); } catch { return {}; }
+/**
+ * Clusterio can load a JSON file without invoking the write validator. Keep each valid row and say why the others
+ * were dropped, without their wording. Past the limit, the first valid rows by name stay, whatever the file's order.
+ */
+export function recoverTemplates(raw: unknown, draft = false) {
+	const kept: PluginTemplates = {};
+	const problems: string[] = [];
+	const reason = (error: unknown) => (error instanceof Error ? error.message : "Invalid plugin template");
+	let rows: Record<string, unknown>;
+	try { rows = readRows(raw); } catch (error) {
+		return {kept, problems: [`Dropped all saved plugin templates: ${reason(error)}`]};
+	}
+	const keys = Object.keys(rows).sort();
+	const named = keys.filter(isEventKey);
+	let places = draft ? Infinity : MAX_PLUGIN_NOTICES;
+	for (const key of named) {
+		try {
+			const row = parseRow(key, rows[key], draft);
+			if (!places) { throw new Error(`Expected up to ${MAX_PLUGIN_NOTICES} plugin templates`); }
+			kept[key] = row;
+			places -= 1;
+		} catch (error) {
+			problems.push(`Dropped the saved plugin template ${key}: ${reason(error)}`);
+		}
+	}
+	// Any text can be a key, so count the ones that are not an event.
+	const unnamed = keys.length - named.length;
+	if (unnamed) { problems.push(`Dropped saved plugin templates without a valid plugin.event name: ${unnamed}`); }
+	return {kept, problems};
 }
+
+export const storedTemplates = (raw: unknown, draft = false) => recoverTemplates(raw, draft).kept;

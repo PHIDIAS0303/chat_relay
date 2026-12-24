@@ -52,6 +52,7 @@ function fakeDiscord() {
 		posts: [] as {route: string, body: unknown}[],
 		files: [] as string[],
 		rejectCard: false,
+		roles: null as unknown,
 		gateways: [] as FakeGateway[],
 		/** What Discord answers when the bot asks who it is, in place of the bot. */
 		meError: null as unknown,
@@ -71,6 +72,7 @@ function fakeDiscord() {
 						if (world.meError) { throw world.meError; }
 						return {id: "42", username: "Relay", avatar: "a1b2"};
 					}
+					if (world.roles && route.endsWith("/roles")) { return world.roles; }
 					if (route === "/applications/@me") { return {flags: world.flags}; }
 					throw new Error(`Discord was asked for ${route}`);
 				},
@@ -639,5 +641,29 @@ describe("DiscordBot.updateCommands", () => {
 		const {bot, world} = setup();
 		expect(await bot.updateCommands("100000000000000001", [command], [])).toBe(false);
 		expect(world.posts).toEqual([]);
+	});
+});
+
+describe("DiscordBot.listRoles", () => {
+	const guild = "100000000000000001";
+
+	it("lists the roles that somebody can be given, the highest first", async () => {
+		const {bot, world} = setup();
+		await bot.connect("token-1");
+		world.roles = [
+			{id: guild, name: "@everyone", position: 0, managed: false},
+			{id: "2", name: "Helper", position: 1, managed: false},
+			{id: "3", name: "Relay", position: 3, managed: true},
+			{id: "4", name: "Moderator", position: 2, managed: false},
+		];
+		expect(await bot.listRoles(guild)).toEqual([{id: "4", name: "Moderator"}, {id: "2", name: "Helper"}]);
+	});
+
+	it("knows nothing when Discord cannot be asked", async () => {
+		const {bot, logger} = setup();
+		expect(await bot.listRoles(guild)).toBeNull();
+		await bot.connect("token-1");
+		expect(await bot.listRoles(guild)).toBeNull();
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("would not list the roles"));
 	});
 });

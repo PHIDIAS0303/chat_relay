@@ -1,5 +1,5 @@
 import {Type, type Static} from "@sinclair/typebox";
-import {CHECK_CHANNEL_PERMISSION} from "./permissions.js";
+import {CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION} from "./permissions.js";
 
 const channelKind = Type.Union([
 	Type.Literal("text"), Type.Literal("voice"), Type.Literal("announcement"), Type.Literal("stage"),
@@ -222,6 +222,43 @@ export class ChannelListResult {
 
 	static fromJSON(json: Static<typeof ChannelListResult.jsonSchema>) {
 		return new this(json.listed, json.channels);
+	}
+}
+
+/** The roles of one server that can be chosen, in Discord's order. */
+export class RoleListResult {
+	constructor(
+		/** False when Discord could not be asked: nothing is known, and `roles` is empty. */
+		public listed: boolean,
+		public roles: {id: string, name: string}[],
+	) {}
+
+	static jsonSchema = Type.Object({
+		"listed": Type.Boolean(),
+		"roles": Type.Array(Type.Object({"id": Type.String(), "name": Type.String()})),
+	});
+
+	static fromJSON(json: Static<typeof RoleListResult.jsonSchema>) {
+		return new this(json.listed, json.roles);
+	}
+}
+
+/** Asked by the dashboard: the roles of a server, to choose who may use a command. */
+export class ListRolesRequest {
+	declare ["constructor"]: typeof ListRolesRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = MANAGE_COMMANDS_PERMISSION;
+	static Response = RoleListResult;
+
+	constructor(public server: string) {}
+
+	static jsonSchema = Type.Object({"server": Type.String()});
+
+	static fromJSON(json: Static<typeof ListRolesRequest.jsonSchema>) {
+		return new this(json.server);
 	}
 }
 

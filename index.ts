@@ -10,7 +10,7 @@ import {
 } from "./lib/iconMessages.js";
 import {IconDoctorRequest} from "./lib/iconReport.js";
 import {
-	CheckChannelRequest, CheckInviteRequest, ListChannelsRequest, ListServersRequest,
+	CheckChannelRequest, CheckInviteRequest, ListChannelsRequest, ListRolesRequest, ListServersRequest,
 } from "./lib/lookupMessages.js";
 import {pluginTemplates} from "./lib/pluginTemplates.js";
 import {transferFields} from "./lib/templates.js";
@@ -59,7 +59,8 @@ export {
 	type NoticeKind, type PluginNotice, type TestKind,
 } from "./lib/notices.js";
 export {
-	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, REMOVE_APP_ICON_PERMISSION, REMOVE_EMOJI_PERMISSION,
+	CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION, MANAGE_ICONS_PERMISSION, REMOVE_APP_ICON_PERMISSION,
+	REMOVE_EMOJI_PERMISSION,
 	REMOVE_SERVER_ICON_PERMISSION, RENAME_EMOJI_PERMISSION, SERVER_EMOJI_PERMISSION,
 	checkEmojiRemove, checkEmojiRename, checkIconManager, checkIconPlanner,
 } from "./lib/permissions.js";
@@ -288,6 +289,7 @@ export const plugin: lib.PluginDeclaration = {
 		CheckInviteRequest,
 		InviteNoticeEvent,
 		ListChannelsRequest,
+		ListRolesRequest,
 		ListServersRequest,
 		TestNotificationRequest,
 	],

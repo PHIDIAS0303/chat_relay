@@ -6,6 +6,7 @@ import {isDiscordId} from "./channels.js";
 // fill in the values below, and none of them can hold a space, a quote or a new line.
 
 export const CommandSchema = Type.Object({
+	enabled: Type.Boolean(),
 	/** Shown in Discord. */
 	description: Type.String({minLength: 1, maxLength: 100}),
 	/** What the game runs, such as `/players online` or `/build-score {player}`. */

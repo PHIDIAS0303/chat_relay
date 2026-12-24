@@ -7,12 +7,13 @@ const guild = "100000000000000001";
 const moderators = "200000000000000002";
 const ada = {guild, id: "300000000000000003", roles: [moderators], bot: false};
 const kick: DiscordCommand = {
+	enabled: true,
 	description: "Remove a player", run: "/kick {player}", servers: [1, 2], guild, roles: [moderators], people: [],
 };
 
 /** A cluster where Alpha runs and Bravo is stopped. */
 function setup() {
-	const commands = new Map([["kick", kick]]);
+	const commands = new Map([["kick", kick], ["off", {...kick, enabled: false}]]);
 	const logger = {...mockLogger(), audit: vi.fn()};
 	const run = vi.fn(async (_server: number, _line: string) => "Kicked.");
 	const servers = new Map([[1, {name: "Alpha", running: true}], [2, {name: "Bravo", running: false}]]);
@@ -48,6 +49,7 @@ describe("a use of a command", () => {
 		["by a stranger", {user: {...ada, roles: []}}, "You cannot use this command."],
 		["from another Discord server", {user: {...ada, guild: null}}, "You cannot use this command."],
 		["that was deleted", {name: "ban"}, "This command is not available any more."],
+		["that is turned off", {name: "off"}, "This command is turned off."],
 		["without a server", {server: null}, "Choose a server."],
 		["on a server it is not for", {server: 3}, "Choose a server."],
 		["on a stopped server", {server: 2}, "Bravo is not running."],

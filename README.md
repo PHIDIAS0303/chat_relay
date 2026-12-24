@@ -210,6 +210,7 @@ Permissions
 | `chat_relay.emojis.rename` | Allow icon managers to rename [other emojis](docs/item-icons.md#rename-other-emojis) on the selected app or server and [migrate legacy app names](docs/item-icons.md#rename-existing-app-icons). Disabled by default. |
 | `chat_relay.emojis.remove` | Also allow permanent [removal](docs/item-icons.md#remove-another-emoji) of selected other emojis. Requires rename access. Disabled by default. |
 | `chat_relay.server_emojis.manage` | Also allow icon managers to inspect and add emojis to a Discord server. Disabled by default. |
+| `chat_relay.commands.manage` and `core.instance.send_rcon` | Set up [Discord commands](docs/discord-commands.md), which run commands in a game. Not granted by default. |
 | `chat_relay.channel.check` | The bot's status, the dropdowns and the checks. Not granted by default. |
 
 - `chat_relay.channel.check` reveals the bot's name, its servers, their channels, and where any invite leads.

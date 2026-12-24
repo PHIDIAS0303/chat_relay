@@ -11,6 +11,7 @@ import {controllerConfig, operator, startController} from "./controller.js";
 const guild = "100000000000000001";
 const role = "200000000000000002";
 const kick: DiscordCommand = {
+	enabled: true,
 	description: "Remove a player", run: "/kick {player}", servers: [1], guild, roles: [role], people: [],
 };
 const use: CommandUse = {

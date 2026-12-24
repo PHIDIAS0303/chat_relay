@@ -1,0 +1,37 @@
+# Discord commands
+
+People you choose in Discord can run prepared commands in a game. You write the whole command. They pick it in Discord and can only fill in the values you left open.
+
+## Add a command
+
+You need the Clusterio permissions `chat_relay.commands.manage` and `core.instance.send_rcon`, and access to the Chat Relay page with `core.controller.get_config` and `chat_relay.channel.check`. The bot has to be connected.
+
+1. Open **Chat Relay → Commands → Add command**.
+2. Enter a name, a description and the game command, such as `/players online`.
+3. Choose the game servers, the Discord server, and the roles or people who can use it.
+4. **Save**. If Discord refuses the command, it is not saved.
+5. At first, only Discord admins see it. To show it to others, open **Server Settings → Integrations** in Discord and choose your bot.
+
+Step 5 only decides who sees the command. Chat Relay checks the roles and people from step 3 at every use, so somebody who loses a role cannot use it any more.
+
+## Values
+
+| In the command | What people can enter |
+| --- | --- |
+| `{player}` | One player name: letters, digits, `_`, `.` and `-` |
+| `{number}` | A whole number |
+
+For example, `/whitelist add {player}`. A command that runs Lua, such as `/sc`, cannot take values. Other plugins can have commands that run Lua under other names. Do not use values in those either.
+
+## What to know
+
+- The game runs the command as the server. The game and other plugins do not check who asked, so the roles and people you choose are the only protection.
+- Only the person who used a command sees the answer. Long answers are cut.
+- Each person can use three commands at once, then one every ten seconds.
+- Every use is in the controller's log at the `audit` level, with the person, the server, the command and the reply. Refused uses are logged too.
+- If the game does not answer, the command may still have run. Check before you repeat it.
+- A command that you turn off or delete stops at once. If Discord cannot be reached, it can stay visible there, but it does nothing.
+- After you rename a game server, save its commands again to show the new name in Discord.
+- Commands are not part of a settings export, so an import cannot change what people can run.
+- If you replace the bot with another one, save each command again.
+- Another tool that uses the same bot keeps its commands. A command with the same name is replaced.

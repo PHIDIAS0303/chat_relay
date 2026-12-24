@@ -1,0 +1,186 @@
+import {useCallback, useContext, useEffect, useState} from "react";
+import {ControlContext, useAccount} from "@clusterio/web_ui";
+import {Button, Input, Modal, Popconfirm, Select, Spin, Switch, Typography} from "antd";
+import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
+import {readCommand, type Commands, type DiscordCommand} from "../lib/discordCommands.js";
+import {ListRolesRequest, type RoleListResult} from "../lib/lookupMessages.js";
+import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
+import {useLookup} from "./SelectById.js";
+
+const {Text} = Typography;
+const problemOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+export interface CommandServer {
+	readonly id: number;
+	readonly name: string;
+}
+
+function useCommands() {
+	const control = useContext(ControlContext);
+	const [commands, setCommands] = useState<Commands | null>(null);
+	const [problem, setProblem] = useState("");
+	const load = useCallback(async () => {
+		try {
+			setCommands(await control.send(new DiscordCommandsRequest()));
+			setProblem("");
+		} catch (err) { setProblem(problemOf(err)); }
+	}, [control]);
+	useEffect(() => { void load(); }, [load]);
+	/** Resolves once the list shows what is stored now, also after a refusal. */
+	const save = async (name: string, next: DiscordCommand | null, expected: DiscordCommand | null) => {
+		try {
+			await control.send(new SaveDiscordCommandRequest(name, next, expected));
+		} finally { await load(); }
+	};
+	return {commands, problem, load, save};
+}
+
+/** The roles of a Discord server. Null until Discord has answered. */
+function useRoles(guild: string) {
+	const control = useContext(ControlContext);
+	const [answer, setAnswer] = useState<{guild: string, result: RoleListResult} | null>(null);
+	useEffect(() => {
+		if (!guild) { return; }
+		let current = true;
+		control.send(new ListRolesRequest(guild)).catch(() => ({listed: false, roles: []})).then(result => {
+			if (current) { setAnswer({guild, result}); }
+		});
+		return () => { current = false; };
+	}, [control, guild]);
+	return answer?.guild === guild ? answer.result : null;
+}
+
+const EMPTY: DiscordCommand = {
+	enabled: true, description: "", run: "/", servers: [], guild: "", roles: [], people: [],
+};
+
+function Field({label, hint, children}: {label: string, hint?: string, children: React.ReactNode}) {
+	return <div className="cr-field"><b>{label}</b>{children}{hint && <span className="cr-muted">{hint}</span>}</div>;
+}
+
+function CommandForm({name: saved, command, servers, onSave, onClose}: {
+	/** Empty for a new command. */
+	name: string, command: DiscordCommand | null, servers: readonly CommandServer[],
+	onSave(name: string, next: DiscordCommand): Promise<void>, onClose(): void,
+}) {
+	const [name, setName] = useState(saved);
+	const [draft, setDraft] = useState(command ?? EMPTY);
+	const [problem, setProblem] = useState("");
+	const [saving, setSaving] = useState(false);
+	const set = (change: Partial<DiscordCommand>) => { setDraft({...draft, ...change}); setProblem(""); };
+	const guilds = useLookup(useLookups().servers, ALL_SERVERS);
+	const roles = useRoles(draft.guild);
+	const save = async () => {
+		try {
+			readCommand(name, draft);
+			if (!command && !draft.roles.length && !draft.people.length) {
+				throw new Error("Choose a role or a person. Without one, nobody can use the command.");
+			}
+			setSaving(true);
+			await onSave(name, draft);
+			onClose();
+		} catch (err) {
+			setProblem(problemOf(err));
+			setSaving(false);
+		}
+	};
+	return <Modal open title={saved ? `Edit /${saved}` : "Add a command"} okText="Save" onOk={save}
+		okButtonProps={{loading: saving}} cancelButtonProps={{disabled: saving}} onCancel={saving ? undefined : onClose}
+	>
+		<div className="cr-command-form">
+			<Field label="Name in Discord" hint="Lowercase letters, digits, - and _">
+				<Input aria-label="Name in Discord" prefix="/" value={name} disabled={Boolean(saved)} maxLength={32}
+					onChange={event => { setName(event.target.value); setProblem(""); }} />
+			</Field>
+			<Field label="Description">
+				<Input aria-label="Description" value={draft.description} maxLength={100}
+					onChange={event => set({description: event.target.value})} />
+			</Field>
+			<Field label="Game command" hint="Use {player} or {number} for a value that people enter in Discord.">
+				<Input aria-label="Game command" className="cr-code" value={draft.run} maxLength={500}
+					onChange={event => set({run: event.target.value})} />
+			</Field>
+			<Field label="Game servers">
+				<Select aria-label="Game servers" mode="multiple" value={draft.servers} optionFilterProp="label"
+					options={servers.map(({id, name: label}) => ({value: id, label}))}
+					onChange={next => set({servers: next})} />
+			</Field>
+			<Field label="Discord server">
+				<Select aria-label="Discord server" value={draft.guild || undefined}
+					loading={guilds?.state === "asking"}
+					options={guilds?.state === "answered"
+						? guilds.result.servers.map(({id, name: label}) => ({value: id, label})) : []}
+					onChange={guild => set({guild, roles: []})} />
+			</Field>
+			<Field label="Roles that can use it"
+				hint={roles && !roles.listed ? "Discord did not list the roles. Enter role IDs." : undefined}>
+				<Select aria-label="Roles that can use it" mode={roles && !roles.listed ? "tags" : "multiple"}
+					disabled={!draft.guild} loading={Boolean(draft.guild) && !roles} value={draft.roles}
+					optionFilterProp="label" options={roles?.roles.map(({id, name: label}) => ({value: id, label}))}
+					onChange={next => set({roles: next})} />
+			</Field>
+			<Field label="People who can use it"
+				hint="Discord user IDs. In Discord, turn on Developer Mode, then right-click a person.">
+				<Select aria-label="People who can use it" mode="tags" open={false} suffixIcon={null}
+					tokenSeparators={[",", " "]} value={draft.people} onChange={next => set({people: next})} />
+			</Field>
+			{problem && <Text type="danger" role="alert">{problem}</Text>}
+		</div>
+	</Modal>;
+}
+
+/** Who can use a command, in a few words. */
+function audience({roles, people}: DiscordCommand) {
+	const count = (items: readonly string[], one: string, many: string) => (
+		items.length ? [`${items.length} ${items.length === 1 ? one : many}`] : []
+	);
+	return [...count(roles, "role", "roles"), ...count(people, "person", "people")].join(", ") || "Nobody";
+}
+
+/** The commands that chosen people in Discord can run in a game. */
+export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
+	const {commands, problem, load, save} = useCommands();
+	const [editing, setEditing] = useState<{name: string, command: DiscordCommand | null} | null>(null);
+	const [failed, setFailed] = useState("");
+	const maySave = Boolean(useAccount().hasPermission("core.instance.send_rcon"));
+	const attempt = (work: Promise<void>) => { setFailed(""); work.catch(err => setFailed(problemOf(err))); };
+	const nameOf = (id: number) => servers.find(server => server.id === id)?.name ?? `Deleted server ${id}`;
+	if (problem) {
+		return <Text type="danger" role="alert">Couldn’t read the commands: {problem}{" "}
+			<Button type="link" size="small" onClick={load}>Try again</Button></Text>;
+	}
+	if (!commands) { return <Spin />; }
+	const entries = Object.entries(commands).sort(([a], [b]) => a.localeCompare(b));
+	return <section className="cr-panel cr-commands">
+		<div className="cr-between">
+			<h3>Commands in Discord</h3>
+			<Button type="primary" disabled={!maySave} onClick={() => setEditing({name: "", command: null})}>
+				Add command</Button>
+		</div>
+		<p className="cr-muted">The people you choose can run these in a game. At first, only Discord admins see a new
+			command. To show it to others, open Server Settings → Integrations in Discord.</p>
+		{!maySave && <p className="cr-muted">You need the Send RCON permission to change commands.</p>}
+		{failed && <Text type="danger" role="alert">{failed}</Text>}
+		{entries.length ? <table aria-label="Commands in Discord">
+			<thead><tr><th>Command</th><th>Runs</th><th>Servers</th><th>Who</th><th>On</th><th /></tr></thead>
+			<tbody>{entries.map(([name, command]) => <tr key={name}>
+				<td><b>/{name}</b><div className="cr-muted">{command.description}</div></td>
+				<td><code>{command.run}</code></td>
+				<td>{command.servers.map(nameOf).join(", ")}</td>
+				<td>{audience(command)}</td>
+				<td><Switch size="small" aria-label={`/${name} is on`} checked={command.enabled} disabled={!maySave}
+					onChange={enabled => attempt(save(name, {...command, enabled}, command))} /></td>
+				<td className="cr-command-actions">
+					<Button size="small" disabled={!maySave} aria-label={`Edit /${name}`}
+						onClick={() => setEditing({name, command})}>Edit</Button>
+					<Popconfirm title={`Delete /${name}?`} okText="Delete"
+						onConfirm={() => attempt(save(name, null, command))}>
+						<Button size="small" danger disabled={!maySave} aria-label={`Delete /${name}`}>Delete</Button>
+					</Popconfirm>
+				</td>
+			</tr>)}</tbody>
+		</table> : <p>No commands yet.</p>}
+		{editing && <CommandForm {...editing} servers={servers} onClose={() => setEditing(null)}
+			onSave={(name, next) => save(name, next, editing.command)} />}
+	</section>;
+}

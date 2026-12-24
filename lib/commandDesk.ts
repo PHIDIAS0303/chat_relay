@@ -71,6 +71,7 @@ export class CommandDesk {
 	private check({name, user, server: chosen, values}: CommandUse) {
 		const command = this.cluster.command(name);
 		if (!command) { throw new Refusal("This command is not available any more."); }
+		if (!command.enabled) { throw new Refusal("This command is turned off."); }
 		if (!mayUse(command, user)) { throw new Refusal("You cannot use this command."); }
 		const id = chosen ?? (command.servers.length === 1 ? command.servers[0] : null);
 		const server = id !== null && command.servers.includes(id) ? this.cluster.server(id) : undefined;

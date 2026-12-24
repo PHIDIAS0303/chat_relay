@@ -419,3 +419,18 @@
 .cr-spoiler { background: rgba(128, 128, 128, 0.35); border-radius: 3px; padding: 0 2px; }
 /* Discord sets a timestamp apart from the text around it. */
 .cr-timestamp { background: rgba(128, 128, 128, 0.2); border-radius: 3px; padding: 0 2px; }
+
+.cr-commands table { width: 100%; border-collapse: collapse; }
+.cr-commands th, .cr-commands td {
+	text-align: left; padding: 10px 12px 10px 0; border-top: 1px solid var(--cr-line); vertical-align: top;
+}
+.cr-commands code { overflow-wrap: anywhere; }
+.cr-command-actions { white-space: nowrap; }
+.cr-command-actions .ant-btn + .ant-btn { margin-left: 8px; }
+.cr-command-form { display: grid; gap: 14px; }
+.cr-field { display: grid; gap: 4px; }
+@media (max-width: 700px) {
+	.cr-commands thead { display: none; }
+	.cr-commands tr { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--cr-line); }
+	.cr-commands td { border: none; padding: 0; }
+}

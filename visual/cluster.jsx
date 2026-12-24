@@ -12,6 +12,8 @@ import {
 } from "../index";
 import {AtlasShareRequest} from "../lib/pings";
 import {TemplateSaveRequest} from "../lib/templateSave";
+import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages";
+import {ListRolesRequest} from "../lib/lookupMessages";
 import * as fields from "../lib/settings";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
@@ -123,6 +125,8 @@ const guardEvents = [
 	initial: {enabled: true, maintenance: separate, ...outage === "provider-defaults-full-single" && {both: true}},
 }));
 function previewResponse(request) {
+	const command = commandResponse(request);
+	if (command !== undefined) { return command; }
 	if (request instanceof AtlasShareRequest) { return outage !== "no-atlas"; }
 	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest) {
 		const events = outage?.startsWith("provider") ? [{
@@ -416,6 +420,29 @@ function listedServer() {
 	return outage === "changed-server" && statusChecks > 1 ? {...server, name: "Solar Two"} : server;
 }
 
+const moderators = {id: "300000000000000001", name: "Moderators"};
+const commands = {online: {
+	enabled: true, description: "Show who is online", run: "/players online", servers: [1, 2], guild: server.id,
+	roles: [moderators.id], people: [],
+}};
+const commandAccess = permission => (
+	(outage?.startsWith("commands") || permission !== "chat_relay.commands.manage")
+		&& !(outage === "commands-reader" && permission === "core.instance.send_rcon")
+);
+function commandResponse(request) {
+	if (request instanceof DiscordCommandsRequest) { return {...commands}; }
+	if (request instanceof ListRolesRequest) {
+		return {listed: true, roles: [moderators, {id: "300000000000000002", name: "Helpers"}]};
+	}
+	if (request instanceof SaveDiscordCommandRequest) {
+		window.commandSave = request;
+		if (outage === "commands-refused") { throw new Error("Somebody else changed this command."); }
+		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
+		return null;
+	}
+	return undefined;
+}
+
 export const ControlContext = createContext({
 	async send(request) {
 		const response = previewResponse(request);
@@ -491,7 +518,8 @@ export function useAccount() {
 		return () => window.removeEventListener("remove-access", change);
 	}, []);
 	return {
-		hasPermission: permission => !(outage === "reader" && permission === "chat_relay.icons.manage")
+		hasPermission: permission => commandAccess(permission)
+			&& !(outage === "reader" && permission === "chat_relay.icons.manage")
 			&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
 			&& (canRemove || permission !== "chat_relay.emojis.remove")
 			&& ((canRemove && outage !== "no-app-remove") || permission !== "chat_relay.icons.remove")

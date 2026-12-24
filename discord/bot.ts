@@ -1,6 +1,6 @@
 import {
-	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type Interaction, type Message,
-	type RawFile,
+	Client, EmbedBuilder, GatewayIntentBits, REST, RESTJSONErrorCodes, Routes, type APIRole, type Interaction,
+	type Message, type RawFile,
 } from "discord.js";
 import {
 	BotStatus, NOTICES, type NotificationCard, type ChannelEntry, type InboundState, type ServerEntry,
@@ -505,6 +505,21 @@ export class DiscordBot {
 			return await inspector.usableChannels(server);
 		} catch (err) {
 			this.logger.warn(`[Chat Relay] Discord would not list the channels of server ${server}:\n${stackOf(err)}`);
+			return null;
+		}
+	}
+
+	/** The roles of one server that somebody can be given. Null when Discord cannot be asked. */
+	async listRoles(server: string): Promise<{id: string, name: string}[] | null> {
+		const discord = this.rest;
+		if (!discord || this.closed || !isDiscordId(server)) { return null; }
+		try {
+			const roles = await discord.get(Routes.guildRoles(server)) as APIRole[];
+			// Everyone has the role with the ID of the server. A managed one belongs to a bot or to boosters.
+			return roles.filter(role => role.id !== server && !role.managed)
+				.sort((a, b) => b.position - a.position).map(({id, name}) => ({id, name}));
+		} catch (err) {
+			this.logger.warn(`[Chat Relay] Discord would not list the roles of server ${server}:\n${stackOf(err)}`);
 			return null;
 		}
 	}

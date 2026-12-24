@@ -6,6 +6,7 @@ const moderators = "200000000000000002";
 const ada = "300000000000000003";
 
 const online: DiscordCommand = {
+	enabled: true,
 	description: "Show who is online", run: "/players online", servers: [1], guild, roles: [moderators], people: [],
 };
 const score = {...online, run: "/build-score {player}"};

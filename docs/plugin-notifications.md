@@ -148,8 +148,25 @@ above. The same rules apply as for [an event's variables](#variables).
 | `variables` | `Record<string, (instance: Instance) => Shown>` | Facts about a server that every template can use, by name. An admin writes `{your_plugin.name}`. Each function gets the server's instance record. |
 <!-- end: chatRelay options -->
 
-If you use TypeScript or want completion in your editor, copy [`plugin-api.d.ts`](plugin-api.d.ts) into your plugin.
-It has only types, so your plugin still does not depend on Chat Relay.
+If you use TypeScript, check the object against the published types. They come with the
+[development dependency](#install-chat-relay-for-development), and `import type` is gone from the compiled JavaScript, so
+your plugin still runs without Chat Relay:
+
+```ts
+import type {ChatRelay} from "@phidias0303/chat_relay/dist/node/lib/pluginApi.js";
+
+const chatRelay = {
+    events: {
+        session_ended: {trigger: send => { announce = send; }, template: "{player} left"},
+    },
+} satisfies ChatRelay;
+```
+
+A misspelled or missing option is then a compile error. If you publish `.d.ts` files, they can mention Chat Relay. That
+only matters to someone who type-checks against them, and never when your plugin runs.
+
+If you do not want the package, copy
+[`plugin-api.d.ts`](plugin-api.d.ts) into your plugin instead. A copy does not notice when the interface changes.
 
 ### Limits
 
@@ -175,8 +192,8 @@ With an `example`, a misspelled variable is reported as soon as your plugin load
 ## Rules
 
 1. **Keep it optional.** Your users must never need Chat Relay. Leave it out of `dependencies`, `peerDependencies` and
-   `optionalDependencies`, never import it in your plugin and never `require` its Lua module. Only your tests may use
-   it, as a [development dependency](#test-your-plugin).
+   `optionalDependencies`, and never `require` its Lua module. Use it only
+   [for development](#install-chat-relay-for-development): in your tests, and with `import type` in your plugin.
 2. **Do your own work first.** Save your data, then announce it. If you must note something before saving, such as
    where the data came from, skip that when `announce` is not set. A failed lookup for an announcement must not stop the
    save.
@@ -215,11 +232,60 @@ nothing when its service is missing: [`lib/graphics.ts`](../lib/graphics.ts) for
 To add another service, write an adapter in the same shape. Load a package only through `optionalDependencies` and a
 guarded import. Keep features that belong to another plugin in that plugin, and let it announce them as above.
 
+## Install Chat Relay for development
+
+Your plugin and Chat Relay are coupled while you develop and separate when they run. Add Chat Relay to
+`devDependencies`. You get its types and test kit, and your users do not have to install it:
+
+| | Installed for you | Installed for your users |
+| --- | --- | --- |
+| `devDependencies` | Yes | **No** |
+| `optionalDependencies` | Yes | Yes, by default. "Optional" only means that a failed install is tolerated |
+| Optional peer dependency | No, it needs a development dependency too | No, but it can cause version conflicts |
+
+With `optionalDependencies`, your users would also download Chat Relay and its Discord library, possibly as a second
+copy beside the one they run.
+
+Pin one exact version, without `^` or `~`, and commit your lockfile:
+
+```sh
+npm install --save-dev --save-exact @phidias0303/chat_relay@X.Y.Z
+```
+
+The pin fixes what you build and test against. It does not limit which version your users run. When you update it and
+something no longer fits, your compiler or tests fail before your users notice.
+
+### Let Dependabot propose updates
+
+A pin catches a change only when someone updates it. On GitHub, Dependabot can open a pull request for each new version:
+
+1. Add this to `.github/dependabot.yml` on your default branch. If the file has an npm entry for the same directory
+   already, extend that entry instead of adding a second one, and leave out `allow`, which would stop its other updates.
+
+   ```yaml
+   version: 2
+   updates:
+     - package-ecosystem: npm
+       # The folder with your package.json and lockfile.
+       directory: "/"
+       schedule:
+         interval: weekly
+       # Without this, Dependabot updates your other packages too.
+       allow:
+         - dependency-name: "@phidias0303/chat_relay"
+   ```
+
+2. Make sure that your CI runs on `pull_request`, installs with `npm ci`, and runs the type check and the
+   [contract tests](#test-your-plugin).
+3. Require those checks in your branch rules, so that an update that does not fit cannot be merged.
+
+If such a pull request fails, your users are not affected yet. Read the [changelog](../CHANGELOG.md), then change your
+plugin in the same pull request. Dependabot proposes stable releases only, unless you pinned a prerelease.
+
 ## Test your plugin
 
 Test your half of the [two phases](#the-two-phases). Chat Relay has a small kit for this, which reads your plugin with
-its own code. Add Chat Relay to your `devDependencies` at one exact version. When you update it and something no longer
-fits, your tests fail before your users notice.
+its own code. It comes with the [development dependency](#install-chat-relay-for-development).
 
 ```js
 // contract.test.js

@@ -39,7 +39,6 @@ test("access saves only the selected people and roles with the original command"
 	await expect(dialog.locator("img")).toHaveAttribute("src",
 		"https://cdn.discordapp.com/avatars/400000000000000001/a1b2.png?size=64");
 	await expect(dialog.getByText("A", {exact: true})).toBeVisible();
-	await page.screenshot({path: "dist/build-tab/access.png"});
 	await adam.click();
 	await dialog.getByLabel("Helpers").check();
 	await click(dialog, "Save access");
@@ -108,7 +107,6 @@ test("missing server and unverified access stay identifiable on a phone", async 
 	await expect(tab).not.toContainText("No longer on this Discord server");
 	await click(tab, "Edit access");
 	await expect(page.getByLabel("Roles and people")).toBeFocused();
-	await page.screenshot({path: "dist/build-tab/missing-390.png"});
 	await choose(page, "Discord server", "Solar");
 	await click(page, "Save access");
 	await expect(tab.getByText("Discord admins only")).toBeVisible();
@@ -163,7 +161,6 @@ test("Run now asks for the values, runs one line on the chosen server and shows 
 	await expect(dialog.getByLabel("Reply")).toContainText("Ada (online)");
 	expect(await sent(page)).toEqual({instanceId: 1, command: "/kick Ada"});
 	await page.clock.runFor(1000);
-	await page.screenshot({path: "dist/build-tab/commands-run.png"});
 	await dialog.getByRole("button", {name: "Close"}).last().click();
 	await pick(page, "speed");
 	await click(page, "Run…");

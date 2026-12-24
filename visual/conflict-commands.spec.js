@@ -47,7 +47,6 @@ test("an access conflict shows the stored audience, switch and instances until t
 	for (const text of ["who can use it", "replace", "Lunar", "@adam", "Off in Discord", "Dev One"]) {
 		await expect(warning).toContainText(text);
 	}
-	await page.screenshot({path: "dist/build-tab/access-conflict.png"});
 	await expect(warning.getByText("@adam")).toBeInViewport();
 	await expect(dialog.getByRole("button", {name: "Save access"})).toBeInViewport();
 	await dialog.getByLabel("Moderators").uncheck();
@@ -71,7 +70,6 @@ test("a conflicting instance change keeps the full local choice and explains the
 	await expect(warning).toContainText("Dev One");
 	await expect(warning).toContainText("Discord admins only");
 	await expect(warning).toContainText("Off in Discord");
-	await page.screenshot({path: "dist/build-tab/instance-conflict.png"});
 	await expect(tab.getByLabel("Dev Two")).toBeChecked();
 	await click(tab, "Save command");
 	await expect(tab.getByText("Dev One, Dev Two")).toBeVisible();

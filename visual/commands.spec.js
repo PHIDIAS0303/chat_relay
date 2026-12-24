@@ -200,20 +200,19 @@ for (const width of [1040, 390]) {
 		const compact = tab.getByLabel("Choose a command");
 		await expect(compact).toBeVisible({visible: width === 390});
 		await expect(tab.getByRole("complementary")).toBeVisible({visible: width === 1040});
-		const capture = async stage => {
+		const fits = async () => {
 			await page.clock.runFor(500);
-			await page.screenshot({path: `dist/build-tab/${stage}-${width}.png`, fullPage: true});
 			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 		};
 		await pick(page, "online");
 		await pick(page, "kick");
-		await capture("summary");
+		await fits();
 		await click(tab, "Edit command");
 		await expect(tab.getByText("Moderators")).toBeVisible();
 		for (const label of ["Name of parameter 1", "Hint for parameter 1"]) {
 			expect((await tab.getByLabel(label).boundingBox()).width).toBeGreaterThan(60);
 		}
-		await capture("edit");
+		await fits();
 		await tab.getByLabel("Description").fill("Unsaved");
 		if (width === 390) { await compact.selectOption("online"); } else { await click(tab, "/online"); }
 		await click(page, "Keep editing");

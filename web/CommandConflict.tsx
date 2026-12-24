@@ -25,11 +25,13 @@ export function CommandConflict({edit, servers}: {edit: Edit, servers: readonly 
 		{deleted ? `Somebody deleted /${name}. Save to add it again.` : changes(others)}
 		{stored && replaced.length > 0 && <>
 			<div>Saving will replace their version of {describe(replaced)}.</div>
-			<b>Stored now</b>
-			<div>{stored.enabled ? "On in Discord" : "Off in Discord"}</div>
-			<AccessDetails command={stored} />
-			<div>Instances · {stored.servers.map(id => instanceName(servers, id)).join(", ")}
-				{stored.allServers && " · Allow all at once"}</div>
+			<div className="cr-command-stored">
+				<b>Stored now</b>
+				<div>{stored.enabled ? "On in Discord" : "Off in Discord"}</div>
+				<AccessDetails command={stored} />
+				<div>Instances · {stored.servers.map(id => instanceName(servers, id)).join(", ")}
+					{stored.allServers && " · Allow all at once"}</div>
+			</div>
 		</>}
 	</div>;
 }

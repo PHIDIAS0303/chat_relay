@@ -11,7 +11,7 @@ import {
 
 temporaryCatalog();
 
-describe("Application emoji registry and synchronization", () => {
+describe("The saved list of uploaded emojis", () => {
 	it("keeps legacy hidden bindings usable only while the artwork still matches", async () => {
 		const hidden = {...plate, id: "simple-entity-with-force"};
 		catalog.publish(replay([...catalogIcons, tile("item", hidden.id, "iron-plate")]));

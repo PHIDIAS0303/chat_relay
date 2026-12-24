@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {watchIcons} from "../../lib/iconWatcher.js";
 
-describe("Application emoji registry and synchronization", () => {
+describe("Scheduled checks of the emojis", () => {
 	it("allows a controller to disable all scheduled inventory reads", async () => {
 		vi.useFakeTimers();
 		try {

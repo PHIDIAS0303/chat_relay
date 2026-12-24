@@ -277,7 +277,7 @@ describe("Relay: the connection", () => {
 		}
 	});
 
-	it("opens or closes the gateway to match when channels change", async () => {
+	it("stops listening to Discord when no server uses a channel", async () => {
 		const {bot, relay, world} = setup();
 		await relay.start();
 

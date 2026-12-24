@@ -10,7 +10,7 @@ import {admin, app, directory, pilot, planet, plate, setup, temporaryCatalog, un
 
 temporaryCatalog();
 
-describe("Application emoji registry and synchronization", () => {
+describe("Uploading the emojis of a review", () => {
 	it("rejects reassignment to identical artwork while rechecking inventory for an upload", async () => {
 		const {engine, list, state, create, registry} = setup();
 		const plan = await engine.plan(admin, 1, [plate]);

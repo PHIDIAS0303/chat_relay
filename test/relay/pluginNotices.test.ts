@@ -6,13 +6,13 @@ import {DEFAULT, fakeClock, instance, notices, OTHER, settle, setup} from "./set
 
 fakeClock();
 
-describe("Provider notifications", () => {
+describe("Messages from other plugins", () => {
 	const key = "surface_export.export_finished";
 	const active = () => true;
 	const pluginNotices = {[key]: {enabled: true, maintenance: true}};
 	const maintenance = {defaultChannel: OTHER, selected: notices};
 
-	it("still skips silent status transitions before checking maintenance permissions", async () => {
+	it("posts nothing for a status change that has no message, and asks Discord nothing", async () => {
 		const {relay, bot, world} = setup(undefined, {pluginNotices, maintenance});
 		relay.instanceStatusChanged(world.instances[0], "running", "unknown");
 		relay.hostEvent("Local", "resume");
@@ -21,7 +21,7 @@ describe("Provider notifications", () => {
 		expect(bot.sent).toEqual([]);
 	});
 
-	it("scopes v1 icons to the emitting record and the verified maintenance server at delivery", async () => {
+	it("shows an icon only if the sending server and the channel's Discord server have an emoji for it", async () => {
 		const games = [instance(1, "Nauvis"), instance(2, "Vulcanus")];
 		const {relay, cluster, bot, world, logger} = setup(games, {pluginNotices, maintenance});
 		const plugin = {name: "surface_export", controllerEntrypoint: "controller", instanceEntrypoint: "instance"};

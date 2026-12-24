@@ -4,8 +4,11 @@ import {Button, Flex, Input, Modal, Radio, Switch, Tooltip, Typography} from "an
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, NOTICES, type BotStatus} from "../index.js";
 import {GuidePopup} from "./ImageExport.js";
 import {PING_LABELS, PING_MODES, showsCoordinates, type PingMode} from "../lib/pings.js";
+import {BASE_VARIABLES} from "../lib/baseVariables.js";
 import {validateTemplate} from "../lib/messages.js";
-import {PLUGIN_TEMPLATES, pluginSchema, validatePluginTemplate} from "../lib/pluginTemplates.js";
+import {
+	fitsEvent, ownVariables, PLUGIN_TEMPLATES, pluginSchema, pluginValues, validatePluginTemplate, variableName,
+} from "../lib/pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {DiscordLine} from "./DiscordLine.js";
@@ -60,12 +63,6 @@ function updateOverride(props: TemplateFieldProps, item: EditorItem, text: strin
 	props.settings.set(null, PLUGIN_TEMPLATES, entries.length ? JSON.stringify(Object.fromEntries(entries)) : null);
 }
 
-const examples: Record<string, string> = {
-	content: "Original message", instance_name: "Nauvis Hub", host_name: "Example host", instance_version: "2.0.77",
-	instance_port: "34200", instance_whitelist: "Whitelist Only", instance_modpack: "Vanilla Plus",
-	datetime: "Discord time", utctime: "UTC time",
-};
-
 type Editor = ReturnType<typeof useTemplateEditor>;
 
 interface HighlightProps {
@@ -91,7 +88,7 @@ function Variables({current, editor, disabled, unused, content, highlight}: High
 		<span className="cr-muted">{disabled ? "Variables" : "Insert"}</span>
 		{words.map(key => {
 			const word = `{${key}}`;
-			const value = sampleValue(event, key) ?? examples[key];
+			const value = sampleValue(event, key) ?? BASE_VARIABLES.get(key)?.example;
 			const tip = key === "content" && content ? <DiscordLine text={content} /> : String(value ?? "");
 			return <Tooltip key={word} open={unused === key} title={tip}>
 				<Button size="small" disabled={disabled} {...show(key)}
@@ -102,7 +99,7 @@ function Variables({current, editor, disabled, unused, content, highlight}: High
 		<Modal title="More variables" open={more} onCancel={() => { highlight(); setMore(false); }}
 			footer={null} focusTriggerAfterClose={false}
 			afterClose={() => { if (selected) { editor.insert(selected); setSelected(""); } }}>
-			{Object.entries(examples).filter(([key]) => !words.includes(key)).map(([key, example]) => {
+			{[...BASE_VARIABLES].filter(([key]) => !words.includes(key)).map(([key, {example}]) => {
 				const word = `{${key}}`;
 				return <Button key={word} type="text" block className="cr-variable-choice" {...show(key)}
 					aria-label={name(word)} disabled={disabled}
@@ -156,9 +153,12 @@ function TextTools({editor, disabled}: {editor: Editor, disabled: boolean}) {
 function EditorWarnings({editor, current, problem}: {editor: Editor, current: EditorItem, problem?: string}) {
 	const {text, repeated, unknown, hint} = editor;
 	const {label, plugin} = current;
-	const missing = unknown.filter(word => !current.fields.includes(word.slice(1, -1)));
-	const duplicates = plugin ? current.fields.map(name => `{${name}}`)
-		.filter(word => text.indexOf(word) !== text.lastIndexOf(word)) : [];
+	// A saved template can still name a plugin's variable in full.
+	const known = plugin ? current.fields.flatMap(name => [name, `plugin.${name}`]) : current.fields;
+	const missing = unknown.filter(word => !known.includes(word.slice(1, -1)));
+	const own = plugin ? ownVariables(text, pluginValues(plugin.fields)) : text;
+	const duplicates = plugin ? Object.keys(plugin.fields).filter(name => own.split(`{plugin.${name}}`).length > 2)
+		.map(name => `{${variableName(name)}}`) : [];
 	const repeatedFields = [...repeated, ...duplicates];
 	return <>
 		{problem && <Text role="alert" type="danger">{label} template is invalid. {problem}</Text>}
@@ -198,7 +198,7 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 	const {id, label, plugin} = current;
 	const disabled = props.disabled || Boolean(plugin && props.state !== "ready");
 	const saved = props.preview.pluginOverrides?.[id];
-	const changed = plugin && saved && saved.schema !== pluginSchema(plugin.fields);
+	const changed = plugin && saved && !fitsEvent(saved, pluginSchema(plugin.fields));
 	const update = (value: string, wrap = wrapped) => {
 		if (disabled) { return; }
 		keepChoice(value, wrap);

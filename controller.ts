@@ -479,7 +479,7 @@ export default async function(context: ControllerPluginContext) {
 	await relay.start();
 	const listNotices = discoverNotices(context, (instance, key, message, active) => (
 		relay.pluginNotice(viewOf(instance), key, message, active)
-	), shutdown.signal, () => pluginTemplates);
+	), shutdown.signal, () => pluginTemplates, key => pluginNotices[key]?.enabled === true);
 	controller.handle(PluginNoticesRequest, () => listNotices());
 	controller.handle(PluginTemplatesRequest, () => listNotices.templates());
 }

@@ -1,35 +1,17 @@
 import type * as lib from "@clusterio/lib";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
+import {BASE_FIELDS, BASE_VARIABLES, type InstanceDetails} from "./baseVariables.js";
 import type {EventValues} from "./chatMessages.js";
 import {requiredText} from "./notices.js";
 import {EVENT_PLACEHOLDERS, eventVariables, requiredVariables, TEMPLATES, type TemplateKind} from "./templates.js";
-import {pluginText, type PluginValue} from "./pluginTemplates.js";
+import {ownVariables, pluginText, type PluginValue} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
 import {TIMESTAMP_STYLES, discordTimestamp, escapeMarkup, type TimestampStyle} from "./markup.js";
 
 /* The text of what is sent to Discord: chat lines through the template, and notices. */
 
-export interface InstanceDetails {
-	version?: string;
-	port?: number | null;
-	whitelist?: boolean;
-	modPack?: string;
-}
-
-export const INSTANCE_FIELDS = ["instance_version", "instance_port", "instance_whitelist", "instance_modpack"];
-
-function detail(name: string, instance?: InstanceDetails) {
-	switch (name) {
-		case "instance_version": return instance?.version;
-		case "instance_port": return instance?.port ? String(instance.port) : undefined;
-		case "instance_whitelist":
-			if (typeof instance?.whitelist === "boolean") { return instance.whitelist ? "Whitelist Only" : "Open"; }
-			return undefined;
-		case "instance_modpack": return instance?.modPack;
-		default: return undefined;
-	}
-}
+export type {InstanceDetails} from "./baseVariables.js";
 
 /** How `{datetime}` is written without a style of its own: the time of day, `14:32`. */
 export const DEFAULT_TIMESTAMP_STYLE: TimestampStyle = "t";
@@ -39,7 +21,7 @@ const STYLE = `(?::[${STYLES}])?`;
 export const CLOCK_PREFIX = new RegExp(String.raw`^\{(?:datetime|utctime|utc)${STYLE}\} - `);
 export const BOTH_PREFIX = new RegExp(String.raw`^\{(?:utctime|utc)${STYLE}\} UTC - \{datetime${STYLE}\}\n`);
 // `{datetime:t}` names one of Discord's styles. With anything else after the colon it is not a placeholder.
-const NAMES = ["instance_name", "host_name", ...EVENT_PLACEHOLDERS, "content", ...INSTANCE_FIELDS].join("|");
+const NAMES = [...BASE_FIELDS, ...EVENT_PLACEHOLDERS].join("|");
 export const PLACEHOLDER = new RegExp(
 	String.raw`\{(?:(${NAMES}|plugin\.[a-z][a-z0-9_]{0,63})|(datetime|utctime|utc)(?::([${STYLES}]))?)\}`,
 	"g",
@@ -119,6 +101,13 @@ function inCode(template: string, at: number) {
 }
 type Variables = Readonly<Record<string, string | PluginValue>>;
 
+/** An event of another plugin, ready to be worded. `values` are named `plugin.x`. */
+export interface EventMessage {
+	readonly template: string;
+	readonly override?: string;
+	readonly values: Readonly<Record<string, PluginValue>>;
+}
+
 function variableText(value: string | PluginValue, code: boolean) {
 	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, ""); }
 	if (typeof value === "string") { return escapeMarkup(value); }
@@ -194,8 +183,20 @@ export class MessageTemplate {
 	) {
 		const {text, wrapped} = decodeOverride(override);
 		if (!text || text.length > MAX_TEMPLATE_LENGTH) { return MessageTemplate.parse(shared, options); }
-		return new MessageTemplate(text, false, options.hostName, "", options.instance, undefined, options.values,
-			wrapped ? validateTemplate(shared).effective : undefined);
+		return new MessageTemplate(ownVariables(text, options.values), false, options.hostName, "", options.instance,
+			undefined, options.values, wrapped ? validateTemplate(shared).effective : undefined);
+	}
+
+	/** A plugin's event: its default wording is what `{content}` stands for, and the admin's wording may replace it. */
+	static renderEvent(
+		shared: unknown, {template, override, values}: EventMessage,
+		{instanceName, seconds, ...context}: {
+			instanceName: string, seconds: number, hostName?: string, instance?: InstanceDetails,
+		},
+	) {
+		const options = {...context, values};
+		const content = MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds);
+		return MessageTemplate.forPlugin(shared, override ?? null, options).render(instanceName, content, seconds);
 	}
 
 	/** Annotate only actual substitutions in a preview copy, after validation and before interpolation. */
@@ -250,13 +251,12 @@ export class MessageTemplate {
 		) => {
 			if (match === "**{content}**") { return boldContent(content); }
 			if (name === "content") { return content; }
-			if (name === "instance_name") { return instanceName; }
-			if (name === "host_name") { return escapeMarkup(host || "Unassigned"); }
 			if (name?.startsWith("plugin.") || EVENT_PLACEHOLDERS.has(name)) {
 				if (!values || !Object.hasOwn(values, name)) { return match; }
 				return variableText(values[name], inCode(template, at));
 			}
-			if (name) { return escapeMarkup(detail(name, instance ?? undefined)?.trim() || "Unknown"); }
+			const base = BASE_VARIABLES.get(name)?.text;
+			if (base) { return base({instanceName, hostName: host, instance}); }
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);
 		});
 	}

@@ -382,6 +382,11 @@ export class Relay {
 			case "PLUGIN": {
 				const {message, instance} = event;
 				if (typeof message === "string") { return format.render(instance.name, message, seconds); }
+				if ("values" in message) {
+					return MessageTemplate.renderEvent(template, message, {
+						...context, instanceName: instance.name, seconds,
+					});
+				}
 				const {custom} = message;
 				const render = (lookup?: EmojiLookup) => {
 					const selected = custom ? MessageTemplate.forPlugin(template, custom.override, {

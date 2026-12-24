@@ -1,3 +1,4 @@
+import {isBaseVariable} from "./baseVariables.js";
 import {escapeMarkup} from "./markup.js";
 import {MAX_TEMPLATE_LENGTH} from "./notices.js";
 import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
@@ -42,14 +43,43 @@ export function pluginValues(fields: Fields): Record<string, PluginValue> {
 	return Object.fromEntries(Object.entries(fields).map(([key, value]) => [`plugin.${key}`, {label: String(value)}]));
 }
 
+const PREFIX = "plugin.";
+/** An event's own variable is `{name}`. One named like a base variable needs `{plugin.name}`. */
+export const variableName = (name: string) => (isBaseVariable(name) ? PREFIX + name : name);
+/** The renderer's name for a variable of this event, written with or without the prefix. */
+export function fieldKey(name: string, values: Readonly<Record<string, unknown>>) {
+	const key = PREFIX + name;
+	return !isBaseVariable(name) && Object.hasOwn(values, key) ? key : name;
+}
+
+export function ownVariables(text: string, values: Readonly<Record<string, unknown>>) {
+	return text.replace(/\{([a-z][a-z0-9_]*)\}/g, (_, name: string) => `{${fieldKey(name, values)}}`);
+}
+
 export function validatePluginTemplate(text: string, fields: Fields): string | undefined {
 	if (!text) { return; }
 	if (text.length > MAX_TEMPLATE_LENGTH) { return `Templates are limited to ${MAX_TEMPLATE_LENGTH} characters.`; }
 	if (!text.trim()) { return "Enter a message or clear the field to restore the default."; }
 	const names = Object.keys(fields);
-	if (names.length && !text.includes("{content}") && !names.some(name => text.includes(`{plugin.${name}}`))) {
+	const own = ownVariables(text, pluginValues(fields));
+	if (names.length && !own.includes("{content}") && !names.some(name => own.includes(`{plugin.${name}}`))) {
 		return "Include {content} or a variable from this plugin event.";
 	}
+}
+
+/**
+ * Whether saved wording still fits the event. A plugin that moves to `chatRelay` can add or drop variables,
+ * and its numbers become text. The wording stays while every variable in it still exists.
+ */
+export function fitsEvent({schema, override}: PluginTemplates[string], current: string) {
+	if (schema === current) { return true; }
+	if (current.includes(":number")) { return false; }
+	const {text} = decodeOverride(override);
+	const before = pluginValues(schemaFields(schema));
+	const now = pluginValues(schemaFields(current));
+	const used = ownVariables(text, before);
+	return !Object.keys(before).some(key => used.includes(`{${key}}`) && !Object.hasOwn(now, key))
+		&& !validatePluginTemplate(text, schemaFields(current));
 }
 
 function parseRow(key: string, row: unknown, draft: boolean) {

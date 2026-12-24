@@ -70,7 +70,7 @@ Each layer accepts up to 200 characters. Use `{content}` for the original senten
 | Player transfer | `{user}`, `{from_instance}`, `{to_instance}`, `{online}` |
 | Player reconnect | `{user}`, `{to_instance}`, `{online}` |
 
-Plugin templates can use fields declared by the provider, such as `{plugin.item}`. A plugin event without fields can use fixed text. See [Plugin notifications](plugin-notifications.md).
+Templates of other plugins' events can use that event's own variables. An event without variables can use fixed text. A saved template with the longer spelling, such as `{plugin.item}`, keeps working. See [Connect a plugin to Chat Relay](plugin-notifications.md).
 
 **Send test** uses saved routes and your current draft, even when the alert is disabled. From **Shared layout**, the test uses the original event message. From an event, the test uses its active formatting. Chat, transfers, reconnects and plugin events are preview-only.
 

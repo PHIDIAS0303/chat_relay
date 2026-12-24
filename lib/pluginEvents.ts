@@ -5,8 +5,12 @@ import {decodeOverride} from "./templateMode.js";
 import type {PluginNotice, PluginTemplateNotice} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
 import {emojiText, type EmojiLookup} from "./items.js";
-import {pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue} from "./pluginTemplates.js";
+import {
+	fitsEvent, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
+} from "./pluginTemplates.js";
 import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
+import {eventMessage, plain, pluginEvents, readVariables, type PluginEvent} from "./pluginDefinition.js";
+import type {EventMessage} from "./messages.js";
 
 const MAX_CONTENT = 512;
 const textSchema = (maxLength: number) => Type.String({minLength: 1, maxLength});
@@ -26,7 +30,7 @@ export type Emit = (instance: Source, name: string, payload: unknown, icons?: Ic
 type InlineIcon = PrototypeRef & {offset: number};
 type Field = {label: string, raw: string, ref?: PrototypeRef};
 type Custom = {override: string, template: string, fields: ReadonlyMap<string, Field>};
-export type PluginMessage = string | {
+export type PluginMessage = string | EventMessage | {
 	text: string;
 	icons: InlineIcon[];
 	custom?: Custom;
@@ -35,13 +39,18 @@ interface Provider {
 	events: Definition[];
 	subscribe: (emit: Emit) => () => void;
 }
-type Deliver = (instance: Source, key: string, message: PluginMessage, active: () => boolean) => Promise<void>;
-
-// Notifications are short display text. Keep file paths, URLs and control characters out of examples and payloads.
-function plain(value: string) {
-	return value.length <= 200 && value.trim().length > 0
-		&& !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\\/]|\w+:\/|www\.|discord\.gg/iu.test(value);
+/** One event, whichever form its plugin offers it in. */
+interface Offer {
+	schema: string;
+	preview: () => PluginTemplateNotice;
+	message: (data: unknown, override?: string, icons?: Icons) => PluginMessage | undefined;
 }
+interface Offers {
+	events: ReadonlyMap<string, Offer>;
+	/** Start listening. A returned function stops it. */
+	start: (emit: Emit) => unknown;
+}
+type Deliver = (instance: Source, key: string, message: PluginMessage, active: () => boolean) => Promise<void>;
 
 const placeholder = /\{([a-z][a-z0-9_]*)\}/g;
 function reference(icons: Icons, field: string): PrototypeRef | undefined {
@@ -90,10 +99,9 @@ function render(event: Definition, payload: unknown, hints?: Icons, override?: s
 }
 
 /** Reuse the validated snapshots. A provider's hints can change after emit returns. */
-export function deliveryValues({fields, template}: Custom, lookup?: EmojiLookup) {
+export function deliveryValues({fields}: Custom, lookup?: EmojiLookup) {
 	const values: Record<string, PluginValue> = {};
 	for (const [name, {raw, ref}] of fields) {
-		if (!template.includes(`{plugin.${name}}`)) { continue; }
 		let icon: string | undefined;
 		if (ref && lookup) {
 			try { icon = emojiText(lookup(ref.category, ref.id)); } catch { /* Keep the label. */ }
@@ -104,7 +112,7 @@ export function deliveryValues({fields, template}: Custom, lookup?: EmojiLookup)
 }
 
 /** The provider supplies positions through named fields. Only a verified local lookup supplies markup. */
-export function withIcons(message: Exclude<PluginMessage, string>, lookup: EmojiLookup) {
+export function withIcons(message: Extract<PluginMessage, {icons: unknown}>, lookup: EmojiLookup) {
 	const {text, icons} = message;
 	let content = "";
 	let start = 0;
@@ -120,9 +128,52 @@ export function withIcons(message: Exclude<PluginMessage, string>, lookup: Emoji
 	return content.length <= MAX_CONTENT ? content : text;
 }
 
+/** The form since 2.2.0, `chatRelayV1`. Plugins with it keep working. */
+function firstForm(owner: string, provider: Provider): Offers {
+	return {
+		events: definitions(owner, provider.events),
+		start(emit) {
+			const stop = provider.subscribe(emit);
+			if (typeof stop === "function") { return stop; }
+			// Reject asynchronous setup without leaving a rejected promise in the controller.
+			void Promise.resolve(stop).catch(() => {});
+			throw new Error("Expected a cleanup function");
+		},
+	};
+}
+
+function currentForm(owner: string, raw: unknown, report: (problem: string) => void): Offers {
+	const events = pluginEvents(raw, report);
+	const offer = (name: string, event: PluginEvent): Offer => ({
+		schema: pluginSchema(event.examples),
+		preview: () => ({
+			owner, key: `${owner}.${name}`, label: event.label, description: event.description,
+			sample: event.sample, fields: event.examples,
+		}),
+		message: (data, override) => eventMessage(event, readVariables(event, data, variable => (
+			report(`${name} has no usable value for {${variable}}, so it was left blank`)
+		)), override),
+	});
+	return {
+		events: new Map([...events].map(([name, event]) => [name, offer(name, event)])),
+		start(emit) {
+			const stops: unknown[] = [];
+			for (const [name, {trigger}] of events) {
+				const failed = () => report(`the trigger of ${name} failed`);
+				try {
+					const stop = trigger((instance, data) => { void emit(instance, name, data); });
+					if (typeof stop === "function") { stops.push(stop); }
+					void Promise.resolve(stop).catch(failed);
+				} catch { failed(); }
+			}
+			return () => Promise.all(stops.map(async stop => (stop as () => unknown)()));
+		},
+	};
+}
+
 function definitions(owner: string, raw: unknown) {
 	if (!Array.isArray(raw) || !raw.length || raw.length > 32) { throw new Error("Invalid event count"); }
-	const events = new Map<string, {definition: Definition; preview: PluginTemplateNotice; schema: string}>();
+	const events = new Map<string, Offer>();
 	for (const input of raw) {
 		if (!matches(definition, input)) { throw new Error("Invalid event definition"); }
 		const event = structuredClone(input);
@@ -136,8 +187,9 @@ function definitions(owner: string, raw: unknown) {
 			throw new Error("Invalid or duplicate event");
 		}
 		events.set(name, {
-			definition: event, schema: pluginSchema(event.sample),
-			preview: {owner, key: `${owner}.${name}`, label, description, sample, fields: event.sample},
+			schema: pluginSchema(event.sample),
+			preview: () => ({owner, key: `${owner}.${name}`, label, description, sample, fields: event.sample}),
+			message: (data, override, icons) => render(event, data, icons, override),
 		});
 	}
 	return events;
@@ -146,12 +198,18 @@ function definitions(owner: string, raw: unknown) {
 /** Controller-local API only. The loader identifies the provider, and the datastore identifies the source. */
 export function discoverNotices(
 	context: ControllerPluginContext, deliver: Deliver, signal: AbortSignal,
-	getTemplates: () => PluginTemplates = () => ({}),
+	getTemplates: () => PluginTemplates = () => ({}), isOn: (key: string) => boolean = () => true,
 ) {
 	const {controller, plugins, logger} = context;
-	const groups = new Map<string, {active: () => boolean; previews: PluginTemplateNotice[]}>();
+	const groups = new Map<string, {active: () => boolean; events: Offer[]}>();
 	const limit = new TokenBuckets(5, 1, () => {});
 	const warn = (owner: string) => logger.warn(`[Chat Relay] Cannot use notifications from ${owner}.`);
+	const reported = new Set<string>();
+	// A busy event can repeat the same mistake. Its author needs to read it once.
+	const report = (owner: string, problem: string) => {
+		const text = `[Chat Relay] ${owner}: ${problem}.`;
+		if (!reported.has(text)) { reported.add(text); logger.warn(text); }
+	};
 	const owners = (controller.pluginInfos ?? []).filter(info => (
 		info.controllerEntrypoint && validName(info.name) && plugins.checkEnabled(info.name)
 	));
@@ -160,44 +218,47 @@ export function discoverNotices(
 	const ready = Promise.all(owners.map(async info => {
 		const owner = info.name;
 		try {
-			const api = await plugins.waitFor<{chatRelayV1?: Provider}>(owner);
-			const provider = api?.chatRelayV1;
-			if (!provider || signal.aborted) { return; }
-			const events = definitions(owner, provider.events);
+			const api = await plugins.waitFor<{chatRelay?: unknown, chatRelayV1?: Provider}>(owner);
+			if (signal.aborted) { return; }
+			// A plugin can offer both, so that an older Chat Relay still finds the first form.
+			const offered = api?.chatRelay;
+			let offers = offered === undefined ? undefined
+				: currentForm(owner, offered, problem => report(owner, problem));
+			if (!offers?.events.size && api?.chatRelayV1) { offers = firstForm(owner, api.chatRelayV1); }
+			if (!offers?.events.size) { return; }
+			const {events, start} = offers;
 			if (groups.has(owner) || events.size + total > MAX_PLUGIN_NOTICES) {
 				throw new Error("Invalid provider or capacity");
 			}
 			const field = `${owner}.load_plugin` as const;
 			const active = () => !signal.aborted && groups.has(owner) && controller.loadedPlugins.has(info)
 				&& controller.config.get(field) === true;
-			const stop = provider.subscribe(async (instance, name, payload, icons) => {
+			const stop = start(async (instance, name, payload, icons) => {
 				try {
 					const event = events.get(name);
 					const current = () => active() && controller.instances.get(instance.id) === instance
 						&& instance.status === "running" && !instance.config.get("instance.is_template")
 						&& (!info.instanceEntrypoint || instance.config.get(field) === true);
-					if (!event || !instance || !current() || !limit.take(owner)) { return; }
-					const saved = getTemplates()[event.preview.key];
-					const message = render(event.definition, payload, icons,
-						saved?.schema === event.schema ? saved.override : undefined);
-					if (message) { await deliver(instance, event.preview.key, message, current); }
+					const key = `${owner}.${name}`;
+					if (!event || !instance || !current() || !isOn(key) || !limit.take(owner)) { return; }
+					const saved = getTemplates()[key];
+					const message = event.message(
+						payload, saved && fitsEvent(saved, event.schema) ? saved.override : undefined, icons,
+					);
+					if (message) { await deliver(instance, key, message, current); }
 				} catch { warn(owner); }
 			});
-			if (typeof stop !== "function") {
-				// Reject asynchronous setup without leaving a rejected promise in the controller.
-				void Promise.resolve(stop).catch(() => {});
-				throw new Error("Expected a cleanup function");
-			}
 			total += events.size;
-			groups.set(owner, {active, previews: [...events.values()].map(item => item.preview)});
+			groups.set(owner, {active, events: [...events.values()]});
 			signal.addEventListener("abort", () => {
-				try { void Promise.resolve(stop()).catch(() => warn(owner)); } catch { warn(owner); }
+				try { void Promise.resolve((stop as () => unknown)()).catch(() => warn(owner)); } catch { warn(owner); }
 			}, {once: true});
 		} catch { warn(owner); }
 	}));
 	const templates = async () => {
 		await ready;
-		return [...groups.values()].filter(group => group.active()).flatMap(group => group.previews)
+		return [...groups.values()].filter(group => group.active())
+			.flatMap(group => group.events.map(event => event.preview()))
 			.sort((a, b) => a.key.localeCompare(b.key));
 	};
 	const list = async (): Promise<PluginNotice[]> => (await templates()).map(({fields: _fields, ...notice}) => notice);

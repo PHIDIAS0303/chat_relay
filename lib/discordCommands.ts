@@ -50,7 +50,8 @@ export class InvalidValue extends Error {}
 
 const NAME = /^[a-z0-9_-]{1,32}$/;
 const PLACE = /\{([^{}]*)\}/g;
-const ONE_LINE_COMMAND = /^\/[^\s\p{C}\p{Zl}\p{Zp}][^\p{C}\p{Zl}\p{Zp}]*$/u;
+// The name of the command is never a value. Otherwise people could choose what runs.
+const ONE_LINE_COMMAND = /^\/[^\s{}\p{C}]+(?: [^\p{C}\p{Zl}\p{Zp}]*)?$/u;
 // The last one is from ExpCluster. Other plugins can have their own.
 const LUA = /^\/(?:c|command|sc|silent-command|mc|measured-command|_rcon)(?:\s|$)/i;
 
@@ -65,7 +66,9 @@ export function readCommand(name: string, raw: unknown): DiscordCommand {
 	if (!matches(CommandSchema, raw)) {
 		throw new InvalidValue("Expected a description, a command, a server and who may use it");
 	}
-	if (!ONE_LINE_COMMAND.test(raw.run)) { throw new InvalidValue("Expected one line that starts with /"); }
+	if (!ONE_LINE_COMMAND.test(raw.run)) {
+		throw new InvalidValue("Expected one line that starts with / and the name of a command");
+	}
 	const values = valuesOf(raw);
 	const unknown = values.find(value => !Object.hasOwn(VALUES, value));
 	if (unknown !== undefined) { throw new InvalidValue(`Expected {player} or {number}, not {${unknown}}`); }

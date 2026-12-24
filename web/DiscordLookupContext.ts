@@ -1,5 +1,6 @@
 import {createContext, useContext} from "react";
 import type {ChannelCheckResult, ChannelListResult, InviteCheckResult, ServerListResult} from "../index.js";
+import type {RoleListResult} from "../lib/lookupMessages.js";
 import type {LookupCache} from "../lib/lookups.js";
 
 /** What the page has been told about the channels and invites in its fields. */
@@ -10,6 +11,8 @@ export interface Lookups {
 	readonly servers: LookupCache<ServerListResult>;
 	/** The channels of a server that the bot can use, by the server's ID. */
 	readonly serverChannels: LookupCache<ChannelListResult>;
+	/** The roles of a server that can use a command, by the server's ID. */
+	readonly roles: LookupCache<RoleListResult>;
 }
 
 export const ALL_SERVERS = "all";

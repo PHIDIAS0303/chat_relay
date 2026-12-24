@@ -53,8 +53,8 @@ class FakeBot implements RelayBot {
 		return this.intentChanged;
 	}
 
-	async listen(wanted: boolean): Promise<boolean> {
-		this.calls.push(`listen ${wanted}`);
+	async listen(chat: boolean, commands: boolean): Promise<boolean> {
+		this.calls.push(`listen ${chat}${commands ? " with commands" : ""}`);
 		return this.next(this.listens);
 	}
 
@@ -1474,7 +1474,7 @@ describe("the gateway for commands", () => {
 	])("is open when %s, and only with commands", async (_what, config) => {
 		const withCommands = setup(undefined, {...config, commands: true});
 		await withCommands.relay.start();
-		expect(withCommands.bot.calls).toContain("listen true");
+		expect(withCommands.bot.calls).toContain("listen false with commands");
 
 		const without = setup(undefined, config);
 		await without.relay.start();
@@ -1486,6 +1486,18 @@ describe("the gateway for commands", () => {
 		await relay.start();
 		world.config = {...world.config, commands: true};
 		relay.commandsChanged();
-		await vi.waitFor(() => expect(bot.calls.at(-1)).toBe("listen true"));
+		await vi.waitFor(() => expect(bot.calls.at(-1)).toBe("listen false with commands"));
+	});
+
+	it("is tried again without the Message Content intent, which commands do not need", async () => {
+		vi.useFakeTimers();
+		try {
+			const {relay, bot} = setup(undefined, {toGame: false, commands: true});
+			bot.status = NO_INTENT;
+			bot.listens = [false, true];
+			await relay.start();
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(bot.count("listen false with commands")).toBe(2);
+		} finally { vi.useRealTimers(); }
 	});
 });

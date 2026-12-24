@@ -1,10 +1,12 @@
 import {PermissionError, ValidationError} from "@clusterio/lib";
 import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from "vitest";
 import {DiscordBot} from "../discord/bot.js";
+import type {CommandHandler} from "../discord/commands.js";
 import type {CommandUse} from "../lib/commandDesk.js";
 import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "../lib/commandMessages.js";
+import {ListRolesRequest} from "../lib/lookupMessages.js";
 import {DISCORD_COMMANDS, type DiscordCommand} from "../lib/discordCommands.js";
-import {controllerConfig, operator, startController} from "./controller.js";
+import {controllerConfig, fromControl, operator, startController} from "./controller.js";
 
 /* Discord commands on the real controller half: who may save one, what Discord is told, and what a game gets. */
 
@@ -24,13 +26,17 @@ beforeEach(() => { publish = vi.spyOn(DiscordBot.prototype, "updateCommands").mo
 afterEach(() => { vi.restoreAllMocks(); });
 
 async function setup(saved: Record<string, unknown> = {}) {
-	const cluster = await startController({instances: [{id: 1}, {id: 2}], settings: {[DISCORD_COMMANDS]: saved}});
+	const cluster = await startController({
+		instances: [{id: 1}, {id: 2}, {id: 3, settings: {"instance.is_template": true}}],
+		settings: {[DISCORD_COMMANDS]: saved},
+	});
 	const {call, controller, logger} = cluster;
+	controller.wsServer.controlConnections.set(1, {user: {id: "grace"}});
 	Object.assign(logger, {audit: vi.fn()});
 	return {
 		...cluster,
 		save: (command: DiscordCommand | null, expected: DiscordCommand | null = null, name = "kick") => (
-			call(new SaveDiscordCommandRequest(name, command, expected))
+			call(new SaveDiscordCommandRequest(name, command, expected), fromControl())
 		),
 		list: () => call(new DiscordCommandsRequest()),
 		stored: () => controller.config.get(DISCORD_COMMANDS),
@@ -46,6 +52,11 @@ describe("who may save a command", () => {
 			const user = operator("eve", [one, "core.controller.update_config"]);
 			expect(() => SaveDiscordCommandRequest.permission(user as never)).toThrow(PermissionError);
 		}
+	});
+
+	it("is told apart from who may see the commands and the roles", () => {
+		expect(DiscordCommandsRequest.permission).toBe("chat_relay.commands.manage");
+		expect(ListRolesRequest.permission).toBe("chat_relay.commands.manage");
 	});
 
 	it("is nobody through Clusterio's own settings", () => {
@@ -64,9 +75,10 @@ describe("saving a command", () => {
 	});
 
 	it("keeps nothing that Discord refused", async () => {
-		const {save, stored} = await setup();
+		const {save, stored, logger} = await setup();
 		publish.mockRejectedValueOnce(new Error("Missing Access"));
-		await expect(save(kick)).rejects.toThrow("Missing Access");
+		await expect(save(kick)).rejects.toThrow(/log says why/);
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Missing Access"));
 		publish.mockResolvedValueOnce(false);
 		await expect(save(kick)).rejects.toThrow(/not connected/);
 		expect(stored()).toEqual({});
@@ -75,6 +87,7 @@ describe("saving a command", () => {
 	it.each([
 		["Lua with a value from Discord", {...kick, run: "/sc game.print({player})"}],
 		["a server that does not exist", {...kick, servers: [9]}],
+		["a template, which never runs", {...kick, servers: [3]}],
 	])("refuses %s before Discord hears of it", async (_what, command) => {
 		const {save, stored} = await setup();
 		await expect(save(command)).rejects.toThrow(ValidationError);
@@ -97,25 +110,125 @@ describe("saving a command", () => {
 			[other, 1, []], [guild, 0, ["kick"]],
 		]);
 	});
+
+	it("is done when only the old Discord server cannot be reached, and says so", async () => {
+		const {save, stored} = await setup({kick});
+		const next = {...kick, guild: "100000000000000009"};
+		publish.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("Unknown Guild"));
+		expect(await save(next, kick)).toMatch(/can still show \/kick/);
+		expect(stored()).toEqual({kick: next});
+	});
+
+	it("is limited to 50 commands", async () => {
+		const many = Object.fromEntries(Array.from({length: 50}, (_, i) => [`c${i}`, kick]));
+		const {save} = await setup(many);
+		await expect(save(kick)).rejects.toThrow(/up to 50/);
+	});
+
+	it("keeps an entry that cannot be used, so that somebody can repair it", async () => {
+		const broken = {...kick, roles: [guild]};
+		const {save, stored} = await setup({broken});
+		await save(kick);
+		expect(stored()).toEqual({broken, kick});
+	});
+
+	it("also works for a name that JavaScript uses itself", async () => {
+		const {save, list} = await setup();
+		await save(kick, null, "__proto__");
+		expect(Object.entries(await list() as object)).toEqual([["__proto__", kick]]);
+	});
+
+	it("gives up when Discord does not answer, so that the next save can go on", async () => {
+		vi.useFakeTimers({toFake: ["setTimeout", "clearTimeout"]});
+		try {
+			const {save, stored} = await setup();
+			publish.mockReturnValueOnce(new Promise(() => {}));
+			const stuck = expect(save(kick)).rejects.toThrow(/log says why/);
+			const next = save(kick, null, "other");
+			await vi.advanceTimersByTimeAsync(15_000);
+			await stuck;
+			await next;
+			expect(stored()).toEqual({other: kick});
+		} finally { vi.useRealTimers(); }
+	});
+
+	it("is in the log with the user", async () => {
+		const {save, logger} = await setup();
+		await save(kick);
+		await save({...kick, enabled: false}, kick);
+		await save(null, {...kick, enabled: false});
+		expect((logger as unknown as {audit: MockInstance}).audit.mock.calls.map(([line]) => line)).toEqual([
+			`[Chat Relay] User "grace" saved the Discord command /kick: ${JSON.stringify(kick)}`,
+			`[Chat Relay] User "grace" saved the Discord command /kick: ${JSON.stringify({...kick, enabled: false})}`,
+			'[Chat Relay] User "grace" deleted the Discord command /kick',
+		]);
+	});
+});
+
+describe("taking access away", () => {
+	it.each([
+		["turning a command off", {enabled: false}],
+		["removing a role", {roles: []}],
+		["changing what runs", {run: "/warn {player}"}],
+	])("by %s counts at once and does not need Discord, which never knew about it", async (_what, change) => {
+		const {save, stored} = await setup({kick});
+		publish.mockRejectedValue(new Error("Discord is down"));
+		await save({...kick, ...change}, kick);
+		expect(stored()).toEqual({kick: {...kick, ...change}});
+		expect(publish).not.toHaveBeenCalled();
+	});
+
+	it("works for a command whose game server was deleted", async () => {
+		const old = {...kick, servers: [1, 9]};
+		const {save, stored} = await setup({kick: old});
+		await save({...old, enabled: false}, old);
+		expect(stored()).toEqual({kick: {...old, enabled: false}});
+	});
+
+	it("does not wait for a save that hangs in Discord", async () => {
+		const {save, stored} = await setup({kick});
+		publish.mockReturnValueOnce(new Promise(() => {}));
+		void save(kick, null, "other").catch(() => {});
+		await save({...kick, enabled: false}, kick);
+		expect(stored()).toEqual({kick: {...kick, enabled: false}});
+	});
 });
 
 describe("deleting a command", () => {
 	it("stops it at once, even when Discord cannot be reached", async () => {
 		const {save, stored} = await setup({kick});
 		publish.mockResolvedValue(false);
-		await expect(save(null, kick)).rejects.toThrow(/not connected/);
+		expect(await save(null, kick)).toMatch(/can still show \/kick/);
 		expect(stored()).toEqual({});
-		expect(await useKick()).toBe("This command is not available any more.");
+		expect(handler().ours("kick", guild)).toBe(false);
 	});
 });
 
-/** What somebody in Discord gets for the command, through the bot that the controller made. */
-async function useKick() {
-	const bot = publish.mock.contexts.at(-1) as unknown as {onCommand(command: CommandUse): Promise<string>};
-	return bot.onCommand(use);
-}
+/** What the controller gave its bot for commands. */
+const handler = () => (publish.mock.contexts.at(-1) as unknown as {commands: CommandHandler}).commands;
+const useKick = () => handler().use(use);
+
+it("opens the connection for commands with the first one", async () => {
+	const listen = vi.spyOn(DiscordBot.prototype, "listen").mockResolvedValue(true);
+	const {save} = await setup();
+	await save(kick);
+	await vi.waitFor(() => expect(listen).toHaveBeenLastCalledWith(false, true));
+});
+
+it("says when Discord did not list the roles, so that the form can ask for IDs", async () => {
+	const {call} = await setup();
+	expect(await call(new ListRolesRequest(guild))).toEqual({listed: false, roles: []});
+});
 
 describe("using a saved command", () => {
+	it("is only for our commands on their own Discord server", async () => {
+		const {save} = await setup();
+		await save(kick);
+		expect(handler().ours("kick", guild)).toBe(true);
+		expect(handler().ours("kick", "100000000000000009")).toBe(false);
+		expect(handler().ours("factograph", guild)).toBe(false);
+	});
+
 	it("sends one line to the instance and answers with the reply", async () => {
 		const {save, controller} = await setup();
 		await save(kick);

@@ -23,7 +23,7 @@ class FakeGateway implements GatewayClient {
 	loggedInWith: string | null = null;
 	destroyed = false;
 
-	constructor(private readonly loginError: Error | null) {}
+	constructor(private readonly loginError: Error | null, readonly readsMessages: boolean) {}
 
 	on(event: string, listener: (arg: never) => void): this {
 		this.listeners.set(event, listener as (arg?: unknown) => void);
@@ -88,8 +88,8 @@ function fakeDiscord() {
 				delete: async () => undefined,
 			};
 		},
-		gateway: () => {
-			const gateway = new FakeGateway(world.loginErrors.shift() ?? null);
+		gateway: readsMessages => {
+			const gateway = new FakeGateway(world.loginErrors.shift() ?? null, readsMessages);
 			world.gateways.push(gateway);
 			return gateway;
 		},
@@ -104,7 +104,9 @@ function setup() {
 	const onMessage = vi.fn(async () => {});
 	const onGatewayLost = vi.fn();
 	const onCommand = vi.fn(async () => "Kicked.");
-	const bot = new DiscordBot(logger, onMessage, onGatewayLost, connections, onCommand);
+	const bot = new DiscordBot(logger, onMessage, onGatewayLost, connections, {
+		ours: () => true, use: onCommand,
+	});
 
 	return {bot, world, logger, onMessage, onGatewayLost, onCommand};
 }
@@ -450,6 +452,37 @@ describe("DiscordBot receiving", () => {
 	});
 });
 
+describe("The gateway for commands", () => {
+	it("does not need the Message Content intent, and reads no chat", async () => {
+		const {bot, world, onMessage} = setup();
+		world.flags = 0;
+		await bot.connect("token-1");
+		expect(await bot.listen(false, true)).toBe(true);
+		expect(world.gateways.map(({readsMessages}) => readsMessages)).toEqual([false]);
+		world.gateways[0].emit("messageCreate", written());
+		await new Promise(resolve => setImmediate(resolve));
+		expect(onMessage).not.toHaveBeenCalled();
+	});
+
+	it("still opens when chat is wanted too and the intent is missing", async () => {
+		const {bot, world} = setup();
+		world.flags = 0;
+		await bot.connect("token-1");
+		await bot.listen(true, true);
+		expect(world.gateways.map(({readsMessages}) => readsMessages)).toEqual([false]);
+	});
+
+	it("is replaced by one that reads messages when chat is wanted", async () => {
+		const {bot, world, onGatewayLost} = setup();
+		await bot.connect("token-1");
+		await bot.listen(false, true);
+		await bot.listen(true, true);
+		expect(world.gateways.map(({readsMessages, destroyed}) => [readsMessages, destroyed]))
+			.toEqual([[false, true], [true, false]]);
+		expect(onGatewayLost).not.toHaveBeenCalled();
+	});
+});
+
 describe("DiscordBot.send", () => {
 	const card = {title: "Getting on track", description: "Build a locomotive.", icon: "iVBORw0KGgo="};
 	const content = "[Nauvis] Ada unlocked an achievement! 🏆";
@@ -665,5 +698,12 @@ describe("DiscordBot.listRoles", () => {
 		await bot.connect("token-1");
 		expect(await bot.listRoles(guild)).toBeNull();
 		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("would not list the roles"));
+	});
+
+	it("does not ask for what is not the ID of a server", async () => {
+		const {bot, world} = setup();
+		await bot.connect("token-1");
+		world.roles = [];
+		expect(await bot.listRoles("1/../../users/@me")).toBeNull();
 	});
 });

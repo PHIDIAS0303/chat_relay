@@ -1,4 +1,6 @@
-import {ApplicationCommandOptionType, MessageFlags, Routes, type Interaction} from "discord.js";
+import {
+	ApplicationCommandOptionType, MessageFlags, Routes, type ChatInputCommandInteraction, type Interaction,
+} from "discord.js";
 import type {CommandUse} from "../lib/commandDesk.js";
 import {valuesOf, type CommandValue, type DiscordCommand} from "../lib/discordCommands.js";
 
@@ -61,8 +63,7 @@ function rolesOf(member: Interaction["member"]): string[] {
 	return Array.isArray(member.roles) ? member.roles : [...member.roles.cache.keys()];
 }
 
-function readUse(interaction: Interaction): CommandUse | null {
-	if (!interaction.isChatInputCommand()) { return null; }
+function readUse(interaction: ChatInputCommandInteraction): CommandUse {
 	const {user, member, options} = interaction;
 	const server = options.getString("server");
 	const player = options.getString("player");
@@ -76,13 +77,21 @@ function readUse(interaction: Interaction): CommandUse | null {
 	};
 }
 
-/** Answer somebody who used a command. Only they see the answer, and it notifies nobody. */
-export async function answerInteraction(
-	interaction: Interaction, desk: (use: CommandUse) => Promise<string>,
-): Promise<void> {
-	const use = readUse(interaction);
-	if (!use || !interaction.isChatInputCommand()) { return; }
+/** Who decides about the commands that people use. */
+export interface CommandHandler {
+	/** Whether a command of this Discord server is one of ours. Null for one that works on every server. */
+	ours(name: string, guild: string | null): boolean;
+	/** Returns the answer. */
+	use(use: CommandUse): Promise<string>;
+}
+
+/** Answer somebody who used a command of ours. Only they see the answer, and it notifies nobody. */
+export async function answerInteraction(interaction: Interaction, commands: CommandHandler): Promise<void> {
+	// Another tool can use the same bot. Discord takes one answer, so its commands must be left alone.
+	if (!interaction.isChatInputCommand() || !commands.ours(interaction.commandName, interaction.commandGuildId)) {
+		return;
+	}
 	// Discord waits three seconds for a first answer. A game can take longer.
 	await interaction.deferReply({flags: MessageFlags.Ephemeral});
-	await interaction.editReply({content: await desk(use), allowedMentions: {parse: []}});
+	await interaction.editReply({content: await commands.use(readUse(interaction)), allowedMentions: {parse: []}});
 }

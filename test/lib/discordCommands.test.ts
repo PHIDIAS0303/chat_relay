@@ -26,6 +26,8 @@ describe("a command that an admin prepared", () => {
 		["text without a slash, which the game would show as chat", "online", {run: "hello"}],
 		["a second line", "online", {run: "/players\n/quit"}],
 		["a value nobody can fill in", "online", {run: "/kick {anything}"}],
+		["a value as the name of the command", "online", {run: "/{player}"}],
+		["a value in the name of the command", "online", {run: "/s{player} game.print(1)"}],
 		["the same value twice", "online", {run: "/teleport {player} {player}"}],
 		["no server of Factorio", "online", {servers: []}],
 		["a Discord server without an ID", "online", {guild: "my server"}],

@@ -14,6 +14,8 @@ You need the Clusterio permissions `chat_relay.commands.manage` and `core.instan
 
 Step 5 only decides who sees the command. Chat Relay checks the roles and people from step 3 at every use, so somebody who loses a role cannot use it any more.
 
+The bot does not need the Message Content intent for commands.
+
 ## Try a command
 
 **Run now** runs a saved command from the dashboard and shows the game's reply, also while the command is turned off in Discord. It needs the same permissions as saving one. Clusterio sends it to the game directly, so it does not test the roles, and it is not in Chat Relay's log.
@@ -32,10 +34,10 @@ For example, `/whitelist add {player}`. A command that runs Lua, such as `/sc`, 
 - The game runs the command as the server. The game and other plugins do not check who asked, so the roles and people you choose are the only protection.
 - Only the person who used a command sees the answer. Long answers are cut.
 - Each person can use three commands at once, then one every ten seconds.
-- Every use is in the controller's log at the `audit` level, with the person, the server, the command and the reply. Refused uses are logged too.
+- The controller's log has each use at the `audit` level, with the person, the server, the command and the start of the reply. It also has refused uses, and who saved or deleted a command. Of somebody who is too fast, it only says that.
 - If the game does not answer, the command may still have run. Check before you repeat it.
-- A command that you turn off or delete stops at once. If Discord cannot be reached, it can stay visible there, but it does nothing.
+- Turning a command off, deleting it, and changing its roles or people count at once, also while Discord cannot be reached. A deleted command can stay visible there, but the bot does not answer it. Other changes count once Discord has taken them.
 - After you rename a game server, save its commands again to show the new name in Discord.
 - Commands are not part of a settings export, so an import cannot change what people can run.
 - If you replace the bot with another one, save each command again.
-- Another tool that uses the same bot keeps its commands. A command with the same name is replaced.
+- Another tool can use the same bot. Chat Relay answers only its own commands. If you save one with the same name as a command of the other tool on that Discord server, it replaces that one.

@@ -56,6 +56,32 @@ test("a command that cannot work is refused before it is sent, and a refusal kee
 	await form.getByRole("button", {name: "Save"}).click();
 	await expect(form.getByRole("alert")).toContainText("Somebody else changed this command");
 	await expect(form.getByLabel("Game command")).toHaveValue("/players");
+	await form.getByRole("button", {name: "Save"}).click();
+	await expect(form).toBeHidden();
+	expect((await saved(page)).expected.description).toBe("Changed by Bo");
+});
+
+test("a new command cannot take the name of another one", async ({page}) => {
+	await openCommands(page);
+	await page.getByRole("button", {name: "Add command"}).click();
+	const form = page.getByRole("dialog", {name: "Add a command"});
+	await form.getByLabel("Name in Discord").fill("online");
+	await form.getByLabel("Description").fill("Mine");
+	await form.getByLabel("Game command").fill("/players");
+	await choose(page, "Game servers", "Dev One");
+	await choose(page, "Discord server", "Solar");
+	await choose(page, "Roles that can use it", "Moderators");
+	await form.getByRole("button", {name: "Save"}).click();
+	await expect(form.getByRole("alert")).toContainText("/online exists already");
+	expect(await saved(page)).toBeUndefined();
+});
+
+test("a deleted command that Discord still shows is explained", async ({page}) => {
+	await openCommands(page, "commands-offline");
+	await page.getByRole("button", {name: "Delete /online"}).click();
+	await page.getByRole("tooltip").getByRole("button", {name: "Delete"}).click();
+	await expect(page.locator(".cr-commands").getByRole("status")).toContainText("Discord could not be told");
+	await expect(page.getByRole("row", {name: /online/})).toHaveCount(0);
 });
 
 const sent = page => page.evaluate(() => window.sentToGame);

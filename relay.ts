@@ -57,7 +57,7 @@ export interface RelayBot {
 	markConnecting(): void;
 	connect(token: string | undefined): Promise<boolean>;
 	refreshIntent(): Promise<boolean>;
-	listen(wanted: boolean): Promise<boolean>;
+	listen(chat: boolean, commands: boolean): Promise<boolean>;
 	send(channelId: ChannelId, message: string, card?: NotificationCard, current?: () => boolean): Promise<SendOutcome>;
 	inspector(): ((channelId: ChannelId) => Promise<ChannelAccess>) | null;
 	close(): Promise<void>;
@@ -557,9 +557,10 @@ export class Relay {
 		this.gatewayRetry.cancel();
 
 		const {toGame, commands} = this.cluster.config();
-		if (await this.bot.listen(Boolean(commands) || (toGame !== false && this.directory().hasInstanceChannel()))) {
+		const chat = toGame !== false && this.directory().hasInstanceChannel();
+		if (await this.bot.listen(chat, Boolean(commands))) {
 			this.gatewayRetry.reset();
-		} else if (this.bot.status.readsMessages === false || this.shuttingDown) {
+		} else if ((this.bot.status.readsMessages === false && !commands) || this.shuttingDown) {
 			// Without the Message Content intent Discord refuses every time. The gateway is
 			// asked for again when the dashboard finds that the intent was turned on.
 			this.gatewayRetry.reset();

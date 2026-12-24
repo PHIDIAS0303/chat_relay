@@ -6,7 +6,6 @@ import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandM
 import {
 	commandLine, InvalidValue, readCommand, valuesOf, type Commands, type CommandValues, type DiscordCommand,
 } from "../lib/discordCommands.js";
-import {ListRolesRequest, type RoleListResult} from "../lib/lookupMessages.js";
 import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
 import {useLookup} from "./SelectById.js";
 
@@ -30,28 +29,13 @@ function useCommands() {
 		} catch (err) { setProblem(problemOf(err)); }
 	}, [control]);
 	useEffect(() => { void load(); }, [load]);
-	/** Resolves once the list shows what is stored now, also after a refusal. */
+	/** Resolves with a note, if any, once the list shows what is stored now, also after a refusal. */
 	const save = async (name: string, next: DiscordCommand | null, expected: DiscordCommand | null) => {
 		try {
-			await control.send(new SaveDiscordCommandRequest(name, next, expected));
+			return await control.send(new SaveDiscordCommandRequest(name, next, expected));
 		} finally { await load(); }
 	};
 	return {commands, problem, load, save};
-}
-
-/** The roles of a Discord server. Null until Discord has answered. */
-function useRoles(guild: string) {
-	const control = useContext(ControlContext);
-	const [answer, setAnswer] = useState<{guild: string, result: RoleListResult} | null>(null);
-	useEffect(() => {
-		if (!guild) { return; }
-		let current = true;
-		control.send(new ListRolesRequest(guild)).catch(() => ({listed: false, roles: []})).then(result => {
-			if (current) { setAnswer({guild, result}); }
-		});
-		return () => { current = false; };
-	}, [control, guild]);
-	return answer?.guild === guild ? answer.result : null;
 }
 
 const EMPTY: DiscordCommand = {
@@ -62,9 +46,9 @@ function Field({label, hint, children}: {label: string, hint?: string, children:
 	return <div className="cr-field"><b>{label}</b>{children}{hint && <span className="cr-muted">{hint}</span>}</div>;
 }
 
-function CommandForm({name: saved, command, servers, onSave, onClose}: {
+function CommandForm({name: saved, command, servers, taken, onSave, onClose}: {
 	/** Empty for a new command. */
-	name: string, command: DiscordCommand | null, servers: readonly CommandServer[],
+	name: string, command: DiscordCommand | null, servers: readonly CommandServer[], taken: readonly string[],
 	onSave(name: string, next: DiscordCommand): Promise<void>, onClose(): void,
 }) {
 	const [name, setName] = useState(saved);
@@ -72,11 +56,15 @@ function CommandForm({name: saved, command, servers, onSave, onClose}: {
 	const [problem, setProblem] = useState("");
 	const [saving, setSaving] = useState(false);
 	const set = (change: Partial<DiscordCommand>) => { setDraft({...draft, ...change}); setProblem(""); };
-	const guilds = useLookup(useLookups().servers, ALL_SERVERS);
-	const roles = useRoles(draft.guild);
+	const lookups = useLookups();
+	const guilds = useLookup(lookups.servers, ALL_SERVERS);
+	const answer = useLookup(lookups.roles, draft.guild || null);
+	const roles = answer?.state === "answered" && answer.result.listed ? answer.result.roles : undefined;
+	const unlisted = !roles && Boolean(answer) && answer?.state !== "asking";
 	const save = async () => {
 		try {
 			readCommand(name, draft);
+			if (!saved && taken.includes(name)) { throw new Error(`/${name} exists already. Edit that one instead.`); }
 			if (!command && !draft.roles.length && !draft.people.length) {
 				throw new Error("Choose a role or a person. Without one, nobody can use the command.");
 			}
@@ -117,10 +105,10 @@ function CommandForm({name: saved, command, servers, onSave, onClose}: {
 					onChange={guild => set({guild, roles: []})} />
 			</Field>
 			<Field label="Roles that can use it"
-				hint={roles && !roles.listed ? "Discord did not list the roles. Enter role IDs." : undefined}>
-				<Select aria-label="Roles that can use it" mode={roles && !roles.listed ? "tags" : "multiple"}
-					disabled={!draft.guild} loading={Boolean(draft.guild) && !roles} value={draft.roles}
-					optionFilterProp="label" options={roles?.roles.map(({id, name: label}) => ({value: id, label}))}
+				hint={unlisted ? "Discord did not list the roles. Enter role IDs." : undefined}>
+				<Select aria-label="Roles that can use it" mode={unlisted ? "tags" : "multiple"}
+					disabled={!draft.guild} loading={answer?.state === "asking"} value={draft.roles}
+					optionFilterProp="label" options={roles?.map(({id, name: label}) => ({value: id, label}))}
 					onChange={next => set({roles: next})} />
 			</Field>
 			<Field label="People who can use it"
@@ -195,8 +183,13 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 	const [editing, setEditing] = useState<{name: string, command: DiscordCommand | null} | null>(null);
 	const [trying, setTrying] = useState("");
 	const [failed, setFailed] = useState("");
+	const [note, setNote] = useState("");
 	const maySave = Boolean(useAccount().hasPermission("core.instance.send_rcon"));
-	const attempt = (work: Promise<void>) => { setFailed(""); work.catch(err => setFailed(problemOf(err))); };
+	const change = async (...args: Parameters<typeof save>) => {
+		setFailed("");
+		setNote(await save(...args) ?? "");
+	};
+	const attempt = (work: Promise<void>) => { work.catch(err => setFailed(problemOf(err))); };
 	const nameOf = (id: number) => servers.find(server => server.id === id)?.name ?? `Deleted server ${id}`;
 	if (problem) {
 		return <Text type="danger" role="alert">Couldn’t read the commands: {problem}{" "}
@@ -214,6 +207,7 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 			command. To show it to others, open Server Settings → Integrations in Discord.</p>
 		{!maySave && <p className="cr-muted">You need the Send RCON permission to change commands.</p>}
 		{failed && <Text type="danger" role="alert">{failed}</Text>}
+		{note && <Text type="warning" role="status">{note}</Text>}
 		{entries.length ? <table aria-label="Commands in Discord">
 			<thead><tr><th>Command</th><th>Runs</th><th>Servers</th><th>Who</th><th>On</th><th /></tr></thead>
 			<tbody>{entries.map(([name, command]) => <tr key={name}>
@@ -222,14 +216,14 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 				<td>{command.servers.map(nameOf).join(", ")}</td>
 				<td>{audience(command)}</td>
 				<td><Switch size="small" aria-label={`/${name} is on`} checked={command.enabled} disabled={!maySave}
-					onChange={enabled => attempt(save(name, {...command, enabled}, command))} /></td>
+					onChange={enabled => attempt(change(name, {...command, enabled}, command))} /></td>
 				<td className="cr-command-actions">
 					<Button size="small" disabled={!maySave} aria-label={`Run /${name} now`}
 						onClick={() => setTrying(name)}>Run now</Button>
 					<Button size="small" disabled={!maySave} aria-label={`Edit /${name}`}
 						onClick={() => setEditing({name, command})}>Edit</Button>
 					<Popconfirm title={`Delete /${name}?`} okText="Delete"
-						onConfirm={() => attempt(save(name, null, command))}>
+						onConfirm={() => attempt(change(name, null, command))}>
 						<Button size="small" danger disabled={!maySave} aria-label={`Delete /${name}`}>Delete</Button>
 					</Popconfirm>
 				</td>
@@ -238,6 +232,8 @@ export function CommandsTab({servers}: {servers: readonly CommandServer[]}) {
 		{commands[trying] && <RunDialog name={trying} command={commands[trying]} onClose={() => setTrying("")}
 			servers={servers.filter(({id}) => commands[trying].servers.includes(id))} />}
 		{editing && <CommandForm {...editing} servers={servers} onClose={() => setEditing(null)}
-			onSave={(name, next) => save(name, next, editing.command)} />}
+			taken={Object.keys(commands)}
+			// The list is read again after a refusal, so a second try replaces what it shows now.
+			onSave={(name, next) => change(name, next, editing.command && (commands[editing.name] ?? null))} />}
 	</section>;
 }

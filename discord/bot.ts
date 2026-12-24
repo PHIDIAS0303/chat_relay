@@ -14,8 +14,9 @@ import {
 } from "./access.js";
 import {checkInvite, type InviteCheck} from "./invites.js";
 import {applicationEmojis, type EmojiSession} from "./emojis.js";
-import {answerInteraction, syncCommands, type CommandRest, type Registration} from "./commands.js";
-import type {CommandUse} from "../lib/commandDesk.js";
+import {
+	answerInteraction, syncCommands, type CommandHandler, type CommandRest, type Registration,
+} from "./commands.js";
 
 // The plugin's connection to Discord, and the only place that holds one.
 //
@@ -234,7 +235,8 @@ export interface GatewayClient {
 /** Where the bot gets its two connections from. The tests hand it ones that do not reach Discord. */
 export interface DiscordConnections {
 	rest(token: string): RestClient & Pick<CommandRest, "delete">;
-	gateway(): GatewayClient;
+	/** Discord refuses one that reads messages to a bot without the Message Content intent. */
+	gateway(readsMessages: boolean): GatewayClient;
 }
 
 /** How long the page's checks share what they read about a server. */
@@ -242,10 +244,9 @@ const PAGE_LOOKUP_MS = 1_000;
 
 const DISCORD_JS: DiscordConnections = {
 	rest: token => new REST({version: "10"}).setToken(token),
-	gateway: () => new Client({intents: [
+	gateway: readsMessages => new Client({intents: [
 		GatewayIntentBits.Guilds,
-		GatewayIntentBits.GuildMessages,
-		GatewayIntentBits.MessageContent,
+		...readsMessages ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : [],
 	]}),
 };
 
@@ -260,6 +261,8 @@ export class DiscordBot {
 	// Whether `listen` was last asked to receive, and whether a gateway is being opened for it.
 	private wanted = false;
 	private opening = false;
+	/** Whether the open gateway reads messages, or only takes commands. */
+	private readsChat = false;
 	private refreshingIntent: Promise<boolean> | null = null;
 	// What the dashboard is told about the connection. It is `connecting` from the moment a
 	// token is stored, so whoever asks right after saving one is not told about the old token.
@@ -272,8 +275,7 @@ export class DiscordBot {
 		/** Called when an open gateway is gone and discord.js will not open it again. */
 		private readonly onGatewayLost: () => void = () => {},
 		private readonly discord: DiscordConnections = DISCORD_JS,
-		/** Called for each command that is used while the bot is listening. Returns the answer. */
-		private readonly onCommand: (use: CommandUse) => Promise<string> = async () => "Commands are not available.",
+		private readonly commands: CommandHandler = {ours: () => false, use: async () => ""},
 	) {}
 
 	get status(): BotStatus {
@@ -387,12 +389,15 @@ export class DiscordBot {
 	}
 
 	/**
-	 * Receive what is written in Discord, or stop receiving. Sending does not depend on it. False
-	 * when the gateway was wanted and could not be opened: asking again later may open it.
+	 * Receive what is written in Discord, the commands that people use there, or nothing. Sending does not depend
+	 * on it. False when the gateway was wanted and could not be opened: asking again later may open it.
 	 */
-	async listen(wanted: boolean): Promise<boolean> {
-		this.wanted = wanted;
-		if (wanted) { return this.openGateway(); }
+	async listen(chat: boolean, commands = false): Promise<boolean> {
+		this.wanted = chat || commands;
+		// Commands arrive without the Message Content intent. A missing one must not stop them too.
+		const readsChat = chat && !(commands && this.current.readsMessages === false);
+		if (this.client && this.readsChat !== readsChat) { await this.closeGateway(); }
+		if (this.wanted) { return this.openGateway(readsChat); }
 
 		await this.closeGateway();
 		return true;
@@ -559,15 +564,15 @@ export class DiscordBot {
 	 * Requires an authenticated `rest`: a gateway is only opened with a token Discord took. False
 	 * when Discord would not open one.
 	 */
-	private async openGateway(): Promise<boolean> {
+	private async openGateway(readsChat: boolean): Promise<boolean> {
 		const token = this.token;
 		if (!token || !this.rest || this.client || this.opening) { return true; }
 
-		const newClient = this.discord.gateway();
+		const newClient = this.discord.gateway(readsChat);
 
 		newClient.on("messageCreate", (message) => {
 			// Ignore a late event from a gateway whose token was removed or replaced.
-			if (this.client !== newClient) { return; }
+			if (!readsChat || this.client !== newClient) { return; }
 			this.receive(message).catch((err) => {
 				this.logger.error(`[Chat Relay] Inbound handler failed:\n${stackOf(err)}`);
 			});
@@ -575,7 +580,7 @@ export class DiscordBot {
 
 		newClient.on("interactionCreate", (interaction) => {
 			if (this.client !== newClient || this.closed) { return; }
-			answerInteraction(interaction, this.onCommand).catch((err) => {
+			answerInteraction(interaction, this.commands).catch((err) => {
 				this.logger.error(`[Chat Relay] A Discord command was not answered:\n${stackOf(err)}`);
 			});
 		});
@@ -586,7 +591,7 @@ export class DiscordBot {
 			if (this.client !== newClient) { return; }
 
 			this.client = null;
-			this.logger.warn("[Chat Relay] Discord gateway disconnected for good; inbound chat is down.");
+			this.logger.warn("[Chat Relay] Discord gateway disconnected for good; nothing from Discord arrives.");
 			newClient.destroy().catch(() => {});
 			this.onGatewayLost();
 		});
@@ -610,7 +615,8 @@ export class DiscordBot {
 		}
 
 		this.client = newClient;
-		this.logger.info("[Chat Relay] Discord gateway connected; inbound chat enabled.");
+		this.readsChat = readsChat;
+		this.logger.info(`[Chat Relay] Discord gateway connected; ${readsChat ? "inbound chat" : "commands"} enabled.`);
 		return true;
 	}
 

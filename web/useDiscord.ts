@@ -5,6 +5,7 @@ import {
 	type ChannelCheckResult, type ChannelListResult, type InviteCheckResult, type ServerListResult,
 } from "../index.js";
 import {LookupCache, type Lookup} from "../lib/lookups.js";
+import {ListRolesRequest, type RoleListResult} from "../lib/lookupMessages.js";
 import type {Lookups} from "./DiscordLookupContext.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 
@@ -13,6 +14,7 @@ function clearLookups(lookups: Lookups) {
 	lookups.invites.clear();
 	lookups.servers.clear();
 	lookups.serverChannels.clear();
+	lookups.roles.clear();
 }
 
 function connectionOf(bot: BotStatus | null) {
@@ -52,6 +54,7 @@ function useChannelHealth(lookups: Lookups, ids: string | null, refreshBot: () =
 				refreshBot();
 				lookups.servers.invalidateWhere(listUnavailable);
 				lookups.serverChannels.invalidateWhere(listUnavailable);
+				lookups.roles.invalidateWhere(listUnavailable);
 				if (!ids) { return; }
 				for (const id of ids.split(",")) {
 					if (!active || document.hidden) { break; }
@@ -91,6 +94,7 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 		invites: new LookupCache<InviteCheckResult>(code => control.send(new CheckInviteRequest(code))),
 		servers: new LookupCache<ServerListResult>(() => control.send(new ListServersRequest())),
 		serverChannels: new LookupCache<ChannelListResult>(id => control.send(new ListChannelsRequest(id))),
+		roles: new LookupCache<RoleListResult>(id => control.send(new ListRolesRequest(id))),
 	}), [control]);
 
 	// A refresh, token change or unmount supersedes any outstanding status request.

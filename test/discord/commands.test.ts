@@ -62,15 +62,17 @@ describe("the commands of a Discord server", () => {
 function used(over: object = {}) {
 	const options: Record<string, unknown> = {server: "1", player: "Bob"};
 	return {
-		isChatInputCommand: () => true, commandName: "kick", guildId: guild,
+		isChatInputCommand: () => true, commandName: "kick", guildId: guild, commandGuildId: guild,
 		user: {id: "300000000000000003", username: "ada", bot: false},
 		member: {displayName: "Ada", roles: {cache: new Map([[role, {}], [guild, {}]])}},
 		options: {getString: (name: string) => options[name] ?? null, getInteger: () => null},
 		deferReply: vi.fn(), editReply: vi.fn(), ...over,
 	};
 }
-const answer = (interaction: object, desk = vi.fn(async () => "Kicked.")) => (
-	answerInteraction(interaction as Interaction, desk).then(() => desk)
+const answer = (interaction: object, use = vi.fn(async () => "Kicked.")) => (
+	answerInteraction(interaction as Interaction, {
+		ours: (name, server) => name === "kick" && server === guild, use,
+	}).then(() => use)
 );
 
 describe("somebody who uses a command", () => {
@@ -96,11 +98,24 @@ describe("somebody who uses a command", () => {
 		expect(interaction.editReply).toHaveBeenCalledWith({content: "Kicked.", allowedMentions: {parse: []}});
 	});
 
-	it("has no roles in a direct message", async () => {
+	it("has no roles without a server", async () => {
 		const desk = await answer(used({guildId: null, member: null}));
 		expect(desk).toHaveBeenCalledWith(expect.objectContaining({user: expect.objectContaining({
 			guild: null, roles: [],
 		})}));
+	});
+
+	it.each([
+		["with another name", {commandName: "factograph"}],
+		["for every Discord server", {commandGuildId: null}],
+		["of another Discord server", {commandGuildId: "100000000000000009"}],
+	])("leaves a command %s to the tool it belongs to", async (_what, over) => {
+		// Its options can have our names and other types, so not even those are read.
+		const read = vi.fn();
+		const foreign = used({...over, options: {getString: read, getInteger: read}});
+		expect(await answer(foreign)).not.toHaveBeenCalled();
+		expect(foreign.deferReply).not.toHaveBeenCalled();
+		expect(read).not.toHaveBeenCalled();
 	});
 
 	it("is not somebody who clicked a button", async () => {

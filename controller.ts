@@ -83,8 +83,18 @@ export default async function(context: ControllerPluginContext) {
 
 	// The connection to Discord. A line that is written there arrives at the relay.
 	const bot = new DiscordBot(
-		logger, message => relay.receive(message), () => relay.gatewayLost(), undefined, use => desk.use(use),
+		logger, message => relay.receive(message), () => relay.gatewayLost(), undefined, {
+			ours: (name, guild) => book.get(name)?.guild === guild,
+			use: use => desk.use(use),
+		},
 	);
+
+	const operatorId = (src: lib.Address) => {
+		if (src.type !== Address.control) { throw new Error("This requires a control connection"); }
+		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
+		if (!operator) { throw new Error("Missing icon operator"); }
+		return operator;
+	};
 
 	// The commands that people in Discord can run in a game.
 	const commandServer = (id: number) => {
@@ -108,14 +118,19 @@ export default async function(context: ControllerPluginContext) {
 		warn: message => logger.warn(message),
 	});
 	const desk = new CommandDesk({
-		command: name => new Map(Object.entries(book.all())).get(name),
+		command: name => book.get(name),
 		server: commandServer,
 		run: async (instanceId, line) => await controller.sendTo({instanceId}, new RunCommandRequest(line)) as string,
 	}, logger);
 	controller.handle(DiscordCommandsRequest, async () => book.all());
-	controller.handle(SaveDiscordCommandRequest, ({name, command, expected}: SaveDiscordCommandRequest) => (
-		book.save(name, command, expected)
-	));
+	controller.handle(SaveDiscordCommandRequest, async (request: SaveDiscordCommandRequest, src: lib.Address) => {
+		const {name, command, expected} = request;
+		const who = `User ${JSON.stringify(operatorId(src))}`;
+		const note = await book.save(name, command, expected);
+		logger.audit(command ? `[Chat Relay] ${who} saved the Discord command /${name}: ${JSON.stringify(command)}`
+			: `[Chat Relay] ${who} deleted the Discord command /${name}`);
+		return note;
+	});
 
 	const graphics = await connectGraphics(context);
 	const images = exportedIconLookup("static", graphics);
@@ -266,12 +281,6 @@ export default async function(context: ControllerPluginContext) {
 		controller.hooks.modPacksUpdated.attach(plugin.name, async () => iconsChanged());
 		images.onChange(iconsChanged);
 	}
-	const operatorId = (src: lib.Address) => {
-		if (src.type !== Address.control) { throw new Error("Icon management requires a control connection"); }
-		const operator = controller.wsServer.controlConnections.get(src.id)?.user.id;
-		if (!operator) { throw new Error("Missing icon operator"); }
-		return operator;
-	};
 	const emojiAccess = (src: lib.Address, check: typeof checkEmojiRename, serverId?: string) => {
 		const operator = operatorId(src);
 		return () => {

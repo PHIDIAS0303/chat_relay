@@ -5,7 +5,7 @@ Object.assign(DiscordBot.prototype, {
 	async connect() {
 		process.on("message", async message => {
 			if (message.command) {
-				process.send({answer: await this.onCommand(message.command)});
+				process.send({answer: await this.commands.use(message.command)});
 			} else if (message === "disconnect") {
 				this.connected = false;
 				this.onGatewayLost();

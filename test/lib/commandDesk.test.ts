@@ -72,8 +72,8 @@ describe("a use of a command", () => {
 
 	it("cannot forge a line in the log", async () => {
 		const {use, logger} = setup();
-		await use({userName: 'Eve" (1) ran\n[audit] /quit'});
-		expect(logger.audit.mock.calls[0][0]).not.toContain("\n");
+		await use({userName: 'Eve" (1) ran\n[audit] /quit\u202e\u2028'});
+		expect(logger.audit.mock.calls[0][0]).not.toMatch(/[\n\u202e\u2028]/);
 	});
 
 	it("is limited for each person", async () => {

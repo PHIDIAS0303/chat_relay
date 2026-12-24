@@ -31,6 +31,9 @@ export interface CommandLogger {
 const AT_ONCE = 3;
 const PER_SECOND = 0.1;
 
+/** Quoted, because people choose their own name. Without signs that change how the line looks. */
+const quoted = (name: string) => JSON.stringify(name.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " "));
+
 /** Refused on purpose. The message is what the person in Discord sees. */
 class Refusal extends Error {}
 
@@ -49,8 +52,7 @@ export class CommandDesk {
 	/** Run the command if this person may. Answers with what they see. */
 	async use(use: CommandUse): Promise<string> {
 		if (!this.uses.take(use.user.id)) { return "Wait a moment before the next command."; }
-		// Quoted, because people choose their own name.
-		const who = `Discord user ${JSON.stringify(use.userName)} (${use.user.id})`;
+		const who = `Discord user ${quoted(use.userName)} (${use.user.id})`;
 		try {
 			const {server, name, line} = this.check(use);
 			this.logger.audit(`[Chat Relay] ${who} runs /${use.name} on ${name}: ${line}`);

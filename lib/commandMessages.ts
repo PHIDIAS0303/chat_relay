@@ -49,6 +49,11 @@ export class SaveDiscordCommandRequest {
 	static fromJSON(json: Static<typeof SaveDiscordCommandRequest.jsonSchema>) {
 		return new this(json.name, json.command, json.expected);
 	}
+
+	/** A note for the admin when it is saved but Discord could not follow. */
+	static Response = {
+		jsonSchema: Type.Union([Type.String(), Type.Null()]), fromJSON: (note: string | null) => note,
+	};
 }
 
 /** The controller has a game run one line, after it has checked who asked. Answers with the reply. */

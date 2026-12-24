@@ -441,9 +441,12 @@ function commandResponse(request) {
 	}
 	if (request instanceof SaveDiscordCommandRequest) {
 		window.commandSave = request;
-		if (outage === "commands-refused") { throw new Error("Somebody else changed this command."); }
+		if (outage === "commands-refused" && commands.online.description === "Show who is online") {
+			commands.online = {...commands.online, description: "Changed by Bo"};
+			throw new Error("Somebody else changed this command. Save again to replace their version.");
+		}
 		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
-		return null;
+		return !request.command && outage === "commands-offline" ? "Saved. Discord could not be told." : null;
 	}
 	return undefined;
 }

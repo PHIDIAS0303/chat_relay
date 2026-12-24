@@ -1,9 +1,12 @@
 import {ValidationError} from "@clusterio/lib";
-import {InvalidValue, readCommand, type Commands, type DiscordCommand} from "./discordCommands.js";
+import {stackOf} from "./diagnostics.js";
+import {InvalidValue, readCommand, valuesOf, type Commands, type DiscordCommand} from "./discordCommands.js";
 import {Serial} from "./serial.js";
 
 // Discord takes 100 for each server.
 const MAX_COMMANDS = 50;
+/** discord.js can wait for an hour when Discord asks it to. */
+const DISCORD_PATIENCE_MS = 15_000;
 
 export interface BookKeeping {
 	read(): unknown;
@@ -15,72 +18,123 @@ export interface BookKeeping {
 	warn(message: string): unknown;
 }
 
+/** What Discord is told about a command. It never hears whether one is on, or who may use it. */
+const inDiscord = (command: DiscordCommand) => (
+	JSON.stringify([command.guild, command.description, command.servers, valuesOf(command)])
+);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 /** The commands that admins saved, here and in Discord. */
 export class CommandBook {
-	// Two admins who save at once must not both change the same version.
-	private readonly saves = new Serial();
+	// One at a time, so that Discord ends up with the version that is stored.
+	private readonly publishing = new Serial();
 	private readonly unusable = new Set<string>();
 
 	constructor(private readonly keep: BookKeeping) {}
 
+	private stored() { return Object.entries(this.keep.read() ?? {}) as [string, unknown][]; }
+
 	/** Every command that can be used. A config file can hold others, which are named in the log once. */
 	all(): Commands {
-		const usable: Commands = {};
-		for (const [name, raw] of Object.entries(this.keep.read() ?? {})) {
+		// Not by assignment, which would lose the name `__proto__`.
+		return Object.fromEntries(this.stored().flatMap(([name, raw]) => {
 			try {
-				usable[name] = readCommand(name, raw);
+				return [[name, readCommand(name, raw)]];
 			} catch (err) {
 				if (!(err instanceof InvalidValue)) { throw err; }
 				if (!this.unusable.has(name)) {
 					this.unusable.add(name);
 					this.keep.warn(`[Chat Relay] Ignoring the Discord command ${JSON.stringify(name)}: ${err.message}`);
 				}
+				return [];
 			}
-		}
-		return usable;
+		}));
 	}
 
-	/** Save a command, or delete it with null. */
-	save(name: string, next: DiscordCommand | null, expected: DiscordCommand | null): Promise<void> {
-		return this.saves.run(async () => {
-			const commands = this.all();
-			const current = Object.hasOwn(commands, name) ? commands[name] : null;
-			if (JSON.stringify(current) !== JSON.stringify(expected)) {
-				throw new ValidationError("Somebody else changed this command. Reload it before saving.");
-			}
-			if (next) {
-				await this.put(commands, name, next, current);
-			} else if (current) {
-				// It stops working before Discord is asked, so a failure there leaves nothing that can be used.
-				const {[name]: _deleted, ...rest} = commands;
-				this.keep.write(rest);
-				await this.publish(current.guild, {}, [name]);
-			}
+	get(name: string): DiscordCommand | undefined {
+		return new Map(Object.entries(this.all())).get(name);
+	}
+
+	/**
+	 * Save a command, or delete it with null. Answers with a note when it is saved but Discord could not follow.
+	 * Whatever takes access away is stored before Discord is asked, so that nothing there can hold it up.
+	 */
+	async save(name: string, raw: DiscordCommand | null, expected: DiscordCommand | null): Promise<string | null> {
+		const current = this.unchanged(name, expected);
+		if (!raw) {
+			if (!current) { return null; }
+			this.store(name, null);
+			return this.publishing.run(() => this.takeOff(current.guild, name));
+		}
+		const next = this.check(name, raw, current);
+		if (current && !same(current, next) && inDiscord(current) === inDiscord(next)) {
+			this.store(name, next);
+			return null;
+		}
+		return this.publishing.run(async () => {
+			this.unchanged(name, expected);
+			// Discord first. What it refuses is not saved.
+			await this.publish(next.guild, {[name]: next}, []);
+			this.unchanged(name, expected);
+			this.store(name, next);
+			return current && current.guild !== next.guild ? this.takeOff(current.guild, name) : null;
 		});
 	}
 
-	private async put(commands: Commands, name: string, raw: DiscordCommand, current: DiscordCommand | null) {
+	/** The command as it is now. Throws when that is not what the admin was looking at. */
+	private unchanged(name: string, expected: DiscordCommand | null) {
+		const current = this.get(name) ?? null;
+		if (!same(current, expected)) {
+			throw new ValidationError("Somebody else changed this command. Save again to replace their version.");
+		}
+		return current;
+	}
+
+	private check(name: string, raw: DiscordCommand, current: DiscordCommand | null) {
 		let next: DiscordCommand;
 		try {
 			next = readCommand(name, raw);
 		} catch (err) {
 			throw err instanceof InvalidValue ? new ValidationError(err.message) : err;
 		}
-		if (!next.servers.every(id => this.keep.serverExists(id))) {
+		// One that was deleted later must not keep the command from being turned off.
+		if (!next.servers.every(id => current?.servers.includes(id) || this.keep.serverExists(id))) {
 			throw new ValidationError("Choose servers that exist.");
 		}
-		if (!current && Object.keys(commands).length >= MAX_COMMANDS) {
+		if (!current && Object.keys(this.all()).length >= MAX_COMMANDS) {
 			throw new ValidationError(`Expected up to ${MAX_COMMANDS} commands.`);
 		}
-		// Discord first. What it refuses is not saved.
-		await this.publish(next.guild, {[name]: next}, []);
-		this.keep.write({...commands, [name]: next});
-		if (current && current.guild !== next.guild) { await this.publish(current.guild, {}, [name]); }
+		return next;
+	}
+
+	/** Entries that cannot be used stay, so that somebody can repair them. */
+	private store(name: string, next: DiscordCommand | null) {
+		const others = this.stored().filter(([other]) => other !== name);
+		this.keep.write(Object.fromEntries(next ? [...others, [name, next]] : others) as Commands);
+	}
+
+	/** What is left there does nothing: the bot does not answer to it any more. */
+	private async takeOff(guild: string, name: string): Promise<string | null> {
+		try {
+			await this.publish(guild, {}, [name]);
+			return null;
+		} catch {
+			return `Saved. Discord could not be told, so it can still show /${name} there. It does nothing.`;
+		}
 	}
 
 	private async publish(guild: string, wanted: Commands, removed: readonly string[]) {
-		if (!await this.keep.publish(guild, wanted, removed)) {
-			throw new ValidationError("The bot is not connected to Discord, so Discord still shows the old commands.");
-		}
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const late = new Promise<never>((_resolve, reject) => {
+			timer = setTimeout(() => reject(new Error("Discord did not answer in time")), DISCORD_PATIENCE_MS);
+		});
+		let connected: boolean;
+		try {
+			connected = await Promise.race([this.keep.publish(guild, wanted, removed), late]);
+		} catch (err) {
+			this.keep.warn(`[Chat Relay] Discord did not take a change to its commands:\n${stackOf(err)}`);
+			throw new Error("Discord did not take the command. The controller's log says why.", {cause: err});
+		} finally { clearTimeout(timer); }
+		if (!connected) { throw new ValidationError("The bot is not connected to Discord. Try again when it is."); }
 	}
 }

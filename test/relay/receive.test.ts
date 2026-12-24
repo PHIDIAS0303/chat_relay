@@ -1,4 +1,4 @@
-import {describe, expect, it} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {DEFAULT, fakeClock, instance, OTHER, setup} from "./setup.js";
 
 fakeClock();
@@ -45,6 +45,16 @@ describe("Relay: Discord to game", () => {
 		await relay.receive(message(DEFAULT));
 
 		expect(logged("error").filter(text => text.includes("Failed to relay Discord chat to Nauvis"))).toHaveLength(1);
+	});
+
+	it("still reaches the other servers when one cannot be reached", async () => {
+		const {relay, cluster, logged} = setup([instance(1, "Nauvis"), instance(2, "Vulcanus")]);
+		const print = vi.spyOn(cluster, "print").mockRejectedValueOnce(new Error("host is gone"));
+
+		await relay.receive(message(DEFAULT));
+
+		expect(print.mock.calls).toEqual([[1, "Ada", "hello"], [2, "Ada", "hello"]]);
+		expect(logged("error")).toEqual([expect.stringContaining("Failed to relay Discord chat to Nauvis")]);
 	});
 
 	it("follows a channel that was changed", async () => {

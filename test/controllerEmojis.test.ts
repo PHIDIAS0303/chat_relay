@@ -11,13 +11,9 @@ import {
 import {IconRegistry} from "../lib/iconRegistry.js";
 import {emojiName} from "../lib/iconTiles.js";
 import {fromControl, fromInstance, modPack, operator, startController} from "./controller.js";
+import {files} from "./publishedIcons.js";
 
-const files = vi.hoisted(() => ({directory: ""}));
-vi.mock("../lib/exportedIcons.js", async original => {
-	const {exportedIconLookup} = await original<typeof import("../lib/exportedIcons.js")>();
-	const {artwork} = await import("./lib/graphicsFixture.js");
-	return {exportedIconLookup: () => exportedIconLookup(files.directory, artwork())};
-});
+vi.mock("../lib/exportedIcons.js", () => import("./publishedIcons.js"));
 
 const app = "100000000000000001";
 const guild = "100000000000000002";

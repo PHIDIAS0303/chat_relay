@@ -16,7 +16,7 @@ import {
 import {IconDoctorRequest} from "../dist/node/lib/iconReport.js";
 
 const checkout = process.env.GRAPHICS_CHECKOUT && resolve(process.env.GRAPHICS_CHECKOUT);
-assert.ok(checkout, "Set GRAPHICS_CHECKOUT to the Clusterio Graphics checkout");
+assert.ok(checkout, "Set GRAPHICS_CHECKOUT to a checkout of the Clusterio Asset Library");
 const graphicsFile = name => pathToFileURL(resolve(checkout, name)).href;
 const {listen, openService} = await import(graphicsFile("packages/service/src/index.js"));
 const {fixtureSources, serializeFixture} = await import(graphicsFile("test/fixtures/open-chat-relay.mjs"));

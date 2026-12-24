@@ -199,10 +199,19 @@ describe("rebaseEdits", () => {
 		["both chat directions", {[TO_GAME]: false}, {[TO_DISCORD]: false}, {},
 			{[TO_GAME]: false, [TO_DISCORD]: true}],
 		["where an alert goes", {[AUTOSAVE.maintenanceField]: true},
-			{[AUTOSAVE.maintenanceField]: true, [AUTOSAVE.bothField]: true}, {}, {[AUTOSAVE.bothField]: false}],
+			{[AUTOSAVE.maintenanceField]: true, [AUTOSAVE.bothField]: true}, {[AUTOSAVE.field]: true},
+			{[AUTOSAVE.bothField]: false}],
 		["joins with leaves", {[JOIN.field]: false}, {[LEAVE.field]: false}, {[JOIN.field]: true, [LEAVE.field]: true},
 			{[JOIN.field]: false, [LEAVE.field]: true}],
-	])("keeps the complete state that was chosen for %s", (_, fields, theirs, config, expected) => {
+		["joins without their destination, once only leaves are on", {[JOIN.field]: false},
+			{[JOIN.maintenanceField]: true, [LEAVE.maintenanceField]: true}, {[JOIN.field]: true, [LEAVE.field]: true},
+			{[JOIN.field]: false, [LEAVE.maintenanceField]: false}],
+		["an alert without its destination, once it is off", {[AUTOSAVE.field]: false},
+			{[AUTOSAVE.maintenanceField]: true}, {[AUTOSAVE.field]: true}, {[AUTOSAVE.field]: false}],
+		["an alert without the destination that a single channel hides", {[AUTOSAVE.field]: true},
+			{[SEPARATE_MAINTENANCE]: true, [AUTOSAVE.field]: true, [AUTOSAVE.maintenanceField]: false},
+			{[SEPARATE_MAINTENANCE]: false, [AUTOSAVE.maintenanceField]: true}, {}],
+	])("keeps what the review showed for %s", (_, fields, theirs, config, expected) => {
 		expect(draft(fields, theirs, config)).toEqual(expected);
 	});
 
@@ -222,7 +231,7 @@ describe("rebaseEdits", () => {
 	it("leaves nothing to save when another admin stored the same, and the refusal says so", () => {
 		expect(draft({[TO_GAME]: false}, {[TO_GAME]: false})).toEqual({});
 		expect(verifying(review({[TO_GAME]: false}), latest({[TO_GAME]: false})))
-			.toThrow("Changed since your review: Discord to Factorio. What you chose is already saved.");
+			.toThrow("Changed since your review: Discord to Factorio. Nothing is left to save.");
 	});
 });
 

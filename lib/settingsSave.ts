@@ -107,17 +107,28 @@ export function applyTemplateSave(config: ControllerConfig, request: TemplateSav
 const routingFields = [SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS];
 const routePairs = Object.values(NOTICES).map(({maintenanceField, bothField}) => [maintenanceField, bothField]);
 
-const fieldsOf = (notice: typeof NOTICES[keyof typeof NOTICES]) => [
+const fieldsOf = (notice: typeof NOTICES[keyof typeof NOTICES]): string[] => [
 	notice.field, notice.maintenanceField, notice.bothField,
 ];
-// One control on the page sets every value of a choice, so a refused draft keeps all of them.
-const choiceGroups = [
+// Settings that are reviewed together. `shownWithEdit` says which of them a refused draft keeps.
+const groups = [
 	[TO_DISCORD, TO_GAME],
+	[PING_COORDINATES, PING_MAPS],
 	[...fieldsOf(NOTICES.JOIN), ...fieldsOf(NOTICES.LEAVE)],
 	...Object.values(NOTICES).filter(n => n !== NOTICES.JOIN && n !== NOTICES.LEAVE).map(fieldsOf),
 ];
-// Values with a control each are only reviewed together. An edit of one says nothing about the others.
-const groups = [...choiceGroups, [PING_COORDINATES, PING_MAPS]];
+
+/**
+ * Whether the review of an edit in the same group also showed the value of this field as chosen. One control sets
+ * both chat directions, and one sets an alert with its destination. A destination shows only while it is in use.
+ * Ping coordinates and maps have a control each, so an edit of one says nothing about the other.
+ */
+function shownWithEdit(field: string, get: ReviewedSettings["get"]) {
+	if (field === TO_DISCORD || field === TO_GAME) { return true; }
+	const notice = Object.values(NOTICES).find(item => fieldsOf(item).includes(field));
+	if (!notice) { return false; }
+	return field === notice.field || (get(null, notice.field) === true && get(null, SEPARATE_MAINTENANCE) === true);
+}
 
 export const editsRouting = (changed: (field: string) => boolean) => routingFields.some(changed);
 
@@ -177,16 +188,16 @@ export function reviewedSettings({saved, edits, base}: ReviewState): ReviewedSet
 }
 
 /**
- * The edits, made on `latest` instead of on what was reviewed. What the admin saw in the rest
- * of an edited choice stays too, see `choiceGroups`. What is stored by now is no edit any more.
+ * The edits, made on `latest` instead of on what was reviewed. What the review showed with
+ * an edit stays too. What is stored by now is no edit any more.
  */
 export function rebaseEdits(
-	edits: ReadonlyMap<string, Edit>, {pending, savedOf}: ReviewedSettings, latest: ReadonlyMap<string, Value>,
+	edits: ReadonlyMap<string, Edit>, {pending, get, savedOf}: ReviewedSettings, latest: ReadonlyMap<string, Value>,
 ) {
 	return pending.reduce((next, {owner, field}) => {
 		const key = keyOf(owner, field);
-		const chosen = choiceGroups.flat().includes(field) ? {owner, field, value: savedOf(owner, field)} : undefined;
-		const edit = edits.get(key) ?? chosen;
+		const shown = shownWithEdit(field, get) ? {owner, field, value: savedOf(owner, field)} : undefined;
+		const edit = edits.get(key) ?? shown;
 		return edit ? withEdit(next, latest.get(key) ?? null, edit) : next;
 	}, edits);
 }
@@ -199,7 +210,7 @@ export function verifyReviewed(
 	const changed = pending.filter(({owner, field}) => latest.get(keyOf(owner, field)) !== savedOf(owner, field));
 	if (!changed.length) { return; }
 	const left = rebaseEdits(edits, reviewed, latest).size;
-	refuse(changed, nameOf, left ? REVIEW_AGAIN : "What you chose is already saved.");
+	refuse(changed, nameOf, left ? REVIEW_AGAIN : "Nothing is left to save.");
 }
 
 /**

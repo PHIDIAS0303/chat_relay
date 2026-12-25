@@ -12,6 +12,17 @@ async function openGrid(page, outage = "synced") {
 
 const tile = (tab, name) => tab.getByRole("button", {name: new RegExp(`^${name} · `)});
 
+test("a layout from an older inventory falls back to the list", async ({page}) => {
+	await page.addInitScript(() => {
+		window.gridFixture = true;
+		window.gridRevision = "stale";
+	});
+	await openDashboard(page, "synced");
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	await expect(page.getByRole("table", {name: "Factorio emojis"})).toBeVisible();
+	await expect(page.getByRole("group", {name: "Emoji categories"})).toHaveCount(0);
+});
+
 for (const width of [1040, 390]) {
 	test(`fixed inventory slots preserve position, search and drafts at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 940});

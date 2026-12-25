@@ -5,17 +5,17 @@ import type {IconReport, ReportRow} from "../lib/iconReport.js";
 // Each subgroup is an ordered list of category:id references, never a Discord ID.
 export interface EmojiLayout {
 	packId: number;
-	packName?: string;
+	revision: string;
 	groups: {id: string; label: string; png: string; rows: string[][]}[];
 }
 
-declare const __EMOJI_LAYOUT__: EmojiLayout;
-const local = typeof __EMOJI_LAYOUT__ === "undefined" ? undefined : __EMOJI_LAYOUT__;
-
+// The current Asset Library contract has no menu. Keep the list until the controller
+// can supply placement and group artwork from the same snapshot as this report.
 export function layoutFor(report: IconReport & {layout?: EmojiLayout}) {
-	const layout = report.layout ?? local;
-	if (!layout || !report.revision || layout.packId !== report.packId) { return undefined; }
-	if (layout.packName && layout.packName !== report.packName) { return undefined; }
+	const layout = report.layout;
+	if (!layout || !report.revision || layout.packId !== report.packId || layout.revision !== report.revision) {
+		return undefined;
+	}
 	return layout;
 }
 

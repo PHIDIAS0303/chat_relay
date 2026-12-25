@@ -294,7 +294,7 @@ function iconReport(request) {
 	}
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
-		layout: window.gridFixture && {packId: request.packId, groups: [
+		layout: window.gridFixture && {packId: request.packId, revision: window.gridRevision ?? revision, groups: [
 			{id: "intermediate-products", label: "Materials", png: fixture.icons[0].png,
 				rows: [["item:iron-plate"], ["item:processing-unit"]]},
 			{id: "space", label: "Space", png: fixture.icons[0].png, rows: [["space-location:nauvis"]]},

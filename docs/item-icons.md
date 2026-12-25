@@ -22,7 +22,10 @@ Syncing never adopts an emoji by name, overwrites it or deletes it.
 Choose one controller to manage uploads and check that you can share the
 artwork, especially for modded packs.
 
-## Emoji grid
+## Emoji grid preview
+
+The browser tests supply sample layouts. The current Asset Library does not
+provide menu layouts yet, so the live dashboard continues to use the list.
 
 When the selected pack has a menu layout, the picker groups icons in the game's
 subgroup order. Search keeps matching icons in their original slots. Hover or
@@ -41,13 +44,6 @@ deletes its Discord ID and unlinks it across packs. Re-adding creates a new ID.
 Older messages can lose the image. For mixed selections, uploads run first.
 If they fail or stop, removals do not start. Check the refreshed inventory after
 an interruption. Completed operations stay in effect.
-
-For a local build, `CHAT_RELAY_EMOJI_LAYOUT` can point at a trusted JSON file
-matching the `EmojiLayout` interface in `web/emojiLayout.ts`. The dashboard bundles
-its contents, including the category artwork. Keep it local, regenerate after
-pack changes, and unset the variable before packaging for distribution. The
-layout only positions entries returned by the live report. It cannot grant
-access, supply emoji thumbnails or authorize changes.
 
 ## Check the catalog
 

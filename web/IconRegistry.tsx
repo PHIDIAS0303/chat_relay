@@ -5,13 +5,14 @@ import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
 import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
 import {Link, useAccount} from "@clusterio/web_ui";
 import {useNavigate} from "react-router-dom";
-import {Button, Modal, Tooltip} from "antd";
+import {Modal} from "antd";
 import {
 	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
 	withUnlinked, type Group, type View,
 } from "./emojiCatalog.js";
 import {
-	ArrowDownOutlined, ArrowUpOutlined, CheckCircleFilled, DeleteOutlined, LinkOutlined, PlusOutlined, SearchOutlined,
+	ArrowDownOutlined, ArrowUpOutlined, CheckCircleFilled, DeleteOutlined,
+	ExportOutlined, LinkOutlined, PlusOutlined, SearchOutlined,
 } from "@ant-design/icons";
 import {
 	iconSource, ICON_CAPACITY, type IconReport, type IconState, type ReportRow,
@@ -28,8 +29,6 @@ const number = (value?: number | null) => value?.toLocaleString() ?? "Unknown";
 interface Props {
 	view: View;
 	setView(value: View): void;
-	shared: boolean;
-	setShared(value: boolean): void;
 	report: IconReport | null;
 	other?: OtherEmojiProps;
 	filter: string;
@@ -64,66 +63,6 @@ function DiscordStatus({row, view}: {row: ReportRow; view: View}) {
 	</div>;
 }
 
-function SharedDetails({group: {aliases, row}}: {group: Group}) {
-	// Current artwork can match even when the entries still point to different older emojis.
-	const links = new Map(aliases.filter(item => item.emojiId && item.emojiName && !item.conflict
-		&& (item.state === "unchanged" || item.removal)).map(item => [item.emojiId, item]));
-	const single = links.size === 1 ? [...links.values()][0] : undefined;
-	const status = {...states, unchanged: "Linked", new: "Unlinked"};
-	const slots = links.size ? `${links.size} Discord emoji slot${links.size === 1 ? "" : "s"} in use`
-		: "1 Discord emoji slot needed";
-	return <div className="ir-shared">
-		<div className="ir-shared-heading">
-			<Sprite row={row} />
-			<div>
-				{single && <code>:{single.emojiName}:</code>}
-				<div>{aliases.length} objects share this image · {slots}</div>
-			</div>
-		</div>
-		<div className="ir-shared-scroll">
-			<table aria-label="Objects sharing this image">
-				<thead><tr><th>Factorio object</th><th>Type</th><th>Status</th></tr></thead>
-				<tbody>{aliases.map(item => <tr key={keyOf(item)}>
-					<td><Tooltip title={item.id} trigger={["hover", "focus", "click"]}>
-						<button type="button">{item.label}</button>
-					</Tooltip></td>
-					<td>{categoryNames[item.category]}</td>
-					<td>
-						<span className={item.conflict ? "ir-conflict" : `ir-${item.state}`}>
-							{item.conflict ? "Conflict" : status[item.state]}
-						</span>
-						{item.emojiName && (!single || single.emojiId !== item.emojiId)
-							&& <code>:{item.emojiName}:</code>}
-					</td>
-				</tr>)}</tbody>
-			</table>
-		</div>
-		{[...links.values()].map(({emojiName, emojiId, removal}) => removal
-			&& <div key={emojiId} className="ir-shared-impact">
-				Removing <code>:{emojiName}:</code> affects {removal.entries}{" "}
-				{removal.entries === 1 ? "entry" : "entries"}
-				{removal.packs > 1 && ` across ${removal.packs} mod packs`}.
-			</div>)}
-	</div>;
-}
-
-function Shared({group, label, link, busy}: {group: Group; label: string; link?(): void; busy: boolean}) {
-	const remaining = group.members.filter(addable);
-	const linked = group.aliases.filter(item => item.state === "unchanged" && !item.conflict).length;
-	const [open, setOpen] = useState(false);
-	return <>
-		<button className="ir-shared-count" aria-label={`Shared image for ${label}, ${group.aliases.length} objects`}
-			onClick={() => setOpen(true)}>
-			<LinkOutlined aria-hidden /> {linked} of {group.aliases.length}
-		</button>
-		<Modal open={open} width={580} title={label} onCancel={() => setOpen(false)}
-			footer={link && remaining.length > 0 ? <Button type="primary" disabled={busy} icon={<LinkOutlined />}
-				onClick={() => { setOpen(false); link(); }}>Link remaining ({remaining.length})</Button> : null}>
-			{open && <SharedDetails group={group} />}
-		</Modal>
-	</>;
-}
-
 // A filter can match an unlinked object. Never offer its sibling's emoji for removal.
 const unlinkedMatch = (row: ReportRow, display: ReportRow) => row.state === "unchanged" && addable(display);
 
@@ -132,7 +71,7 @@ function IconRow({group, checked, toggle, busy, remove, add, full, display, view
 	group: Group; checked: boolean; toggle?(): void; busy: boolean; full: boolean;
 	remove?(): void; add?(): void;
 }) {
-	const {row, aliases} = group;
+	const {row} = group;
 	const kind = categoryNames[display.category];
 	const unlinked = unlinkedMatch(row, display);
 	const action = unlinked ? "Link remaining" : "Add emoji";
@@ -149,11 +88,8 @@ function IconRow({group, checked, toggle, busy, remove, add, full, display, view
 			<Sprite row={row} />
 			<span>{display.label}</span>
 		</label></th>
-		<td className="ir-type">{kind}</td>
 		<td className="ir-emoji"><DiscordStatus row={row} view={view} />
 			{unlinked && <small>Object unlinked</small>}</td>
-		<td className="ir-links">{aliases.length > 1 ? <Shared group={group} label={display.label}
-			busy={busy} link={row.state === "unchanged" ? add : undefined} /> : <span aria-hidden>–</span>}</td>
 		<td><div className="ir-row-actions">
 			{remove && !unlinked && removable(row) && <button className="ir-remove" disabled={busy}
 				aria-label={`Remove from Discord for ${display.label}`} aria-description={kind}
@@ -184,17 +120,14 @@ function Filter({value, busy, change, other}: {
 const tabs = {installed: "On Discord", available: "Available to add", all: "All"} as const;
 
 function Toolbar({view, setView, filter, setFilter, query, setQuery, other,
-	shared, setShared, busy, selected, reset, installed}: Props & {
+	busy, selected, reset, installed}: Props & {
 		selected: boolean; reset(): void; installed: number;
 	}) {
 	const external = filter === "other";
 	function changeType(type: string) {
 		reset();
 		setFilter(type);
-		if (type === "other") {
-			setShared(false);
-			if (view === "available") { setView("installed"); }
-		}
+		if (type === "other" && view === "available") { setView("installed"); }
 	}
 	return <div className="ir-toolbar">
 		<div className="ir-views">
@@ -213,25 +146,21 @@ function Toolbar({view, setView, filter, setFilter, query, setQuery, other,
 				onChange={e => setQuery(e.target.value)} />
 		</label>
 		<Filter value={filter} busy={busy || selected} other={other} change={changeType} />
-		{!external && <button className="ir-filter" title="Shared artwork" aria-label="Shared"
-			aria-pressed={shared} disabled={busy || selected} onClick={() => setShared(!shared)}>
-			<LinkOutlined aria-hidden /><span>Shared</span>
-		</button>}
 	</div>;
 }
 
-function showExternal({shared, view, other}: Props, only: boolean) {
-	return Boolean(other && !other.disabled && !only && !shared && view !== "available");
+function showExternal({view, other}: Props, only: boolean) {
+	return Boolean(other && !other.disabled && !only && view !== "available");
 }
 
 function selectionData(
 	props: Props, groups: Group[], choices: Group[], selected: Set<string>, editing: boolean, only: boolean,
 ) {
-	const {query, view, filter, shared, report, busy, sync} = props;
+	const {query, view, filter, report, busy, sync} = props;
 	const picked = choices.filter(({row}) => selected.has(keyOf(row)));
 	const listed = view === "available" ? choices : groups;
 	const search = normalized(query);
-	const filtered = only ? picked : listed.filter(group => matches(group, view, filter, search, shared));
+	const filtered = only ? picked : listed.filter(group => matches(group, view, filter, search));
 	const visible = filtered.map(group => ({
 		group, display: only ? group.row : matchedRow(group, filter, search) ?? group.row,
 	}));
@@ -306,14 +235,13 @@ function CatalogActions({props, data, choose, review, confirm, submit}: {
 }
 
 function Empty(props: Props) {
-	const filtered = props.query || props.shared || props.filter !== "all";
+	const filtered = props.query || props.filter !== "all";
 	const message = props.view === "available" ? "No more icons to add" : "No emojis here yet";
 	return <div className="ir-empty">
 		<p>{filtered ? "No matching icons" : message}</p>
 		<button onClick={() => {
 			props.setFilter("all");
 			props.setQuery("");
-			props.setShared(false);
 			props.setView("all");
 		}}>Show all icons</button>
 	</div>;
@@ -323,8 +251,22 @@ function orderedGroups<T>(groups: T[], reverse: boolean) {
 	return reverse ? [...groups].reverse() : groups;
 }
 
+function removalEntries(removing: ReportRow[], rows: ReportRow[]) {
+	// Match the actual Discord ID, even if an object's current artwork has changed.
+	const links = new Map<string, ReportRow[]>();
+	for (const row of rows) {
+		if (!row.emojiId) { continue; }
+		const entries = links.get(row.emojiId) ?? [];
+		entries.push(row);
+		links.set(row.emojiId, entries);
+	}
+	return removing.map(row => ({
+		id: row.emojiId!, name: row.emojiName!, removal: row.removal, linked: links.get(row.emojiId!),
+	}));
+}
+
 function Selection(props: Props) {
-	const {report, sync, remove, progress, name, busy, query, filter, shared, view,
+	const {report, sync, remove, progress, name, busy, query, filter, view,
 		other, keep} = props;
 	const groups = useMemo(() => catalog(report?.rows ?? []), [report]);
 	const choices = useMemo(() => withUnlinked(groups), [groups]);
@@ -342,7 +284,7 @@ function Selection(props: Props) {
 	const data = selectionData(props, groups, choices, selected, editing, only);
 	const {visible, blocked, free, showCatalog} = data;
 	const [reverse, setReverse] = useState(false);
-	const listed = view + filter + query + shared + only + reverse;
+	const listed = view + filter + query + only + reverse;
 	const {shown, more} = useGrowingList(orderedGroups(visible, reverse), listed);
 	function choose(next: Set<string>) {
 		setSelected(next);
@@ -385,9 +327,7 @@ function Selection(props: Props) {
 								</button>
 							</div>
 						</th>
-						<th scope="col">Type</th>
 						<th scope="col">Discord emoji</th>
-						<th scope="col">Linked objects</th>
 						<th scope="col">Actions</th>
 					</tr></thead>
 					<tbody>{shown.map(({group, display}) => <IconRow key={keyOf(group.row)} group={group}
@@ -404,15 +344,13 @@ function Selection(props: Props) {
 				confirm={setRemoving} submit={items => { void submit(items); }} />
 			{!canSelect && <small>Read only</small>}
 		</>}
-		{!visible.length && !showOther && groups.length > 0 && <Empty {...props} />}
+		{!visible.length && !showOther && <Empty {...props} />}
 		{other && !other.disabled && <OtherEmojis active={showOther} {...other} key={other.destination}
 			onCount={setOtherCount} query={query} filter={filter} report={report}
 			setQuery={props.setQuery} onEditing={setEditing}
 			combined={showCatalog} />}
 		{removing && remove && <RemovalDialog
-			entries={removing.map(row => ({id: row.emojiId!, name: row.emojiName!, removal: row.removal,
-				also: row.state === "unchanged" ? [] : report!.rows
-					.filter(entry => entry.emojiId === row.emojiId && entry !== row).map(entry => entry.label)}))}
+			entries={removalEntries(removing, report!.rows)}
 			server={server} destinationId={destinationId} progress={progress} name={name} busy={busy}
 			close={() => setRemoving(undefined)} confirm={() => {
 				const remaining = new Set(selected);
@@ -439,7 +377,8 @@ export function PackLink({report}: {report: Pick<IconReport, "packId" | "packNam
 	const name = report.packName || (report.packId === null ? "Unknown pack" : `#${report.packId}`);
 	return <span className="ir-pack">Mod pack{" "}
 		{report.packId !== null && account.hasPermission("core.mod_pack.subscribe")
-			? <Link to={path} onClick={checkDraft}>{name}</Link> : <strong>{name}</strong>}
+			? <Link to={path} onClick={checkDraft}>{name} <ExportOutlined aria-hidden /></Link>
+			: <strong>{name}</strong>}
 		<Modal open={leaving} title="Discard unsaved changes?" okText="Discard and open"
 			okButtonProps={{danger: true}} cancelButtonProps={{autoFocus: true}}
 			onCancel={() => setLeaving(false)} onOk={() => navigate(path)}>

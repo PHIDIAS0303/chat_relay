@@ -1,5 +1,7 @@
 import {useLayoutEffect, useRef, useState} from "react";
 import {Modal} from "antd";
+import {categoryNames, keyOf} from "./emojiCatalog.js";
+import type {ReportRow} from "../lib/iconReport.js";
 
 export function removalLabel(count: number, server: boolean) {
 	return `Remove ${count.toLocaleString()} ${server ? "server" : "app"} ${count === 1 ? "emoji" : "emojis"}`;
@@ -99,7 +101,8 @@ export type Progress = ReturnType<typeof useRemovalQueue>["progress"];
 
 export function RemovalDialog({entries, name, server, destinationId, busy, progress, close, confirm}: {
 	entries: {
-		id: string; name: string; separateQuota?: boolean; removal?: {entries: number; packs: number}; also?: string[];
+		id: string; name: string; separateQuota?: boolean;
+		removal?: {entries: number; packs: number}; linked?: ReportRow[];
 	}[];
 	name: string; server: boolean; destinationId: string; busy: boolean; progress: Progress;
 	close(): void; confirm(): void;
@@ -120,13 +123,20 @@ export function RemovalDialog({entries, name, server, destinationId, busy, progr
 		<div className="cr-dialog">
 			<div>This permanently deletes {multiple ? "these emojis" : "this emoji"} from the Discord {type}
 				{" "}and frees {slots} {type} emoji {slots === 1 ? "slot" : "slots"}.</div>
-			{(multiple || entries[0].removal || Boolean(entries[0].also?.length)) && <ul className="ir-removal-list">
+			{(multiple || entries[0].removal) && <ul className="ir-removal-list">
 				{entries.map(entry => {
 					const impact = entry.removal;
 					return <li key={entry.id}>{multiple && <strong>:{entry.name}: </strong>}
 						{impact && `Used by ${impact.entries} ${impact.entries === 1 ? "entry" : "entries"} across ` +
 							`${impact.packs} mod ${impact.packs === 1 ? "pack" : "packs"}`}
-						{entry.also?.length ? <div>Also used by {entry.also.join(", ")}</div> : null}</li>;
+						{entry.linked?.length ? <div className="ir-linked">
+							<strong>Linked objects in this pack</strong>
+							<ul>{entry.linked.map(row => <li key={keyOf(row)} title={row.id}>
+								<span>{row.label}</span>
+								<span>{categoryNames[row.category]}</span>
+							</li>)}</ul>
+						</div> : null}
+					</li>;
 				})}
 			</ul>}
 			<div>{entries[0].removal

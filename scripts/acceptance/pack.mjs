@@ -25,11 +25,11 @@ const scenarios = [
 	},
 	{
 		title: "Shared emojis",
-		caption: "Iron plate and Placed plate share one Discord slot. Open Shared to see the linked objects. " +
+		caption: "Iron plate and Placed plate share artwork. Only Iron plate is linked in this example. " +
 			"The Entities filter counts only selectable matches for bulk actions.",
 		shots: {
-			shared: "Check for one result, Shared · 2 and On Discord.",
-			links: "Check the linked item, unlinked entity and Link remaining action.",
+			shared: "Check for one result with the iron_plate emoji.",
+			links: "Check that the removal dialog lists Iron plate and excludes the unlinked entity.",
 			entities: "Two matches, only the pump selectable.",
 			mobile: "On a phone, a single unlinked alias has no bulk actions.",
 		},

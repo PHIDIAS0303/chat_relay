@@ -34,26 +34,37 @@ test("search for an unlinked emoji respects the selected type's localized name",
 	await expect(rename).toHaveCount(0, {timeout: 1200});
 });
 
+test("unused locations stay out of the catalog and bulk selection", async ({page}) => {
+	const tab = await openIcons(page, "old-artwork");
+	const type = tab.getByLabel("Filter icons");
+	await type.selectOption("space-location");
+	await expect(tab.getByRole("checkbox", {name: "Nauvis"})).toBeVisible();
+	await expect(tab).not.toContainText("Surfexp gateway");
+	await type.selectOption("all");
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	await allMatches(tab).check();
+	await expect(tab).toContainText("3 selected");
+	await tab.getByRole("button", {name: "Remove 2 app emojis"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("Removed");
+	await expect(dialog).not.toContainText("Surfexp gateway");
+	await dialog.getByRole("button", {name: "Cancel"}).click();
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
 test("a shared row identifies the matching category and keeps one selection", async ({page}) => {
 	const tab = await openIcons(page, "cross-category");
 	await tab.getByRole("button", {name: "Available to add"}).click();
-	await tab.getByRole("button", {name: "Shared", exact: true}).click();
 	const filter = tab.getByLabel("Filter icons");
 	await filter.selectOption("entity");
-	await expect(tab.locator(".ir-list tbody tr")).toContainText("Entity", {timeout: 1500});
+	await expect(tab.locator(".ir-list tbody tr")).toContainText("Steel chest (placed)", {timeout: 1500});
+	await expect(tab.getByRole("checkbox", {name: "Steel chest"})).toHaveAccessibleDescription("Entity");
 	await tab.getByRole("checkbox", {name: "Steel chest"}).check();
 	await filter.selectOption("item");
 	await expect(tab.getByRole("checkbox", {name: "Steel chest"})).toBeChecked();
 	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
-	await tab.getByRole("button", {name: "Shared image for Steel chest"}).click();
-	const dialog = page.getByRole("dialog");
-	await expect(dialog.getByRole("row", {name: /Steel chest Item Unlinked/})).toBeVisible();
-	await expect(dialog.getByRole("row", {name: /Steel chest .*Entity Unlinked/})).toBeVisible();
-	await expect(dialog.getByText(/steel-chest/)).toHaveCount(0);
-	await dialog.getByRole("button", {name: "Steel chest", exact: true}).focus();
-	await expect(page.getByRole("tooltip")).toHaveText("steel-chest");
-	await expect(dialog).not.toContainText("Removing");
-	await dialog.getByRole("button", {name: "Close"}).click();
+	await expect(tab.getByRole("checkbox", {name: "Steel chest"})).toHaveAccessibleDescription("Item");
+	await expect(tab.locator(".ir-list label", {hasText: "Steel chest"})).toHaveAttribute("title", "steel-chest");
 	await syncAction(tab).click();
 	await expect.poll(() => page.evaluate(() => window.review)).toEqual([
 		{category: "item", id: "steel-chest"}, {category: "entity", id: "steel-chest"},
@@ -65,15 +76,19 @@ test("the catalog identifies Discord status, shared artwork and the destination 
 	await tab.getByRole("button", {name: "On Discord"}).click();
 	const table = tab.getByRole("table", {name: "Factorio emojis"});
 	await expect(table.getByRole("columnheader")).toHaveText([
-		"Factorio object", "Type", "Discord emoji", "Linked objects", "Actions",
+		"Factorio object", "Discord emoji", "Actions",
 	]);
 	const row = table.getByRole("row").filter({hasText: ":iron_plate:"});
 	await expect(row.getByText("On Discord")).toHaveCount(0);
-	await expect(row.getByRole("button", {name: /Shared image for/})).toHaveText(/2 of 2/);
+	await expect(tab.getByRole("button", {name: "Shared", exact: true})).toHaveCount(0);
+	await expect(row.getByRole("button", {name: /Shared image for/})).toHaveCount(0);
 	await row.getByRole("button", {name: /Remove from Discord/}).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("The Factorio artwork stays in the mod pack");
 	await expect(dialog).toContainText("3 entries across 2 mod packs");
+	await expect(dialog).toContainText("Linked objects in this pack");
+	await expect(dialog).toContainText("Iron plate");
+	await expect(dialog).toContainText("Plate copy");
 	await dialog.getByRole("button", {name: "Cancel"}).click();
 	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
 });
@@ -85,12 +100,11 @@ test("shared artwork distinguishes linked objects on a phone and reports the ful
 	const action = tab.getByRole("button", {name: "Remove from Discord for Iron plate"});
 	expect(await action.evaluate(el => el.clientHeight < 2 * parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
 	expect(await tab.locator(".ir-list").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-	await tab.getByRole("button", {name: /Shared image for/}).click();
+	await action.click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog.getByRole("table")).toBeVisible();
 	await expect(dialog).toContainText(":iron_plate:");
-	await expect(dialog).toContainText("1 Discord emoji slot");
-	await expect(dialog.getByRole("row", {name: /Linked/})).toHaveCount(2);
+	await expect(dialog).toContainText("1 app emoji slot");
+	await expect(dialog.locator(".ir-linked li")).toHaveText(["Iron plateItem", "Plate copyItem"]);
 	await expect(dialog).toContainText("3 entries across 2 mod packs");
 	expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 	await dialog.getByRole("button", {name: "Close"}).press("Escape");
@@ -126,24 +140,19 @@ test("grouped images keep their aliases and filters across destinations", async 
 	const tab = await openIcons(page, "shared-art");
 	await tab.getByRole("button", {name: "Available to add"}).click();
 	await tab.getByLabel("Filter icons").selectOption("item");
-	const shared = tab.getByRole("button", {name: "Shared", exact: true});
-	await shared.click();
 	await tab.getByRole("searchbox").fill(":steam_engine:");
 	await expect(tab.locator(".ir-list label")).toHaveCount(1);
 	await expect(tab.locator(".ir-list")).toContainText("Changed");
-	await tab.getByRole("button", {name: /Shared image for/}).click();
-	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Steam engine");
-	await expect(dialog).toContainText("Burner generator");
-	await dialog.getByRole("button", {name: "Close"}).press("Escape");
-	await expect(dialog).toBeHidden();
+	await expect(tab.locator(".ir-list")).toContainText("Steam engine");
+	await tab.getByRole("searchbox").fill("burner generator");
+	await expect(tab.locator(".ir-list")).toContainText("Burner generator");
+	await tab.getByRole("searchbox").fill(":steam_engine:");
 	await allMatches(tab).check();
 	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
 	await chooseDestination(page, "Solar");
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
 	await expect(tab.getByRole("searchbox")).toHaveValue(":steam_engine:");
 	await expect(tab.getByLabel("Filter icons")).toHaveValue("item");
-	await expect(shared).toHaveAttribute("aria-pressed", "true");
 	await expect(tab.getByRole("button", {name: "Available to add"})).toHaveAttribute("aria-pressed", "true");
 	await expect(allMatches(tab)).not.toBeChecked();
 	await allMatches(tab).check();
@@ -382,10 +391,7 @@ test("partly linked artwork stays one row and links just the remaining alias", a
 	await expect(tab.getByRole("checkbox", {name: "Placed plate"})).toBeDisabled();
 	await expect(tab.getByRole("checkbox", {name: "1 match · No bulk actions"})).toBeDisabled();
 	await expect(tab.getByRole("button", {name: /Remove from Discord for/})).toHaveCount(0);
-	await tab.getByRole("button", {name: /Shared image for/}).click();
-	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Unlinked");
-	await dialog.getByRole("button", {name: "Link remaining"}).click();
+	await tab.getByRole("button", {name: "Link remaining for Placed plate"}).click();
 	await expect.poll(() => page.evaluate(() => window.review)).toEqual([{category: "entity", id: "placed-plate"}]);
 	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
 });
@@ -429,11 +435,10 @@ test("the Tab key goes through the rows of a long list in order", async ({page})
 test("a long list of unlinked emojis still grows after another filter hid it", async ({page}) => {
 	const tab = await openIcons(page, "many-emojis");
 	const rows = tab.locator(".ir-other-list .ir-line");
-	const shared = tab.getByRole("button", {name: "Shared", exact: true});
 	await expect(rows).toHaveCount(100);
-	await shared.click();
+	await tab.getByRole("button", {name: "Available to add"}).click();
 	await expect(rows).toHaveCount(0);
-	await shared.click();
+	await tab.getByRole("button", {name: "All", exact: true}).click();
 	await rows.last().scrollIntoViewIfNeeded();
 	await expect(rows).toHaveCount(200);
 });

@@ -35,8 +35,13 @@ Use **On Discord** to see the emojis you can inspect for this pack and the
 destination’s editable unlinked emojis. This count can differ from occupied
 slots. Other packs, unavailable entries and permissions can affect visibility.
 **Available to add** shows eligible images. **All** also includes entries that
-need attention. Combine a view with type, **Shared** and a search by name,
-prototype ID or Discord shortcode. These filters follow you across destinations.
+need attention. Combine the type filter with a search by name, prototype ID or
+Discord shortcode. These filters follow you across destinations. Choose the
+mod pack name to open its Clusterio page.
+
+The list hides unused planets and locations that have left the current catalog.
+Their saved links and Discord slots remain intact. They still count toward the
+impact of removing an emoji they share with another object.
 
 Check the destination, default mod pack, Asset Library source and free slots. For a read-only report
 on one instance’s effective pack and the app inventory, run [icons doctor](cli.md#icons-doctor).
@@ -160,13 +165,12 @@ New app and server emojis use the Factorio prototype ID. For example,
 `iron-ore` becomes `:iron_ore:`. Chat Relay uses lowercase letters, numbers
 and underscores, shortens long IDs to 32 characters and adds a suffix such
 as `_2` if the name is taken. Identical artwork shares one emoji and keeps
-the first name. Choose the count under **Linked objects** to see the entries using its
-artwork. Adding the row links all eligible aliases, even if you searched for
+the first name. Adding the row links all eligible aliases, even if you searched for
 just one. If the image already exists, **Link emoji** uses no additional slot.
 For a partly linked image, **Link remaining** connects the other objects to that emoji.
 **Available to add** also lists these objects, so you can link several images in one batch.
 When a filter under **All** shows only an unlinked object, it counts as a match but you cannot
-select it for bulk removal. Use **Shared** to check the links.
+select it for bulk removal.
 
 The built-in list excludes the prototype IDs `simple-entity-with-force`
 and `simple-entity-with-owner` across all categories from the catalog and new additions. Existing
@@ -208,6 +212,8 @@ applies only to eligible emojis already on Discord.
 
 Choose **Remove 2 app emojis** or **Remove 2 server emojis**, for example.
 Check the destination, names, slots and affected mod packs before confirming.
+Each emoji lists the linked objects in this pack, including matches outside
+your current filters. The total also counts entries in other packs.
 Entries sharing an emoji count as one removal. Deleting it affects every entry
 using it on that destination, including entries outside the filter or pack.
 Older messages may lose the image. Cancel or press Escape to leave Discord unchanged.

@@ -41,6 +41,13 @@ const byLabel = (a: Group, b: Group) => byName.compare(a.row.label, b.row.label)
 export const imageOf = (row: ReportRow) => (row.imageGroup === undefined ? row.emojiId ?? keyOf(row)
 	: String(row.imageGroup));
 
+function preferred(row: ReportRow, current: ReportRow) {
+	if (row.state === "changed" || (row.state === "missing" && current.state !== "changed")) { return true; }
+	if (row.emojiName !== row.id.replaceAll("-", "_")) { return false; }
+	// A placed entity and its item can both have the Discord name. Prefer the inventory item.
+	return current.category !== "item" || current.emojiName !== current.id.replaceAll("-", "_");
+}
+
 // Keep distinct historical Discord IDs independently removable, even if their new artwork matches.
 export function catalog(rows: ReportRow[]) {
 	const images = new Map<string, ReportRow[]>();
@@ -48,6 +55,8 @@ export function catalog(rows: ReportRow[]) {
 	const installed = new Map<string, ReportRow>();
 	for (const row of rows) {
 		if (row.quality || row.category === "quality") { continue; }
+		// Historical links remain in the full report for accurate removal warnings.
+		if (row.state === "unused" && row.category === "space-location") { continue; }
 		const image = imageOf(row);
 		const aliases = images.get(image) ?? [];
 		aliases.push(row);
@@ -64,8 +73,7 @@ export function catalog(rows: ReportRow[]) {
 			const key = JSON.stringify([image, action, primary.emojiId ?? (action || keyOf(primary))]);
 			const group = groups.get(key) ?? {row: primary, members: [], aliases};
 			group.members.push(row);
-			if (!linked && (row.state === "changed" || (row.state === "missing" && group.row.state !== "changed")
-				|| row.emojiName === row.id.replaceAll("-", "_"))) { group.row = row; }
+			if (!linked && preferred(row, group.row)) { group.row = row; }
 			groups.set(key, group);
 		}
 	}
@@ -93,8 +101,7 @@ export function matchedRow(group: Group, type: string, search: string) {
 	return match(group.row) ? group.row : group.members.find(match);
 }
 
-export function matches(group: Group, view: View, type: string, search: string, shared: boolean) {
-	if (shared && group.aliases.length < 2) { return false; }
+export function matches(group: Group, view: View, type: string, search: string) {
 	if (view === "installed" && !group.row.emojiId) { return false; }
 	if (view === "available" && !addable(group.row)) { return false; }
 	return Boolean(matchedRow(group, type, search));

@@ -84,13 +84,16 @@ test("removing an old emoji names its own entry and the entries still using it",
 	await tab.getByRole("button", {name: "Remove from Discord for Copper plate"}).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText(":copper_plate:");
-	await expect(dialog).toContainText("Also used by Copper cable");
+	await expect(dialog.locator(".ir-linked")).toContainText("Copper cable");
+	await expect(dialog.locator(".ir-linked")).toContainText("Copper plate");
+	await expect(dialog.locator(".ir-linked")).not.toContainText("Wire");
 	await dialog.getByRole("button", {name: "Cancel"}).click();
 	// Wire has the same new image but holds a different emoji. Lamp has the image and no emoji.
 	await tab.getByRole("searchbox").fill("wire");
 	await tab.getByRole("button", {name: "Remove from Discord for Wire"}).click();
 	await expect(dialog).toContainText(":wire:");
-	await expect(dialog).not.toContainText("Also used by");
+	await expect(dialog.locator(".ir-linked li")).toHaveCount(1);
+	await expect(dialog.locator(".ir-linked")).toContainText("Wire");
 	await dialog.getByRole("button", {name: "Cancel"}).click();
 	await tab.getByRole("searchbox").fill("lamp");
 	await expect(tab.getByRole("button", {name: "Add emoji for Lamp"})).toBeVisible();
@@ -158,7 +161,8 @@ test("two aliases share one row and remove one slot and keep other icons", async
 	await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
 	await tab.getByRole("button", {name: "Remove 1 app emoji"}).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog.locator("li")).toHaveCount(1);
+	await expect(dialog.locator(".ir-removal-list > li")).toHaveCount(1);
+	await expect(dialog.locator(".ir-linked li")).toHaveCount(2);
 	await expect(dialog).toContainText("3 entries across 2 mod packs");
 	await dialog.getByRole("button", {name: "Remove emoji"}).click();
 	await expect(tab.getByRole("button", {name: "Clear selection"})).toHaveCount(0);

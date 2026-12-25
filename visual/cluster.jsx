@@ -184,6 +184,10 @@ const heldShared = {
 };
 
 function emojiFor(rows, id, state) {
+	if (id === "surfexp-gateway-1") {
+		return {emojiId: "500000000000000009", emojiName: "gateway_1",
+			removal: {entries: 1, packs: 1, fingerprint: "d".repeat(64)}};
+	}
 	if (outage === "old-shared-artwork" && heldShared[id]) {
 		const [emojiId, emojiName] = heldShared[id];
 		return {emojiId, emojiName, removal: {entries: 2, packs: 1, fingerprint: "c".repeat(64)}};
@@ -256,7 +260,10 @@ function iconReport(request) {
 	if (outage === "shared-art") {
 		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
 	}
-	if (outage === "old-artwork") { rows.push(...oldArtwork()); }
+	if (outage === "old-artwork") {
+		rows.push(...oldArtwork(),
+			["surfexp-gateway-1", "Surfexp gateway 1", "unused", false, undefined, "space-location"]);
+	}
 	if (outage === "old-shared-artwork") {
 		rows.push(["copper-plate", "Copper plate", "changed"], ["copper-cable", "Copper cable", "unchanged"],
 			["wire", "Wire", "changed"], ["lamp", "Lamp"]);

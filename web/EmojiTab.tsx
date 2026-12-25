@@ -359,7 +359,6 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 	const {packs, source, report, job, sync, starting, cancel} = inventory;
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
-	const [shared, setShared] = useState(false);
 	const [view, setView] = useEmojiView(report, other);
 	const progress = useRef<HTMLSpanElement>(null);
 	useEffect(() => { progress.current?.focus(); }, [job?.id]);
@@ -393,7 +392,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 			sync={sync} remove={inventory.remove} progress={inventory.progress}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}
-			shared={shared} setShared={setShared} view={view} setView={setView}
+			view={view} setView={setView}
 			query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
 	</>;
 }

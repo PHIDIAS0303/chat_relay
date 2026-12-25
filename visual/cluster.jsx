@@ -233,6 +233,7 @@ function parameterRows() {
 }
 
 function initialIcons() {
+	if (window.gridFixture) { return ["iron-plate", "processing-unit"]; }
 	if (outage === "parameters") { return numberedParameters; }
 	const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
 		"badged", "lost-app-remove", "no-app-remove", "slow-app-remove", "remove-revoked"];
@@ -293,6 +294,11 @@ function iconReport(request) {
 	}
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
+		layout: window.gridFixture && {packId: request.packId, groups: [
+			{id: "intermediate-products", label: "Materials", png: fixture.icons[0].png,
+				rows: [["item:iron-plate"], ["item:processing-unit"]]},
+			{id: "space", label: "Space", png: fixture.icons[0].png, rows: [["space-location:nauvis"]]},
+		]},
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
 		qualities: [{id: "legendary", label: "Legendary"}],
 		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
@@ -418,6 +424,7 @@ function iconResponse(request) {
 		return sources;
 	}
 	if (request instanceof IconThumbnailsRequest) {
+		if (window.gridFixture) { return request.selection.map(() => fixture.icons[0].png); }
 		if (!graphics) { return request.selection.map(() => null); }
 		(window.thumbnails ??= []).push(request);
 		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }

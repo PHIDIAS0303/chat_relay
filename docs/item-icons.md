@@ -22,6 +22,33 @@ Syncing never adopts an emoji by name, overwrites it or deletes it.
 Choose one controller to manage uploads and check that you can share the
 artwork, especially for modded packs.
 
+## Emoji grid
+
+When the selected pack has a menu layout, the picker groups icons in the game's
+subgroup order. Search keeps matching icons in their original slots. Hover or
+focus a category to see its name and match count. Parameters are under Signals.
+Open **List and unlinked emojis** for other Discord emojis and entries without
+a grid position. Without a layout the list opens directly.
+
+Blue means installed and grey means available. Click an icon to mark it green
+for upload or red for deletion. Click again to undo. **Add all** and **Remove all**
+mark eligible search matches throughout the active category. **Clear** discards
+the whole selection. **Apply** commits all marked changes across categories,
+including hidden selections, with no additional confirmation.
+
+Hover or focus an installed icon to inspect its links. Removing it permanently
+deletes its Discord ID and unlinks it across packs. Re-adding creates a new ID.
+Older messages can lose the image. For mixed selections, uploads run first.
+If they fail or stop, removals do not start. Check the refreshed inventory after
+an interruption. Completed operations stay in effect.
+
+For a local build, `CHAT_RELAY_EMOJI_LAYOUT` can point at a trusted JSON file
+matching the `EmojiLayout` interface in `web/emojiLayout.ts`. The dashboard bundles
+its contents, including the category artwork. Keep it local, regenerate after
+pack changes, and unset the variable before packaging for distribution. The
+layout only positions entries returned by the live report. It cannot grant
+access, supply emoji thumbnails or authorize changes.
+
 ## Check the catalog
 
 A mod pack supplies the artwork, even before you create a game instance.

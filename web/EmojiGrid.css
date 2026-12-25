@@ -1,0 +1,87 @@
+.eg { container-type: inline-size; }
+.eg-frame {
+	background: #3e3c3c; padding: 11px 12px 13px;
+	box-shadow: inset 0 2px #625f5e, inset 2px 0 #585555, inset 0 -2px #171616, inset -2px 0 #211f1f;
+}
+.eg-search {
+	display: flex; gap: 8px; align-items: center; padding: 0 10px; background: #282626;
+	border-radius: 2px; color: #d2d0ce; box-shadow: inset 0 1px 4px #0f0d0d, 0 1px #605e5e;
+}
+.ir .eg-search input[type=search] {
+	background: transparent; border: 0; min-width: 0; color: #faf7ef; width: 100%; padding: 8px 0;
+}
+.eg-search input::placeholder { color: #c7c5c2; }
+.eg-tabs, .eg-well {
+	position: relative; background: #201e1e; margin-top: 11px;
+	box-shadow: 0 0 0 2px #131212, 0 2px 2px #656262;
+}
+.eg-tabs { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.ir .eg-tabs button {
+	display: grid; place-items: center; aspect-ratio: 1; padding: 0; border: 0; border-radius: 0;
+	grid-template-columns: 100%; grid-template-rows: 100%; background: #919090;
+	box-shadow: inset 0 2px 4px #232121, inset 2px 0 3px #353232, inset -2px -2px 3px #454242;
+}
+.eg-tabs img { width: 94%; height: 94%; object-fit: contain; min-width: 0; min-height: 0; }
+.ir .eg-tabs button:hover { background: #e89a28; }
+.ir .eg-tabs button[aria-pressed=true] {
+	background: #f4c467; box-shadow: inset 0 2px 4px #694215, inset 2px 0 3px #83551d, inset -2px -2px 4px #a2732a;
+}
+.eg button:focus-visible, .eg-search:focus-within { outline: 2px solid #ffdc87; outline-offset: -2px; z-index: 2; }
+.eg-well { padding: 2px; }
+.eg-well::after {
+	content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 1px 2px 5px #0c0c0c;
+}
+.eg-tray {
+	display: grid; align-content: start; overflow-y: auto; overflow-x: hidden;
+	scrollbar-gutter: stable; scrollbar-color: #9d9c9b #272525; scrollbar-width: thin;
+}
+.eg-empty { display: grid; place-items: center; pointer-events: none; min-width: 0; }
+.eg-tabs .eg-empty { aspect-ratio: 1; }
+.eg-empty::after {
+	content: ""; width: 65%; aspect-ratio: 1; background: #211f1f;
+	box-shadow: 0 -1px 0 #393636, 0 -2px 2px #302e2d, 0 1px 0 #0d0c0c, 0 2px 2px #121111;
+}
+.eg-tabs .eg-empty::after { width: 78%; }
+.eg-none {
+	position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+	padding: 7px 13px; color: #fce3b8; background: #343232; white-space: nowrap;
+}
+.eg [data-state="On Discord"] { --slot: #007cae; }
+.eg [data-state="Adding"] { --slot: #479333; }
+.eg [data-state="Removing"] { --slot: #d24b08; }
+.eg-slot { display: grid; margin: 1px; min-width: 0; min-height: 0; }
+.ir .eg-slot button {
+	display: grid; place-items: center; padding: 0; border: 0; border-radius: 1px; min-height: 0;
+	grid-template-columns: 100%; grid-template-rows: 100%; background: var(--slot, #424040);
+	box-shadow: inset 0 2px 4px #000b, inset 2px 0 5px #0006, inset -2px 0 5px #0004, inset 0 -1px 3px #0005, 0 1px #656262;
+}
+.ir .eg-slot button:disabled { opacity: 1; pointer-events: none; }
+.eg-slot .ir-sprite { width: 81%; height: 81%; }
+.eg-slot .ir-sprite img { width: 100%; height: 100%; object-fit: contain; }
+.ir .eg-slot button:enabled:hover {
+	background-color: #ffb725;
+	box-shadow: inset 0 2px 5px #6d3d01, inset 2px 0 4px #96550c, inset -2px -2px 5px #ad6208, 0 1px #ffdf94;
+}
+.eg-bottom, .eg-actions, .eg-key span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.eg-bottom { justify-content: space-between; background: #1a2533; padding: 11px 14px; border-radius: 0 0 8px 8px; }
+.eg-key { display: grid; grid-template-columns: auto auto; gap: 4px 18px; color: #c1cad7; font-size: 12px; }
+.eg-key i {
+	width: 14px; height: 14px; border-radius: 1px; background: var(--slot, #424040);
+	box-shadow: inset 0 1px 3px #0008, 0 0 0 1px #8886;
+}
+.eg-tip { overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
+.eg-warning { color: #ffbe92; font-size: 12px; min-height: 24px; padding-top: 6px; }
+.eg-actions button { white-space: nowrap; }
+@container (max-width: 650px) {
+	.eg-warning { min-height: 60px; }
+	.eg-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	.eg-bottom { gap: 12px; }
+	.eg-key { width: 100%; grid-template-columns: repeat(2, 1fr); }
+	.eg-actions { width: 100%; }
+	.eg-actions button { flex: 1 0 auto; }
+}
+@container (max-width: 420px) {
+	.eg-frame { padding-inline: 7px; }
+	.eg-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.eg-bottom { padding-inline: 9px; }
+}

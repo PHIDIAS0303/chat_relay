@@ -71,6 +71,14 @@ export function IconPlaceholder() {
 	return <span className="ir-placeholder" aria-hidden><PictureOutlined /></span>;
 }
 
+export function Sprite({row}: {row: ReportRow}) {
+	const observe = useContext(ThumbnailContext);
+	if (observe && row.state !== "unused" && row.state !== "unavailable") {
+		return <GraphicsSprite row={row} observe={observe} />;
+	}
+	return <IconPlaceholder />;
+}
+
 export function GraphicsSprite({row, observe}: {row: ReportRow; observe: Observe}) {
 	const element = useRef<HTMLSpanElement>(null);
 	const [image, show] = useState("");

@@ -142,10 +142,13 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	const control = useContext(ControlContext);
 	const {packs, source, report, job, result, setResult, reload, tracking} = useIconReport(mayManage, destination);
 	const [starting, setStarting] = useState(false);
+	const [upload, setUpload] = useState<IconJob>();
 
 	async function cancel() {
-		if (!job) { return; }
-		try { await control.send(new IconJobRequest(job.id)); } catch {
+		const current = upload ?? job;
+		if (!current) { return; }
+		mixed.current = false;
+		try { await control.send(new IconJobRequest(current.id)); } catch {
 			setResult("Couldn’t confirm cancellation. Check progress before trying again.");
 		}
 	}
@@ -161,6 +164,8 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	const permission = serverId ? REMOVE_SERVER_ICON_PERMISSION : REMOVE_APP_ICON_PERMISSION;
 	const removeAccess = useAccount().hasPermission(permission);
 	const canRemove = Boolean(verified && mayManage && report?.counts && removeAccess && visible && !tokenDraft);
+	const mixed = useRef(false);
+	useLayoutEffect(() => () => { mixed.current = false; }, [canRemove, canUpload, report, destination.name]);
 	const {run, progress} = useRemovalQueue(canRemove, report);
 	// Once confirmed, a removal still needs to refresh its own report while the tab is hidden.
 	const deleting = useRef<IconReport | null>(null);
@@ -195,21 +200,48 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 		}
 	}
 
-	async function sync(rows: ReportRow[], keep?: Set<string>) {
+	// Only a positively completed upload for this exact plan may start the destructive part.
+	async function finishUpload(initial: IconJob, planId: string) {
+		let current: IconJob | undefined = initial;
+		while (mixed.current && current?.id === planId && current.serverId === serverId && current.packId === packId) {
+			if (current.state === "complete") { return true; }
+			if (current.state !== "running") { break; }
+			setUpload(current);
+			await new Promise(resolve => window.setTimeout(resolve, 800));
+			if (!mixed.current) { break; }
+			current = (await control.send(new IconJobRequest())).job;
+		}
+		return false;
+	}
+
+	async function sync(rows: ReportRow[], keep?: Set<string>, after?: ReportRow[]) {
 		if (!canUpload || !report || typeof packId !== "number" || starting || tokenDraft || !visible) { return; }
 		setStarting(true);
 		setResult("");
 		pending.current = true;
+		mixed.current = Boolean(after?.length && canRemove);
 		try {
 			const plan = await control.send(new PlanIconSyncRequest({packId},
 				rows.map(({category, id}) => ({category, id})), serverId));
-			if (!pending.current) { return; }
+			if (!pending.current || (after?.length && !mixed.current)) { return; }
 			const problem = planProblem(plan, report, rows, serverId, Date.now());
 			if (problem) { return problem; }
 			tracking.current = plan.id;
 			const retained = keep && {revision: report.revision, keys: keep};
 			try {
-				await control.send(new ApplyIconSyncRequest(plan.id));
+				const initial = await control.send(new ApplyIconSyncRequest(plan.id));
+				if (after?.length) {
+					const complete = await finishUpload(initial, plan.id);
+					setUpload(undefined);
+					if (complete && mixed.current && pending.current) {
+						tracking.current = undefined;
+						await remove(after, new Set());
+						return;
+					}
+					reload(packId, retained);
+					setResult("Upload stopped or changed. No removals were started.");
+					return;
+				}
 				reload(packId, retained);
 			} catch {
 				// Read the job and inventory again. A lost reply may still mean the add succeeded.
@@ -219,13 +251,22 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 		} catch {
 			return UNVERIFIED_SELECTION;
 		} finally {
+			setUpload(undefined);
+			mixed.current = false;
 			setStarting(false);
 			pending.current = false;
 		}
 	}
 
+	async function applyGrid(add: ReportRow[], removing: ReportRow[]) {
+		if (removing.length && !canRemove) { return UNVERIFIED_SELECTION; }
+		if (add.length) { return sync(add, undefined, removing); }
+		await remove(removing, new Set());
+		return undefined;
+	}
+
 	return {
-		packs, source, report, job, result, verified, sync: canUpload ? sync : undefined,
+		packs, source, report, job: upload ?? job, result, verified, sync: canUpload ? sync : undefined, applyGrid,
 		remove: canRemove ? remove : undefined, progress, cancel, reload, starting, setResult,
 	};
 }
@@ -389,6 +430,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
 		{report !== undefined && !job && <IconRegistry report={report} active={destination.active}
+			applyGrid={inventory.applyGrid}
 			sync={sync} remove={inventory.remove} progress={inventory.progress}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}

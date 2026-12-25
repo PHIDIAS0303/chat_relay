@@ -2,10 +2,12 @@ import {createContext, useContext, useMemo, useState} from "react";
 import {useGrowingList} from "./useGrowingList.js";
 import {matchSelection, RemovalDialog, removalLabel, SelectionBar, type Progress} from "./EmojiRemoval.js";
 import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
-import {GraphicsSprite, GraphicsThumbnails, IconPlaceholder, ThumbnailContext} from "./GraphicsThumbnails.js";
+import {GraphicsThumbnails, Sprite} from "./GraphicsThumbnails.js";
 import {Link, useAccount} from "@clusterio/web_ui";
 import {useNavigate} from "react-router-dom";
 import {Modal} from "antd";
+import {EmojiGrid} from "./EmojiGrid.js";
+import {layoutFor} from "./emojiLayout.js";
 import {
 	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
 	withUnlinked, type Group, type View,
@@ -27,7 +29,7 @@ function selectable(row: ReportRow, {sync, remove}: Props) {
 	return Boolean((sync && addable(row)) || (remove && removable(row)));
 }
 const number = (value?: number | null) => value?.toLocaleString() ?? "Unknown";
-interface Props {
+export interface Props {
 	active: boolean;
 	view: View;
 	setView(value: View): void;
@@ -42,16 +44,9 @@ interface Props {
 	busy: boolean;
 	keep?: Set<string>;
 	progress: Progress;
+	applyGrid(add: ReportRow[], remove: ReportRow[]): Promise<string | undefined>;
 	remove?(rows: ReportRow[], keep: Set<string>): Promise<void>;
 	sync?(rows: ReportRow[], keep?: Set<string>): Promise<string | undefined>;
-}
-
-function Sprite({row}: {row: ReportRow}) {
-	const observe = useContext(ThumbnailContext);
-	if (observe && row.state !== "unused" && row.state !== "unavailable") {
-		return <GraphicsSprite row={row} observe={observe} />;
-	}
-	return <IconPlaceholder />;
 }
 
 function DiscordStatus({row, view}: {row: ReportRow; view: View}) {
@@ -410,14 +405,20 @@ export function SwitchingInventory({pack, name, filter, query, other}:
 
 export function IconRegistry(props: Props) {
 	const {report: r} = props;
+	const [list, setList] = useState(false);
 	if (!r) { return props.other ? <div className="ir"><Selection {...props} /></div> : null; }
+	const layout = layoutFor(r);
 	return <div className="ir">
 		{r.steps.map(step => <p role="alert" key={step}>{step}</p>)}
 		{(r.rows.length > 0 || props.other) && <GraphicsThumbnails report={r}>
-			<Selection {...props} />
+			{layout && !list
+				? <EmojiGrid {...props} report={r} layout={layout} />
+				: <Selection {...props} />}
 		</GraphicsThumbnails>}
 		<div className="ir-line ir-footer">
 			<small>{props.name} · {iconSource(r)}</small>
+			{layout && <button className="ir-link" disabled={props.busy}
+				onClick={() => setList(!list)}>{list ? "Emoji grid" : "List and unlinked emojis"}</button>}
 			<small>Checked {new Date(r.checkedAt).toLocaleTimeString()}</small>
 		</div>
 	</div>;

@@ -5,6 +5,18 @@ export const categoryNames: Record<IconCategory, string> = {
 	fluid: "Fluid", "virtual-signal": "Virtual signal", quality: "Quality",
 };
 
+// The inventory has no subgroup field. Classify only Factorio's known parameters for display,
+// keeping the real category on each reference for sync, linked objects and removal.
+export function filterType({category, id}: ReportRow) {
+	if ((category === "item" || category === "entity" || category === "fluid") && /^parameter-[0-9]$/.test(id)) {
+		return "parameter";
+	}
+	if (category === "virtual-signal" && /^signal-(item|fuel|fluid|signal)-parameter$/.test(id)) {
+		return "parameter";
+	}
+	return category;
+}
+
 // Only a search hint. An exact Discord name does not establish artwork, ownership or a binding.
 export function nameIndex(rows: ReportRow[]) {
 	const index = new Map<string, ReportRow[]>();
@@ -96,7 +108,7 @@ export const additionsOf = (groups: Group[]) => [...new Set(groups.flatMap(group
 }))];
 
 export function matchedRow(group: Group, type: string, search: string) {
-	const match = (row: ReportRow) => (type === "all" || type === row.category)
+	const match = (row: ReportRow) => (type === "all" || type === filterType(row))
 		&& [row.label, row.id, row.emojiName ?? ""].some(text => normalized(text).includes(search));
 	return match(group.row) ? group.row : group.members.find(match);
 }

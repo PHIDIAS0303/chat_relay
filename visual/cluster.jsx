@@ -215,6 +215,30 @@ function aliasFixture(rows, scope) {
 	}
 }
 
+const numberedParameters = Array.from({length: 10}, (_, i) => `parameter-${i}`);
+function parameterRows() {
+	const rows = [];
+	for (const [i, id] of numberedParameters.entries()) {
+		for (const kind of ["item", "fluid", "entity"]) {
+			rows.push([id, `Parameter ${i}`, "new", false, undefined, kind]);
+		}
+	}
+	for (const kind of ["item", "fuel", "fluid", "signal"]) {
+		rows.push([`signal-${kind}-parameter`, `Signal ${kind} parameter`, "new", false, undefined, "virtual-signal"]);
+	}
+	rows.push(["signal-explosion", "Explosion", "new", false, undefined, "virtual-signal"],
+		["parameter-10", "Parameter 10"], ["parameter-reader", "Parameter reader", "new", false, undefined, "entity"],
+		["crude-oil", "Crude oil"]);
+	return rows;
+}
+
+function initialIcons() {
+	if (outage === "parameters") { return numberedParameters; }
+	const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
+		"badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
+	return populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
+}
+
 /** More rows than fit on the screen. A mod pack has thousands. */
 const samples = outage === "many-emojis" ? 2500 : 120 * Number(graphics);
 
@@ -240,6 +264,7 @@ function iconReport(request) {
 	if (outage === "categories") {
 		rows.push(["small-biter", "Small biter"], ["signal-A", "Signal A"], ["crude-oil", "Crude oil"]);
 	}
+	if (outage === "parameters") { rows.push(...parameterRows()); }
 	if (outage === "mixed-icons") {
 		rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
 			["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
@@ -248,9 +273,7 @@ function iconReport(request) {
 	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
 	const scope = key(request);
 	if (!synced.has(scope)) {
-		const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
-			"badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
-		const initial = populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
+		const initial = initialIcons();
 		synced.set(scope, new Set(initial));
 		saved.set(scope, new Set(initial));
 	}
@@ -312,7 +335,8 @@ function otherResponse(request) {
 		window.externalReads = (window.externalReads ?? 0) + 1;
 		const scope = request.serverId ?? "app";
 		if (!otherEmojis.has(scope)) {
-			const name = ({"cross-category": "steel_chest", categories: "nauvis"})[outage] ?? "waving";
+			const name = ({"cross-category": "steel_chest", categories: "nauvis",
+				parameters: "signal_fuel_parameter"})[outage] ?? "waving";
 			otherEmojis.set(scope, [
 				{id: "300000000000000001", name},
 				{id: "300000000000000002", name: "wink"},

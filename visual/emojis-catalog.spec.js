@@ -34,6 +34,57 @@ test("search for an unlinked emoji respects the selected type's localized name",
 	await expect(rename).toHaveCount(0, {timeout: 1200});
 });
 
+test("Parameters groups shared icons once and keeps the underlying bulk actions distinct", async ({page}) => {
+	const tab = await openIcons(page, "parameters");
+	const filter = tab.getByLabel("Filter icons");
+	const rows = tab.getByRole("table", {name: "Factorio emojis"}).locator("tbody tr");
+	await expect(rows).toHaveCount(21);
+	await filter.selectOption({label: "Parameters"}, {timeout: 1500});
+	await expect(rows).toHaveCount(14);
+	await expect(tab.getByRole("button", {name: "Rename signal_fuel_parameter"})).toBeVisible();
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	await expect(rows).toHaveCount(10);
+	await allMatches(tab).check();
+	await tab.getByRole("button", {name: "Remove 10 app emojis"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.locator(".ir-linked li")).toHaveCount(30);
+	await dialog.getByRole("button", {name: "Cancel"}).click();
+	await tab.getByRole("button", {name: "Clear selection"}).click();
+	await tab.getByRole("button", {name: "Available to add"}).click();
+	await expect(rows).toHaveCount(4);
+	await allMatches(tab).check();
+	await expect(syncAction(tab)).toHaveText("Add 4 app emojis");
+	await filter.selectOption("virtual-signal");
+	await expect(rows).toHaveCount(1);
+	await expect(rows).toContainText("Explosion");
+	await expect(tab).toContainText("4 hidden");
+	await syncAction(tab).click();
+	await expect.poll(() => page.evaluate(() => window.review)).toEqual(
+		["fluid", "fuel", "item", "signal"].map(kind => ({category: "virtual-signal", id: `signal-${kind}-parameter`}))
+	);
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
+test("Parameters is exclusive to known IDs and still searchable in All types", async ({page}) => {
+	const tab = await openIcons(page, "parameters");
+	const filter = tab.getByLabel("Filter icons");
+	const rows = tab.locator(".ir-list tbody tr");
+	for (const [value, count, label] of [
+		["item", 3, "Parameter 10"], ["entity", 1, "Parameter reader"], ["fluid", 1, "Crude oil"],
+		["virtual-signal", 1, "Explosion"],
+	]) {
+		await filter.selectOption(value);
+		await expect(rows).toHaveCount(count);
+		await expect(tab.locator(".ir-list")).toContainText(label);
+	}
+	await expect(tab.getByRole("button", {name: "Rename signal_fuel_parameter"})).toHaveCount(0);
+	await filter.selectOption("all");
+	await tab.getByRole("searchbox").fill("parameter_0");
+	await expect(rows).toHaveCount(1);
+	await expect(rows).toContainText("Parameter 0");
+	expect(await page.evaluate(() => window.removedIcons ?? window.review)).toBeUndefined();
+});
+
 test("unused locations stay out of the catalog and bulk selection", async ({page}) => {
 	const tab = await openIcons(page, "old-artwork");
 	const type = tab.getByLabel("Filter icons");

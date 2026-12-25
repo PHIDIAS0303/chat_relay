@@ -111,6 +111,7 @@ function Filter({value, busy, change, other}: {
 		<option value="item">Items</option>
 		<option value="entity">Entities</option>
 		<option value="virtual-signal">Virtual signals</option>
+		<option value="parameter">Parameters</option>
 		<option value="fluid">Fluids</option>
 		<option value="space-location">Planets &amp; locations</option>
 		{other && <option value="other" disabled={other.disabled}>Unlinked Discord emojis</option>}

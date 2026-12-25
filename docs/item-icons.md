@@ -39,6 +39,11 @@ need attention. Combine the type filter with a search by name, prototype ID or
 Discord shortcode. These filters follow you across destinations. Choose the
 mod pack name to open its Clusterio page.
 
+Choose **Parameters** for the ten numbered blueprint parameters (0–9) and
+the item, fuel, fluid and signal parameter icons. They also appear in **All types**.
+**Virtual signals** keeps ordinary signals such as Explosion. Shared artwork
+still takes one slot, and removal lists the underlying objects.
+
 The list hides unused planets and locations that have left the current catalog.
 Their saved links and Discord slots remain intact. They still count toward the
 impact of removing an emoji they share with another object.

@@ -12,6 +12,18 @@ for (const width of [1040, 390]) {
 		await expect(remove.locator(".anticon-delete[aria-hidden=true]")).toBeVisible();
 		await expect(remove).toHaveCSS("white-space", "nowrap");
 		expect(await remove.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true);
+		await tab.getByRole("button", {name: "On Discord"}).click();
+		const first = tab.locator(".ir-list tbody tr").first();
+		const top = await first.evaluate(row => row.getBoundingClientRect().top);
+		await first.locator("code").click();
+		await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
+		await expect(tab.locator(".ir-selection").first()).toHaveCSS("position", "sticky");
+		expect(await first.evaluate(row => row.getBoundingClientRect().top)).toBe(top);
+		await allMatches(tab).check();
+		await expect(tab.getByText("2 selected", {exact: true})).toBeVisible();
+		await expect(tab.locator(".ir-selection").first()).toContainText("2 slots freed");
+		await tab.getByRole("button", {name: "Clear selection"}).click();
+		expect(await page.evaluate(() => window.removedIcons ?? window.review)).toBeUndefined();
 	});
 }
 

@@ -339,12 +339,12 @@ for (const width of [1040, 390]) {
 		await tab.getByLabel("Filter icons").selectOption("item");
 		await expect(box).toHaveJSProperty("indeterminate", true);
 		await box.check();
-		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(5);
+		await expect(list.locator("tbody").getByRole("checkbox", {checked: true})).toHaveCount(5);
 		await expect(tab.getByText("6 selected", {exact: true})).toBeVisible();
 		await box.uncheck();
 		await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
 		await tab.getByRole("button", {name: /1 selected/}).click();
-		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(1);
+		await expect(list.locator("tbody").getByRole("checkbox", {checked: true})).toHaveCount(1);
 		await expect(list).toContainText("Nauvis");
 		await tab.getByRole("button", {name: "Clear selection"}).click();
 		await expect(syncAction(tab)).toHaveCount(0);

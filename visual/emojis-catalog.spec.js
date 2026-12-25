@@ -40,7 +40,7 @@ test("a shared row identifies the matching category and keeps one selection", as
 	await tab.getByRole("button", {name: "Shared", exact: true}).click();
 	const filter = tab.getByLabel("Filter icons");
 	await filter.selectOption("entity");
-	await expect(tab.locator(".ir-list label")).toContainText("Entity", {timeout: 1500});
+	await expect(tab.locator(".ir-list tbody tr")).toContainText("Entity", {timeout: 1500});
 	await tab.getByRole("checkbox", {name: "Steel chest"}).check();
 	await filter.selectOption("item");
 	await expect(tab.getByRole("checkbox", {name: "Steel chest"})).toBeChecked();
@@ -65,12 +65,12 @@ test("the catalog identifies Discord status, shared artwork and the destination 
 	await tab.getByRole("button", {name: "On Discord"}).click();
 	const table = tab.getByRole("table", {name: "Factorio emojis"});
 	await expect(table.getByRole("columnheader")).toHaveText([
-		"Factorio object", "Artwork", "Discord emoji", "Actions",
+		"Factorio object", "Type", "Discord emoji", "Linked objects", "Actions",
 	]);
 	const row = table.getByRole("row").filter({hasText: ":iron_plate:"});
-	await expect(row.getByText("On Discord")).toBeVisible();
-	await expect(row.getByRole("button", {name: /Shared image for/})).toHaveText(/Shared · [2-9]/);
-	await row.getByText("Remove from Discord").click();
+	await expect(row.getByText("On Discord")).toHaveCount(0);
+	await expect(row.getByRole("button", {name: /Shared image for/})).toHaveText(/2 of 2/);
+	await row.getByRole("button", {name: /Remove from Discord/}).click();
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("The Factorio artwork stays in the mod pack");
 	await expect(dialog).toContainText("3 entries across 2 mod packs");
@@ -349,7 +349,7 @@ test("an object whose image is already on Discord can be linked in a batch", asy
 	expect(names.indexOf("placed-plate")).toBeLessThan(names.indexOf("placed-pump"));
 	await tab.getByRole("searchbox").fill("plate");
 	await expect(tab.locator(".ir-list tbody tr")).toHaveCount(1);
-	await expect(tab.getByRole("button", {name: "Add emoji for Placed plate"})).toHaveText(/Link emoji/);
+	await expect(tab.getByRole("button", {name: "Add emoji for Placed plate"})).toHaveAttribute("title", "Link emoji");
 	await allMatches(tab).check();
 	await expect(tab.getByRole("checkbox", {name: "Placed plate"})).toBeChecked();
 	await expect(tab.getByRole("button", {name: /^Remove/})).toHaveCount(0);

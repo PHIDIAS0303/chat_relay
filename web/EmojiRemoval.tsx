@@ -5,12 +5,12 @@ export function removalLabel(count: number, server: boolean) {
 	return `Remove ${count.toLocaleString()} ${server ? "server" : "app"} ${count === 1 ? "emoji" : "emojis"}`;
 }
 
-export function SelectionBar({
-	matches, visible = matches.length, selected, choose, busy, children, review, only, scope,
-}: {
-	review(): void; only: boolean; scope: string; visible?: number;
-	matches: string[]; selected: Set<string>; choose(next: Set<string>): void; busy: boolean; children: React.ReactNode;
-}) {
+interface Matches {
+	scope: string; visible?: number; matches: string[]; selected: Set<string>;
+	choose(next: Set<string>): void; busy: boolean;
+}
+
+export function matchSelection({matches, visible = matches.length, selected, choose, busy, scope}: Matches) {
 	const checked = matches.filter(id => selected.has(id)).length;
 	const all = checked > 0 && checked === matches.length;
 	function toggleMatches() {
@@ -24,21 +24,39 @@ export function SelectionBar({
 	const count = visible === matches.length ? visible.toLocaleString()
 		: `${matches.length.toLocaleString()} of ${visible.toLocaleString()} selectable`;
 	const action = all ? "Deselect all matching" : "Select all matching";
-	return <div className="ir-line ir-selection">
-		<label>
-			<input type="checkbox" checked={all} disabled={busy || !matches.length}
-				ref={box => { if (box) { box.indeterminate = checked > 0 && !all; } }}
-				onChange={toggleMatches} />
-			{matches.length || !visible ? `${action} ${scope} emojis (${count})`
-				: `${visible.toLocaleString()} ${visible === 1 ? "match" : "matches"} · No bulk actions`}
-		</label>
-		<div className="ir-line ir-actions">
-			{selected.size > 0 && <button className="ir-link" aria-pressed={only}
+	const label = matches.length || !visible ? `${action} ${scope} emojis (${count})`
+		: `${visible.toLocaleString()} ${visible === 1 ? "match" : "matches"} · No bulk actions`;
+	const checkbox = <input type="checkbox" aria-label={label} title={label} checked={all}
+		disabled={busy || !matches.length} ref={box => { if (box) { box.indeterminate = checked > 0 && !all; } }}
+		onChange={toggleMatches} />;
+	return {checkbox, label, hidden, count, toggleMatches};
+}
+
+export function SelectionBar(props: Matches & {
+	review(): void; only: boolean; children: React.ReactNode; impact?: React.ReactNode;
+}) {
+	const {matches, selected, busy, choose, children, review, only, scope, impact} = props;
+	const {checkbox, label, hidden, count, toggleMatches} = matchSelection(props);
+	return <div className={`ir-line ir-selection${selected.size ? " ir-active" : ""}`}>
+		{scope !== "Factorio" && <label>{checkbox}{label}</label>}
+		{scope === "Factorio" && !selected.size && <div className="ir-line">
+			<span>{matches.length ? count : label}{matches.length === props.visible && matches.length > 0
+				&& (matches.length === 1 ? " emoji" : " emojis")}</span>
+			{matches.length > 0 && <button className="ir-link" disabled={busy} onClick={toggleMatches}>
+				Select all matching
+			</button>}
+		</div>}
+		{selected.size > 0 && <div className="ir-line ir-summary">
+			<button className="ir-link" aria-pressed={only}
 				disabled={busy} onClick={review} title="Show selected emojis">
 				{only ? "Back to list" : <><span>{selected.size.toLocaleString()} selected</span>
 					{hidden > 0 && ` · ${hidden} hidden`}</>}
-			</button>}
-			{selected.size > 0 && <button disabled={busy} onClick={() => choose(new Set())}>Clear selection</button>}
+			</button>
+			{impact && <span className="ir-impact">{impact}</span>}
+		</div>}
+		<div className="ir-line ir-actions">
+			{selected.size > 0 && <button className="ir-link" disabled={busy}
+				onClick={() => choose(new Set())}>Clear selection</button>}
 			{children}
 		</div>
 	</div>;

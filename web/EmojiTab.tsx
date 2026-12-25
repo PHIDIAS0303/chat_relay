@@ -14,7 +14,7 @@ import {planProblem, removalTarget, UNVERIFIED_SELECTION} from "../lib/iconRevie
 import {ServerLabel} from "./ServerSelect.js";
 import {useRemovalQueue} from "./EmojiRemoval.js";
 import type {OtherEmojiProps} from "./OtherEmojis.js";
-import {IconRegistry, SwitchingInventory} from "./IconRegistry.js";
+import {IconRegistry, PackLink, SwitchingInventory} from "./IconRegistry.js";
 import {imageGuide} from "./ImageExport.js";
 import type {BotRowProps} from "./Bot.js";
 
@@ -248,7 +248,7 @@ function DestinationHeading({bot, destination, applying}: {
 }) {
 	const {guilds, serverId, servers, choose} = destination;
 	const app = <span className="ir-destination">
-		<Avatar size={28} src={botAvatarUrl(bot)} icon={<RobotOutlined />} alt="" />
+		<Avatar size={34} src={botAvatarUrl(bot)} icon={<RobotOutlined />} alt="" />
 		<span>{bot?.name || "Discord app"}</span><small>App</small>
 	</span>;
 	const names = new Map<string, number>();
@@ -309,19 +309,20 @@ function Inventory({mayManage, destination, botProps}: {
 			inventory.setResult(notice);
 		},
 	} : undefined;
-	return <section className="cr-panel">
-		<div className="cr-between">
-			<div className="ir-heading">
+	return <section className="cr-panel ir-panel">
+		<div className="cr-between ir-header">
+			<div className="ir-heading" title={destination.serverId ? "Shared with everyone in this Discord server."
+				: "Available to this bot across Discord servers."}>
 				<DestinationHeading bot={bot} destination={destination} applying={applying} />
-				<span className="cr-muted">{destination.serverId ? "Shared with everyone in this Discord server."
-					: "Available to this bot across Discord servers."}</span>
 			</div>
+			{report && <PackLink report={report} />}
 			{report && <Capacity report={report} />}
 			<div className="ir-line ir-controls">
-				<Button disabled={applying || report === undefined} icon={<ReloadOutlined />} onClick={() => {
-					onRecheck();
-					reload();
-				}}>Refresh</Button>
+				<Button title="Refresh" aria-label="Refresh" disabled={applying || report === undefined}
+					icon={<ReloadOutlined />} onClick={() => {
+						onRecheck();
+						reload();
+					}} />
 			</div>
 		</div>
 		<div className="ir-bar ir-source">

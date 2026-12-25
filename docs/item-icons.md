@@ -182,7 +182,9 @@ and `simple-entity-with-owner` across all categories from the catalog and new ad
 bindings still work and count toward the impact shown before removal.
 
 For a batch, click rows or use the checkbox beside **Factorio object** to select
-all matches, including rows beyond the visible list. The bottom bar shows the
+all eligible matches, including rows beyond the visible list. If you can add emojis
+but cannot remove them, the checkbox skips installed emojis with no update available.
+The bottom bar shows the
 selection count and the slot impact of each available action. Unchecking
 a row only changes the selection. It leaves the emoji on Discord and in chat.
 Deselecting matches preserves selections outside the filter. Choose the **selected** count to see

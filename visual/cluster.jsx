@@ -235,7 +235,7 @@ function parameterRows() {
 function initialIcons() {
 	if (outage === "parameters") { return numberedParameters; }
 	const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
-		"badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
+		"badged", "lost-app-remove", "no-app-remove", "slow-app-remove", "remove-revoked"];
 	return populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
 }
 

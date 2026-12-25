@@ -23,10 +23,12 @@ const states: Record<IconState, string> = {
 	new: "Not added", unchanged: "On Discord", changed: "Changed", missing: "Missing",
 	unused: "Unused", unavailable: "No image", unknown: "Unknown",
 };
-const selectable = (row: ReportRow) => addable(row) || removable(row)
-	|| Boolean(!row.conflict && row.state === "unchanged" && row.emojiName);
+function selectable(row: ReportRow, {sync, remove}: Props) {
+	return Boolean((sync && addable(row)) || (remove && removable(row)));
+}
 const number = (value?: number | null) => value?.toLocaleString() ?? "Unknown";
 interface Props {
+	active: boolean;
 	view: View;
 	setView(value: View): void;
 	report: IconReport | null;
@@ -66,8 +68,9 @@ function DiscordStatus({row, view}: {row: ReportRow; view: View}) {
 // A filter can match an unlinked object. Never offer its sibling's emoji for removal.
 const unlinkedMatch = (row: ReportRow, display: ReportRow) => row.state === "unchanged" && addable(display);
 
-function IconRow({group, checked, toggle, busy, remove, add, full, display, view}: {
+function IconRow({group, checked, toggle, busy, eligible, remove, add, full, display, view}: {
 	display: ReportRow; view: View;
+	eligible: boolean;
 	group: Group; checked: boolean; toggle?(): void; busy: boolean; full: boolean;
 	remove?(): void; add?(): void;
 }) {
@@ -75,7 +78,7 @@ function IconRow({group, checked, toggle, busy, remove, add, full, display, view
 	const kind = categoryNames[display.category];
 	const unlinked = unlinkedMatch(row, display);
 	const action = unlinked ? "Link remaining" : "Add emoji";
-	const disabled = busy || unlinked || (add ? !selectable(row) : !row.removal);
+	const disabled = busy || !eligible;
 	const link = unlinked || row.reusable;
 	return <tr className={checked ? "ir-picked" : ""} data-selectable={Boolean(toggle && !disabled)}
 		onClick={event => {
@@ -157,18 +160,20 @@ function showExternal({view, other}: Props, only: boolean) {
 function selectionData(
 	props: Props, groups: Group[], choices: Group[], selected: Set<string>, editing: boolean, only: boolean,
 ) {
-	const {query, view, filter, report, busy, sync} = props;
-	const picked = choices.filter(({row}) => selected.has(keyOf(row)));
+	const {query, view, filter, report, busy} = props;
+	const picked = choices.filter(({row}) => selected.has(keyOf(row)) && selectable(row, props));
+	// Removal pauses on hidden tabs. Only prune after a real change in access or inventory.
+	const retained = props.active && !props.tokenDraft && picked.length !== selected.size
+		? new Set(picked.map(({row}) => keyOf(row))) : undefined;
 	const listed = view === "available" ? choices : groups;
 	const search = normalized(query);
 	const filtered = only ? picked : listed.filter(group => matches(group, view, filter, search));
-	const visible = filtered.map(group => ({
-		group, display: only ? group.row : matchedRow(group, filter, search) ?? group.row,
-	}));
-	const eligible = visible
-		.filter(({group: {row}, display}) => !unlinkedMatch(row, display))
-		.map(({group}) => group.row)
-		.filter(row => (sync ? selectable(row) : Boolean(row.removal))).map(keyOf);
+	const visible = filtered.map(group => {
+		const display = only ? group.row : matchedRow(group, filter, search) ?? group.row;
+		const eligible = !unlinkedMatch(group.row, display) && selectable(group.row, props);
+		return {group, display, eligible};
+	});
+	const eligible = visible.filter(entry => entry.eligible).map(({group}) => keyOf(group.row));
 	const additions = picked.filter(({row}) => addable(row));
 	// Entries that shared an old image can now show different artwork. Remove their emoji once.
 	const removals = [...new Map(picked.filter(({row}) => removable(row)).map(({row}) => [row.emojiId, row])).values()];
@@ -183,7 +188,7 @@ function selectionData(
 	const showCatalog = filter !== "other" && groups.length > 0
 		&& Boolean(visible.length || selected.size || !showExternal(props, only));
 	return {
-		selected, only, showCatalog, visible, eligible, additions, images, removals,
+		selected, retained, only, showCatalog, visible, eligible, additions, images, removals,
 		slots, free, over, tooMany, blocked, entries,
 	};
 }
@@ -271,9 +276,7 @@ function Selection(props: Props) {
 		other, keep} = props;
 	const groups = useMemo(() => catalog(report?.rows ?? []), [report]);
 	const choices = useMemo(() => withUnlinked(groups), [groups]);
-	const [selected, setSelected] = useState(() => new Set(
-		choices.filter(({row}) => selectable(row) && keep?.has(keyOf(row))).map(({row}) => keyOf(row))
-	));
+	const [selected, setSelected] = useState(() => new Set(keep));
 	const [error, setError] = useState("");
 	const [editing, setEditing] = useState(false);
 	const [otherCount, setOtherCount] = useState(0);
@@ -283,6 +286,7 @@ function Selection(props: Props) {
 	if (removing && (!remove || removing.some(row => !report?.rows.includes(row)))) { setRemoving(undefined); }
 	const showOther = showExternal(props, only);
 	const data = selectionData(props, groups, choices, selected, editing, only);
+	if (data.retained) { choose(data.retained); }
 	const {visible, blocked, free, showCatalog} = data;
 	const [reverse, setReverse] = useState(false);
 	const listed = view + filter + query + only + reverse;
@@ -331,8 +335,8 @@ function Selection(props: Props) {
 						<th scope="col">Discord emoji</th>
 						<th scope="col">Actions</th>
 					</tr></thead>
-					<tbody>{shown.map(({group, display}) => <IconRow key={keyOf(group.row)} group={group}
-						display={display} view={view}
+					<tbody>{shown.map(({group, display, eligible}) => <IconRow key={keyOf(group.row)} group={group}
+						display={display} view={view} eligible={eligible}
 						checked={!unlinkedMatch(group.row, display) && selected.has(keyOf(group.row))}
 						toggle={canSelect ? () => toggle(group.row) : undefined}
 						busy={blocked || Boolean(props.tokenDraft)} full={free === 0}

@@ -194,7 +194,11 @@ test("server removal requires separate permission even for app managers", async 
 	await expect(tab.getByRole("button", {name: "Remove from Discord for Iron plate"})).toBeVisible();
 	await chooseDestination(page, "Solar");
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
+	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeDisabled();
+	await expect(allMatches(tab)).toHaveAccessibleName(/1 of 3 selectable/);
 	await allMatches(tab).check();
+	await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
+	await expect(tab.getByLabel("Iron plate", {exact: true})).not.toBeChecked();
 	await expect(tab.getByRole("button", {name: /Remove from Discord for|Remove \d+ server/})).toHaveCount(0);
 	await expect(tab.getByRole("button", {name: "Remove from Discord: wink"})).toBeVisible();
 	await expect(syncAction(tab)).toHaveText("Add 1 server emoji");
@@ -229,10 +233,45 @@ test("a delayed app removal refreshes the inventory while Settings is open", asy
 	expect(await page.evaluate(() => window.removedIcons)).toHaveLength(1);
 });
 
+test("losing removal access clears only removal selections, including hidden rows", async ({page}) => {
+	const tab = await openIcons(page, "remove-revoked");
+	await allMatches(tab).check();
+	await expect(tab.getByText("3 selected", {exact: true})).toBeVisible();
+	await page.getByRole("tab", {name: "Settings"}).click();
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	await expect(tab.getByText("3 selected", {exact: true})).toBeVisible();
+	await tab.getByRole("searchbox").fill("Nauvis");
+	const access = enabled => page.evaluate(detail => {
+		window.dispatchEvent(new CustomEvent("remove-access", {detail}));
+	}, enabled);
+	await access(false);
+	await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
+	await tab.getByRole("searchbox").clear();
+	const plate = tab.getByLabel("Iron plate", {exact: true});
+	await expect(plate).toBeDisabled();
+	await access(true);
+	await expect(plate).toBeEnabled();
+	await expect(plate).not.toBeChecked();
+	await expect(tab.getByLabel("Nauvis", {exact: true})).toBeChecked();
+	expect(await page.evaluate(() => window.removedIcons ?? window.review)).toBeUndefined();
+});
+
 test("app removal requires its own permission", async ({page}) => {
 	const tab = await openIcons(page, "no-app-remove");
 	await expect(tab.getByText(":iron_plate:")).toBeVisible();
 	await expect(tab.getByRole("button", {name: /Remove from Discord for/})).toHaveCount(0);
+	await tab.getByRole("button", {name: "On Discord"}).click();
+	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeDisabled();
+	await expect(tab.getByRole("checkbox", {name: "2 matches · No bulk actions"})).toBeDisabled();
+	await tab.getByText(":iron_plate:").click();
+	await expect(tab.getByRole("button", {name: "Clear selection"})).toHaveCount(0);
+	await tab.getByRole("button", {name: "All", exact: true}).click();
+	await allMatches(tab).press("Space");
+	await expect(tab.getByLabel("Nauvis", {exact: true})).toBeChecked();
+	await expect(tab.getByLabel("Iron plate", {exact: true})).not.toBeChecked();
+	await expect(syncAction(tab)).toHaveText("Add 1 app emoji");
+	expect(await page.evaluate(() => window.removedIcons ?? window.review)).toBeUndefined();
 	await tab.getByLabel("Filter icons").selectOption("other");
 	await expect(tab.getByRole("button", {name: "Remove from Discord: waving"})).toBeVisible();
 });

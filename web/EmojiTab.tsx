@@ -388,7 +388,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 		{sync && tokenDraft && <p role="status">
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
-		{report !== undefined && !job && <IconRegistry report={report}
+		{report !== undefined && !job && <IconRegistry report={report} active={destination.active}
 			sync={sync} remove={inventory.remove} progress={inventory.progress}
 			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report)}

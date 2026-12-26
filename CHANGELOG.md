@@ -4,6 +4,7 @@
 
 ### Changes
 
+- Chat Relay automatically links matching objects to a verified emoji in the same mod pack and destination. The picker skips remnants and explosion effects and no longer needs manual linking buttons.
 - Edit each message on the Templates tab, including those from other plugins. New wording can use the shared layout or replace it. Existing custom messages keep their full format. Deaths, achievements, rockets and research gain `{cause}`, `{achievement}`, `{count}` and `{technology}`. Older hosts fall back to the original message when required data is unavailable.
 - An export that uses the new wording is version 2, which Chat Relay 2.2.1 and older cannot import. Version 1 exports still import.
 - Other plugins can offer an event with one small `chatRelay` object: when it happens, its variables and its default wording. Chat Relay works out the rest and logs what is wrong with a definition. Plugins that use `chatRelayV1` keep working. #112

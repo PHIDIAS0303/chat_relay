@@ -226,7 +226,8 @@ function emojiFor(rows, id, state) {
 function aliasFixture(rows, scope) {
 	if (outage === "partial-alias") {
 		rows.push(["placed-pump", "Placed pump", "new", false, undefined, "entity"]);
-		rows.push(["placed-plate", "Placed plate", synced.get(scope).has("placed-plate") ? "unchanged" : "new",
+		const pending = window.placedPlateChanged ? "changed" : "new";
+		rows.push(["placed-plate", "Placed plate", synced.get(scope).has("placed-plate") ? "unchanged" : pending,
 			false, undefined, "entity"]);
 	}
 	if (outage === "aliases" && synced.get(scope).has("iron-plate")) {

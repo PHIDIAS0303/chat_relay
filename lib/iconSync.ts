@@ -37,6 +37,25 @@ type Images = ReturnType<typeof exportedIconLookup>;
 type Catalog = Awaited<ReturnType<Images["catalog"]>>;
 type Revisions = Map<string, string | undefined>;
 
+// Only a current, verified binding in this pack can authorize another object with identical artwork.
+function linkMatching(data: Registry, packId: number, catalog: NonNullable<Catalog>,
+	verified: ReadonlyMap<string, ApplicationEmoji>) {
+	const bound = new Map(data.bindings.filter(row => row.packId === packId)
+		.map(row => [bindingKey(packId, row), row.digest]));
+	const pending = new Set(data.icons.filter(icon => icon.pendingName).map(icon => icon.digest));
+	const sources = new Set<string>();
+	const candidates = [];
+	for (const {ref, digest} of catalog.entries) {
+		if (!digest || !isCatalogIcon(ref) || !verified.has(digest) || pending.has(digest)) { continue; }
+		const current = bound.get(bindingKey(packId, ref));
+		if (current === digest) { sources.add(digest); }
+		if (!current) { candidates.push({packId, ...ref, digest, revision: catalog.revision}); }
+	}
+	for (const binding of candidates) {
+		if (sources.has(binding.digest)) { data.bindings.push(binding); }
+	}
+}
+
 interface VerifiedIcons {
 	generation: symbol;
 	until: number;
@@ -435,36 +454,69 @@ export class IconSync {
 		if (session !== this.context.session()) { throw new Error("Bot changed during check"); }
 	}
 
-	/** Read the inventory once per pass, even when many instances share a pack. */
-	scan(targets: IconTarget[], serverId?: string) {
+	private async saveLinks(data: Registry, originalCount: number) {
+		const key = `links:${data.applicationId}:${data.serverId ?? "app"}`;
+		try {
+			await new IconRegistry(this.context.directory, data.applicationId, data.serverId).write(data);
+			this.unread.forget(key);
+		} catch (err) {
+			// Keep verified links available, but never publish additions that were not saved.
+			data.bindings.length = originalCount;
+			this.unread.report(key, `[Chat Relay] Cannot save shared emoji links. Retrying. ${reasonOf(err)}`);
+		}
+	}
+
+	private async readCatalogs(targets: IconTarget[]) {
+		const catalogs = [];
+		const seen = new Set<number | undefined>();
+		for (const target of targets) {
+			const pack = this.resolve(target);
+			if (seen.has(pack?.id)) { continue; }
+			seen.add(pack?.id);
+			const catalog = await this.images.catalog(pack);
+			catalogs.push({target, pack, catalog});
+		}
+		return {catalogs, seen};
+	}
+
+	/** Only background reconciliation persists new links. Dashboard and CLI reports stay read-only. */
+	scan(targets: IconTarget[], serverId?: string, mode: "inspect" | "reconcile" = "inspect") {
 		const session = this.context.session();
 		return this.serial.run(async () => {
 			const check = () => this.checkSession(session);
 			check();
 			const inventory = await readInventory(this.context.directory, session, serverId, check, this.unread);
-			const reports = [];
-			const seen = new Set<number | undefined>();
+			const {data, remote} = inventory;
+			const verified = data && remote ? compare([], data, remote).verified : undefined;
+			const originalCount = data?.bindings.length ?? 0;
+			const {catalogs, seen} = await this.readCatalogs(targets);
 			const revisions: Revisions = new Map();
-			for (const target of targets) {
-				const pack = this.resolve(target);
-				if (seen.has(pack?.id)) { continue; }
-				seen.add(pack?.id);
-				const catalog = await this.images.catalog(pack);
+			check();
+			for (const {target, pack, catalog} of catalogs) {
 				const current = this.resolve(target);
 				const revision = this.images.revision(current);
 				if (pack?.id !== current?.id || (catalog && catalog.revision !== revision)) {
 					throw new ValidationError("Export changed during check");
 				}
-				const instanceId = typeof target === "number" ? target : undefined;
-				const report = inspectIcons(instanceId, pack, catalog?.entries, inventory, revision);
-				reports.push(report);
+				if (mode === "reconcile" && current && !current.isDeleted && catalog && data && verified) {
+					linkMatching(data, current.id, catalog, verified);
+				}
+			}
+			if (data && data.bindings.length !== originalCount) {
+				await this.saveLinks(data, originalCount);
+				check();
+			}
+			const reports = catalogs.map(({target, pack, catalog}) => {
+				if (catalog && catalog.revision !== this.images.revision(this.resolve(target))) {
+					throw new ValidationError("Export changed during check");
+				}
 				// The management list omits placeholders. Chat still verifies every existing binding.
 				this.approve(pack, inventory.data, catalog, revisions);
-			}
-			check();
-			const {data, remote} = inventory;
-			if (session && data && remote) {
-				await this.publish(session, data, compare([], data, remote).verified, revisions, seen);
+				const instanceId = typeof target === "number" ? target : undefined;
+				return inspectIcons(instanceId, pack, catalog, inventory);
+			});
+			if (session && data && verified) {
+				await this.publish(session, data, verified, revisions, seen);
 			} else {
 				this.verified.delete(serverId);
 			}

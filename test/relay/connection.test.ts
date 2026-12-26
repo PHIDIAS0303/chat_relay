@@ -88,7 +88,9 @@ describe("Relay: the connection", () => {
 				instances: channels.map((channel, id) => ({id, settings: {[INSTANCE_CHANNEL]: channel}})),
 			});
 			await vi.advanceTimersByTimeAsync(2001);
-			expect(scan.mock.calls).toEqual([[[0, 1, 2], undefined], [[0], "alpha"], [[1], "beta"]]);
+			expect(scan.mock.calls).toEqual([
+				[[0, 1, 2], undefined, "reconcile"], [[0], "alpha", "reconcile"], [[1], "beta", "reconcile"],
+			]);
 			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Could not refresh item icons"));
 			expect(logger.warn.mock.calls.flat().join(" ")).toContain("inventory failure");
 			await hooks.shutdown.invoke();

@@ -79,7 +79,8 @@ export function catalog(rows: ReportRow[]) {
 	}
 	for (const [image, aliases] of images) {
 		for (const row of aliases) {
-			const linked = !row.emojiId && addable(row) ? installed.get(image) : undefined;
+			// Only new objects link automatically. Changed artwork still needs approval if the old emoji vanished.
+			const linked = row.state === "new" && !row.emojiId && !row.conflict ? installed.get(image) : undefined;
 			const primary = linked ?? row;
 			const action = addable(primary) ? "add" : "";
 			const key = JSON.stringify([image, action, primary.emojiId ?? (action || keyOf(primary))]);
@@ -92,20 +93,8 @@ export function catalog(rows: ReportRow[]) {
 	return [...groups.values()].sort(byLabel);
 }
 
-/**
- * Also list objects that could use an emoji their image already has. Each is available to link under its own
- * key, so selecting it never selects the linked object whose emoji could be removed.
- */
-export const withUnlinked = (groups: Group[]) => groups.flatMap(group => {
-	const members = group.row.state === "unchanged" ? group.members.filter(addable) : [];
-	return members.length ? [group, {...group, row: members[0], members}] : [group];
-}).sort(byLabel);
-
 /** Adding an image links all its eligible entries, including those listed apart. */
-export const additionsOf = (groups: Group[]) => [...new Set(groups.flatMap(group => {
-	const rows = group.row.state === "unchanged" ? group.members : group.aliases;
-	return rows.filter(addable);
-}))];
+export const additionsOf = (groups: Group[]) => [...new Set(groups.flatMap(group => group.aliases.filter(addable)))];
 
 // A filter can match an unlinked object. Never offer its sibling's emoji for removal.
 export const unlinkedMatch = (row: ReportRow, display: ReportRow) => row.state === "unchanged" && addable(display);

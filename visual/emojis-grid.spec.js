@@ -195,6 +195,24 @@ test("grid search for an unlinked alias cannot remove the installed emoji", asyn
 	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
 });
 
+test("changed artwork matching an installed emoji still needs approval in both views", async ({page}) => {
+	await page.addInitScript(() => { window.placedPlateChanged = true; });
+	const tab = await openGrid(page, "partial-alias");
+	await tab.getByRole("button", {name: "List and unlinked emojis"}).click();
+	await tab.getByRole("button", {name: "Available to add"}).click();
+	await expect(tab.getByRole("button", {name: "Add emoji for Placed plate"})).toBeEnabled();
+	await tab.getByRole("button", {name: "Emoji grid"}).click();
+	const changed = tile(tab, "Placed plate");
+	await expect(changed).toHaveAttribute("data-state", "Changed");
+	await changed.press("Space");
+	await expect(changed).toHaveAttribute("data-state", "Adding");
+	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "On Discord");
+	expect(await page.evaluate(() => window.review ?? window.removedIcons)).toBeUndefined();
+	await tab.getByRole("button", {name: "Apply", exact: true}).click();
+	await expect.poll(() => page.evaluate(() => window.review)).toEqual([{category: "entity", id: "placed-plate"}]);
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
 test("grid refresh retries missing thumbnails on the same revision", async ({page}) => {
 	await page.addInitScript(() => { window.missingGridThumbnails = true; });
 	const tab = await openGrid(page);

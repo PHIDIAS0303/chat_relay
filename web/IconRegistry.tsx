@@ -11,11 +11,11 @@ import {EmojiGrid} from "./EmojiGrid.js";
 import {layoutFor} from "./emojiLayout.js";
 import {
 	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
-	unlinkedMatch, withUnlinked, type Group, type View,
+	unlinkedMatch, type Group, type View,
 } from "./emojiCatalog.js";
 import {
 	ArrowDownOutlined, ArrowUpOutlined, CheckCircleFilled, DeleteOutlined,
-	ExportOutlined, LinkOutlined, PlusOutlined, SearchOutlined,
+	ExportOutlined, PlusOutlined, SearchOutlined,
 } from "@ant-design/icons";
 import {
 	iconSource, ICON_CAPACITY, type IconReport, type IconState, type ReportRow,
@@ -72,9 +72,7 @@ function IconRow({group, checked, toggle, busy, eligible, remove, add, full, dis
 	const {row} = group;
 	const kind = categoryNames[display.category];
 	const unlinked = unlinkedMatch(row, display);
-	const action = unlinked ? "Link remaining" : "Add emoji";
 	const disabled = busy || !eligible;
-	const link = unlinked || row.reusable;
 	return <tr className={checked ? "ir-picked" : ""} data-selectable={Boolean(toggle && !disabled)}
 		onClick={event => {
 			if (!disabled && !(event.target as Element).closest("button, label, input")
@@ -86,17 +84,14 @@ function IconRow({group, checked, toggle, busy, eligible, remove, add, full, dis
 			<Sprite row={row} />
 			<span>{display.label}</span>
 		</label></th>
-		<td className="ir-emoji"><DiscordStatus row={row} view={view} />
-			{unlinked && <small>Object unlinked</small>}</td>
+		<td className="ir-emoji"><DiscordStatus row={row} view={view} /></td>
 		<td><div className="ir-row-actions">
 			{remove && !unlinked && removable(row) && <button className="ir-remove" disabled={busy}
 				aria-label={`Remove from Discord for ${display.label}`} aria-description={kind}
 				title="Remove from Discord" onClick={remove}><DeleteOutlined aria-hidden /></button>}
-			{add && (unlinked || addable(row)) && <button className="ir-add"
-				disabled={busy || (full && !unlinked && !row.reusable)}
-				aria-label={`${action} for ${display.label}`} aria-description={kind}
-				title={link && !unlinked ? "Link emoji" : action} onClick={add}>
-				{link ? <LinkOutlined aria-hidden /> : <PlusOutlined aria-hidden />}</button>}
+			{add && addable(row) && <button className="ir-add" disabled={busy || (full && !row.reusable)}
+				aria-label={`Add emoji for ${display.label}`} aria-description={kind}
+				title="Add emoji" onClick={add}><PlusOutlined aria-hidden /></button>}
 		</div></td>
 	</tr>;
 }
@@ -153,16 +148,15 @@ function showExternal({view, other}: Props, only: boolean) {
 }
 
 function selectionData(
-	props: Props, groups: Group[], choices: Group[], selected: Set<string>, editing: boolean, only: boolean,
+	props: Props, groups: Group[], selected: Set<string>, editing: boolean, only: boolean,
 ) {
 	const {query, view, filter, report, busy} = props;
-	const picked = choices.filter(({row}) => selected.has(keyOf(row)) && selectable(row, props));
+	const picked = groups.filter(({row}) => selected.has(keyOf(row)) && selectable(row, props));
 	// Removal pauses on hidden tabs. Only prune after a real change in access or inventory.
 	const retained = props.active && !props.tokenDraft && picked.length !== selected.size
 		? new Set(picked.map(({row}) => keyOf(row))) : undefined;
-	const listed = view === "available" ? choices : groups;
 	const search = normalized(query);
-	const filtered = only ? picked : listed.filter(group => matches(group, view, filter, search));
+	const filtered = only ? picked : groups.filter(group => matches(group, view, filter, search));
 	const visible = filtered.map(group => {
 		const display = only ? group.row : matchedRow(group, filter, search) ?? group.row;
 		const eligible = !unlinkedMatch(group.row, display) && selectable(group.row, props);
@@ -176,15 +170,14 @@ function selectionData(
 	const free = report?.remaining;
 	const over = typeof free === "number" && slots > free;
 	const images = new Set(additions.map(({row}) => imageOf(row))).size;
-	const entries = additionsOf(additions).length;
-	const tooMany = entries > ICON_CAPACITY;
+	const tooMany = additionsOf(additions).length > ICON_CAPACITY;
 	const blocked = Boolean(busy || editing);
 
 	const showCatalog = filter !== "other" && groups.length > 0
 		&& Boolean(visible.length || selected.size || !showExternal(props, only));
 	return {
 		selected, retained, only, showCatalog, visible, eligible, additions, images, removals,
-		slots, free, over, tooMany, blocked, entries,
+		slots, free, over, tooMany, blocked,
 	};
 }
 
@@ -204,7 +197,6 @@ function selectionImpact({remove, sync}: Props, data: ReturnType<typeof selectio
 	}
 	if (sync && additions.length) {
 		impact.push(`${number(slots)} slot${slots === 1 ? "" : "s"} needed`);
-		impact.push(`${number(data.entries)} object${data.entries === 1 ? "" : "s"} to link`);
 	}
 	return impact.join(" · ");
 }
@@ -276,7 +268,6 @@ function Selection(props: Props) {
 	const {report, sync, remove, progress, name, busy, query, filter, view,
 		other, keep} = props;
 	const groups = useMemo(() => catalog(report?.rows ?? []), [report]);
-	const choices = useMemo(() => withUnlinked(groups), [groups]);
 	const [selected, setSelected] = useState(() => new Set(keep));
 	const [error, setError] = useState("");
 	const [editing, setEditing] = useState(false);
@@ -286,7 +277,7 @@ function Selection(props: Props) {
 	const [removing, setRemoving] = useState<ReportRow[]>();
 	if (removing && (!remove || removing.some(row => !report?.rows.includes(row)))) { setRemoving(undefined); }
 	const showOther = showExternal(props, only);
-	const data = selectionData(props, groups, choices, selected, editing, only);
+	const data = selectionData(props, groups, selected, editing, only);
 	useSlotPreview(props.onSlotChange, listSlotDelta(props, data));
 	if (data.retained) { choose(data.retained); }
 	const {visible, blocked, free, showCatalog} = data;

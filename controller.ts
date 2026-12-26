@@ -17,7 +17,7 @@ import {exportedIconLookup} from "./lib/exportedIcons.js";
 import {connectGraphics} from "./lib/graphics.js";
 import {IconJobs} from "./lib/iconJobs.js";
 import {IconSync} from "./lib/iconSync.js";
-import {IconDoctorRequest} from "./lib/iconReport.js";
+import {IconDoctorRequest, type IconTarget} from "./lib/iconReport.js";
 import {watchIcons} from "./lib/iconWatcher.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID} from "./lib/iconPack.js";
 import {inviteOf, inviteServerName, inviteUrl} from "./lib/invites.js";
@@ -244,8 +244,8 @@ export default async function(context: ControllerPluginContext) {
 	));
 	const lastDrift = new Map<string | undefined, string>();
 	const refreshes = new ChangedText<string>(text => logger.warn(text));
-	const scan = async (ids: number[], serverId?: string) => {
-		const reports = await icons.scan(ids, serverId);
+	const scan = async (targets: IconTarget[], serverId?: string) => {
+		const reports = await icons.scan(targets, serverId, "reconcile");
 		refreshes.forget(serverId ? `server ${serverId}` : "application");
 		const drift = reports.filter(r => r.exitCode && (r.usable !== null || r.pending))
 			.map(r => `pack ${r.packId} (${r.steps.join(" ")})`).join(", ");
@@ -261,10 +261,13 @@ export default async function(context: ControllerPluginContext) {
 	const reconcile = process.env.CHAT_RELAY_ICON_RECONCILE !== "false";
 	const iconWatcher = watchIcons(async () => {
 		if (!bot.emojiSession()) { return; }
-		const ids = [...controller.instances.values()]
+		const targets: IconTarget[] = [...controller.instances.values()]
 			.filter(i => i.status !== "deleted" && !i.config.get("instance.is_template"))
 			.map(i => i.id);
-		if (ids.length) { await scan(ids); }
+		// The dashboard can manage the default pack before any instance uses it.
+		const pack = packById(defaultPackId());
+		if (pack && !pack.isDeleted) { targets.push({packId: pack.id}); }
+		if (targets.length) { await scan(targets); }
 	}, err => refreshFailed("application", err), shutdown.signal, reconcile);
 	// Channel checks finish after authentication. Never query servers just because the bot joined them.
 	const serverWatcher = watchIcons(async () => {

@@ -204,10 +204,14 @@ describe("A link that a plugin builds from pieces", () => {
 		expect(render("{content}", "{a} {b}", {a: "discord.g", b: "g/abc"}, "{plugin.a}{plugin.b}"))
 			.toBe("discord\\.gg/abc");
 		expect(render("https://example.com {content}", "{a}", {a: "Ada"})).toBe("https://example.com Ada");
+		for (const link of ["https://example.com/invite/abc", "https://my.gg/a", "https://www.gg/"]) {
+			expect(render("{content}", "{a}", {a: "Ada"}, `{a} ${link}`)).toBe(`Ada ${link}`);
+		}
 	});
 
 	it("keeps the outer code span intact without displaying link escapes", () => {
 		expect(render("`{content}`", "{a}", {a: "/10"})).toBe("`/10`");
+		expect(render("`{content}` `{instance_name}`", "{a}", {a: "a`"})).toBe("`a` `Nauvis`");
 		expect(render("`{content}`", "prefix `discord.g{a}` tail", {a: "g/abc"}))
 			.toBe("`prefix discord.gg/abc tail`");
 	});

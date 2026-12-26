@@ -115,7 +115,7 @@ type Variables = Readonly<Record<string, string | PluginValue>>;
 
 // Only link syntax written literally by the admin is trusted. Split it with a temporary separator that plugin
 // definitions and values cannot supply. Check all other links after substitution and bold unwrapping.
-const keepAdminLinks = (text: string) => text.replace(/:\/\/|www\.|discord\.gg|discord(?:app)?\.com\/invite|\]\(/gi,
+const keepAdminLinks = (text: string) => text.replace(/:\/\/|www(?=\.)|\.gg|\/invite|\]\(/gi,
 	part => `${part.slice(0, -1)}\0${part.slice(-1)}`);
 
 const withoutLinks = (text: string) => text.replace(
@@ -282,7 +282,7 @@ export class MessageTemplate {
 		) => {
 			if (name === "content" || match === "**{content}**") {
 				// An outer code span owns the backticks. Inner ones would turn its contents back into markup.
-				if (pluginEvent && inCode(template, at, true)) { return content.replaceAll("`", "") || " "; }
+				if (pluginEvent && inCode(template, at, true)) { return content.replace(/\\?`/g, "") || " "; }
 				return name === "content" ? content : boldContent(content);
 			}
 			if (name?.startsWith("plugin.") || EVENT_PLACEHOLDERS.has(name)) {

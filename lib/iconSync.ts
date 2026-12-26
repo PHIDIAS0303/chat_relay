@@ -213,6 +213,11 @@ export class IconSync {
 
 	async doctor(target: IconTarget, serverId?: string) {
 		const [report] = await this.scan([target], serverId);
+		// Only pack reports feed the picker. Background scans and upload plans need no tab artwork.
+		if (typeof target !== "number" && report.revision) {
+			const layout = await this.images.layout(this.resolve(target), report.revision);
+			if (layout) { report.layout = layout; }
+		}
 		return report;
 	}
 

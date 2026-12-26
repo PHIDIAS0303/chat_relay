@@ -5,10 +5,10 @@ import {PNG} from "pngjs";
 import type {AssetConnection, AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {ValidationError, type ExportLocale} from "@clusterio/lib";
 import {ChangedText, reasonOf} from "./diagnostics.js";
-import {itemLabel} from "./items.js";
-import {readTile, thumbnail} from "./iconTiles.js";
+import {itemLabel, localizedLabel} from "./items.js";
+import {decodeTile, readTile, thumbnail} from "./iconTiles.js";
 import {readImage} from "./graphics.js";
-import {ICON_TYPES} from "./iconReport.js";
+import {ICON_TYPES, type EmojiLayout} from "./iconReport.js";
 import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
 import {SAMPLE_ACHIEVEMENT_ID, SAMPLE_TECHNOLOGY_ID, type IconPack} from "./iconPack.js";
@@ -23,6 +23,38 @@ type Index = {tiles: Tiles; snapshot: AssetSnapshot; revision: string; failed: I
 /** A failure is kept until it is known whether the pack still has a catalog. */
 type State = {revision?: string; generation: number; stop?: () => void; failure?: {cause: unknown}};
 export type CatalogTile = {ref: IconRef; label: string; digest?: string};
+
+// The published 0.9.0 reader predates this optional snapshot capability.
+interface MenuGroup {
+	id: string;
+	localeKey: string;
+	icon?: {type: "item-group"; name: string};
+	subgroups: readonly {members: readonly Pick<InventoryIcon, "category" | "type" | "name">[]}[];
+}
+type MenuSnapshot = AssetSnapshot & {
+	getIconMenu?(categories: readonly string[]): Promise<{groups: readonly MenuGroup[]} | undefined>;
+};
+
+async function readLayout(index: Index, packId: number, names?: Map<string, string>): Promise<EmojiLayout | undefined> {
+	const snapshot: MenuSnapshot = index.snapshot;
+	const menu = await snapshot.getIconMenu?.(ICON_TYPES);
+	if (!menu) { return undefined; }
+	const groups: EmojiLayout["groups"] = [];
+	for (const {id, localeKey, icon, subgroups} of menu.groups) {
+		if (id === "environment" || !id || icon?.type !== "item-group" || icon.name !== id) { continue; }
+		const rows = subgroups.map(({members}) => members.flatMap(member => {
+			const category = ICON_TYPES.find(key => key === member.category);
+			return category && index.tiles[category].get(member.name)?.row.type === member.type
+				? [`${category}:${member.name}`] : [];
+		})).filter(row => row.length);
+		if (!rows.length) { continue; }
+		const image = await snapshot.getIcon(icon);
+		if (image?.source !== "enhanced") { continue; }
+		const png = thumbnail(decodeTile(await image.toPNG()), 64);
+		groups.push({id, label: localizedLabel(names?.get(localeKey), id), png, rows});
+	}
+	return groups.length ? {packId, revision: index.revision, groups} : undefined;
+}
 
 async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<Omit<Index, "failed"> | undefined> {
 	const tiles: Tiles = {
@@ -111,6 +143,7 @@ export function exportedIconLookup(
 ) {
 	const namesFor = assetCache<Map<string, string>>();
 	const indices = assetCache<Index | undefined>();
+	const layouts = assetCache<EmojiLayout | undefined>();
 	const states = new Map<number, State>();
 	const unavailable = new ChangedText<number>(warn);
 	const damaged = new Map<number, string>();
@@ -224,6 +257,19 @@ export function exportedIconLookup(
 		},
 		async prepare(pack: IconPack | undefined) {
 			return revision(pack) ?? (await load(pack))?.revision;
+		},
+		async layout(pack: IconPack | undefined, expected: string) {
+			const index = await load(pack);
+			const state = pack && states.get(pack.id);
+			if (!pack || !state || !index || index.revision !== expected) {
+				throw new ValidationError("Export changed");
+			}
+			const key = JSON.stringify([expected, pack.exportManifest?.assets.locale]);
+			const layout = await layouts(key, async () => readLayout(index, pack.id, await itemNames(pack)), index,
+				err => reportImage(pack.id, index, state, "icon menu", err));
+			try { index.snapshot.assertCurrent(); } catch { throw new ValidationError("Export changed"); }
+			if (revision(pack) !== expected) { throw new ValidationError("Export changed"); }
+			return layout;
 		},
 		async catalog(pack: IconPack | undefined, variants: IconRef[] = []) {
 			const [loaded, names] = await Promise.all([load(pack), itemNames(pack)]);

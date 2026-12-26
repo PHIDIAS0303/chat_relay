@@ -1,17 +1,10 @@
 import {catalog, filterType, keyOf, type Group} from "./emojiCatalog.js";
-import type {IconReport, ReportRow} from "../lib/iconReport.js";
+import type {EmojiLayout, IconReport, ReportRow} from "../lib/iconReport.js";
+export type {EmojiLayout} from "../lib/iconReport.js";
 
 // Presentation only. The report remains authoritative for identities, permissions and writes.
 // Each subgroup is an ordered list of category:id references, never a Discord ID.
-export interface EmojiLayout {
-	packId: number;
-	revision: string;
-	groups: {id: string; label: string; png: string; rows: string[][]}[];
-}
-
-// The current Asset Library contract has no menu. Keep the list until the controller
-// can supply placement and group artwork from the same snapshot as this report.
-export function layoutFor(report: IconReport & {layout?: EmojiLayout}) {
+export function layoutFor(report: IconReport) {
 	const layout = report.layout;
 	if (!layout || !report.revision || layout.packId !== report.packId || layout.revision !== report.revision) {
 		return undefined;

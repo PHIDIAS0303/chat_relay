@@ -92,6 +92,52 @@ async function checkContract(reader: AssetSnapshot) {
 }
 
 describe("public Asset Library snapshots", () => {
+	it("puts ordered navigation in pack reports only and keeps it separate from the inventory", async () => {
+		const reader = replay();
+		const group = {type: "item-group", name: "custom-tab"};
+		const getIconMenu = vi.fn(async () => ({groups: [{
+			id: group.name, localeKey: "item-name.iron-plate", icon: group,
+			subgroups: [
+				{members: [{category: "space-location", type: "planet", name: "nauvis"}]},
+				{members: [{category: "item", type: "tool", name: "iron-plate"},
+					{category: "item", type: "item", name: "iron-plate"}]},
+			],
+		}]}));
+		const getIcon = vi.fn((query: Parameters<typeof reader.getIcon>[0]) => reader.getIcon(
+			query.type === "item-group" ? {type: "item", name: "iron-plate"} : query,
+		));
+		const snapshot = {...reader, getIcon, getIconMenu};
+		const {engine, publish, create} = harness(snapshot);
+		const target = {packId: pack.id};
+		const [scan] = await engine.scan([target]);
+		expect(getIconMenu).not.toHaveBeenCalled();
+		const report = await engine.doctor(target);
+		expect(report.layout).toEqual({packId: pack.id, revision: report.revision, groups: [{
+			id: group.name, label: "Iron plate", png: expect.any(String),
+			rows: [["space-location:nauvis"], ["item:iron-plate"]],
+		}]});
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		expect(report.rows).toEqual(scan.rows);
+		expect(getIcon).toHaveBeenCalledWith(group);
+		expect((await engine.doctor(target)).layout).toEqual(report.layout);
+		expect(getIconMenu).toHaveBeenCalledOnce();
+		expect(create).not.toHaveBeenCalled();
+		publish(replay());
+		expect(await engine.doctor(target)).not.toHaveProperty("layout");
+	});
+
+	it("keeps the list on unavailable menus and rejects a pack replacement during navigation reads", async () => {
+		const getIconMenu = vi.fn().mockRejectedValueOnce(new Error("Unavailable"));
+		const snapshot = {...replay(), getIconMenu};
+		const {engine, publish} = harness(snapshot);
+		const target = {packId: pack.id};
+		const report = await engine.doctor(target);
+		expect(report.rows).toHaveLength(8);
+		expect(report).not.toHaveProperty("layout");
+		getIconMenu.mockImplementationOnce(async () => { publish(replay()); return undefined; });
+		await expect(engine.doctor(target)).rejects.toThrow(/changed/i);
+	});
+
 	it("matches every enhanced PNG and visual digest in the generated fixture", async () => {
 		const reader = await (await AssetLibrary.openCatalog(await writeCatalog())).snapshot();
 		const rows = await reader.getInventory([...new Set(fixture.icons.map(row => row.category))]);

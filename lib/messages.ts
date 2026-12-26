@@ -134,8 +134,9 @@ export interface EventMessage {
 }
 
 function variableText(value: string | PluginValue, code: boolean, name = "") {
-	if (name === "filename" && typeof value === "string" && !code) {
-		return `\`${value.replace(/[`\r\n]/g, "")}\``;
+	if (name === "filename" && typeof value === "string") {
+		const filename = value.replace(/[`\r\n]/g, "") || " ";
+		return code ? filename : `\`${filename}\``;
 	}
 	// A blank would join the backticks around it, and the code would end somewhere else.
 	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, "") || " "; }
@@ -202,8 +203,21 @@ export class MessageTemplate {
 			text.includes(`{${name}}`) && name !== "status" && !Object.hasOwn(variables, name)
 		));
 		if (!text || problem || missing) { return MessageTemplate.parse(shared, options); }
-		return new MessageTemplate(text, false, options.hostName, "", options.instance, undefined, variables,
-			wrapped ? validateTemplate(shared).effective : undefined);
+		const layout = wrapped ? validateTemplate(shared).effective : undefined;
+		let body = text;
+		// A layout can stop naming the source after someone has edited the default status wording.
+		if ((kind === "HOST" || kind === "INSTANCE") && !namesSource(kind, layout)
+			&& !namesSource(kind, text) && !text.includes("{content}")) {
+			const source = kind === "HOST" ? "{host_name}" : "{instance_name}";
+			body = text.replace(`${kind} {status}`, `${kind} ${source} {status}`);
+		}
+		// A player's name has inline code in the death sentence. {cause} alone remains plain text.
+		if (kind === "DEATH" && options.values?.killedByPlayer && variables.cause) {
+			body = text.replace(/\{death_action\}/g, (word, at) => (
+				inCode(text, at) ? word : "was killed by `{cause}`"
+			));
+		}
+		return new MessageTemplate(body, false, options.hostName, "", options.instance, undefined, variables, layout);
 	}
 
 	static forPlugin(
@@ -226,11 +240,16 @@ export class MessageTemplate {
 		const options = {...context, values};
 		const content = MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds);
 		const wording = MessageTemplate.forPlugin(shared, override ?? null, options);
-		const apply = (text: string, body: string, fields?: Variables) => wording.interpolate(
-			keepAdminLinks(text), instanceName, body, seconds, fields, context.hostName, context.instance, true,
+		return wording.renderPlugin(instanceName, content, seconds);
+	}
+
+	/** Apply the admin's wording to a plugin's sentence, with the same code and link handling in the preview. */
+	renderPlugin(instanceName: string, content: string, seconds: number) {
+		const apply = (text: string, body: string, fields?: Variables) => this.interpolate(
+			keepAdminLinks(text), instanceName, body, seconds, fields, this.hostName, this.instance, true,
 		);
-		const body = apply(wording.text, content, wording.variables);
-		return withoutLinks(wording.layout ? apply(wording.layout, body, {}) : body);
+		const body = apply(this.text, content, this.variables);
+		return withoutLinks(this.layout ? apply(this.layout, body, {}) : body);
 	}
 
 	/** Annotate only actual substitutions in a preview copy, after validation and before interpolation. */

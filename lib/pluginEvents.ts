@@ -250,7 +250,10 @@ function definitions(owner: string, raw: unknown, report: (problem: string) => v
 		}
 		events.set(name, {
 			key: `${owner}.${name}`, schema: pluginSchema(event.sample),
-			template: message.replace(placeholder, (_, field: string) => `{${variableName(field)}}`),
+			// V1 literals are plain text. Escape the same fragments as render(), keeping placeholders intact.
+			template: message.split(placeholder).map((part, i) => (
+				i % 2 ? `{${variableName(part)}}` : escape(part)
+			)).join(""),
 			preview: () => ({owner, key: `${owner}.${name}`, label, description, sample, fields: event.sample}),
 			message: (data, override, icons) => {
 				const values = readFields(event, data, icons);
@@ -364,8 +367,11 @@ export function discoverNotices(
 	const templates = async (sources = false) => {
 		await ready;
 		return [...groups.values()].filter(group => group.active())
-			.flatMap(group => group.events.map(event => (sources && event.template.length <= MAX_TEMPLATE_LENGTH
-				? {...event.preview(), template: event.template} : event.preview())))
+			.flatMap(group => group.events.map(event => {
+				if (!sources) { return event.preview(); }
+				const template = event.template.length <= MAX_TEMPLATE_LENGTH ? event.template : "{content}";
+				return {...event.preview(), template};
+			}))
 			.sort((a, b) => a.key.localeCompare(b.key));
 	};
 	// The response of 2.2.0 is closed, so its rows have only what a dashboard of that version knows.

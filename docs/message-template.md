@@ -59,7 +59,7 @@ Choose an event in **Templates**. Search by name or variable, or use the shortcu
 | `Welcome {user}!` | On | [Dev One] Welcome Ada! |
 | `Welcome {user}!` | Off | Welcome Ada! |
 
-The editor shows the default message until you save your own. Merely opening an event leaves it inherited. A variable such as `{status}` changes with the event, so one template covers starts, stops and failed starts.
+The editor shows the default message until you save your own. Opening an event or undoing your first edit leaves it inherited. A variable such as `{status}` changes with the event, so one template covers starts, stops and failed starts.
 
 New edits start with the switch on. An existing custom message keeps its full wording. **Restore default** brings back the current default wording and layout, including future changes when you upgrade. **Edit layout** changes the prefix and clock for every inherited or wrapped message. **Back to event** returns to the previous draft. Use **Apply** to review changes from both Settings and Templates.
 
@@ -78,6 +78,8 @@ Each layer accepts up to 200 characters. Use `{content}` for the original senten
 | Player reconnect | `{user}`, `{to_instance}`, `{online}` |
 
 For plugin events, **Custom variables** lists fields supplied by that event. **Variables** and **More variables** hold the shared choices. An event without variables can use fixed text. A saved template with the longer spelling, such as `{plugin.item}`, keeps working. See [Connect a plugin to Chat Relay](plugin-notifications.md).
+
+Older plugins supply plain text. The editor adds backslashes where Discord would otherwise apply formatting. If the result would exceed 200 characters, the editor shows `{content}` for the complete original message.
 
 If Chat Relay can’t refresh plugin events, the editor keeps your draft visible and makes plugin templates read-only. It checks again when the controller reconnects. You can also select **Retry** without reloading the page.
 

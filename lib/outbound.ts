@@ -47,7 +47,7 @@ export function deathLine(player: string, cause?: string, killer?: string): Outb
 	const by = killer ? playerName(killer) : entity && `${article} ${entity}`;
 	const message = by ? `was killed by ${killer ? playerCode(killer) : escapeMarkup(by)}.` : "died.";
 	return {
-		kind: "DEATH", values: {player: playerName(player), ...by && {cause: by}},
+		kind: "DEATH", values: {player: playerName(player), ...by && {cause: by}, ...killer && {killedByPlayer: true}},
 		message: `${nameSpan(player)} ${message} 💀`,
 	};
 }

@@ -300,12 +300,14 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 	const changed = plugin && saved && !fitsEvent(saved, pluginSchema(plugin.fields));
 	const [cleared, setCleared] = useState(false);
 	// Saving a cleared override restores the inherited wording, even without switching events.
-	useLayoutEffect(() => { setCleared(false); }, [current.saved]);
+	useLayoutEffect(() => { setCleared(false); }, [current.saved, props.settings.draftId]);
 	const update = (value: string, wrap = wrapped) => {
 		if (disabled) { return; }
 		setCleared(!value);
 		keepChoice(value, wrap);
-		updateOverride(props, current, value, wrap);
+		// Undoing a first edit must not turn the inherited wording into a permanent override.
+		const inherited = id && !current.saved && wrap && value === defaultBody(current, false, props.value);
+		updateOverride(props, current, inherited ? "" : value, wrap);
 	};
 	const displayed = original || defaultBody(current, cleared, props.value);
 	const editor = useTemplateEditor(displayed, update, current.kind, Boolean(plugin));

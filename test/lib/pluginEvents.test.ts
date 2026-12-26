@@ -3,6 +3,8 @@ import migrate from "../../migration.js";
 import {plugin as relayPlugin, PluginNoticesRequest} from "../../index.js";
 import {describe, expect, it, onTestFinished, vi} from "vitest";
 import {discoverNotices} from "../../lib/pluginEvents.js";
+import {MessageTemplate} from "../../lib/messages.js";
+import {pluginValues} from "../../lib/pluginTemplates.js";
 import {anyField, controllerContext} from "../fakes.js";
 import {auditChange} from "../../lib/settings.js";
 import {mockLogger} from "../logger.js";
@@ -44,6 +46,23 @@ function harness(events: unknown[] = [event], enabled = true) {
 }
 
 describe("Controller plugin notifications v1", () => {
+	it("keeps literal Discord syntax as text when an admin edits the inherited message", async () => {
+		const message = "**Guests** <@123456789012345678> {surface} {content}";
+		const sample = {...event.sample, content: "Ada"};
+		const notices = harness([{...event, message, sample}]).discover();
+		const {events: [row]} = await notices.offers(true);
+		expect(row.template).toContain("{surface} {plugin.content}");
+		const edited = MessageTemplate.forPlugin("{content}", `${row.template}!`, {values: pluginValues(row.fields)});
+		expect(edited.render("One", row.sample, 0)).toBe(`${row.sample}!`);
+		expect((await notices.offers()).events[0]).not.toHaveProperty("template");
+	});
+
+	it("offers the original sentence when escaping the legacy default would exceed the limit", async () => {
+		const message = `${"A".repeat(188)} {content}`;
+		const notices = harness([{...event, message, sample: {content: "Ada"}}]).discover();
+		expect((await notices.offers(true)).events[0].template).toBe("{content}");
+	});
+
 	it("round trips the real Clusterio field across a restart, and rejects an invalid route", () => {
 		lib.addPluginConfigFields([relayPlugin as lib.PluginNodeEnvInfo]);
 		const config = new lib.ControllerConfig("controller");

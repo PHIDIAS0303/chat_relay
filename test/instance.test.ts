@@ -358,7 +358,7 @@ describe("patched player events", () => {
 			"**`Ada`** was killed by a big biter. 💀", "**`Ada`** was killed by `Bob`. 💀", "**`Ada`** died. 💀",
 		]);
 		expect(sendTo.mock.calls.map(([, event]) => event.values)).toEqual([
-			{player: "Ada", cause: "a big biter"}, {player: "Ada", cause: "Bob"}, {player: "Ada"},
+			{player: "Ada", cause: "a big biter"}, {player: "Ada", cause: "Bob", killedByPlayer: true}, {player: "Ada"},
 		]);
 	});
 

@@ -32,6 +32,8 @@ export interface RelaySettings {
 	/** Read every config again. */
 	reload: () => void;
 	readonly edits: ReadonlyMap<string, Edit>;
+	/** Reset temporary editor state only on an explicit discard or a completed save. */
+	readonly draftId: number;
 	readonly saving: boolean;
 	/** The value the page shows: the edit when there is one, the stored value otherwise. */
 	get: (owner: Owner, field: string) => Value;
@@ -59,6 +61,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const [saved, setSaved] = useState<ReadonlyMap<string, Value> | null>(null);
 	const [unread, setUnread] = useState<ReadonlySet<Owner>>(new Set());
 	const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
+	const [draftId, setDraftId] = useState(0);
 	const [base, setBase] = useState<ReadonlyMap<string, Value>>(new Map());
 	const reviewed = reviewedSettings({saved, edits, base});
 	const {savedOf, get} = reviewed;
@@ -195,7 +198,10 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			]));
 			setSaved(before => new Map([...before ?? [], ...stored]));
 			setEdits(before => withoutStored(before, done));
-			if (done.size === edits.size) { onAllStored(); }
+			if (done.size === edits.size) {
+				setDraftId(id => id + 1);
+				onAllStored();
+			}
 			setSaving(false);
 		}
 	}
@@ -205,6 +211,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		unread,
 		reload: useCallback(() => setAsked(count => count + 1), []),
 		edits,
+		draftId,
 		saving,
 		get,
 		text: (owner, field) => {
@@ -214,7 +221,10 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		savedOf,
 		set: (owner, field, value) => setMany(owner, {[field]: value}),
 		setMany,
-		discard: () => setEdits(new Map()),
+		discard: () => {
+			setEdits(new Map());
+			setDraftId(id => id + 1);
+		},
 		save,
 	};
 }

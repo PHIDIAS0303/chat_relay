@@ -42,6 +42,56 @@ for (const width of [1040, 390]) {
 	});
 }
 
+test("undo and switching the layout back leave a default inherited", async ({page}) => {
+	await openDashboard(page, "platform-arrival");
+	await openTemplates(page);
+	for (const title of ["Player joins", "Platform Transfer Complete"]) {
+		const field = await editEvent(page, title);
+		const inherited = await field.inputValue();
+		await field.press("Control+End");
+		await field.press("!");
+		const apply = page.getByRole("button", {name: "Apply"});
+		await expect(apply).toBeVisible();
+		await field.press("Control+z");
+		await expect(field).toHaveValue(inherited);
+		await expect(apply).toHaveCount(0);
+		const toggle = page.getByRole("switch", {name: "Use shared layout"});
+		await toggle.click();
+		await expect(apply).toBeVisible();
+		await toggle.click();
+		await expect(apply).toHaveCount(0);
+	}
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+for (const end of ["Revert", "Apply"]) {
+	test(`a cleared inherited field recovers after ${end} of another edit`, async ({page}) => {
+		await openDashboard(page, "platform-arrival");
+		await openTemplates(page);
+		await page.getByLabel("Message template", {exact: true}).fill("Test {content}");
+		const field = await editEvent(page, end === "Revert" ? "Player joins" : "Platform Transfer Complete");
+		const inherited = await field.inputValue();
+		await field.fill("");
+		await expect(field).toHaveValue("");
+		await page.getByRole("button", {name: end, exact: true}).click();
+		if (end === "Apply") { await page.getByText("Confirm save").click(); }
+		await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+		await expect(field).toHaveValue(inherited);
+		await expect(page.getByRole("button", {name: "Restore default"})).toBeDisabled();
+	});
+}
+
+test("a plugin clock uses the preview time and highlights the body and layout together", async ({page}) => {
+	await openDashboard(page, "plugin-clock");
+	await openTemplates(page);
+	const field = await editEvent(page, "Arrival");
+	await expect(field).toHaveValue("{ship} reached {instance_name} at {utctime:T}");
+	await page.clock.fastForward(10_000);
+	await expect(await hoverField(page, "ship")).toHaveText("Odyssey");
+	await expect(await hoverField(page, "instance_name")).toHaveText(["Nauvis Hub", "Nauvis Hub"]);
+	await expect(await hoverField(page, "utctime")).toHaveText(/08:05:1\d/);
+});
+
 test("a plugin’s inherited template uses field names and highlights its example", async ({page}) => {
 	await openDashboard(page, "provider-variables");
 	await openTemplates(page);

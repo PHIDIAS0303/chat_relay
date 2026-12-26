@@ -153,6 +153,13 @@ function previewResponse(request) {
 				template: "`{ship_name}` arrived at {destination_instance}",
 			});
 		}
+		if (outage === "plugin-clock") {
+			events.push({
+				key: "statistics.arrived", owner: "statistics", label: "Arrival", description: "",
+				fields: {ship: "Odyssey"}, sample: "Odyssey reached Nauvis Hub at 08:05:03",
+				template: "{ship} reached {instance_name} at {utctime:T}",
+			});
+		}
 		if (request instanceof PluginNoticesRequest) { return events; }
 		const variables = outage?.startsWith("provider-defaults")
 			? [{name: "exp_server_list.display_name", example: "display name"}] : [];

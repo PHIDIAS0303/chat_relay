@@ -1,6 +1,6 @@
 import {expect, it} from "vitest";
 import {MessageTemplate, validateTemplate} from "../../lib/messages.js";
-import {autosaveLine, researchLine, rocketLine} from "../../lib/outbound.js";
+import {autosaveLine, deathLine, researchLine, rocketLine} from "../../lib/outbound.js";
 import {encodeOverride} from "../../lib/templateMode.js";
 import {TEMPLATE_KINDS, DEFAULT_BODIES} from "../../lib/templates.js";
 import {inlineCode, togglePlaceholder} from "../../lib/templateEditor.js";
@@ -13,6 +13,34 @@ it("keeps a raw filename separate from the default autosave sentence", () => {
 	expect(exampleMessage("AUTOSAVE", "One", format, 0)).toBe("[One] Saved `_autosave2.zip`");
 	expect(MessageTemplate.forEvent("AUTOSAVE", "[{instance_name}] {content}", "{filename}", {})
 		.render("One", "old save", 0)).toBe("[One] old save");
+});
+
+it.each(["{filename}", "`{filename}`"])("keeps %s in a single, nonempty code span", text => {
+	const save = (filename: string) => MessageTemplate.forEvent("AUTOSAVE", "{content}", text, {values: {filename}})
+		.render("One", "old save", 0);
+	expect(save("A`\r\nB.zip")).toBe("`AB.zip`");
+	expect(save("`")).toBe("` `");
+});
+
+it.each(["HOST", "INSTANCE"] as const)("keeps the %s source when the layout stops naming it", kind => {
+	const body = `${DEFAULT_BODIES[kind]}!`;
+	for (const wrapped of [true, false]) {
+		const format = MessageTemplate.forEvent(kind, "{content}", encodeOverride(body, wrapped), {});
+		if (kind === "HOST") {
+			expect(format.hostNotice("West", "connect", 0)).toBe("**HOST West CONNECTED**!");
+		} else {
+			expect(format.instanceNotice("One", "starting", "running", 0)).toBe("**INSTANCE One STARTED**!");
+		}
+	}
+});
+
+it("preserves the killer's inline code in an edited death sentence and keeps {cause} plain", () => {
+	const line = deathLine("Bob", "character", "A_b");
+	const render = (text: string) => MessageTemplate.forEvent("DEATH", "{content}", text, {values: line.values})
+		.render("One", line.message, 0);
+	expect(render(`${DEFAULT_BODIES.DEATH}!`)).toBe(`${line.message}!`);
+	expect(render("`{death_action}`")).toBe("`was killed by A_b`");
+	expect(render("{cause}")).toBe("A\\_b");
 });
 
 it.each(TEMPLATE_KINDS)("has usable editable wording for %s", kind => {
@@ -41,6 +69,8 @@ it("toggles all valid spellings without deleting unrelated text or breaking a fi
 	expect(toggle("{datetime} {instance_name} {datetime:T}{content}", "{datetime}")).toBe("{instance_name} {content}");
 	expect(toggle("{datetime} - [{instance_name}] {content}", "{datetime}")).toBe("[{instance_name}] {content}");
 	expect(toggle("[{instance_name}] {content}", "{instance_name}")).toBe("{content}");
+	expect(toggle("score_{user}_best {online}", "{user}")).toBe("score__best {online}");
+	expect(toggle("_{user}_ {online}", "{user}")).toBe("{online}");
 	expect(togglePlaceholder("{plugin.item} and {item}", "{item}", 0, 0, true).next).toBe("and");
 	expect(toggle("{datetime:x} {utctime} {datetime}", "{datetime}")).toBe("{datetime:x} {utctime}");
 	expect(toggle("{plugin.instance_name} {instance_name}", "{instance_name}")).toBe("{plugin.instance_name}");
@@ -67,3 +97,9 @@ it("styles whole fields and avoids broken or overlapping inline code", () => {
 	expect(inlineCode("a\nb", 0, 3)).toBeNull();
 	expect(inlineCode("`abc", 2, 2)).toBeNull();
 });
+
+it.each([["```code```", 3, 7], ["code\\", 0, 5]] as const)(
+	"leaves delimiters intact when inline code cannot wrap %s", (text, start, end) => {
+		expect(inlineCode(text, start, end)).toBeNull();
+	},
+);

@@ -88,6 +88,7 @@ export function togglePlaceholder(text: string, word: string, start: number, end
 		// Remove only wrappers that enclose this field alone, including the generated clock prefix.
 		for (const [open, close] of [["`", "`"], ["**", "**"], ["_", "_"], ["[", "]"], ["(", ")"]]) {
 			if (next.slice(0, from).endsWith(open) && next.startsWith(close, to)) {
+				if (open === "_" && (/\w/.test(next[from - 2] ?? "") || /\w/.test(next[to + 1] ?? ""))) { continue; }
 				from -= open.length;
 				to += close.length;
 			}
@@ -163,6 +164,7 @@ export function inlineCode(text: string, start: number, end: number) {
 	for (const {0: token, index} of text.matchAll(/\\[`\\]|`[^`]*`|\{[\w.]+(?::\w)?\}/g)) {
 		const after = index + token.length;
 		if (token.startsWith("`") && index <= from && to <= after) {
+			if (text[index - 1] === "`" || text[after] === "`") { return null; }
 			const plain = token.slice(1, -1);
 			return {text: text.slice(0, index) + plain + text.slice(after), caret: index + plain.length};
 		}
@@ -179,7 +181,8 @@ export function inlineCode(text: string, start: number, end: number) {
 	const value = text.slice(from, to);
 	const unescaped = left.replace(/\\[^]/g, "");
 	if (/[`\r\n]/.test(value) || left.endsWith("`") || right.startsWith("`")
-		|| unescaped.endsWith("\\") || unescaped.split("`").length % 2 === 0) {
+		|| unescaped.endsWith("\\") || value.replace(/\\[^]/g, "").endsWith("\\")
+		|| unescaped.split("`").length % 2 === 0) {
 		return null;
 	}
 	return {text: `${left}\`${value}\`${right}`, caret: value ? to + 2 : from + 1};

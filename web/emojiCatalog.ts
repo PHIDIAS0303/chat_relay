@@ -79,7 +79,8 @@ export function catalog(rows: ReportRow[]) {
 	}
 	for (const [image, aliases] of images) {
 		for (const row of aliases) {
-			const linked = !row.emojiId && addable(row) ? installed.get(image) : undefined;
+			// Only new objects link automatically. Changed artwork still needs approval if the old emoji vanished.
+			const linked = row.state === "new" && !row.emojiId && !row.conflict ? installed.get(image) : undefined;
 			const primary = linked ?? row;
 			const action = addable(primary) ? "add" : "";
 			const key = JSON.stringify([image, action, primary.emojiId ?? (action || keyOf(primary))]);

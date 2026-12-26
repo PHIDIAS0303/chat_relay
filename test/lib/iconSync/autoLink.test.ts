@@ -1,5 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {IconRegistry} from "../../../lib/iconRegistry.js";
+import {additionsOf, catalog as emojiGroups, matches} from "../../../web/emojiCatalog.js";
+import {gridTabs} from "../../../web/emojiLayout.js";
 import {replay} from "../graphicsFixture.js";
 import {
 	admin, app, catalog, catalogIcons, directory, plate, serverId, setup, target, temporaryCatalog,
@@ -112,6 +114,42 @@ describe("Automatic shared artwork links", () => {
 		expect(saved.bindings).toEqual(expect.arrayContaining(old.bindings));
 		expect(engine.lookup(1, {category: "entity", id: "new-chest"})).toEqual(engine.lookup(1, plate));
 		expect(engine.lookup(1, unit)).toBeUndefined();
+	});
+
+	it("keeps changed art selectable when its old emoji disappears and the new image is installed", async () => {
+		const {engine, registry, inventory, create} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate, unit])).id);
+		const old = await registry.read();
+		expect(inventory.map(entry => entry.name)).toEqual(["iron_plate", "processing_unit"]);
+		inventory.pop();
+		catalog.publish(replay([tile("item", plate.id, "iron-plate"), tile("item", unit.id, "iron-plate")]));
+		const [report] = await engine.scan([target], undefined, "reconcile");
+		expect(await registry.read()).toEqual(old);
+		expect(engine.lookup(1, unit)).toBeUndefined();
+		const [tab] = gridTabs(report, {packId: target.packId, revision: report.revision!, groups: [
+			{id: "materials", label: "Materials", png: "", rows: [["item:iron-plate", "item:processing-unit"]]},
+		]});
+		for (const groups of [emojiGroups(report.rows), tab.rows.flat()]) {
+			const available = groups.filter(group => matches(group, "available", "all", ""));
+			expect(available.map(group => group.row.id)).toEqual([unit.id]);
+			expect(additionsOf(available)).toMatchObject([{...unit, state: "changed", reusable: true}]);
+		}
+		await engine.apply(admin, (await engine.plan(admin, target, [unit])).id);
+		expect(engine.lookup(1, unit)).toEqual(inventory[0]);
+		expect(create).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([true, false])("rejects duplicate app IDs before linking (usable first: %s)", async usable => {
+		const {engine, registry, inventory, list} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);
+		const old = await registry.read();
+		list.mockResolvedValueOnce([{...inventory[0], usable}, {...inventory[0], usable: !usable}]);
+		const [report] = await engine.scan([target], undefined, "reconcile");
+		expect(await registry.read()).toEqual(old);
+		expect(report.used).toBeNull();
+		expect(engine.lookup(1, copy)).toBeUndefined();
+		await engine.scan([target], undefined, "reconcile");
+		expect(engine.lookup(1, copy)).toEqual(inventory[0]);
 	});
 
 	it("requires a verified emoji and a current matching source object", async () => {

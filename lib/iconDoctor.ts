@@ -40,17 +40,22 @@ export async function retryEmojiLimit<T>(request: () => Promise<T>, check: () =>
 	}
 }
 
+function hasUniqueIds(emojis: ApplicationEmoji[]) {
+	return Array.isArray(emojis) && new Set(emojis.map(entry => entry.id)).size === emojis.length;
+}
+
 /** Server capacity counts static slots, but even unavailable and animated emojis reserve names. */
 export async function fetchInventory(session: EmojiSession, serverId?: string): Promise<RemoteInventory> {
 	if (serverId === undefined) {
 		const remote = await session.list();
+		if (!hasUniqueIds(remote)) { throw new Error("Invalid application inventory"); }
 		return {remote, used: remote.length, remaining: Math.max(0, ICON_CAPACITY - remote.length)};
 	}
 	if (!isDiscordId(serverId) || !session.server) { throw new Error("Server emojis unavailable"); }
 	const {id, name, applicationId, capacity, used, canCreate, emojis} = await session.server.inventory(serverId);
 	if (id !== serverId || applicationId !== session.applicationId || !name || typeof canCreate !== "boolean"
 		|| !Number.isSafeInteger(capacity) || capacity < 0 || !Number.isSafeInteger(used) || used < 0
-		|| !Array.isArray(emojis) || new Set(emojis.map(entry => entry.id)).size !== emojis.length) {
+		|| !hasUniqueIds(emojis)) {
 		throw new Error("Invalid server inventory");
 	}
 	return {

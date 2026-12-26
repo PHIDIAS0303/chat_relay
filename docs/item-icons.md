@@ -200,13 +200,19 @@ colons, for example `:iron_plate:`. Search by that name or filter by **On Discor
 New app and server emojis use the Factorio prototype ID. For example,
 `iron-ore` becomes `:iron_ore:`. Chat Relay uses lowercase letters, numbers
 and underscores, shortens long IDs to 32 characters and adds a suffix such
-as `_2` if the name is taken. Identical artwork shares one emoji and keeps
-the first name. Adding the row links all eligible aliases, even if you searched for
-just one. If the image already exists, **Link emoji** uses no additional slot.
-For a partly linked image, **Link remaining** connects the other objects to that emoji.
-**Available to add** also lists these objects, so you can link several images in one batch.
-When a filter under **All** shows only an unlinked object, it counts as a match but you cannot
-select it for bulk removal.
+as `_2` if the name is taken.
+
+Add an image once. For example, a chest item and its placed entity can share
+one Discord emoji. Chat Relay links eligible objects with identical artwork
+in the same mod pack and destination. Background checks fill in missing links
+for existing emojis and new matching objects without using another slot.
+They first verify the emoji on Discord and an existing match in the pack.
+An object whose artwork changed still needs your approval to update.
+
+Remnants and explosion effects stay out of the picker and automatic linking.
+An image also used by an eligible object keeps its grid position. Ordinary
+virtual signals such as Explosion remain available. Existing links still
+count toward the impact of removing a shared emoji.
 
 The built-in list excludes the prototype IDs `simple-entity-with-force`
 and `simple-entity-with-owner` across all categories from the catalog and new additions. Existing
@@ -389,8 +395,10 @@ replacement works. Only one controller may write the journal.
    new uploads. A different application starts with separate mappings.
 
 The controller checks icon bindings on Discord connection, after catalog or
-pack changes, and every four minutes while connected. These checks never
-upload, adopt, rename or delete emojis. To turn off automatic reconciliation,
+pack changes, and every four minutes while connected. These checks can save
+new links locally. They never upload, adopt, rename or delete emojis.
+Dashboard inventory views and `icons doctor` are read-only.
+To turn off automatic reconciliation,
 set `CHAT_RELAY_ICON_RECONCILE=false` on the controller and restart it.
 This setting covers both app and server checks. Manual checks and approved
 uploads still work. With automatic checks disabled, icons fall back to text

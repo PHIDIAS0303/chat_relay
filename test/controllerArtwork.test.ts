@@ -13,7 +13,7 @@ import {
 } from "../index.js";
 import {IconDoctorRequest} from "../lib/iconReport.js";
 import fixture from "./fixtures/chat-relay-v1.json" with {type: "json"};
-import {connectTo, decode, pack, publishing} from "./lib/graphicsFixture.js";
+import {connectTo, decode, pack, publishing, replay} from "./lib/graphicsFixture.js";
 import {writeInDiscord} from "./controller.js";
 import {controllerContext} from "./fakes.js";
 import {mockLogger} from "./logger.js";
@@ -48,8 +48,8 @@ afterEach(async () => {
 	await rm(directory, {recursive: true, force: true});
 });
 
-/** Two running games. Game 1 uses the default pack and Game 2 is assigned another. */
-async function start(plugins?: object) {
+/** By default Game 1 uses the default pack and Game 2 is assigned another. */
+async function start(plugins?: object, games = [[1, null], [2, other.id]]) {
 	const inventory = [{id: "900000000000000001", name: "iron_plate"}, {id: "900000000000000002", name: "wave"}];
 	const remove = vi.fn(async () => {});
 	const session = {
@@ -70,7 +70,7 @@ async function start(plugins?: object) {
 	config.set("controller.default_mod_pack_id", pack.id);
 	config.set("chat_relay.default_channel_id", CHANNEL);
 	config.set("chat_relay.notify_autosaves", true);
-	const instances = new Map([[1, null], [2, other.id]].map(([id, packId]) => {
+	const instances = new Map(games.map(([id, packId]) => {
 		const settings = new InstanceConfig("controller");
 		settings.set("instance.name", `Game ${id}`);
 		settings.set("factorio.mod_pack_id", packId);
@@ -125,8 +125,7 @@ const scenarios = [
 ];
 
 /** A registry filled from ordinary Clusterio exports by 2.2, for both packs. */
-async function writeRegistry() {
-	const digest = "a".repeat(64);
+async function writeRegistry(digest = "a".repeat(64)) {
 	const file = join(directory, `chat-relay-icons-${APP}.json`);
 	const saved = JSON.stringify({
 		version: 1, applicationId: APP, icons: [{digest, emojiId: "900000000000000001", name: "iron_plate"}],
@@ -206,6 +205,41 @@ describe.each(scenarios)("when $name", ({library: state, connect, plugins, warni
 		expect(world.problems()).toEqual(warnings.map(text => expect.stringMatching(text)));
 		await world.stop();
 	});
+});
+
+it("links newly published artwork for chat through the background watcher without a Discord upload", async () => {
+	const iron = fixture.icons.find(icon => icon.name === "iron-plate")!;
+	const initial = replay([iron]);
+	const assets = publishing(initial);
+	connectTo(assets.provider);
+	const {file} = await writeRegistry((await initial.getInventory(["item"]))[0].digest);
+	const {session, say, request, stop} = await start();
+	await request(PackIconDoctorRequest, {packId: pack.id});
+	const next = replay([iron, {...iron, name: "plate-copy"}]);
+	assets.publish(next);
+	await vi.advanceTimersByTimeAsync(2_500);
+	// Queue a read behind the watcher so filesystem operations have finished.
+	await request(PackIconDoctorRequest, {packId: pack.id});
+	expect(JSON.parse(await readFile(file, "utf8")).bindings).toHaveLength(3);
+	expect((await say("Ada: \\[item=plate-copy\\]", "CHAT"))[1]).toContain("<:iron_plate:900000000000000001>");
+	expect(next.getIcon).not.toHaveBeenCalled();
+	expect(session.create).not.toHaveBeenCalled();
+	await stop();
+});
+
+it("fills gaps for the default pack even before the first game is created", async () => {
+	const iron = fixture.icons.find(icon => icon.name === "iron-plate")!;
+	const reader = replay([iron, {...iron, name: "plate-copy"}]);
+	connectTo(publishing(reader).provider);
+	const {file} = await writeRegistry((await reader.getInventory(["item"]))[0].digest);
+	const {session, request, stop} = await start(undefined, []);
+	await vi.advanceTimersByTimeAsync(2_500);
+	await request(PackIconDoctorRequest, {packId: pack.id});
+	expect(JSON.parse(await readFile(file, "utf8")).bindings).toContainEqual(
+		expect.objectContaining({packId: pack.id, id: "plate-copy"}),
+	);
+	expect(session.create).not.toHaveBeenCalled();
+	await stop();
 });
 
 it("keeps a game on another mod pack working while the default pack has a catalog", async () => {

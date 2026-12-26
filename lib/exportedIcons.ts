@@ -8,6 +8,7 @@ import {ChangedText, reasonOf} from "./diagnostics.js";
 import {itemLabel, localizedLabel} from "./items.js";
 import {decodeTile, readTile, thumbnail} from "./iconTiles.js";
 import {readImage, readImages} from "./graphics.js";
+import {isCatalogIcon} from "./iconDiff.js";
 import {ICON_TYPES, type EmojiLayout} from "./iconReport.js";
 import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
@@ -21,11 +22,20 @@ type Tiles = Record<Category, Map<string, Tile>>;
 type ImageFailed = (category: Category, id: string, err: unknown) => void;
 type Index = {
 	tiles: Tiles; snapshot: AssetSnapshot; revision: string; failed: ImageFailed;
+	effects: ReadonlySet<string>;
+	menuInventory: readonly InventoryIcon[];
 	previews: Map<string, string>;
 };
 /** A failure is kept until it is known whether the pack still has a catalog. */
 type State = {revision?: string; generation: number; stop?: () => void; failure?: {cause: unknown}};
 export type CatalogTile = {ref: IconRef; label: string; digest?: string};
+export type EmojiCatalog = {entries: CatalogTile[]; effects: ReadonlySet<string>; revision: string};
+
+// Only some corpses are remnants. Explosions such as laser-bubble have no name hint.
+function isEffect(row: InventoryIcon) {
+	return row.category === "entity" && (row.type === "explosion" || row.type === "rail-remnants"
+		|| (row.type === "corpse" && row.name.endsWith("-remnants")));
+}
 
 // The published 0.9.0 reader predates this optional snapshot capability.
 interface MenuGroup {
@@ -38,24 +48,56 @@ type MenuSnapshot = AssetSnapshot & {
 	getIconMenu?(categories: readonly string[]): Promise<{groups: readonly MenuGroup[]} | undefined>;
 };
 
+// The grid uses the first placed alias in catalog order. Sometimes only a remnant
+// or explosion has a slot. Give that slot to a real object with the same image.
+function excludeEffects(index: Index, groups: EmojiLayout["groups"]) {
+	if (!index.effects.size) { return groups; }
+	const listed = new Set(groups.flatMap(group => group.rows.flat()));
+	const first = new Map<string, string>();
+	const eligible = new Map<string, string>();
+	const slots = new Map<string, string>();
+	for (const category of ICON_TYPES) {
+		for (const row of index.menuInventory) {
+			if (row.category !== category || !isCatalogIcon({category, id: row.name})) { continue; }
+			const key = `${category}:${row.name}`;
+			if (listed.has(key) && !first.has(row.digest)) { first.set(row.digest, key); }
+			if (isEffect(row)) { continue; }
+			if (!eligible.has(row.digest)) { eligible.set(row.digest, key); }
+			slots.set(key, key);
+		}
+	}
+	for (const [digest, position] of first) {
+		const key = eligible.get(digest);
+		if (slots.has(position) || !key) { continue; }
+		slots.delete(key);
+		slots.set(position, key);
+	}
+	return groups.map(group => ({
+		...group,
+		rows: group.rows.map(row => row.flatMap(key => slots.get(key) ?? [])).filter(row => row.length),
+	})).filter(group => group.rows.length);
+}
+
 async function readLayout(index: Index, packId: number, names?: Map<string, string>): Promise<EmojiLayout | undefined> {
 	const snapshot: MenuSnapshot = index.snapshot;
 	const menu = await snapshot.getIconMenu?.(ICON_TYPES);
 	if (!menu) { return undefined; }
-	const groups: EmojiLayout["groups"] = [];
+	const types = new Map(index.menuInventory.map(row => [`${row.category}:${row.name}`, row.type]));
+	const available: EmojiLayout["groups"] = [];
 	for (const {id, localeKey, icon, subgroups} of menu.groups) {
 		if (id === "environment" || !id || icon?.type !== "item-group" || icon.name !== id) { continue; }
 		const rows = subgroups.map(({members}) => members.flatMap(member => {
-			const category = ICON_TYPES.find(key => key === member.category);
-			return category && index.tiles[category].get(member.name)?.row.type === member.type
-				? [`${category}:${member.name}`] : [];
+			const key = `${member.category}:${member.name}`;
+			return member.type && types.get(key) === member.type
+				&& ICON_TYPES.some(type => type === member.category) ? [key] : [];
 		})).filter(row => row.length);
 		if (!rows.length) { continue; }
 		const image = await snapshot.getIcon(icon);
 		if (image?.source !== "enhanced") { continue; }
 		const png = PNG.sync.write(decodeTile(await image.toPNG())).toString("base64");
-		groups.push({id, label: localizedLabel(names?.get(localeKey), id), png, rows});
+		available.push({id, label: localizedLabel(names?.get(localeKey), id), png, rows});
 	}
+	const groups = excludeEffects(index, available);
 	return groups.length ? {packId, revision: index.revision, groups} : undefined;
 }
 
@@ -65,12 +107,19 @@ async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<O
 		entity: new Map(), "virtual-signal": new Map(), fluid: new Map(),
 	};
 	const rows = await snapshot.getInventory(categories);
+	const effects = new Set<string>();
 	for (const row of rows) {
 		const category = categories.find(key => key === row?.category);
 		if (!category || typeof row.name !== "string" || !row.name || row.name.length > 200
 			|| typeof row.type !== "string" || !row.type || !/^[a-f0-9]{64}$/.test(row.digest)
-			|| row.source !== "enhanced" || tiles[category].has(row.name)) {
+			|| row.source !== "enhanced" || tiles[category].has(row.name)
+			|| (category === "entity" && effects.has(row.name))) {
 			throw new Error("Invalid asset inventory");
+		}
+		// Keep metadata for historical bindings and grid placement, never request effect pixels.
+		if (isEffect(row)) {
+			effects.add(row.name);
+			continue;
 		}
 		tiles[category].set(row.name, {row});
 	}
@@ -78,7 +127,7 @@ async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<O
 	if (!rows.length) { return undefined; }
 	const key = JSON.stringify([pack.id, snapshot.identity]);
 	const revision = `graphics:${createHash("sha256").update(key).digest("hex")}`;
-	return {tiles, snapshot, revision, previews: new Map()};
+	return {tiles, effects, menuInventory: rows, snapshot, revision, previews: new Map()};
 }
 
 async function readPixels({snapshot, failed}: Index, category: Category, row: InventoryIcon) {
@@ -310,7 +359,7 @@ export function exportedIconLookup(
 			if (revision(pack) !== expected) { throw new ValidationError("Export changed"); }
 			return layout;
 		},
-		async catalog(pack: IconPack | undefined, variants: IconRef[] = []) {
+		async catalog(pack: IconPack | undefined, variants: IconRef[] = []): Promise<EmojiCatalog | undefined> {
 			const [loaded, names] = await Promise.all([load(pack), itemNames(pack)]);
 			if (!loaded) { return undefined; }
 			const entries: CatalogTile[] = [];
@@ -328,11 +377,15 @@ export function exportedIconLookup(
 				entries.push({ref, label: itemLabel(labels, category, id), digest});
 			}
 			if (revision(pack) !== loaded.revision) { throw new ValidationError("Export changed"); }
-			return entries.length ? {entries, revision: loaded.revision} : undefined;
+			const {effects, revision: current} = loaded;
+			return entries.length || effects.size ? {entries, effects, revision: current} : undefined;
 		},
 		async selection(pack: IconPack, refs: IconRef[], expected: string) {
 			const loaded = await load(pack);
 			if (!loaded || loaded.revision !== expected) { throw new ValidationError("Export changed"); }
+			if (refs.some(ref => ref.category === "entity" && loaded.effects.has(ref.id))) {
+				throw new ValidationError("Invalid icon reference");
+			}
 			const result = [];
 			for (const ref of refs) {
 				try { result.push(await selected(loaded, ref)); } catch (err) {

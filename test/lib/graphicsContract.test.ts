@@ -149,6 +149,40 @@ async function checkContract(reader: AssetSnapshot) {
 }
 
 describe("public Asset Library snapshots", () => {
+	it("preserves the grid position of a shared image when the menu places it by an excluded effect", async () => {
+		const sample = (name: string) => fixture.icons.find(icon => icon.name === name)!;
+		const rail = {...sample("spidertron"), name: "elevated-rail", type: "elevated-straight-rail"};
+		const remnants = {...rail, name: "rail-remnants", type: "rail-remnants"};
+		const water = {...sample("shared"), name: "water", type: "fluid", category: "fluid"};
+		const splash = {...water, name: "water-splash", category: "entity", type: "explosion"};
+		const blast = {...sample("nauvis"), name: "blast", category: "entity", type: "explosion"};
+		const chest = sample("iron-plate");
+		const burst = {...chest, name: "chest-explosion", category: "entity", type: "explosion"};
+		const reader = replay([rail, remnants, water, splash, blast, burst, chest]);
+		const group = (id: string, members: typeof fixture.icons) => ({
+			id, icon: {type: "item-group", name: id}, localeKey: id, subgroups: [{members}],
+		});
+		const getIconMenu = async () => ({groups: [
+			group("items", [chest]), group("fluids", [water]), group("effects", [remnants, blast, splash, burst]),
+		]});
+		const getIcon = vi.fn((query: IconQuery) => reader.getIcon(
+			query.type === "item-group" ? {type: "item", name: "iron-plate"} : query,
+		));
+		const source = {...reader, getIconMenu, getIcon};
+		const {engine, create, publish} = harness(source);
+		const report = await engine.doctor({packId: pack.id});
+		expect(report.rows.map(row => row.id).sort()).toEqual(["elevated-rail", "iron-plate", "water"]);
+		expect(report.layout?.groups.map(g => [g.id, g.rows])).toEqual([
+			["items", [["item:iron-plate"]]],
+			["effects", [["entity:elevated-rail", "fluid:water"]]],
+		]);
+		// A group with unavailable artwork cannot take a slot away from a working tab.
+		publish({...source, getIcon: async query => (query.name === "effects" ? undefined : getIcon(query))});
+		const partial = await engine.doctor({packId: pack.id});
+		expect(partial.layout?.groups.map(g => g.id)).toEqual(["items", "fluids"]);
+		expect(create).not.toHaveBeenCalled();
+	});
+
 	it("puts ordered navigation in pack reports only and keeps it separate from the inventory", async () => {
 		const reader = replay();
 		const group = {type: "item-group", name: "custom-tab"};

@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
 import {EmojiRateLimit, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
-import type {CatalogTile} from "./exportedIcons.js";
+import type {EmojiCatalog} from "./exportedIcons.js";
 import {isDiscordId} from "./channels.js";
 import {reasonOf, type ChangedText} from "./diagnostics.js";
 import {compare, isCatalogIcon} from "./iconDiff.js";
@@ -149,18 +149,18 @@ function imageInfo(groups: Map<string, number>, digest?: string, verified?: Map<
 }
 
 export function inspectIcons(instanceId: number | undefined, pack: IconPack | undefined,
-	tiles: CatalogTile[] | undefined, inventory: Inventory, revision: string | undefined): IconReport {
+	catalog: EmojiCatalog | undefined, inventory: Inventory): IconReport {
 	const report = baseReport(instanceId, pack, inventory);
 	const {steps} = report;
 	const {data, remote} = inventory;
-	if (!tiles || !pack) {
+	if (!catalog || !pack) {
 		steps.push("No artwork catalog for this mod pack. Text and emojis already added keep working. " +
 			"Set up the Asset Library for the default mod pack to check or add icons.");
 		return report;
 	}
-	tiles = tiles.filter(tile => isCatalogIcon(tile.ref));
+	const tiles = catalog.entries.filter(tile => isCatalogIcon(tile.ref));
 	const usable = tiles.filter(tile => tile.digest);
-	report.revision = revision ?? null;
+	report.revision = catalog.revision;
 	report.usable = usable.length;
 	report.unique = new Set(usable.map(tile => tile.digest)).size;
 	if (usable.length !== tiles.length) {
@@ -186,6 +186,8 @@ export function inspectIcons(instanceId: number | undefined, pack: IconPack | un
 	}
 	if (!diff || !usable.length) { return report; }
 	for (const {category, id, digest} of bindings.values()) {
+		// Previously linked effects still count toward removal impact, but are not unused objects.
+		if (category === "entity" && catalog.effects.has(id)) { continue; }
 		const emoji = diff.verified.get(digest);
 		report.rows.push({category, id, label: itemLabel(new Map(), category, id), state: "unused",
 			emojiId: emoji?.id, emojiName: emoji?.name, conflict: false});

@@ -82,9 +82,10 @@ const operations = Object.entries(paths).flatMap(([path, methods]) => (
 	}))
 ));
 
-// Ajv parameters can include an arbitrary query or property name from the request.
+// Ajv parameters and the keys inside localization maps come from the request.
+const fieldOf = (path: string) => path.replace(/(\/(?:name|description)_localizations)\/[^]*/u, "$1") || "it";
 const explain = (errors: ErrorObject[] | null | undefined) => (errors ?? []).map(({instancePath, message}) => (
-	`${instancePath || "it"} ${message}`
+	`${fieldOf(instancePath)} ${message}`
 )).join(", ");
 const problemsOf = (check: ValidateFunction, value: unknown, what: string) => (
 	check(value) ? [] : [`${what}: ${explain(check.errors)}`]

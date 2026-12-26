@@ -136,6 +136,10 @@ describe("A request that Discord would not take fails the test, also when its er
 		["an unknown query", "https://discord.com/api/v10/channels/1?private-marker", undefined],
 		["an unknown repeated key", "https://discord.com/api/v10/channels/1?private-marker&private-marker", undefined],
 		["unknown fields", "https://discord.com/api/v10/channels/1/messages", '{"content":"hi","private-marker":1}'],
+		["a localization key", "https://discord.com/api/v10/applications/1/guilds/2/commands",
+			'{"name":"test","name_localizations":{"private-marker":7}}'],
+		["a description locale", "https://discord.com/api/v10/applications/1/guilds/2/commands",
+			'{"name":"test","description_localizations":{"private-marker":7}}'],
 		["an invite", "https://discord.com/api/v10/invites/private-marker", undefined],
 		["a malformed body", "https://discord.com/api/v10/channels/1/messages", "private-marker"],
 	] as const)("keeps %s out of network failures", async ([, url, body], {discord}) => {

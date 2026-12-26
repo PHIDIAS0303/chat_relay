@@ -31,7 +31,7 @@ function hasImage(row: ReportRow) {
 	return row.state !== "unused" && row.state !== "unavailable";
 }
 
-export function gridTabs(report: IconReport, layout: EmojiLayout) {
+export function gridTabs(report: Pick<IconReport, "rows">, layout: EmojiLayout) {
 	const definitions = layout.groups.filter(g => g.id !== "environment");
 	const places = new Map<string, string[]>();
 	for (const tab of definitions) {
@@ -58,7 +58,13 @@ export function gridTabs(report: IconReport, layout: EmojiLayout) {
 			if (line === params) {
 				return groups.sort((a, b) => a.row.id.localeCompare(b.row.id, "en", {numeric: true}));
 			}
-			const order = (g: Group) => Math.min(...g.aliases.map(r => rank.get(keyOf(r)) ?? Infinity));
+			// An entity can inherit its item's subgroup but have no order string of its own.
+			// Prefer item positions within the row just as we do when choosing the row.
+			const order = (g: Group) => {
+				const items = g.aliases.filter(r => r.category === "item" && rank.has(keyOf(r)));
+				const refs = items.length ? items : g.aliases;
+				return Math.min(...refs.map(r => rank.get(keyOf(r)) ?? Infinity));
+			};
 			return groups.sort((a, b) => order(a) - order(b));
 		});
 		return {id, label, png, rows: lines.filter(line => line.length)};

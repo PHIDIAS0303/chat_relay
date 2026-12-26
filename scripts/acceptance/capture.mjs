@@ -59,12 +59,15 @@ async function emojis(page, capture) {
 	await expect(tab.locator(".ir-list tbody tr")).toHaveCount(1);
 	await expect(tab.locator(".ir-list")).toContainText(":iron_plate:");
 	await capture("shared", catalog);
-	await tab.getByRole("button", {name: /Shared image for/}).click();
+	await tab.getByRole("button", {name: "Remove from Discord for Iron plate"}).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Link remaining (1)");
+	await expect(dialog).toContainText("Linked objects in this pack");
+	await expect(dialog.locator(".ir-linked")).toContainText("Iron plate");
+	await expect(dialog.locator(".ir-linked")).not.toContainText("Placed plate");
 	await capture("links", dialog.locator(".ant-modal-content"));
 	await page.keyboard.press("Escape");
 	await expect(dialog).toBeHidden();
+	await tab.getByRole("button", {name: "All", exact: true}).click();
 	await tab.getByLabel("Filter icons").selectOption("entity");
 	await search.fill("placed");
 	await search.blur();

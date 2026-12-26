@@ -22,6 +22,36 @@ Syncing never adopts an emoji by name, overwrites it or deletes it.
 Choose one controller to manage uploads and check that you can share the
 artwork, especially for modded packs.
 
+## Emoji grid preview
+
+The grid needs an Asset Library reader and service that supply menu layouts.
+The pinned release still opens the list. Browser tests supply sample layouts.
+
+When the selected pack has a menu layout, the picker groups icons in the game's
+subgroup order. Search keeps matching icons in their original slots. Hover or
+focus a category to see its name and match count. Parameters are under Signals.
+Open **List and unlinked emojis** for other Discord emojis and entries without
+a grid position. Without a layout the list opens directly.
+
+Blue means installed and grey means available. Click an icon to mark it green
+for upload or red for deletion. Click again to undo. **Add all** and **Remove all**
+mark eligible search matches throughout the active category. **Remove all** also
+cancels pending additions among those matches. The footer counts selections
+across all categories and explains any capacity limit under **Apply**. **Clear** discards
+the whole selection. **Apply** commits all marked changes across categories,
+including hidden selections, with no additional confirmation.
+
+The meter previews slots used after your changes, counting each Discord emoji
+once. **Clear** restores the current count. If uploads alone would exceed the
+limit, apply removals separately first. Changing destinations clears the draft
+and keeps the same pack’s artwork visible while the new inventory loads.
+
+Hover or focus an installed icon to inspect its links. Removing it permanently
+deletes its Discord ID and unlinks it across packs. Re-adding creates a new ID.
+Older messages can lose the image. For mixed selections, uploads run first.
+If they fail or stop, removals do not start. Check the refreshed inventory after
+an interruption. Completed operations stay in effect.
+
 ## Check the catalog
 
 A mod pack supplies the artwork, even before you create a game instance.
@@ -35,8 +65,18 @@ Use **On Discord** to see the emojis you can inspect for this pack and the
 destination’s editable unlinked emojis. This count can differ from occupied
 slots. Other packs, unavailable entries and permissions can affect visibility.
 **Available to add** shows eligible images. **All** also includes entries that
-need attention. Combine a view with type, **Shared** and a search by name,
-prototype ID or Discord shortcode. These filters follow you across destinations.
+need attention. Combine the type filter with a search by name, prototype ID or
+Discord shortcode. These filters follow you across destinations. Choose the
+mod pack name to open its Clusterio page.
+
+Choose **Parameters** for the ten numbered blueprint parameters (0–9) and
+the item, fuel, fluid and signal parameter icons. They also appear in **All types**.
+**Virtual signals** keeps ordinary signals such as Explosion. Shared artwork
+still takes one slot, and removal lists the underlying objects.
+
+The list hides unused planets and locations that have left the current catalog.
+Their saved links and Discord slots remain intact. They still count toward the
+impact of removing an emoji they share with another object.
 
 Check the destination, default mod pack, Asset Library source and free slots. For a read-only report
 on one instance’s effective pack and the app inventory, run [icons doctor](cli.md#icons-doctor).
@@ -123,7 +163,8 @@ The Emojis tab lists registered emojis for the default mod pack once it has a ca
 Without one, or for emojis added only for another pack, delete them in Discord if you
 need their slots.
 
-The dashboard requests 32 px previews of visible entries. Discord uploads use
+The dashboard keeps category icons at their supplied resolution and requests
+64 px previews of visible entries. Discord uploads use
 the original tile up to 128 px.
 For example, a 128 px planet can use its full detail and a 56 px item scales
 to fit. Original game files stay on the service.
@@ -152,7 +193,7 @@ the base artwork. Sharing a name alone never links different images.
 
 ## Sync selected icons
 
-Choose **Add emoji** beside an icon to add just that icon immediately.
+Choose the **+** button beside an icon to add just that icon immediately.
 When Discord confirms the emoji, the row shows its actual name between
 colons, for example `:iron_plate:`. Search by that name or filter by **On Discord**.
 
@@ -160,19 +201,22 @@ New app and server emojis use the Factorio prototype ID. For example,
 `iron-ore` becomes `:iron_ore:`. Chat Relay uses lowercase letters, numbers
 and underscores, shortens long IDs to 32 characters and adds a suffix such
 as `_2` if the name is taken. Identical artwork shares one emoji and keeps
-the first name. Choose **Shared** beside a row to see the entries using its
-artwork. Adding the row links all eligible aliases, even if you searched for
+the first name. Adding the row links all eligible aliases, even if you searched for
 just one. If the image already exists, **Link emoji** uses no additional slot.
 For a partly linked image, **Link remaining** connects the other objects to that emoji.
 **Available to add** also lists these objects, so you can link several images in one batch.
 When a filter under **All** shows only an unlinked object, it counts as a match but you cannot
-select it for bulk removal. Use **Shared** to check the links.
+select it for bulk removal.
 
 The built-in list excludes the prototype IDs `simple-entity-with-force`
 and `simple-entity-with-owner` across all categories from the catalog and new additions. Existing
 bindings still work and count toward the impact shown before removal.
 
-For a batch, check individual rows or use **Select all matching**. Unchecking
+For a batch, click rows or use the checkbox beside **Factorio object** to select
+all eligible matches, including rows beyond the visible list. If you can add emojis
+but cannot remove them, the checkbox skips installed emojis with no update available.
+The bottom bar shows the
+selection count and the slot impact of each available action. Unchecking
 a row only changes the selection. It leaves the emoji on Discord and in chat.
 Deselecting matches preserves selections outside the filter. Choose the **selected** count to see
 the full selection and **Clear selection** lets you start over.
@@ -190,7 +234,7 @@ before syncing again. If the selection exceeds capacity, choose fewer icons.
 
 ## Remove an app icon
 
-Choose the bot’s **App** destination and filter by **On Discord**. Choose **Remove from Discord** beside the emoji name. Check the bot, emoji name and number of affected entries and mod packs, then choose **Remove emoji**. Cancel or press Escape to leave it unchanged.
+Choose the bot’s **App** destination and filter by **On Discord**. Choose the trash button beside the emoji name. Check the bot, emoji name and number of affected entries and mod packs, then choose **Remove emoji**. Cancel or press Escape to leave it unchanged.
 
 This permanently deletes one Discord app emoji and frees one slot. All entries sharing that emoji lose their app binding, even in other packs. Server emojis and source artwork stay intact. Older messages may lose the image. To use the artwork again, choose **Add emoji** for the entries you want. The replacement has a new Discord ID.
 
@@ -206,6 +250,8 @@ applies only to eligible emojis already on Discord.
 
 Choose **Remove 2 app emojis** or **Remove 2 server emojis**, for example.
 Check the destination, names, slots and affected mod packs before confirming.
+Each emoji lists the linked objects in this pack, including matches outside
+your current filters. The total also counts entries in other packs.
 Entries sharing an emoji count as one removal. Deleting it affects every entry
 using it on that destination, including entries outside the filter or pack.
 Older messages may lose the image. Cancel or press Escape to leave Discord unchanged.

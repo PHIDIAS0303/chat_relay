@@ -7,7 +7,7 @@ import {
 } from "../index.js";
 
 import type {IconReport, ReportRow} from "../lib/iconReport.js";
-import {categoryNames, nameIndex, normalized} from "./emojiCatalog.js";
+import {categoryNames, filterType, nameIndex, normalized} from "./emojiCatalog.js";
 import {RemovalDialog, removalLabel, SelectionBar, useRemovalQueue} from "./EmojiRemoval.js";
 import {useGrowingList} from "./useGrowingList.js";
 
@@ -80,7 +80,7 @@ function filterEntries(entries: Entry[] | undefined, query: string, selected: Se
 		const unrestricted = filter === "other" || filter === "all";
 		const nameMatch = normalized(entry.name).includes(search);
 		return (unrestricted && nameMatch) || rows.some(row => (
-			(unrestricted || row.category === filter) && (nameMatch || normalized(row.label).includes(search))
+			(unrestricted || filterType(row) === filter) && (nameMatch || normalized(row.label).includes(search))
 		));
 	});
 }

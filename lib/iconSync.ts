@@ -213,6 +213,11 @@ export class IconSync {
 
 	async doctor(target: IconTarget, serverId?: string) {
 		const [report] = await this.scan([target], serverId);
+		// Only pack reports feed the picker. Background scans and upload plans need no tab artwork.
+		if (typeof target !== "number" && report.revision) {
+			const layout = await this.images.layout(this.resolve(target), report.revision);
+			if (layout) { report.layout = layout; }
+		}
 		return report;
 	}
 
@@ -417,9 +422,9 @@ export class IconSync {
 		});
 	}
 
-	async thumbnails(target: IconTarget, selection: IconRef[], revision: string) {
+	async thumbnails(target: IconTarget, selection: IconRef[], revision: string, size?: 64) {
 		selection.forEach(validateSelection);
-		const result = await this.images.thumbnails(this.resolve(target), selection, revision);
+		const result = await this.images.thumbnails(this.resolve(target), selection, revision, size);
 		if (revision !== this.images.revision(this.resolve(target))) {
 			throw new ValidationError("Export changed");
 		}

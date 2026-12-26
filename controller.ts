@@ -239,8 +239,8 @@ export default async function(context: ControllerPluginContext) {
 	controller.handle(PackIconDoctorRequest, ({packId, serverId}: PackIconDoctorRequest) => (
 		icons.doctor({packId}, serverId)
 	));
-	controller.handle(IconThumbnailsRequest, ({target, selection, revision}: IconThumbnailsRequest) => (
-		icons.thumbnails(target, selection, revision)
+	controller.handle(IconThumbnailsRequest, ({target, selection, revision, size}: IconThumbnailsRequest) => (
+		icons.thumbnails(target, selection, revision, size)
 	));
 	const lastDrift = new Map<string | undefined, string>();
 	const refreshes = new ChangedText<string>(text => logger.warn(text));

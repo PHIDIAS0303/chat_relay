@@ -17,19 +17,25 @@ const schemas: Schemas = structuredClone(api.components.schemas);
 
 // Where the description is looser than Discord's documentation, the documentation wins. It is a preview.
 // https://discord.com/developers/docs/resources/message#create-message
+const displayText = {type: "string", minLength: 1, pattern: "\\S"};
 Object.assign(schemas["MessageCreateRequest"], {
 	// The description allows 4000 characters.
 	properties: {...schemas["MessageCreateRequest"]["properties"], content: {type: "string", maxLength: 2000}},
 	// The description allows a message without anything in it.
 	anyOf: [
-		{required: ["content"], properties: {content: {minLength: 1}}},
+		{required: ["content"], properties: {content: displayText}},
 		{required: ["embeds"], properties: {embeds: {type: "array", minItems: 1}}},
 	],
 });
 // A thumbnail without a URL or an author without a name cannot stand in for a message.
-schemas["RichEmbed"]["minProperties"] = 1;
-schemas["RichEmbedAuthor"]["required"] = ["name"];
-schemas["RichEmbedThumbnail"]["required"] = ["url"];
+schemas["RichEmbed"]["anyOf"] = ["title", "description", "author", "thumbnail"].map(name => ({
+	required: [name],
+	properties: {[name]: name === "author" || name === "thumbnail" ? {type: "object"} : displayText},
+}));
+for (const [type, field] of [["RichEmbedAuthor", "name"], ["RichEmbedThumbnail", "url"]]) {
+	schemas[type]["required"] = [field];
+	Object.assign(schemas[type]["properties"][field], displayText);
+}
 // The preview uses an integer. Discord documents a decimal string for the permissions on a command.
 // https://docs.discord.com/developers/interactions/application-commands#specifying-permissions
 schemas["ApplicationCommandCreateRequest"]["properties"]["default_member_permissions"] = {
@@ -76,8 +82,9 @@ const operations = Object.entries(paths).flatMap(([path, methods]) => (
 	}))
 ));
 
-const explain = (errors: ErrorObject[] | null | undefined) => (errors ?? []).map(({instancePath, message, params}) => (
-	`${instancePath || "it"} ${message} ${JSON.stringify(params)}`
+// Ajv parameters can include an arbitrary query or property name from the request.
+const explain = (errors: ErrorObject[] | null | undefined) => (errors ?? []).map(({instancePath, message}) => (
+	`${instancePath || "it"} ${message}`
 )).join(", ");
 const problemsOf = (check: ValidateFunction, value: unknown, what: string) => (
 	check(value) ? [] : [`${what}: ${explain(check.errors)}`]
@@ -93,8 +100,8 @@ export function checkRequest(method: string, address: URL, body: unknown) {
 		const problems = [
 			...problemsOf(operation.ids, {...found.groups}, "The path is wrong"),
 			...problemsOf(operation.query, Object.fromEntries(address.searchParams), "The query is wrong"),
-			...names.filter((name, index) => names.indexOf(name) < index).map(name => `The query has "${name}" twice`),
 		];
+		if (new Set(names).size < names.length) { problems.push("The query has the same parameter twice"); }
 		if (operation.body) {
 			problems.push(...problemsOf(operation.body, body, "The body is wrong"));
 		} else if (body !== undefined) { problems.push("This request has no body"); }

@@ -59,12 +59,18 @@ describe("A request that Discord would not take fails the test, also when its er
 
 	it.for([
 		["a text over the documented limit", {content: "x".repeat(2001)}, "/content must NOT have more than 2000"],
-		["a field that Discord ignores", {content: "hi", allowedMentions: {}}, '"allowedMentions"'],
-		["a wrong field inside an embed", {embeds: [{...embeds[0], colour: 1}]}, '"colour"'],
+		["a field that Discord ignores", {content: "hi", allowedMentions: {}},
+			"it must NOT have additional properties"],
+		["a wrong field inside an embed", {embeds: [{...embeds[0], colour: 1}]},
+			"/embeds/0 must NOT have additional properties"],
 		["a value of the wrong type", {embeds: "Title"}, "/embeds must be array"],
 		["a null list of embeds without text", {embeds: null}, "/embeds must be array"],
 		["an empty message with null embeds", {content: "", embeds: null}, "/embeds must be array"],
-		["an empty embed", {embeds: [{}]}, "/embeds/0 must NOT have fewer than 1 properties"],
+		["a null title alone", {embeds: [{title: null}]}, "/embeds/0/title must be string"],
+		["only a color", {embeds: [{color: 42}]}, "required property 'title'"],
+		["an empty author name", {embeds: [{author: {name: ""}}]}, "/embeds/0/author/name"],
+		["a null thumbnail URL", {embeds: [{thumbnail: {url: null}}]}, "/embeds/0/thumbnail/url"],
+		["an empty embed", {embeds: [{}]}, "required property 'title'"],
 		["an author without a name", {embeds: [{author: {}}]}, "required property 'name'"],
 		["a thumbnail without an image", {embeds: [{thumbnail: {}}]}, "required property 'url'"],
 		["a message with nothing in it", {content: ""}, "/content must NOT have fewer than 1"],
@@ -102,7 +108,8 @@ describe("A request that Discord would not take fails the test, also when its er
 	});
 
 	it.for([
-		["limit=201", "/limit must be <= 200"], ["page=2", '"page"'], ["limit=1&limit=2", '"limit" twice'],
+		["limit=201", "/limit must be <= 200"], ["page=2", "must NOT have additional properties"],
+		["limit=1&limit=2", "same parameter twice"],
 	])("a list that is asked for with %s", async ([query, problem], {discord, rest}) => {
 		discord.answer("GET", Routes.userGuilds(), []);
 		await expect(rest.get(Routes.userGuilds(), {query: new URLSearchParams(query)}))
@@ -126,6 +133,9 @@ describe("A request that Discord would not take fails the test, also when its er
 
 	it.for([
 		["an unknown address", "http://127.0.0.1:65000/path?invite=private-marker", undefined],
+		["an unknown query", "https://discord.com/api/v10/channels/1?private-marker", undefined],
+		["an unknown repeated key", "https://discord.com/api/v10/channels/1?private-marker&private-marker", undefined],
+		["unknown fields", "https://discord.com/api/v10/channels/1/messages", '{"content":"hi","private-marker":1}'],
 		["an invite", "https://discord.com/api/v10/invites/private-marker", undefined],
 		["a malformed body", "https://discord.com/api/v10/channels/1/messages", "private-marker"],
 	] as const)("keeps %s out of network failures", async ([, url, body], {discord}) => {

@@ -426,7 +426,10 @@ function iconResponse(request) {
 	}
 	if (request instanceof IconThumbnailsRequest) {
 		if (window.gridFixture) {
-			return request.selection.map(() => (window.missingGridThumbnails ? null : fixture.icons[0].png));
+			(window.thumbnails ??= []).push(request);
+			return request.selection.map(({id}) => (
+				window.missingGridThumbnails && id === "iron-plate" ? null : fixture.icons[0].png
+			));
 		}
 		if (!graphics) { return request.selection.map(() => null); }
 		(window.thumbnails ??= []).push(request);

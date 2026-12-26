@@ -198,11 +198,15 @@ test("grid search for an unlinked alias cannot remove the installed emoji", asyn
 test("grid refresh retries missing thumbnails on the same revision", async ({page}) => {
 	await page.addInitScript(() => { window.missingGridThumbnails = true; });
 	const tab = await openGrid(page);
-	await expect(tab.getByText(/Couldn’t load some icons/)).toBeVisible();
+	await expect(tile(tab, "Processing unit").locator("img")).toBeVisible();
+	await expect(tile(tab, "Iron plate").locator(".ir-placeholder")).toBeVisible();
+	await expect(tab.getByRole("alert")).toHaveCount(0);
 	await page.evaluate(() => { window.missingGridThumbnails = false; });
 	await tab.getByRole("button", {name: "Refresh"}).click();
 	await expect(tile(tab, "Iron plate").locator("img")).toBeVisible();
-	await expect(tab.getByText(/Couldn’t load some icons/)).toHaveCount(0);
+	const reads = await page.evaluate(() => window.thumbnails.flatMap(batch => batch.selection.map(row => row.id)));
+	expect(reads.filter(id => id === "iron-plate")).toHaveLength(2);
+	expect(reads.filter(id => id === "processing-unit")).toHaveLength(1);
 });
 
 test("mixed planning does not offer a nonfunctional removal stop", async ({page}) => {

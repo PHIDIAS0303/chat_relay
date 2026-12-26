@@ -8,10 +8,11 @@ type Ref = IconThumbnailsRequest["selection"][number];
 type Observe = (element: Element, ref: Ref, show: (png: string) => void) => () => void;
 export const ThumbnailContext = createContext<Observe | undefined>(undefined);
 
-// One observer and cache per inventory. Fetch only visible icons, including the actual quality composite.
-function observeThumbnails(fetch: (refs: Ref[]) => Promise<(string | null)[]>): Observe {
+// Reobserve visible icons on refresh, but share successful reads across reports of the same revision.
+function observeThumbnails(
+	cache: Map<string, Promise<string | null>>, fetch: (refs: Ref[]) => Promise<(string | null)[]>,
+): Observe {
 	const visible = new WeakMap<Element, () => void>();
-	const cache = new Map<string, Promise<string | null>>();
 	const queue: {ref: Ref; resolve: (png: string | null) => void}[] = [];
 	const observer = new IntersectionObserver(entries => {
 		for (const {isIntersecting, target} of entries) {
@@ -34,6 +35,7 @@ function observeThumbnails(fetch: (refs: Ref[]) => Promise<(string | null)[]>): 
 			if (!image) {
 				image = new Promise(resolve => queue.push({ref, resolve}));
 				cache.set(key, image);
+				void image.then(png => { if (!png) { cache.delete(key); } });
 			}
 			void image.then(png => { if (active && png) { show(png); } });
 		});
@@ -48,32 +50,22 @@ function observeThumbnails(fetch: (refs: Ref[]) => Promise<(string | null)[]>): 
 
 export function GraphicsThumbnails({report, children}: {report: IconReport; children: ReactNode}) {
 	const control = useContext(ControlContext);
-	const [failed, setFailed] = useState(false);
-	const [retry, setRetry] = useState(0);
-	const [lastReport, setLastReport] = useState(report);
-	if (report !== lastReport) {
-		setLastReport(report);
-		if (failed) {
-			setFailed(false);
-			setRetry(retry + 1);
-		}
-	}
-	const {revision, packId} = report;
+	const [failedReport, setFailedReport] = useState<IconReport>();
+	const cache = useMemo(() => new Map<string, Promise<string | null>>(), [control, report.packId, report.revision]);
 	const observe = useMemo(() => {
+		const {revision, packId} = report;
 		if (packId === null || !revision || !GRAPHICS_REVISION.test(revision)) { return undefined; }
-		return observeThumbnails(async refs => {
+		return observeThumbnails(cache, async refs => {
 			try {
-				const images = await control.send(new IconThumbnailsRequest({packId}, revision, refs, 64));
-				if (images.some(image => !image)) { setFailed(true); }
-				return images;
+				return await control.send(new IconThumbnailsRequest({packId}, revision, refs, 64));
 			} catch {
-				setFailed(true);
+				setFailedReport(report);
 				return refs.map(() => null);
 			}
 		});
-	}, [control, packId, revision, retry]);
+	}, [control, report, cache]);
 	return <ThumbnailContext.Provider value={observe}>
-		{failed && <p role="alert">Couldn’t load some icons. Refresh to check the latest catalog.</p>}
+		{failedReport === report && <p role="alert">Couldn’t load some icons. Refresh to check the latest catalog.</p>}
 		{children}
 	</ThumbnailContext.Provider>;
 }

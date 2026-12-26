@@ -23,6 +23,58 @@ test("a layout from an older inventory falls back to the list", async ({page}) =
 	await expect(page.getByRole("group", {name: "Emoji categories"})).toHaveCount(0);
 });
 
+async function mouseDown(page, button) {
+	await button.scrollIntoViewIfNeeded();
+	const box = await button.boundingBox();
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+}
+
+test("mouse down stages once, with keyboard and right-click handled separately", async ({page}) => {
+	const tab = await openGrid(page);
+	const plate = tile(tab, "Iron plate");
+	await mouseDown(page, plate);
+	await expect(plate).toHaveAttribute("data-state", "Removing", {timeout: 800});
+	await page.mouse.up();
+	await expect(plate).toHaveAttribute("data-state", "Removing");
+	await plate.click({button: "right"});
+	await expect(plate).toHaveAttribute("data-state", "Removing");
+	await plate.press("Enter");
+	await expect(plate).toHaveAttribute("data-state", "On Discord");
+	await mouseDown(page, tile(tab, "Space"));
+	await expect(tile(tab, "Nauvis")).toBeVisible({timeout: 800});
+	await page.mouse.up();
+	await mouseDown(page, tab.getByRole("button", {name: "Add all"}));
+	await expect(tile(tab, "Nauvis")).toHaveAttribute("data-state", "Adding");
+	await page.mouse.up();
+	await mouseDown(page, tab.getByRole("button", {name: "Clear", exact: true}));
+	await expect(tile(tab, "Nauvis")).toHaveAttribute("data-state", "Available");
+	await page.mouse.up();
+	expect(await page.evaluate(() => window.removedIcons ?? window.review)).toBeUndefined();
+});
+
+test("Remove all cancels green matches without touching selections in another category", async ({page}) => {
+	const tab = await openGrid(page);
+	await stageBoth(tab);
+	const footer = tab.locator(".eg-bottom");
+	await expect(footer).toContainText("2 selected", {timeout: 800});
+	await expect(footer).toContainText("1 to add");
+	await expect(footer).toContainText("1 to remove");
+	const remove = footer.getByRole("button", {name: "Remove all"});
+	await expect(remove).toBeEnabled();
+	await remove.click();
+	await expect(tile(tab, "Nauvis")).toHaveAttribute("data-state", "Available");
+	await expect(remove).toBeDisabled();
+	await expect(footer).toContainText("1 selected");
+	await tile(tab, "Materials").click();
+	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "Removing");
+	await remove.click();
+	await expect(footer).toContainText("2 to remove");
+	await footer.getByRole("button", {name: "Clear", exact: true}).click();
+	await expect(footer).not.toContainText("selected");
+	expect(await page.evaluate(() => window.removedIcons ?? window.review)).toBeUndefined();
+});
+
 test("the slot meter previews staged changes across categories and resets on Clear", async ({page}) => {
 	const tab = await openGrid(page);
 	const meter = tab.getByRole("progressbar");
@@ -47,6 +99,7 @@ test("a full server shows excess selections and blocks Apply before any writes",
 	await tile(tab, "Nauvis").click();
 	await expect(tab.locator(".ir-stats")).toContainText("51 of 50 slots used");
 	await expect(tab.locator(".ir-stats")).toContainText("1 over");
+	await expect(tab.locator(".eg-bottom").getByRole("alert")).toContainText("1 more slot", {timeout: 800});
 	const apply = tab.getByRole("button", {name: "Apply", exact: true});
 	await expect(apply).toBeDisabled();
 	await tile(tab, "Materials").click();
@@ -138,6 +191,7 @@ test("one Apply uploads then removes only the marked emoji", async ({page}) => {
 	expect(await page.evaluate(() => window.removedIcons[0].ref.id)).toBe("iron-plate");
 	expect(await page.evaluate(() => window.review.map(entry => entry.id))).toEqual(["nauvis"]);
 	await expect(tile(tab, "Nauvis")).toHaveAttribute("data-state", "On Discord");
+	await expect(tab).toContainText("Added 1 · Removed 1");
 	await tile(tab, "Materials").click();
 	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "Available");
 	await expect(page.getByRole("dialog")).toHaveCount(0);

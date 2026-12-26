@@ -1,4 +1,4 @@
-import {useLayoutEffect, useMemo, useRef, useState} from "react";
+import {useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent} from "react";
 import {SearchOutlined} from "@ant-design/icons";
 import {Tooltip} from "antd";
 import {ICON_CAPACITY, type IconReport, type ReportRow} from "../lib/iconReport.js";
@@ -13,6 +13,18 @@ import "./EmojiGrid.css";
 
 type GridProps = Props & {report: IconReport; layout: EmojiLayout};
 type Action = "add" | "remove";
+
+// Mouse presses stage immediately. Keyboard and assistive clicks have no preceding mouse down.
+function press(run: () => void) {
+	return {
+		onMouseDown(event: MouseEvent<HTMLButtonElement>) {
+			if (event.button === 0 && !event.currentTarget.disabled) { run(); }
+		},
+		onClick(event: MouseEvent<HTMLButtonElement>) {
+			if (event.detail === 0) { run(); }
+		},
+	};
+}
 
 function action(row: ReportRow, props: Props): Action | undefined {
 	if (addable(row)) { return props.sync ? "add" : undefined; }
@@ -73,7 +85,7 @@ function Tile({group, selected, toggle, disabled, linked, loading}: {
 	</div>;
 	return <Tooltip title={details} trigger={["hover", "focus"]} mouseEnterDelay={0.25}>
 		<span className="eg-slot"><button type="button" data-state={state} aria-label={label}
-			disabled={disabled} aria-pressed={selected} onClick={toggle}>
+			disabled={disabled} aria-pressed={selected} {...press(toggle)}>
 			<Sprite row={row} />
 		</button></span>
 	</Tooltip>;
@@ -88,7 +100,7 @@ function Categories({tabs, counts, current, select}: {
 			const label = `${tab.label} · ${count}${count === 1 ? " emoji" : " emojis"}`;
 			if (!count) { return <span className="eg-empty" key={tab.id} />; }
 			return <Tooltip key={tab.id} title={label} trigger={["focus", "hover"]}>
-				<button aria-label={label} aria-pressed={current === tab} onClick={() => select(tab.id)}>
+				<button aria-label={label} aria-pressed={current === tab} {...press(() => select(tab.id))}>
 					<img alt="" src={`data:image/png;base64,${tab.png}`} />
 				</button>
 			</Tooltip>;
@@ -117,9 +129,11 @@ function selection(props: GridProps, items: Group[], selected: Set<string>) {
 	let error = "";
 	if (add.length > ICON_CAPACITY) { error = "Too many linked entries. Select fewer icons."; }
 	if (typeof remaining === "number" && slots > remaining) {
-		error = "Not enough slots. Apply removals separately first.";
+		const needed = slots - remaining;
+		const help = remove.length ? "Apply removals separately first." : "Select fewer emojis or free up space.";
+		error = `Need ${needed} more slot${needed === 1 ? "" : "s"}. ${help}`;
 	}
-	return {add, remove, picked, error, delta: slots - remove.length};
+	return {add, remove, picked, adding: additions.length, error, delta: slots - remove.length};
 }
 
 function useGrid(props: GridProps) {
@@ -149,15 +163,27 @@ function useGrid(props: GridProps) {
 	return {tabs, counts, current, select, links, hits, visible, selected, choose, data, tray, slots, pitch, columns};
 }
 
-function GridActions({props, model, change, apply}: {
+function GridActions({props, model, change, apply, reasonId}: {
+	reasonId?: string;
 	props: GridProps; model: ReturnType<typeof useGrid>; change(keys: Set<string>): void; apply(): void;
 }) {
 	const {data, selected, visible} = model;
 	const blocked = props.busy || props.tokenDraft || !props.active;
 	function batch(kind: Action, label: string) {
-		const keys = visible.filter(g => action(g.row, props) === kind).map(g => keyOf(g.row));
-		return <button disabled={blocked || keys.every(k => selected.has(k))}
-			title="Matching icons in this category" onClick={() => change(new Set([...selected, ...keys]))}>
+		const next = new Set(selected);
+		let changed = false;
+		for (const {row} of visible) {
+			const key = keyOf(row);
+			const intent = action(row, props);
+			if (intent === kind && !selected.has(key)) {
+				next.add(key);
+				changed = true;
+			} else if (kind === "remove" && intent === "add" && next.delete(key)) {
+				changed = true;
+			}
+		}
+		return <button disabled={blocked || !changed}
+			title="Matching icons in this category" {...press(() => change(next))}>
 			{label}
 		</button>;
 	}
@@ -167,9 +193,9 @@ function GridActions({props, model, change, apply}: {
 		{props.sync && batch("add", "Add all")}
 		{props.remove && batch("remove", "Remove all")}
 		<button className="ir-link" disabled={blocked || !selected.size}
-			onClick={() => change(new Set())}>Clear</button>
+			{...press(() => change(new Set()))}>Clear</button>
 		<button className="ir-primary" disabled={blocked || !data.picked.length || Boolean(data.error)}
-			onClick={apply}>Apply</button>
+			aria-describedby={reasonId} onClick={apply}>Apply</button>
 	</div>;
 }
 
@@ -177,6 +203,8 @@ export function EmojiGrid(props: GridProps) {
 	const model = useGrid(props);
 	const {tabs, counts, current, select, links, hits, selected, choose, data, tray, slots, pitch, columns} = model;
 	const [error, setError] = useState("");
+	const reasonId = useId();
+	const reason = error || data.error;
 	if (props.loading && error) { setError(""); }
 	function change(next: Set<string>) {
 		setError("");
@@ -218,7 +246,15 @@ export function EmojiGrid(props: GridProps) {
 			<div className="eg-key">{["On Discord", "Available", "Adding", "Removing"].map(label => (
 				<span key={label}><i data-state={label} />{label}</span>
 			))}</div>
-			<GridActions props={props} model={model} change={change} apply={apply} />
+			<div className="eg-summary" role="status">
+				{data.picked.length > 0 && <>
+					<strong>{data.picked.length} selected</strong>
+					<span>{data.adding} to add<span className="eg-removing">{data.remove.length} to remove</span></span>
+				</>}
+			</div>
+			<GridActions props={props} model={model} change={change} apply={apply}
+				reasonId={reason ? reasonId : undefined} />
+			{reason && <div id={reasonId} role="alert">{reason}</div>}
 		</div>
 		<div className="eg-warning" role="status">
 			{data.remove.length > 0 && <>Apply permanently deletes {data.remove.length}
@@ -229,6 +265,5 @@ export function EmojiGrid(props: GridProps) {
 				Stop after current emoji ({props.progress.completed}/{data.remove.length})
 			</button>}
 		</div>
-		{(error || data.error) && <div role="alert">{error || data.error}</div>}
 	</div>;
 }

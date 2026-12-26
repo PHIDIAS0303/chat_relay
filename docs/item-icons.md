@@ -35,7 +35,9 @@ a grid position. Without a layout the list opens directly.
 
 Blue means installed and grey means available. Click an icon to mark it green
 for upload or red for deletion. Click again to undo. **Add all** and **Remove all**
-mark eligible search matches throughout the active category. **Clear** discards
+mark eligible search matches throughout the active category. **Remove all** also
+cancels pending additions among those matches. The footer counts selections
+across all categories and explains any capacity limit under **Apply**. **Clear** discards
 the whole selection. **Apply** commits all marked changes across categories,
 including hidden selections, with no additional confirmation.
 

@@ -58,13 +58,17 @@
 .ir .eg-slot button:disabled { opacity: 1; pointer-events: none; }
 .eg-slot .ir-sprite { width: 81%; height: 81%; }
 .eg-slot .ir-sprite img { width: 100%; height: 100%; object-fit: contain; }
-.ir .eg-slot button:enabled:hover {
+.ir .eg-slot button:enabled:hover:not(:active) {
 	background-color: #ffb725;
 	box-shadow: inset 0 2px 5px #6d3d01, inset 2px 0 4px #96550c, inset -2px -2px 5px #ad6208, 0 1px #ffdf94;
 }
 .eg-bottom, .eg-actions, .eg-key span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .eg-bottom { justify-content: space-between; background: #1a2533; padding: 11px 14px; border-radius: 0 0 8px 8px; }
 .eg-key { display: grid; grid-template-columns: auto auto; gap: 4px 18px; color: #c1cad7; font-size: 12px; }
+.eg-summary { margin-left: auto; display: grid; text-align: right; font-size: 12px; color: #c1cad7; }
+.eg-summary strong { color: #fff; }
+.eg-removing::before { content: " · "; }
+.eg-bottom [role=alert] { width: 100%; text-align: right; font-size: 13px; }
 .eg-key i {
 	width: 14px; height: 14px; border-radius: 1px; background: var(--slot, #424040);
 	box-shadow: inset 0 1px 3px #0008, 0 0 0 1px #8886;
@@ -75,13 +79,19 @@
 @container (max-width: 650px) {
 	.eg-warning { min-height: 60px; }
 	.eg-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (max-width: 760px) {
 	.eg-bottom { gap: 12px; }
-	.eg-key { width: 100%; grid-template-columns: repeat(2, 1fr); }
+	.eg-key { gap: 4px 10px; }
+	.eg-summary { min-height: 36px; }
 	.eg-actions { width: 100%; }
 	.eg-actions button { flex: 1 0 auto; }
 }
 @container (max-width: 420px) {
 	.eg-frame { padding-inline: 7px; }
+	.eg-summary { flex: 1 1 0; min-width: 86px; line-height: 16px; min-height: 48px; }
+	.eg-removing { display: block; }
+	.eg-removing::before { content: none; }
 	.eg-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.eg-bottom { padding-inline: 9px; }
+	.eg-bottom { padding-inline: 9px; column-gap: 4px; }
 }

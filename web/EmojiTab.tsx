@@ -170,7 +170,7 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	// Once confirmed, a removal still needs to refresh its own report while the tab is hidden.
 	const deleting = useRef<IconReport | null>(null);
 	useLayoutEffect(() => () => { deleting.current = null; }, [report]);
-	async function remove(rows: ReportRow[], keep: Set<string>) {
+	async function remove(rows: ReportRow[], keep: Set<string>, added?: number) {
 		const app = report?.applicationId;
 		if (!canRemove || !report || !app || typeof packId !== "number" || starting || deleting.current
 			|| !rows.length || rows.some(row => !report.rows.includes(row))) { return; }
@@ -192,7 +192,9 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 			const {count, failed} = outcome;
 			const status = rows.length === 1 ? `Removed :${rows[0].emojiName}: from ${destination.name}.`
 				: `Removed ${count} of ${rows.length} emojis from ${destination.name}.`;
-			if (failed) {
+			if (added !== undefined && !failed && count === rows.length) {
+				setResult(`${destination.name} · Added ${added} · Removed ${count}`);
+			} else if (failed) {
 				setResult(`Couldn’t confirm removal. ${count} confirmed. Check the refreshed list.`);
 			} else {
 				setResult(count === rows.length ? status : `Stopped. ${status}`);
@@ -204,7 +206,7 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	async function finishUpload(initial: IconJob, planId: string) {
 		let current: IconJob | undefined = initial;
 		while (mixed.current && current?.id === planId && current.serverId === serverId && current.packId === packId) {
-			if (current.state === "complete") { return true; }
+			if (current.state === "complete") { return current; }
 			if (current.state !== "running") { break; }
 			setUpload(current);
 			await new Promise(resolve => window.setTimeout(resolve, 800));
@@ -235,7 +237,7 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 					setUpload(undefined);
 					if (complete && mixed.current && pending.current) {
 						tracking.current = undefined;
-						await remove(after, new Set());
+						await remove(after, new Set(), complete.created);
 						return;
 					}
 					reload(packId, retained);
@@ -261,7 +263,7 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	async function applyGrid(add: ReportRow[], removing: ReportRow[]) {
 		if (removing.length && !canRemove) { return UNVERIFIED_SELECTION; }
 		if (add.length) { return sync(add, undefined, removing); }
-		await remove(removing, new Set());
+		await remove(removing, new Set(), 0);
 		return undefined;
 	}
 

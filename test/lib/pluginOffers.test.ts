@@ -3,7 +3,7 @@ import {describe, expect, it, vi} from "vitest";
 import {analyzeTemplate} from "../../lib/templateEditor.js";
 import {MessageTemplate} from "../../lib/messages.js";
 import {sampleValues} from "../../lib/samples.js";
-import {PluginNoticesRequest, PluginTemplatesRequest} from "../../lib/notices.js";
+import {PluginNoticesRequest, PluginTemplatesRequest, PluginTemplateSourcesRequest} from "../../lib/notices.js";
 import {discoverNotices} from "../../lib/pluginEvents.js";
 import {
 	changedChoices, choices, describeDelivery, storedChoices, withDefaults,
@@ -33,6 +33,16 @@ async function offer(chatRelay: unknown, name = "demo") {
 	return {notices, offers, unload: () => loaded.clear(), turnOff: () => { enabled = false; }, warnings};
 }
 const event = (defaults?: unknown) => ({events: {found: {subscribe: () => {}, template: "Found it", defaults}}});
+
+it("offers editable source only to dashboards that request it", async () => {
+	const {notices, offers} = await offer({events: {arrival: {
+		subscribe: () => {}, template: "{ship} arrived at {target}", example: {ship: "One", target: "One"},
+	}}});
+	const editable = await notices.offers(true);
+	expect(matches(PluginTemplateSourcesRequest.Response.jsonSchema, editable)).toBe(true);
+	expect(editable.events[0].template).toBe("{ship} arrived at {target}");
+	expect(offers.events[0]).not.toHaveProperty("template");
+});
 
 describe("the default choice of an event", () => {
 	it("is off unless its author says otherwise", async () => {

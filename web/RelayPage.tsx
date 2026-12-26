@@ -6,6 +6,7 @@ import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
 	CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION, MANAGE_ICONS_PERMISSION, PluginTemplatesRequest,
+	PluginTemplateSourcesRequest,
 	SERVER_EMOJI_PERMISSION,
 } from "../index.js";
 import {DirectionButtons} from "./DirectionButtons.js";
@@ -80,6 +81,7 @@ function usePluginNotices(read: boolean) {
 	const control = useContext(ControlContext);
 	const [{events, variables}, setOffers] = useState<PluginOffers>({events: [], variables: []});
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
 		if (!read) { return; }
 		let generation = 0;
@@ -87,7 +89,8 @@ function usePluginNotices(read: boolean) {
 			generation += 1;
 			const request = generation;
 			try {
-				const result = await control.send(new PluginTemplatesRequest());
+				const result = await control.send(new PluginTemplateSourcesRequest())
+					.catch(() => control.send(new PluginTemplatesRequest()));
 				if (request === generation) { setOffers(result); setState("ready"); }
 			} catch {
 				if (request === generation) { setState("failed"); }
@@ -95,9 +98,20 @@ function usePluginNotices(read: boolean) {
 		};
 		void refresh();
 		window.addEventListener("focus", refresh);
-		return () => { generation += 1; window.removeEventListener("focus", refresh); };
-	}, [control, read]);
-	return {events, variables, state};
+		control.connector.on("connect", refresh);
+		control.connector.on("resume", refresh);
+		return () => {
+			generation += 1;
+			window.removeEventListener("focus", refresh);
+			control.connector.off("connect", refresh);
+			control.connector.off("resume", refresh);
+		};
+	}, [control, read, attempt]);
+	function retry() {
+		setState("loading");
+		setAttempt(n => n + 1);
+	}
+	return {events, variables, state, retry};
 }
 
 function useRelayPermissions() {
@@ -186,7 +200,7 @@ export default function RelayPage() {
 		: [];
 	const settings = useRelaySettings(relaying.map(instance => instance.id), canReadController);
 	const {text, set} = settings;
-	const {events, variables, state} = usePluginNotices(canReadController);
+	const {events, variables, state, retry} = usePluginNotices(canReadController);
 
 	const instanceRows: Row[] = relaying.map(instance => ({
 		key: String(instance.id), owner: instance.id, name: instance.name, unread: settings.unread.has(instance.id),
@@ -293,7 +307,7 @@ export default function RelayPage() {
 	);
 	const editor = <LookupContext.Provider value={lookups}>
 		<Templates settings={settings} disabled={!canWriteController || settings.saving} preview={preview}
-			bot={bot} state={state} event={event} choose={key => setTab("templates", key)} />
+			bot={bot} state={state} retry={retry} event={event} choose={key => setTab("templates", key)} />
 	</LookupContext.Provider>;
 	const emojis = <LookupContext.Provider value={lookups}>
 		<HasRelayDraft.Provider value={settings.edits.size > 0}>
@@ -354,15 +368,16 @@ function useAtlasShare(tab: Tab, shown: boolean, saving: boolean) {
 	return configured;
 }
 
-function Templates({settings, disabled, preview, event, choose, bot, state}: {
+function Templates({settings, disabled, preview, event, choose, bot, state, retry}: {
 	settings: RelaySettings, disabled: boolean, preview: PreviewProps, bot: BotRowProps["bot"],
+	retry: () => void,
 	event: string, choose: (key: string) => void, state: ReturnType<typeof usePluginNotices>["state"],
 }) {
 	const {text, set} = settings;
 	const savedPings = settings.savedOf(null, PING_COORDINATES);
 	return <div className="cr-dashboard">
 		<TemplateField
-			event={event} choose={choose} bot={bot} settings={settings} state={state}
+			event={event} choose={choose} bot={bot} settings={settings} state={state} retry={retry}
 			value={text(null, TEMPLATE) ?? ""}
 			onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}
 			onChange={value => set(null, TEMPLATE, value || null)}

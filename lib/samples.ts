@@ -6,7 +6,7 @@ import {DEFAULT_PING_MODE, discordContent, type PingMode} from "./pings.js";
 import type {MessageTemplate} from "./messages.js";
 import {DEFAULT_SERVER, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, SEPARATE_MAINTENANCE} from "./settings.js";
 import {
-	achievementLine, actionLine, autosaveLine, deathLine, researchLine, rocketLine, transferLine,
+	achievementLine, actionLine, autosaveFilename, autosaveLine, deathLine, researchLine, rocketLine, transferLine,
 	type OutboundLine,
 } from "./outbound.js";
 
@@ -73,9 +73,11 @@ export function exampleMessage(
 }
 
 /** What the sample of an event reports beside its sentence. */
-export function sampleValues(kind: TemplateKind) {
+export function sampleValues(kind: TemplateKind, instance?: string) {
 	const sample = examples[kind];
-	if ("line" in sample) { return sample.line(sample.name).values; }
+	if (kind === "HOST" || kind === "INSTANCE") { return {status: kind === "HOST" ? "CONNECTED" : "STARTED"}; }
+	if (kind === "AUTOSAVE") { return {filename: autosaveFilename("_autosave2.zip")}; }
+	if ("line" in sample) { return sample.line(instance ?? sample.name).values; }
 	return "message" in sample ? actionLine(kind, sample.message, samplePlayers)?.values : undefined;
 }
 

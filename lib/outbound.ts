@@ -47,7 +47,7 @@ export function deathLine(player: string, cause?: string, killer?: string): Outb
 	const by = killer ? playerName(killer) : entity && `${article} ${entity}`;
 	const message = by ? `was killed by ${killer ? playerCode(killer) : escapeMarkup(by)}.` : "died.";
 	return {
-		kind: "DEATH", values: {player: playerName(player), ...by && {cause: by}},
+		kind: "DEATH", values: {player: playerName(player), ...by && {cause: by}, ...killer && {killedByPlayer: true}},
 		message: `${nameSpan(player)} ${message} 💀`,
 	};
 }
@@ -72,7 +72,11 @@ export function researchLine(technology: string, level?: number): OutboundLine {
 	const name = base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase());
 	const number = level === undefined ? "" : formatCount.format(level);
 	return {
-		kind: "RESEARCH", technology, values: {technology: number ? `${name} ${number}` : name},
+		kind: "RESEARCH", technology,
+		values: {
+			research: name + (number ? ` at level ${number}` : ""),
+			technology: number ? `${name} ${number}` : name,
+		},
 		message: `${escapeMarkup(name)}${number && ` at level ${number}`} has been researched`,
 	};
 }
@@ -82,7 +86,7 @@ export function presenceLine(
 ): OutboundLine {
 	return {
 		kind, message: `${nameSpan(player)} ${escapeMarkup(action)} · ${online} online`,
-		values: {player: playerName(player), online},
+		values: {player: playerName(player), online, action},
 	};
 }
 
@@ -131,9 +135,13 @@ export function actionActor(action: string, message: string) {
 }
 
 /** Older server events supply the basename. The newer instance hook includes .zip. See docs/compatibility.md. */
-export function autosaveLine(name: string): string {
+export function autosaveFilename(name: string): string {
 	const base = name.split(/[\\/]/).pop()!.replace(/[`\r\n]/g, "").replace(/\.zip$/i, "");
-	return `💾 \`${base}.zip\``;
+	return `${base}.zip`;
+}
+
+export function autosaveLine(name: string): string {
+	return `Autosave complete · \`${autosaveFilename(name)}\``;
 }
 
 /** What the queue tells its owner, for the log. */

@@ -2,11 +2,11 @@ import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controlle
 import {Type, type Static} from "@sinclair/typebox";
 import {Check as matches} from "@sinclair/typebox/value";
 import {decodeOverride} from "./templateMode.js";
-import type {PluginNotice, PluginTemplateNotice, SharedVariable} from "./notices.js";
+import {MAX_TEMPLATE_LENGTH, type PluginNotice, type PluginTemplateNotice, type SharedVariable} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
 import {emojiText, type EmojiLookup} from "./items.js";
 import {
-	fitsEvent, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
+	fitsEvent, pluginSchema, variableName, pluginText as escape, type PluginTemplates, type PluginValue,
 } from "./pluginTemplates.js";
 import type {ChatRelay} from "./pluginApi.js";
 import {initialChoices, INVALID_PLUGIN_NAME, MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
@@ -48,6 +48,7 @@ interface Offer {
 	schema: string;
 	/** The author's choice. It is read for every message, so it is apart from the preview. */
 	initial?: PluginTemplateNotice["initial"];
+	template: string;
 	preview: () => PluginTemplateNotice;
 	message: (data: unknown, override?: string, icons?: Icons) => PluginMessage | undefined;
 }
@@ -183,7 +184,7 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 		}
 	} catch { report("chatRelay could not be read"); }
 	const offer = (name: string, event: PluginEvent): Offer => ({
-		key: `${owner}.${name}`, schema: pluginSchema(event.examples), initial: event.initial,
+		key: `${owner}.${name}`, schema: pluginSchema(event.examples), template: event.template, initial: event.initial,
 		preview: () => ({
 			owner, key: `${owner}.${name}`, label: event.label, description: event.description,
 			sample: event.sample(), fields: event.examples, ...event.initial && {initial: event.initial},
@@ -249,6 +250,10 @@ function definitions(owner: string, raw: unknown, report: (problem: string) => v
 		}
 		events.set(name, {
 			key: `${owner}.${name}`, schema: pluginSchema(event.sample),
+			// V1 literals are plain text. Escape the same fragments as render(), keeping placeholders intact.
+			template: message.split(placeholder).map((part, i) => (
+				i % 2 ? `{${variableName(part)}}` : escape(part)
+			)).join(""),
 			preview: () => ({owner, key: `${owner}.${name}`, label, description, sample, fields: event.sample}),
 			message: (data, override, icons) => {
 				const values = readFields(event, data, icons);
@@ -359,18 +364,22 @@ export function discoverNotices(
 			}, {once: true});
 		} catch { report(owner, failure); }
 	}));
-	const templates = async () => {
+	const templates = async (sources = false) => {
 		await ready;
 		return [...groups.values()].filter(group => group.active())
-			.flatMap(group => group.events.map(event => event.preview()))
+			.flatMap(group => group.events.map(event => {
+				if (!sources) { return event.preview(); }
+				const template = event.template.length <= MAX_TEMPLATE_LENGTH ? event.template : "{content}";
+				return {...event.preview(), template};
+			}))
 			.sort((a, b) => a.key.localeCompare(b.key));
 	};
 	// The response of 2.2.0 is closed, so its rows have only what a dashboard of that version knows.
 	const list = async (): Promise<PluginNotice[]> => (await templates()).map((
 		{fields: _fields, initial: _initial, ...notice},
 	) => notice);
-	const offers = async () => {
-		const events = await templates();
+	const offers = async (sources = false) => {
+		const events = await templates(sources);
 		const variables: SharedVariable[] = [...groups].filter(([, group]) => group.active())
 			.flatMap(([owner, group]) => [...group.variables.keys()].map(name => (
 				{name: `${owner}.${name}`, example: name.replaceAll("_", " ")}

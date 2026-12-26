@@ -11,7 +11,8 @@ import {gameChatLine} from "./lib/gameChat.js";
 import {oneLine} from "./lib/oneLine.js";
 import {printCommand, tellCommand} from "./lib/gameCommands.js";
 import {
-	OutboundQueue, achievementLine, actionActor, actionLine, autosaveLine, deathLine, presenceLine, researchLine,
+	OutboundQueue, achievementLine, actionActor, actionLine, autosaveFilename, autosaveLine, deathLine, presenceLine,
+	researchLine,
 	rocketLine, type OutboundLine,
 } from "./lib/outbound.js";
 import {achievementLookup} from "./lib/achievements.js";
@@ -181,7 +182,9 @@ export default async function(context: InstancePluginContext) {
 		}
 	});
 
-	attachAutosaveFinished(context, name => enqueue({kind: "AUTOSAVE", message: autosaveLine(name)}));
+	attachAutosaveFinished(context, name => enqueue({
+		kind: "AUTOSAVE", message: autosaveLine(name), values: {filename: autosaveFilename(name)},
+	}));
 
 	const dataPath = (...parts: string[]) => instance.server.dataPath(...parts);
 	const lookup = achievementLookup(dataPath);

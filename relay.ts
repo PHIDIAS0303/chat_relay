@@ -394,7 +394,7 @@ export class Relay {
 		switch (event.kind) {
 			case "PLUGIN": {
 				const {message, instance} = event;
-				if (typeof message === "string") { return format.render(instance.name, message, seconds); }
+				if (typeof message === "string") { return format.renderPlugin(instance.name, message, seconds); }
 				if ("values" in message) {
 					return MessageTemplate.renderEvent(template, message, {
 						...context, instanceName: instance.name, seconds,
@@ -407,7 +407,7 @@ export class Relay {
 					}) : format;
 					const original = !custom || custom.template.includes("{content}");
 					const content = lookup && original ? withIcons(message, lookup) : message.text;
-					return selected.render(instance.name, content, seconds);
+					return selected.renderPlugin(instance.name, content, seconds);
 				};
 				const serverId = channel && this.serverIds.get(channel);
 				const text = render((category, id) => this.cluster.emoji(instance.id, category, id, serverId));

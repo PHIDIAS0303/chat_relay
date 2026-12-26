@@ -85,7 +85,7 @@ describe("Inserting a timestamp in the editor", () => {
 		}
 		expect(state.next).toBe(`{utctime} - ${base}`);
 		expect(exampleMessage("AUTOSAVE", "Dev One", MessageTemplate.parse(state.next), 0))
-			.toBe("00:00 - [**Dev One**] 💾 `_autosave2.zip`");
+			.toBe("00:00 - [**Dev One**] Autosave complete · `_autosave2.zip`");
 	});
 	it("edits either style in a saved two-line clock pair independently", () => {
 		const pair = `{utctime} UTC - {datetime}\n${base}`;
@@ -93,7 +93,7 @@ describe("Inserting a timestamp in the editor", () => {
 		const local = insertPlaceholder(utc.next, "{datetime:R}", 0, 0);
 		expect(local.next).toBe(`{utctime:T} UTC - {datetime:R}\n${base}`);
 		expect(exampleMessage("AUTOSAVE", "Dev One", MessageTemplate.parse(local.next), 0))
-			.toBe("00:00:00 UTC - <t:0:R>\n[**Dev One**] 💾 `_autosave2.zip`");
+			.toBe("00:00:00 UTC - <t:0:R>\n[**Dev One**] Autosave complete · `_autosave2.zip`");
 	});
 	it("preserves a custom clock location", () => {
 		expect(insertPlaceholder("At {datetime} {content}", "{datetime:S}", 0, 0).next)

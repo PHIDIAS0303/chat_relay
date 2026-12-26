@@ -303,7 +303,8 @@ describe("patched player events", () => {
 			["KICK", "**`Ada`** was kicked. Reason: spam · 0 online"],
 		]);
 		expect(sendTo.mock.calls.map(([, e]) => e.values)).toEqual([
-			{player: "Ada", online: 1}, {player: "Ada", online: 0}, {player: "Ada", online: 0},
+			{player: "Ada", online: 1, action: "joined the game"}, {player: "Ada", online: 0, action: "was afk"},
+			{player: "Ada", online: 0, action: "was kicked. Reason: spam"},
 		]);
 	});
 
@@ -339,7 +340,8 @@ describe("patched player events", () => {
 			["RESEARCH", "Mining productivity at level 6 has been researched"],
 		]);
 		expect(sendTo.mock.calls.map(([, e]) => e.values)).toEqual([
-			{count: 1}, {count: 500}, {technology: "Automation 2"}, {technology: "Mining productivity 6"},
+			{count: 1}, {count: 500}, {technology: "Automation 2", research: "Automation 2"},
+			{technology: "Mining productivity 6", research: "Mining productivity at level 6"},
 		]);
 		const event = ChatEvent.fromJSON(JSON.parse(JSON.stringify(sendTo.mock.calls[3][1])));
 		expect(event.technology).toBe("mining-productivity-4");
@@ -356,7 +358,7 @@ describe("patched player events", () => {
 			"**`Ada`** was killed by a big biter. 💀", "**`Ada`** was killed by `Bob`. 💀", "**`Ada`** died. 💀",
 		]);
 		expect(sendTo.mock.calls.map(([, event]) => event.values)).toEqual([
-			{player: "Ada", cause: "a big biter"}, {player: "Ada", cause: "Bob"}, {player: "Ada"},
+			{player: "Ada", cause: "a big biter"}, {player: "Ada", cause: "Bob", killedByPlayer: true}, {player: "Ada"},
 		]);
 	});
 
@@ -401,7 +403,7 @@ describe("completed autosaves", () => {
 		expect(sendTo).toHaveBeenCalledTimes(1);
 		expect(sendTo.mock.calls[0][1]).toMatchObject({
 			kind: "AUTOSAVE",
-			message: modern ? "💾 `_autosave2.zip`" : "💾 `_autosave_po1.zip`",
+			message: modern ? "Autosave complete · `_autosave2.zip`" : "Autosave complete · `_autosave_po1.zip`",
 		});
 	});
 
@@ -413,7 +415,7 @@ describe("completed autosaves", () => {
 		instance._hadPlayersOnline = true;
 		await finish("_autosave5");
 		expect(sendTo.mock.calls.map(([, line]) => line.message)).toEqual([
-			"💾 `_autosave4.zip`", "💾 `_autosave_po2.zip`",
+			"Autosave complete · `_autosave4.zip`", "Autosave complete · `_autosave_po2.zip`",
 		]);
 	});
 });
@@ -437,7 +439,8 @@ describe("instance queue", () => {
 			await connection(event);
 			await connection("resume");
 			expect(sendTo.mock.calls.map(([, line]) => line)).toEqual([
-				new ChatEvent("Dev", first, "💾 `_autosave4.zip`", "AUTOSAVE"),
+				new ChatEvent("Dev", first, "Autosave complete · `_autosave4.zip`", "AUTOSAVE",
+					undefined, undefined, undefined, {filename: "_autosave4.zip"}),
 				new ChatEvent("Dev", second, "**`Ada`**: hi", "CHAT", undefined, undefined, undefined, undefined,
 					{id: expect.any(String), name: "Ada", delayed: true}),
 			]);

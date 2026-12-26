@@ -3,10 +3,13 @@ import {Input, message} from "antd";
 import {MAX_TEMPLATE_LENGTH} from "../index.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {
-	analyzeTemplate, insertPlaceholder, normalizeBold, styleContent, styleText, type ClockMode,
+	analyzeTemplate, inlineCode, insertPlaceholder, normalizeBold, styleContent, styleText,
+	togglePlaceholder, type ClockMode,
 } from "../lib/templateEditor.js";
 
-export function useTemplateEditor(value: string, onChange: (next: string) => void, kind?: TemplateKind) {
+export function useTemplateEditor(
+	value: string, onChange: (next: string) => void, kind?: TemplateKind, plugin = false,
+) {
 	const analysis = analyzeTemplate(value, kind);
 	const {text, clocks} = analysis;
 	const input = useRef<ComponentRef<typeof Input.TextArea>>(null);
@@ -35,10 +38,11 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 		onChange(next);
 	};
 
-	const insert = (word: string) => {
+	const insert = (word: string, toggle = false) => {
 		const field = input.current?.resizableTextArea?.textArea;
 		if (!field) { return; }
-		const {next, caret} = insertPlaceholder(text, word, field.selectionStart, field.selectionEnd);
+		const edit = toggle ? togglePlaceholder : insertPlaceholder;
+		const {next, caret} = edit(text, word, field.selectionStart, field.selectionEnd, plugin);
 		if (next !== text) {
 			apply(next, caret);
 			return;
@@ -50,10 +54,17 @@ export function useTemplateEditor(value: string, onChange: (next: string) => voi
 		}
 	};
 
-	function emphasize(mark: "**" | "_") {
+	function emphasize(mark: "**" | "_" | "`") {
 		const field = input.current?.resizableTextArea?.textArea;
 		if (!field) { return; }
 		const {selectionStart: start, selectionEnd: end} = field;
+		if (mark === "`") {
+			const styled = inlineCode(text, start, end);
+			if (styled) {
+				apply(styled.text, styled.caret);
+			} else { setHint("Select text on one line without overlapping other backticks."); }
+			return;
+		}
 		if (start === end && (!text || text.includes("{content}"))) {
 			apply(styleContent(text || "{content}", mark));
 			return;

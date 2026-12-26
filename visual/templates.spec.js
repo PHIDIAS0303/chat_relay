@@ -55,7 +55,7 @@ test("individual notice templates preview, test and review only the intended dra
 	const original = await provider.textContent();
 	const research = await editEvent(page, "Research Complete");
 	await page.getByRole("button", {name: "Bold content"}).click();
-	await expect(research).toHaveValue("**{content}**");
+	await expect(research).toHaveValue("**{research} has been researched**");
 	const row = preview.getByRole("row", {name: /Research Complete/});
 	await expect(row.locator("strong")).toContainText("Mining productivity");
 	await page.getByRole("button", {name: "Italicize content"}).click();
@@ -66,7 +66,8 @@ test("individual notice templates preview, test and review only the intended dra
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Research Complete");
 	await dialog.getByRole("button", {name: /Send to #chat/}).click();
-	await expect.poll(() => page.evaluate(() => window.testNotice?.template)).toBe("_{content}_");
+	await expect.poll(() => page.evaluate(() => window.testNotice?.template))
+		.toBe("_**{research} has been researched**_");
 	expect(await page.evaluate(() => window.testNotice.layout)).toBe("[{instance_name}] {content}");
 	expect(await page.evaluate(() => window.testNotice.kind)).toBe("RESEARCH");
 	const join = await editEvent(page, "Player joins");
@@ -74,7 +75,7 @@ test("individual notice templates preview, test and review only the intended dra
 	await expect(preview.getByRole("row", {name: /Player joins/})).toContainText("Arrivals | Ada joined");
 	await expect(preview.getByRole("row", {name: /Player leaves/})).not.toContainText("Arrivals");
 	await editEvent(page, "Research Complete");
-	await expect(research).toHaveValue("_{content}_");
+	await expect(research).toHaveValue("_**{research} has been researched**_");
 	await page.getByRole("button", {name: "Restore default"}).click();
 	await expect(row.locator("em")).toHaveCount(0);
 	const save = page.getByRole("button", {name: "Apply"});
@@ -97,7 +98,7 @@ test("a join template can use the player and count without {content}", async ({p
 	const save = page.getByRole("button", {name: "Apply"});
 	const field = await editEvent(page, "Player joins");
 	await field.fill("Welcome!");
-	await expect(page.getByRole("alert")).toContainText("Include {content}, {user} or {online}.");
+	await expect(page.getByRole("alert")).toContainText("Include {content}, {user}, {online} or {action}.");
 	await expect(save).toBeDisabled();
 	await field.fill("**{user}** is here");
 	await page.getByRole("button", {name: "Insert {online} in player joins"}).click();
@@ -170,7 +171,7 @@ test("an invalid notice stays recoverable when the editor switches on a narrow s
 	await expect(page.locator(".cr-current-event")).toContainText("Example host HOST CONNECTED");
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 	await page.getByRole("button", {name: "Revert"}).click();
-	await expect(field).toHaveValue("");
+	await expect(field).toHaveValue("**HOST {status}**");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
@@ -196,9 +197,9 @@ test("player chat edits stay separate from notices and persist only on confirmat
 	await expect(notice).toHaveText(original);
 	await sender.click();
 	await field.press("!");
-	await expect(field).toHaveValue("**{user}!** on {host_name} > {content}");
+	await expect(field).toHaveValue("!on {host_name} > {content}");
 	await page.getByRole("button", {name: "Restore default"}).click();
-	await expect(field).toHaveValue("");
+	await expect(field).toHaveValue("**`{user}`**: {content}");
 	await expect(chat).toContainText("[Nauvis Hub] Ada: Copper");
 	await field.fill("{user}");
 	await expect(save).toBeDisabled();
@@ -230,7 +231,7 @@ test("a full player chat template rejects an insertion and accepts the next edit
 	await expect(page.getByText(/exceed the 200-character limit/)).toBeVisible();
 	await expect(field).toHaveValue(full);
 	await page.getByRole("button", {name: "Restore default"}).click();
-	await expect(field).toHaveValue("");
+	await expect(field).toHaveValue("**`{user}`**: {content}");
 	await expect(page.getByText(/exceed the 200-character limit/)).toHaveCount(0);
 	await field.fill("{content}");
 	await field.press("Home");
@@ -243,7 +244,7 @@ test("a full player chat template rejects an insertion and accepts the next edit
 	await expect(page.getByText(/exceed the 200-character limit/)).toBeVisible();
 	await page.getByRole("button", {name: "Revert"}).click();
 	await expect(page.getByText(/exceed the 200-character limit/)).toHaveCount(0);
-	await expect(field).toHaveValue("");
+	await expect(field).toHaveValue("**`{user}`**: {content}");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
@@ -288,7 +289,7 @@ test("the preview is mounted only once opened and bold content renders once for 
 	await expect(lines).toHaveCount(previewCount);
 	await expect(lines.locator(":scope > strong")).toHaveCount(previewCount);
 	await expect(page.getByRole("table", {name: "Discord preview"})).not.toContainText("**");
-	await expect(lines.filter({hasText: "💾"}).locator("strong code")).toHaveText("_autosave2.zip");
+	await expect(lines.filter({hasText: "Autosave complete ·"}).locator("strong code")).toHaveText("_autosave2.zip");
 });
 
 test("invalid drafts block save and test, while clearing restores the default", async ({page}) => {
@@ -351,7 +352,7 @@ for (const width of [1040, 390]) {
 		const toggle = page.getByRole("switch", {name: "Use shared layout"});
 		const sample = page.locator(".cr-preview-card .cr-message");
 		await expect(toggle).toBeChecked();
-		await expect(toggle).toBeDisabled();
+		await expect(toggle).toBeEnabled();
 		await field.fill("Welcome {user}");
 		await field.press("Control+Shift+ArrowLeft");
 		await expect(sample).toHaveText("[Nauvis Hub] Welcome Ada");
@@ -371,8 +372,8 @@ for (const width of [1040, 390]) {
 		await toggle.click();
 		await expect(sample).toHaveText("New layout | Welcome Ada");
 		await page.getByRole("button", {name: "Restore default"}).click();
-		await expect(field).toHaveValue("");
-		await expect(toggle).toBeDisabled();
+		await expect(field).toHaveValue("**`{user}`** {action} · {online} online");
+		await expect(toggle).toBeEnabled();
 		await expect(sample).toContainText("New layout | Ada joined");
 		await page.getByRole("button", {name: "Revert"}).click();
 		await expect(sample).toContainText("[Nauvis Hub] Ada joined");
@@ -465,6 +466,7 @@ test("a saved full message stays full while it is retyped, until the change is r
 	await expect(toggle).not.toBeChecked();
 	await field.fill("");
 	await save();
+	await expect(field).toHaveValue("**`{user}`** {action} · {online} online");
 	await expect(toggle).toBeChecked();
 	await field.fill("Hi {user}");
 	await toggle.click();
@@ -562,16 +564,52 @@ test("plugin drafts wait for the controller merge and retain concurrent edits on
 	});
 });
 
+test("a failed plugin refresh explains the lock and retry or reconnect preserves the draft", async ({page}) => {
+	await openDashboard(page, "platform-arrival");
+	await page.getByRole("button", {name: "Edit Platform Transfer Complete template"}).click();
+	const field = page.getByLabel("Platform Transfer Complete template", {exact: true});
+	const draft = "{ship_name} from {source_instance} arrived at {destination_instance}";
+	await field.fill(draft);
+	for (const recovery of ["retry", "resume", "connect"]) {
+		await page.evaluate(() => {
+			window.pluginEventsOffline = true;
+			window.dispatchEvent(new Event("focus"));
+		});
+		await expect(field).toBeDisabled();
+		await expect(field).toHaveValue(draft);
+		await expect(page.getByText(/Plugin templates are read-only/)).toBeVisible();
+		await page.evaluate(() => { window.pluginEventsOffline = false; });
+		if (recovery === "retry") {
+			await page.getByRole("button", {name: "Retry loading plugin events"}).click();
+		} else {
+			await page.evaluate(event => window.dispatchEvent(new Event(event)), recovery);
+		}
+		await expect(field).toBeEditable();
+		await expect(field).toHaveValue(draft);
+	}
+	await field.press("Home");
+	await field.pressSequentially("Ship ");
+	await expect(field).toHaveValue(`Ship ${draft}`);
+	await expect(page.locator(".cr-preview-card")).toContainText("Ship Odyssey from Nauvis arrived at Gleba");
+	await page.getByRole("button", {name: "Revert", exact: true}).click();
+	await expect(field).toHaveValue("`{ship_name}` arrived at {destination_instance}");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
 test("a plugin event uses its own short variable names beside the base variables", async ({page}) => {
 	for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 900});
 		await openDashboard(page, "provider-variables");
 		await page.getByRole("button", {name: "Edit Session ended template"}).click();
 		const field = page.getByLabel("Session ended template", {exact: true});
+		const custom = page.getByRole("group", {name: "Custom variables", exact: true});
+		const standard = page.getByRole("group", {name: "Variables", exact: true});
+		await expect(custom.getByRole("button")).toHaveText(["{player}", "{built}", "{score}"]);
+		await expect(standard.getByRole("button")).toHaveText(["{content}", "More variables…"]);
 		const preview = page.locator(".cr-preview-card");
 		await expect(preview).toContainText("[Nauvis Hub] Ada built 1,250 (score 1,200)");
 		await page.getByRole("button", {name: "Insert {player} in session ended"}).click();
-		await expect(field).toHaveValue("{player}");
+		await expect(field).toHaveValue("built {built} (score {score})");
 		await field.fill("{player} scored {score} on {instance_version}, {plugin.built} built");
 		await expect(preview).toContainText("[Nauvis Hub] Ada scored 1,200 on 2.0.77, 1,250 built");
 		await expect(page.getByText(/Unknown placeholders/)).toHaveCount(0);

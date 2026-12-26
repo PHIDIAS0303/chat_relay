@@ -65,11 +65,48 @@ export function analyzeTemplate(raw: string, kind?: TemplateKind) {
 	return {...validation, fields, repeated, unknown, clocks: templateClocks(text)};
 }
 
+/** Use the same field identity for highlighting, button state and removal. */
+export function variableKey(word: string, plugin = false) {
+	const key = word.slice(1, -1);
+	if (/^(datetime|utctime|utc)(:|$)/.test(key)) {
+		const clock = WHOLE_PLACEHOLDER.exec(word)?.[2];
+		return clock === "utc" ? "utctime" : clock;
+	}
+	if (plugin && key.startsWith("plugin.") && !isBaseVariable(key.slice(7))) { return key.slice(7); }
+	return key;
+}
+
+export function togglePlaceholder(text: string, word: string, start: number, end: number, plugin = false) {
+	const key = variableKey(word, plugin);
+	const matches = [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].filter(m => variableKey(m[0], plugin) === key);
+	if (!matches.length) { return insertAtCursor(text, word, start, end); }
+	let next = text;
+	let caret = start;
+	for (const match of matches.reverse()) {
+		let from = match.index;
+		let to = from + match[0].length;
+		// Remove only wrappers that enclose this field alone, including the generated clock prefix.
+		for (const [open, close] of [["`", "`"], ["**", "**"], ["_", "_"], ["[", "]"], ["(", ")"]]) {
+			if (next.slice(0, from).endsWith(open) && next.startsWith(close, to)) {
+				if (open === "_" && (/\w/.test(next[from - 2] ?? "") || /\w/.test(next[to + 1] ?? ""))) { continue; }
+				from -= open.length;
+				to += close.length;
+			}
+		}
+		if (from === 0 && match[0].length === to && `${match[0]} - ` === CLOCK_PREFIX.exec(next)?.[0]) {
+			to += 3;
+		}
+		if ((!from || next[from - 1] === " ") && next[to] === " ") { to += 1; }
+		if (to === next.length && next[from - 1] === " ") { from -= 1; }
+		next = next.slice(0, from) + next.slice(to);
+		if (caret > from) { caret -= Math.min(caret, to) - from; }
+	}
+	return {next, caret};
+}
+
 /** A selected range is intentional. Otherwise, guard against duplicate fields and broken placeholders. */
 export function insertPlaceholder(text: string, word: string, start: number, end: number) {
-	if (start !== end) {
-		return {next: text.slice(0, start) + word + text.slice(end), caret: start + word.length};
-	}
+	if (start !== end) { return insertAtCursor(text, word, start, end); }
 	const clock = WHOLE_PLACEHOLDER.exec(word)?.[2];
 	if (clock) { return templateClocks(text).insert(word, clock); }
 
@@ -80,6 +117,13 @@ export function insertPlaceholder(text: string, word: string, start: number, end
 		if (existing >= 0) { return {next: text, caret: existing + spelling.length}; }
 	}
 
+	return insertAtCursor(text, word, start, end);
+}
+
+function insertAtCursor(text: string, word: string, start: number, end: number) {
+	if (start !== end) {
+		return {next: text.slice(0, start) + word + text.slice(end), caret: start + word.length};
+	}
 	// Don't split a token if the caret happens to be inside its braces.
 	const token = [...text.matchAll(/\{[\w.]+(?::\w)?\}/g)].find(m => m.index < start && start < m.index + m[0].length);
 	const at = token ? token.index + token[0].length : start;
@@ -111,6 +155,38 @@ interface Mark { from: number; to: number; char: string; opens: boolean; closes:
 
 // Escaped characters, code, placeholders and links are matched first, so nothing in them is a mark.
 const TOKEN = /\\[^]|`[^`]*`|\{[\w.]+(?::\w)?\}|https?:\/\/\S*[^\s*_]|\*+|_+/g;
+
+/** Toggle one complete code span. Never split a field or create a multi-backtick delimiter. */
+export function inlineCode(text: string, start: number, end: number) {
+	const range = text.slice(start, end);
+	let from = start + range.length - range.trimStart().length;
+	let to = Math.max(from, end - (range.length - range.trimEnd().length));
+	for (const {0: token, index} of text.matchAll(/\\[`\\]|`[^`]*`|\{[\w.]+(?::\w)?\}/g)) {
+		const after = index + token.length;
+		if (token.startsWith("`") && index <= from && to <= after) {
+			if (text[index - 1] === "`" || text[after] === "`") { return null; }
+			const plain = token.slice(1, -1);
+			return {text: text.slice(0, index) + plain + text.slice(after), caret: index + plain.length};
+		}
+		if (!token.startsWith("{")) { continue; }
+		if (from === to && (index === from || from === after)) {
+			from = index;
+			to = after;
+		}
+		if (index < from && from < after) { from = index; }
+		if (index < to && to < after) { to = after; }
+	}
+	const left = text.slice(0, from);
+	const right = text.slice(to);
+	const value = text.slice(from, to);
+	const unescaped = left.replace(/\\[^]/g, "");
+	if (/[`\r\n]/.test(value) || left.endsWith("`") || right.startsWith("`")
+		|| unescaped.endsWith("\\") || value.replace(/\\[^]/g, "").endsWith("\\")
+		|| unescaped.split("`").length % 2 === 0) {
+		return null;
+	}
+	return {text: `${left}\`${value}\`${right}`, caret: value ? to + 2 : from + 1};
+}
 
 /** The marks of one style. `***` holds both a bold and an italic mark. */
 function marksOf(text: string, style: Style) {

@@ -68,7 +68,7 @@ export async function sendTestNotification(
 	}
 	const own = custom ? encodeOverride(template, request.layout !== undefined) : null;
 	const format = MessageTemplate.forEvent(kind, request.layout ?? template, own, {
-		hostName, instance, values: sampleValues(kind),
+		hostName, instance, values: sampleValues(kind, name),
 	});
 	const verifyRoute = () => {
 		const route = savedRoute();

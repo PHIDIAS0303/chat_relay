@@ -130,11 +130,16 @@ export class ActiveModPackEvent {
 
 /** What an event is about, beside its sentence. An older host does not send it. See docs/compatibility.md. */
 export interface EventValues {
+	status?: string;
+	filename?: string;
+	action?: string;
+	research?: string;
 	player?: string;
 	online?: number;
 	fromInstance?: string;
 	toInstance?: string;
 	cause?: string;
+	killedByPlayer?: boolean;
 	achievement?: string;
 	count?: number;
 	/** With its level when it has several, such as `Mining productivity 6`. */
@@ -181,9 +186,13 @@ export class ChatEvent {
 		"atlasWorld": Type.Optional(Type.String({maxLength: 36})),
 		"actor": Type.Optional(ActorSchema),
 		"values": Type.Optional(Type.Object({
+			"filename": Type.Optional(Type.String()),
+			"action": Type.Optional(Type.String()),
+			"research": Type.Optional(Type.String()),
 			"player": Type.Optional(Type.String()),
 			"online": Type.Optional(Type.Number()),
 			"cause": Type.Optional(Type.String()),
+			"killedByPlayer": Type.Optional(Type.Boolean()),
 			"achievement": Type.Optional(Type.String()),
 			"technology": Type.Optional(Type.String()),
 			"count": Type.Optional(Type.Number()),

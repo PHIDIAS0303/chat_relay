@@ -3,7 +3,9 @@ import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
 import {BASE_FIELDS, BASE_VARIABLES, type InstanceDetails} from "./baseVariables.js";
 import type {EventValues} from "./chatMessages.js";
 import {requiredText} from "./notices.js";
-import {EVENT_PLACEHOLDERS, eventVariables, requiredVariables, TEMPLATES, type TemplateKind} from "./templates.js";
+import {
+	EVENT_PLACEHOLDERS, eventVariables, namesSource, requiredVariables, TEMPLATES, type TemplateKind,
+} from "./templates.js";
 import {ownVariables, pluginText, type PluginValue} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
@@ -132,6 +134,10 @@ export interface EventMessage {
 }
 
 function variableText(value: string | PluginValue, code: boolean, name = "") {
+	if (name === "filename" && typeof value === "string") {
+		const filename = value.replace(/[`\r\n]/g, "") || " ";
+		return code ? filename : `\`${filename}\``;
+	}
 	// A blank would join the backticks around it, and the code would end somewhere else.
 	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, "") || " "; }
 	if (typeof value === "string") { return SERVER_NAMES.has(name) ? escapeServerName(value) : escapeMarkup(value); }
@@ -194,11 +200,25 @@ export class MessageTemplate {
 		const {text, wrapped, problem} = validateTemplateOverride(override, kind);
 		const variables = eventVariables(kind, options.values);
 		const missing = TEMPLATES[kind].placeholders.some(name => (
-			text.includes(`{${name}}`) && !Object.hasOwn(variables, name)
+			text.includes(`{${name}}`) && name !== "status" && !Object.hasOwn(variables, name)
 		));
 		if (!text || problem || missing) { return MessageTemplate.parse(shared, options); }
-		return new MessageTemplate(text, false, options.hostName, "", options.instance, undefined, variables,
-			wrapped ? validateTemplate(shared).effective : undefined);
+		const layout = wrapped ? validateTemplate(shared).effective : undefined;
+		let body = text;
+		// A layout can stop naming the source after someone has edited the default status wording.
+		if ((kind === "HOST" || kind === "INSTANCE") && !namesSource(kind, layout)
+			&& !namesSource(kind, text) && !text.includes("{content}")) {
+			const source = kind === "HOST" ? "{host_name}" : "{instance_name}";
+			const label = new RegExp(String.raw`(?<![\p{L}\p{N}_])${kind} \{status\}`, "u");
+			body = text.replace(label, `${kind} ${source} {status}`);
+		}
+		// A player's name has inline code in the death sentence. {cause} alone remains plain text.
+		if (kind === "DEATH" && options.values?.killedByPlayer && variables.cause) {
+			body = text.replace(/\{death_action\}/g, (word, at) => (
+				inCode(text, at) ? word : "was killed by `{cause}`"
+			));
+		}
+		return new MessageTemplate(body, false, options.hostName, "", options.instance, undefined, variables, layout);
 	}
 
 	static forPlugin(
@@ -221,11 +241,16 @@ export class MessageTemplate {
 		const options = {...context, values};
 		const content = MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds);
 		const wording = MessageTemplate.forPlugin(shared, override ?? null, options);
-		const apply = (text: string, body: string, fields?: Variables) => wording.interpolate(
-			keepAdminLinks(text), instanceName, body, seconds, fields, context.hostName, context.instance, true,
+		return wording.renderPlugin(instanceName, content, seconds);
+	}
+
+	/** Apply the admin's wording to a plugin's sentence, with the same code and link handling in the preview. */
+	renderPlugin(instanceName: string, content: string, seconds: number) {
+		const apply = (text: string, body: string, fields?: Variables) => this.interpolate(
+			keepAdminLinks(text), instanceName, body, seconds, fields, this.hostName, this.instance, true,
 		);
-		const body = apply(wording.text, content, wording.variables);
-		return withoutLinks(wording.layout ? apply(wording.layout, body, {}) : body);
+		const body = apply(this.text, content, this.variables);
+		return withoutLinks(this.layout ? apply(this.layout, body, {}) : body);
 	}
 
 	/** Annotate only actual substitutions in a preview copy, after validation and before interpolation. */
@@ -262,8 +287,8 @@ export class MessageTemplate {
 	}
 
 	private compose(name: string, content: string, seconds: number, host = this.hostName,
-		instance: InstanceDetails | null | undefined = this.instance) {
-		const body = this.interpolate(this.text, name, content, seconds, this.variables, host, instance);
+		instance: InstanceDetails | null | undefined = this.instance, values = this.variables) {
+		const body = this.interpolate(this.text, name, content, seconds, values, host, instance);
 		// Treat the result as an opaque value. The layout cannot read event-specific variables.
 		return this.layout ? this.interpolate(this.layout, name, body, seconds, {}, host, instance) : body;
 	}
@@ -304,12 +329,11 @@ export class MessageTemplate {
 
 	/** Keep the source visible on shared channels even for a content-only template. */
 	private notice(kind: "HOST" | "INSTANCE", name: string, status: string, seconds: number) {
-		const named = [this.text, this.layout].some(layer => (
-			layer?.includes("{instance_name}") || (kind === "HOST" && layer?.includes("{host_name}"))
-		));
+		const named = namesSource(kind, this.text) || namesSource(kind, this.layout);
 		const source = named ? kind : `${kind} ${escapeServerName(oneLine(name))}`;
 		return this.compose(name, `**${source} ${status}**`, seconds,
-			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance);
+			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance,
+			this.variables && {...this.variables, status});
 	}
 
 	instanceNotice(

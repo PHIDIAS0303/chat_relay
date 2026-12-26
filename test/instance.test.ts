@@ -147,6 +147,15 @@ describe("Discord chat printed in Factorio", () => {
 		);
 	});
 
+	it("takes game tags out of the player name of an invite", async () => {
+		const {instance} = await setup(true, true);
+		const receive = instance.handle.mock.calls.find(([event]) => event === InviteNoticeEvent)![1];
+		await receive(InviteNoticeEvent.fromJSON({
+			player_name: "Ada[item=iron-plate]", invite: "https://discord.gg/abc", server_name: "Hub",
+		}));
+		expect(instance.sendRcon.mock.calls[0][0]).toContain('{"player":"Ada",');
+	});
+
 	it("sends an invite to a patched save as data", async () => {
 		const {instance} = await setup(true, true);
 		const receive = instance.handle.mock.calls.find(([event]) => event === InviteNoticeEvent)![1];

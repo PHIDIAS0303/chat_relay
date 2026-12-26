@@ -11,7 +11,7 @@ import {EmojiGrid} from "./EmojiGrid.js";
 import {layoutFor} from "./emojiLayout.js";
 import {
 	addable, additionsOf, catalog, categoryNames, imageOf, keyOf, matchedRow, matches, normalized, removable,
-	withUnlinked, type Group, type View,
+	unlinkedMatch, withUnlinked, type Group, type View,
 } from "./emojiCatalog.js";
 import {
 	ArrowDownOutlined, ArrowUpOutlined, CheckCircleFilled, DeleteOutlined,
@@ -62,9 +62,6 @@ function DiscordStatus({row, view}: {row: ReportRow; view: View}) {
 		{row.emojiName && (installed || removable(row)) && <code>:{row.emojiName}:</code>}
 	</div>;
 }
-
-// A filter can match an unlinked object. Never offer its sibling's emoji for removal.
-const unlinkedMatch = (row: ReportRow, display: ReportRow) => row.state === "unchanged" && addable(display);
 
 function IconRow({group, checked, toggle, busy, eligible, remove, add, full, display, view}: {
 	display: ReportRow; view: View;
@@ -191,6 +188,12 @@ function selectionData(
 	};
 }
 
+// The list offers separate actions. Neither one applies the net change.
+function listSlotDelta({sync, remove}: Props, {additions, slots, removals}: ReturnType<typeof selectionData>) {
+	if (sync && additions.length) { return remove && removals.length ? 0 : slots; }
+	return remove ? -removals.length : 0;
+}
+
 function selectionImpact({remove, sync}: Props, data: ReturnType<typeof selectionData>) {
 	const {removals, additions, slots} = data;
 	const affected = removals.reduce((count, row) => count + row.removal!.entries, 0);
@@ -284,7 +287,7 @@ function Selection(props: Props) {
 	if (removing && (!remove || removing.some(row => !report?.rows.includes(row)))) { setRemoving(undefined); }
 	const showOther = showExternal(props, only);
 	const data = selectionData(props, groups, choices, selected, editing, only);
-	useSlotPreview(props.onSlotChange, data.slots - data.removals.length);
+	useSlotPreview(props.onSlotChange, listSlotDelta(props, data));
 	if (data.retained) { choose(data.retained); }
 	const {visible, blocked, free, showCatalog} = data;
 	const [reverse, setReverse] = useState(false);

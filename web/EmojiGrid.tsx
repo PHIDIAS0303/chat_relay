@@ -3,7 +3,7 @@ import {SearchOutlined} from "@ant-design/icons";
 import {Tooltip} from "antd";
 import {ICON_CAPACITY, type IconReport, type ReportRow} from "../lib/iconReport.js";
 import {
-	addable, additionsOf, categoryNames, imageOf, keyOf, normalized, removable, type Group,
+	addable, additionsOf, categoryNames, imageOf, keyOf, normalized, removable, unlinkedMatch, type Group,
 } from "./emojiCatalog.js";
 import {gridTabs, type GridTab, type EmojiLayout} from "./emojiLayout.js";
 import {Sprite} from "./GraphicsThumbnails.js";
@@ -32,8 +32,8 @@ function action(row: ReportRow, props: Props): Action | undefined {
 }
 
 function matches(group: Group, search: string) {
-	return !search || group.members.some(row => [row.id, row.label, row.emojiName || ""]
-		.some(value => normalized(value).includes(search)));
+	return !search || group.members.some(row => !unlinkedMatch(group.row, row)
+		&& [row.id, row.label, row.emojiName || ""].some(value => normalized(value).includes(search)));
 }
 
 function cells(tab: GridTab | undefined, columns: number) {
@@ -260,9 +260,9 @@ export function EmojiGrid(props: GridProps) {
 			{data.remove.length > 0 && <>Apply permanently deletes {data.remove.length}
 				{data.remove.length === 1 ? " emoji" : " emojis"} from {props.name} across all packs.
 				Older messages may lose the image.</>}
-			{props.busy && data.remove.length > 0 && <button disabled={props.progress.stopping}
+			{props.progress.total > 0 && <button disabled={props.progress.stopping}
 				onClick={props.progress.stop}>
-				Stop after current emoji ({props.progress.completed}/{data.remove.length})
+				Stop after current emoji ({props.progress.completed}/{props.progress.total})
 			</button>}
 		</div>
 	</div>;

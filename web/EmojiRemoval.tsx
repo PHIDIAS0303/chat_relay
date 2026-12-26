@@ -67,6 +67,7 @@ export function SelectionBar(props: Matches & {
 // Keep one guarded DELETE in flight. Leaving the destination or losing access abandons the rest.
 export function useRemovalQueue(enabled: boolean, scope: unknown) {
 	const current = useRef<AbortController | null>(null);
+	const [total, setTotal] = useState(0);
 	const [completed, setCompleted] = useState(0);
 	const [stopping, setStopping] = useState(false);
 	useLayoutEffect(() => () => current.current?.abort(), [enabled, scope]);
@@ -74,6 +75,7 @@ export function useRemovalQueue(enabled: boolean, scope: unknown) {
 		if (!enabled || current.current || !entries.length) { return; }
 		const controller = new AbortController();
 		current.current = controller;
+		setTotal(entries.length);
 		setStopping(false);
 		setCompleted(0);
 		let count = 0;
@@ -89,9 +91,10 @@ export function useRemovalQueue(enabled: boolean, scope: unknown) {
 			return {count, failed: true};
 		} finally {
 			current.current = null;
+			setTotal(0);
 		}
 	}
-	return {run, progress: {completed, stopping, stop() {
+	return {run, progress: {total, completed, stopping, stop() {
 		current.current?.abort();
 		setStopping(true);
 	}}};

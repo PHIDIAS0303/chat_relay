@@ -182,6 +182,56 @@ async function stageBoth(tab) {
 	await tile(tab, "Nauvis").click();
 }
 
+test("grid search for an unlinked alias cannot remove the installed emoji", async ({page}) => {
+	const tab = await openGrid(page, "partial-alias");
+	const search = tab.getByRole("searchbox");
+	await search.fill("Placed plate");
+	await expect(tab.getByRole("button", {name: "Remove all"})).toBeDisabled();
+	await expect(tile(tab, "Iron plate")).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Apply", exact: true})).toBeDisabled();
+	await search.fill("Iron plate");
+	await tab.getByRole("button", {name: "Remove all"}).click();
+	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "Removing");
+	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
+});
+
+test("grid refresh retries missing thumbnails on the same revision", async ({page}) => {
+	await page.addInitScript(() => { window.missingGridThumbnails = true; });
+	const tab = await openGrid(page);
+	await expect(tab.getByText(/Couldn’t load some icons/)).toBeVisible();
+	await page.evaluate(() => { window.missingGridThumbnails = false; });
+	await tab.getByRole("button", {name: "Refresh"}).click();
+	await expect(tile(tab, "Iron plate").locator("img")).toBeVisible();
+	await expect(tab.getByText(/Couldn’t load some icons/)).toHaveCount(0);
+});
+
+test("mixed planning does not offer a nonfunctional removal stop", async ({page}) => {
+	const tab = await openGrid(page, "delayed");
+	await stageBoth(tab);
+	await tab.getByRole("button", {name: "Apply", exact: true}).click();
+	await expect.poll(() => page.evaluate(() => Boolean(window.finishPlan))).toBe(true);
+	await expect(tab.getByRole("button", {name: /Stop after current emoji/})).toHaveCount(0);
+	await page.evaluate(() => window.finishPlan());
+	await expect(tab).toContainText("Added 1 · Removed 1");
+});
+
+test("mixed upload keeps removal warning and can stop the subsequent queue", async ({page}) => {
+	const tab = await openGrid(page, "progress");
+	await page.evaluate(() => { window.holdRemoval = true; });
+	await tile(tab, "Processing unit").click();
+	await stageBoth(tab);
+	await tab.getByRole("button", {name: "Apply", exact: true}).click();
+	await expect(tab.getByRole("button", {name: "Stop after current icon"})).toBeVisible();
+	await expect(tab).toContainText("permanently deletes 2 emojis");
+	await page.evaluate(() => { window.job.state = "complete"; });
+	await page.clock.fastForward(1000);
+	await expect.poll(() => page.evaluate(() => Boolean(window.finishAppRemove))).toBe(true);
+	await tab.getByRole("button", {name: "Stop after current emoji (0/2)"}).click();
+	await page.evaluate(() => window.finishAppRemove());
+	await expect(tab).toContainText("Stopped. Removed 1 of 2");
+	expect(await page.evaluate(() => window.removedIcons.map(entry => entry.ref.id))).toEqual(["iron-plate"]);
+});
+
 test("one Apply uploads then removes only the marked emoji", async ({page}) => {
 	const tab = await openGrid(page);
 	await stageBoth(tab);

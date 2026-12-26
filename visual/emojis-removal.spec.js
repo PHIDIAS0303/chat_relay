@@ -58,6 +58,20 @@ test("remove one app emoji only after confirmation and refresh the remaining slo
 	await expect(tab.getByRole("button", {name: /Remove from Discord for/})).toHaveCount(2);
 });
 
+test("list slot preview does not combine separate add and remove actions", async ({page}) => {
+	const tab = await openIcons(page, "old-artwork");
+	await tab.getByRole("button", {name: "All", exact: true}).click();
+	const meter = tab.getByRole("progressbar");
+	const used = Number(await meter.getAttribute("value"));
+	await tab.getByRole("checkbox", {name: "Iron plate"}).check();
+	await expect(meter).toHaveAttribute("value", String(used + 1));
+	await tab.getByRole("checkbox", {name: "Copper plate"}).check();
+	await expect(tab.locator(".ir-selection").first()).toContainText("1 slot freed");
+	await expect(tab.locator(".ir-selection").first()).toContainText("2 slots needed");
+	await expect(meter).toHaveAttribute("value", String(used));
+	await expect(tab.locator(".ir-stats")).not.toContainText("Preview");
+});
+
 test("changed and unused entries can free the slot of their old emoji", async ({page}) => {
 	const tab = await openIcons(page, "old-artwork");
 	await tab.getByRole("button", {name: "On Discord"}).click();

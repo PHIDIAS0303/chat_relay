@@ -268,7 +268,8 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	}
 
 	return {
-		packs, source, report, job: upload ?? job, result, verified, sync: canUpload ? sync : undefined, applyGrid,
+		packs, source, report, job: upload ?? job, mixing: Boolean(upload), result, verified,
+		sync: canUpload ? sync : undefined, applyGrid,
 		remove: canRemove ? remove : undefined, progress, cancel, reload, starting, setResult,
 	};
 }
@@ -333,8 +334,8 @@ function Capacity({report, delta}: {report?: IconReport | null; delta: number}) 
 	</div>;
 }
 
-function pendingGrid({report, source, job}: ReturnType<typeof useInventory>) {
-	const previous = report === undefined ? source.switching : job && report;
+function pendingGrid({report, source, job, mixing}: ReturnType<typeof useInventory>) {
+	const previous = report === undefined ? source.switching : job && !mixing && report;
 	return previous && layoutFor(previous) ? previous : undefined;
 }
 
@@ -425,6 +426,8 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming, 
 	inventory: ReturnType<typeof useInventory>; tokenDraft: boolean;
 }) {
 	const {source, report, job, sync, starting, cancel} = inventory;
+	// Keep the confirmed selection visible and locked while its upload is running.
+	const externalJob = job && !inventory.mixing;
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
 	const [view, setView] = useEmojiView(report, other);
@@ -450,10 +453,11 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming, 
 		{sync && tokenDraft && <p role="status">
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
-		{(pending || (report !== undefined && !job)) && <IconRegistry report={pending ?? report ?? null}
+		{(pending || (report !== undefined && !externalJob)) && <IconRegistry report={pending ?? report ?? null}
 			active={destination.active} loading={Boolean(pending)} onSlotChange={onSlotChange}
 			applyGrid={inventory.applyGrid}
-			sync={job ? undefined : sync} remove={job ? undefined : inventory.remove} progress={inventory.progress}
+			sync={externalJob ? undefined : sync} remove={externalJob ? undefined : inventory.remove}
+			progress={inventory.progress}
 			name={destination.name} other={other} busy={starting || renaming || Boolean(pending)}
 			tokenDraft={tokenDraft}
 			keep={retainedSelection(source, report ?? null)}

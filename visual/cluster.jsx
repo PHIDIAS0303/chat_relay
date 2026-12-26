@@ -375,7 +375,7 @@ function otherResponse(request) {
 		saved.get(key(request)).delete(id);
 		synced.get(key(request)).delete(id);
 		if (outage === "lost-app-remove") { throw new Error("Reply lost"); }
-		if (outage === "slow-app-remove") {
+		if (outage === "slow-app-remove" || window.holdRemoval) {
 			return new Promise(resolve => { window.finishAppRemove = resolve; });
 		}
 		return Promise.resolve();
@@ -425,7 +425,9 @@ function iconResponse(request) {
 		return sources;
 	}
 	if (request instanceof IconThumbnailsRequest) {
-		if (window.gridFixture) { return request.selection.map(() => fixture.icons[0].png); }
+		if (window.gridFixture) {
+			return request.selection.map(() => (window.missingGridThumbnails ? null : fixture.icons[0].png));
+		}
 		if (!graphics) { return request.selection.map(() => null); }
 		(window.thumbnails ??= []).push(request);
 		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }

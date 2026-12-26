@@ -63,7 +63,9 @@ export function GraphicsThumbnails({report, children}: {report: IconReport; chil
 		if (packId === null || !revision || !GRAPHICS_REVISION.test(revision)) { return undefined; }
 		return observeThumbnails(async refs => {
 			try {
-				return await control.send(new IconThumbnailsRequest({packId}, revision, refs, 64));
+				const images = await control.send(new IconThumbnailsRequest({packId}, revision, refs, 64));
+				if (images.some(image => !image)) { setFailed(true); }
+				return images;
 			} catch {
 				setFailed(true);
 				return refs.map(() => null);

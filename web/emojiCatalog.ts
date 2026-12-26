@@ -107,6 +107,9 @@ export const additionsOf = (groups: Group[]) => [...new Set(groups.flatMap(group
 	return rows.filter(addable);
 }))];
 
+// A filter can match an unlinked object. Never offer its sibling's emoji for removal.
+export const unlinkedMatch = (row: ReportRow, display: ReportRow) => row.state === "unchanged" && addable(display);
+
 export function matchedRow(group: Group, type: string, search: string) {
 	const match = (row: ReportRow) => (type === "all" || type === filterType(row))
 		&& [row.label, row.id, row.emojiName ?? ""].some(text => normalized(text).includes(search));

@@ -2,7 +2,7 @@ import {mkdtemp, readdir, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Check as matches} from "@sinclair/typebox/value";
-import {AssetLibrary, type AssetSnapshot} from "@solarcloud7/clusterio-asset-library";
+import {AssetLibrary, type AssetSnapshot, type IconQuery} from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
@@ -46,6 +46,60 @@ function harness(reader: AssetSnapshot = replay()) {
 	}, images);
 	return {...control, engine, images, create, session, reassign() { active = {...pack, id: 43}; }};
 }
+
+it("batches only uncached thumbnails and keeps badges, sizes and generations separate", async () => {
+	const reader = replay();
+	const getIcons = vi.fn((queries: readonly IconQuery[]) => Promise.all(queries.map(reader.getIcon)));
+	const snapshot = {...reader, getIcons};
+	const {images, publish} = harness(snapshot);
+	const revision = (await images.prepare(pack))!;
+	const first = await images.thumbnails(pack, [plate, planet, plate], revision, 64);
+	expect(first[0]).toBe(first[2]);
+	expect(getIcons).toHaveBeenCalledOnce();
+	expect(getIcons.mock.calls[0][0]).toHaveLength(2);
+	expect(await images.thumbnails(pack, [planet, plate], revision, 64)).toEqual([first[1], first[0]]);
+	expect(getIcons).toHaveBeenCalledOnce();
+	const [small] = await images.thumbnails(pack, [plate], revision);
+	expect(decode(small!).width).toBe(32);
+	const [badged] = await images.thumbnails(pack, [variant], revision, 64);
+	expect(badged).toBeTruthy();
+	expect(badged).not.toBe(first[0]);
+	publish(snapshot);
+	await expect(images.thumbnails(pack, [plate], revision, 64)).rejects.toThrow("Export changed");
+	await images.thumbnails(pack, [plate], (await images.prepare(pack))!, 64);
+	expect(getIcons).toHaveBeenCalledTimes(4);
+});
+
+it("keeps good thumbnails and retries failed tiles without caching gaps", async () => {
+	const reader = replay();
+	const getIcons = vi.fn((queries: readonly IconQuery[]) => Promise.all(queries.map(reader.getIcon)));
+	getIcons.mockImplementationOnce(async queries => [undefined, await reader.getIcon(queries[1])]);
+	const snapshot = {...reader, getIcons};
+	const {images} = harness(snapshot);
+	const revision = (await images.prepare(pack))!;
+	const read = () => images.thumbnails(pack, [plate, planet], revision, 64);
+	const first = await read();
+	expect(first[0]).toBeNull();
+	expect(first[1]).toBeTruthy();
+	expect((await read())[0]).toBeTruthy();
+	expect(getIcons.mock.calls[1][0]).toHaveLength(1);
+});
+
+it("retries a failed batch and rejects results revoked during a read", async () => {
+	const reader = replay();
+	const getIcons = vi.fn((queries: readonly IconQuery[]) => Promise.all(queries.map(reader.getIcon)));
+	const snapshot = {...reader, getIcons};
+	const {images, publish} = harness(snapshot);
+	const revision = (await images.prepare(pack))!;
+	const read = () => images.thumbnails(pack, [plate], revision, 64);
+	getIcons.mockRejectedValueOnce(new Error("Offline"));
+	expect(await read()).toEqual([null]);
+	getIcons.mockImplementationOnce(async queries => {
+		publish();
+		return Promise.all(queries.map(reader.getIcon));
+	});
+	await expect(read()).rejects.toThrow("Export changed");
+});
 
 async function checkContract(reader: AssetSnapshot) {
 	const {engine, create, images, open} = harness(reader);

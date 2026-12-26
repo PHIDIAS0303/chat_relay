@@ -7,7 +7,7 @@ import {ValidationError, type ExportLocale} from "@clusterio/lib";
 import {ChangedText, reasonOf} from "./diagnostics.js";
 import {itemLabel, localizedLabel} from "./items.js";
 import {decodeTile, readTile, thumbnail} from "./iconTiles.js";
-import {readImage} from "./graphics.js";
+import {readImage, readImages} from "./graphics.js";
 import {ICON_TYPES, type EmojiLayout} from "./iconReport.js";
 import type {IconRef} from "./iconRegistry.js";
 import type {ImageExport} from "../index.js";
@@ -19,7 +19,10 @@ type Category = typeof categories[number];
 type Tile = {row: InventoryIcon; encoded?: string};
 type Tiles = Record<Category, Map<string, Tile>>;
 type ImageFailed = (category: Category, id: string, err: unknown) => void;
-type Index = {tiles: Tiles; snapshot: AssetSnapshot; revision: string; failed: ImageFailed};
+type Index = {
+	tiles: Tiles; snapshot: AssetSnapshot; revision: string; failed: ImageFailed;
+	previews: Map<string, string>;
+};
 /** A failure is kept until it is known whether the pack still has a catalog. */
 type State = {revision?: string; generation: number; stop?: () => void; failure?: {cause: unknown}};
 export type CatalogTile = {ref: IconRef; label: string; digest?: string};
@@ -75,7 +78,7 @@ async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<O
 	if (!rows.length) { return undefined; }
 	const key = JSON.stringify([pack.id, snapshot.identity]);
 	const revision = `graphics:${createHash("sha256").update(key).digest("hex")}`;
-	return {tiles, snapshot, revision};
+	return {tiles, snapshot, revision, previews: new Map()};
 }
 
 async function readPixels({snapshot, failed}: Index, category: Category, row: InventoryIcon) {
@@ -106,6 +109,42 @@ async function selected(index: Index, ref: IconRef) {
 	const badge = ref.quality && tiles.quality.get(ref.quality)?.row;
 	const base = row && await readPixels(index, ref.category, row);
 	return readTile(ref, base, badge ? await readPixels(index, "quality", badge) : undefined);
+}
+
+// Keep one grid's worth of finished previews per index. Replacing the snapshot drops its cache.
+// Uploads still read and verify the original pixels independently.
+const PREVIEW_LIMIT = 768;
+
+async function previews(index: Index, refs: IconRef[], size?: 64) {
+	const {tiles, snapshot, previews: cache} = index;
+	const needed = new Set<InventoryIcon>();
+	const entries = refs.map(ref => {
+		const base = tiles[ref.category].get(ref.id)?.row;
+		const badge = ref.quality ? tiles.quality.get(ref.quality)?.row : undefined;
+		if (!base || (ref.quality && !badge)) { return undefined; }
+		const key = [size ?? 32, base.digest, badge?.digest].join("/");
+		const hit = cache.get(key);
+		if (!hit) {
+			needed.add(base);
+			if (badge) { needed.add(badge); }
+		}
+		return {ref, base, badge, key, hit};
+	});
+	const pixels = await readImages(snapshot, [...needed], (row, err) => {
+		index.failed(row.category as Category, row.name, err);
+	});
+	return entries.map(entry => {
+		if (!entry) { return null; }
+		const {ref, base, badge, key, hit} = entry;
+		const found = hit ?? cache.get(key);
+		if (found) { return found; }
+		const {image} = readTile(ref, pixels.get(base), badge && pixels.get(badge));
+		if (!image) { return null; }
+		const png = thumbnail(image, size);
+		if (cache.size >= PREVIEW_LIMIT) { cache.delete(cache.keys().next().value!); }
+		cache.set(key, png);
+		return png;
+	});
 }
 
 // Share in-flight reads and retain at most two successful results. Failed opens are retryable.
@@ -307,8 +346,12 @@ export function exportedIconLookup(
 		},
 		async thumbnails(pack: IconPack | undefined, refs: IconRef[], expected: string, size?: 64) {
 			if (!pack || expected !== revision(pack)) { throw new ValidationError("Export changed"); }
-			const tiles = await this.selection(pack, refs, expected);
-			return tiles.map(tile => (tile.image ? thumbnail(tile.image, size) : null));
+			const index = await load(pack);
+			if (!index || index.revision !== expected) { throw new ValidationError("Export changed"); }
+			const result = await previews(index, refs, size);
+			try { index.snapshot.assertCurrent(); } catch { throw new ValidationError("Export changed"); }
+			if (revision(pack) !== expected) { throw new ValidationError("Export changed"); }
+			return result;
 		},
 		/** The artwork of an announcement. */
 		async icon(pack: IconPack | undefined | (() => IconPack | undefined), category: Category, id: string) {

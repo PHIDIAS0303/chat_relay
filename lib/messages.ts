@@ -112,7 +112,17 @@ function inCode(template: string, at: number) {
 const SERVER_NAMES = new Set(["instance_name", "host_name", "from_instance", "to_instance"]);
 type Variables = Readonly<Record<string, string | PluginValue>>;
 
+/**
+ * Several harmless values can make a link together. With a backslash in it, Discord shows it as text. Stars in
+ * between don't help, because bold wording around the text can take them out later. Code has no links.
+ */
+const withoutLinks = (text: string) => text.replace(
+	/(\\.|`[^`]*`)|(?<=:\**\/\**)(?=\/)|(?=\.\**g\**g)|(?=\/\**invite)|(?:^|(?<=\]\**))(?=\()/gi,
+	(_match, kept?: string) => kept ?? "\\",
+);
+
 /** An event of another plugin, ready to be worded. `values` are named `plugin.x`. */
+
 export interface EventMessage {
 	readonly template: string;
 	readonly override?: string;
@@ -120,7 +130,8 @@ export interface EventMessage {
 }
 
 function variableText(value: string | PluginValue, code: boolean, name = "") {
-	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, ""); }
+	// A blank would join the backticks around it, and the code would end somewhere else.
+	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, "") || " "; }
 	if (typeof value === "string") { return SERVER_NAMES.has(name) ? escapeServerName(value) : escapeMarkup(value); }
 	const label = pluginText(value.label);
 	return value.icon ? `${value.icon} ${label}` : label;
@@ -206,7 +217,8 @@ export class MessageTemplate {
 		},
 	) {
 		const options = {...context, values};
-		const content = MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds);
+		const content = withoutLinks(
+			MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds));
 		return MessageTemplate.forPlugin(shared, override ?? null, options).render(instanceName, content, seconds);
 	}
 
@@ -265,7 +277,10 @@ export class MessageTemplate {
 			if (name === "content") { return content; }
 			if (name?.startsWith("plugin.") || EVENT_PLACEHOLDERS.has(name)) {
 				if (!values || !Object.hasOwn(values, name)) { return match; }
-				return variableText(values[name], inCode(template, at), name);
+				const code = inCode(template, at);
+				const text = variableText(values[name], code, name);
+				// The value before it can end like the start of a link.
+				return code || !name.startsWith("plugin.") ? text : text.replace(/^\//, "\\/");
 			}
 			// A plugin that is gone or has nothing to say leaves a blank.
 			if (name?.includes(".")) {

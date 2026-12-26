@@ -62,8 +62,8 @@ function display(value: unknown): string | null {
 	if (typeof value === "number" && !Number.isFinite(value)) { return null; }
 	if (typeof value !== "number" && typeof value !== "string") { return null; }
 	const raw = typeof value === "number" ? formatCount.format(value) : cut(value, MAX_READ);
-	// Drop invisible characters, except the one that joins emojis.
-	const visible = raw.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "");
+	// Keep emoji joins and their text / emoji presentation selectors.
+	const visible = raw.replace(/\s+/g, " ").replace(/(?![\u200d\ufe0e\ufe0f])[\p{Cc}\p{Cf}\p{DI}\u2800]/gu, "");
 	const text = visible.replace(STYLE_TAG, "").trim();
 	if (LINK_OR_PATH.test(text)) { return null; }
 	if (text.length <= LIMITS.value) { return text; }

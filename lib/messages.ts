@@ -101,25 +101,27 @@ const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.sour
  * Discord shows a backslash inside a code span, so nothing is escaped there. A backtick would end it. The message can
  * hold one, so from a span with `{content}` on, nobody knows where code ends and values are escaped all the same.
  */
-function inCode(template: string, at: number) {
+function inCode(template: string, at: number, stripInnerCode = false) {
 	const unescaped = (text: string) => text.replace(/\\[^]/g, "");
 	const before = unescaped(template.slice(0, at)).split("`");
 	const after = unescaped(template.slice(at)).split("`");
 	const spans = [...before.filter((_text, index) => index % 2), after[0]];
-	return before.length % 2 === 0 && after.length > 1 && !spans.some(text => text.includes("{content}"));
+	return before.length % 2 === 0 && after.length > 1
+		&& (stripInnerCode || !spans.some(text => text.includes("{content}")));
 }
 // An admin chose these names, so they can have custom Discord emojis.
 const SERVER_NAMES = new Set(["instance_name", "host_name", "from_instance", "to_instance"]);
 type Variables = Readonly<Record<string, string | PluginValue>>;
 
-/**
- * Several harmless values can make a link together. With a backslash in it, Discord shows it as text. Stars in
- * between don't help, because bold wording around the text can take them out later. Code has no links.
- */
+// Only link syntax written literally by the admin is trusted. Split it with a temporary separator that plugin
+// definitions and values cannot supply. Check all other links after substitution and bold unwrapping.
+const keepAdminLinks = (text: string) => text.replace(/:\/\/|www\.|discord\.gg|discord(?:app)?\.com\/invite|\]\(/gi,
+	part => `${part.slice(0, -1)}\0${part.slice(-1)}`);
+
 const withoutLinks = (text: string) => text.replace(
-	/(\\.|`[^`]*`)|(?<=:\**\/\**)(?=\/)|(?=\.\**g\**g)|(?=\/\**invite)|(?:^|(?<=\]\**))(?=\()/gi,
+	/(\\.|`[^`]*`)|(?<=:\/)(?=\/)|(?<=www)(?=\.)|(?=\.gg)|(?=\/invite)|(?<=\])(?=\()/gi,
 	(_match, kept?: string) => kept ?? "\\",
-);
+).replaceAll("\0", "");
 
 /** An event of another plugin, ready to be worded. `values` are named `plugin.x`. */
 
@@ -217,9 +219,13 @@ export class MessageTemplate {
 		},
 	) {
 		const options = {...context, values};
-		const content = withoutLinks(
-			MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds));
-		return MessageTemplate.forPlugin(shared, override ?? null, options).render(instanceName, content, seconds);
+		const content = MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds);
+		const wording = MessageTemplate.forPlugin(shared, override ?? null, options);
+		const apply = (text: string, body: string, fields?: Variables) => wording.interpolate(
+			keepAdminLinks(text), instanceName, body, seconds, fields, context.hostName, context.instance, true,
+		);
+		const body = apply(wording.text, content, wording.variables);
+		return withoutLinks(wording.layout ? apply(wording.layout, body, {}) : body);
 	}
 
 	/** Annotate only actual substitutions in a preview copy, after validation and before interpolation. */
@@ -266,6 +272,7 @@ export class MessageTemplate {
 		template: string, instanceName: string, content: string, seconds: number,
 		values = this.variables, host = this.hostName,
 		instance: InstanceDetails | null | undefined = this.instance,
+		pluginEvent = false,
 	) {
 		// One pass with a replacer function: a `$&` typed by a player is not a pattern, and a
 		// `{content}` in a chat line or an instance name is not expanded again. Braces around
@@ -273,14 +280,14 @@ export class MessageTemplate {
 		return template.replace(RENDER_PART, (
 			match, name: string, clock: Clock, style: TimestampStyle | undefined, at: number,
 		) => {
-			if (match === "**{content}**") { return boldContent(content); }
-			if (name === "content") { return content; }
+			if (name === "content" || match === "**{content}**") {
+				// An outer code span owns the backticks. Inner ones would turn its contents back into markup.
+				if (pluginEvent && inCode(template, at, true)) { return content.replaceAll("`", "") || " "; }
+				return name === "content" ? content : boldContent(content);
+			}
 			if (name?.startsWith("plugin.") || EVENT_PLACEHOLDERS.has(name)) {
 				if (!values || !Object.hasOwn(values, name)) { return match; }
-				const code = inCode(template, at);
-				const text = variableText(values[name], code, name);
-				// The value before it can end like the start of a link.
-				return code || !name.startsWith("plugin.") ? text : text.replace(/^\//, "\\/");
+				return variableText(values[name], inCode(template, at), name);
 			}
 			// A plugin that is gone or has nothing to say leaves a blank.
 			if (name?.includes(".")) {

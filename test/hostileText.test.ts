@@ -5,7 +5,7 @@ import {gameChatLine} from "../lib/gameChat.js";
 import {MessageTemplate} from "../lib/messages.js";
 import {parseMarkup} from "../lib/markup.js";
 import {actionLine, transferLine} from "../lib/outbound.js";
-import {eventMessage} from "../lib/pluginDefinition.js";
+import {eventMessage, readVariables} from "../lib/pluginDefinition.js";
 import {formatDoctor, type IconReport} from "../lib/iconReport.js";
 import {MAX_PLUGIN_NOTICES, recoverChoices} from "../lib/pluginSettings.js";
 import {parseSettings, resolveOwner} from "../lib/transfer.js";
@@ -191,6 +191,32 @@ describe("The wording of another plugin", () => {
 });
 
 describe("A link that a plugin builds from pieces", () => {
+	const render = (shared: string, template: string, values: Record<string, string>, override?: string) => (
+		MessageTemplate.renderEvent(shared, eventMessage({template}, values, override), {
+			instanceName: "Nauvis", seconds: 0,
+		})
+	);
+
+	it("checks the final wording after removing bold marks and joining adjacent variables", () => {
+		expect(render("**{content}**", "discord.com/in**{a}**/abc", {a: "vite"}))
+			.toBe("**discord.com\\/invite/abc**");
+		expect(render("{content}", "ww{a}", {a: "w.example.com"})).toBe("www\\.example.com");
+		expect(render("{content}", "{a} {b}", {a: "discord.g", b: "g/abc"}, "{plugin.a}{plugin.b}"))
+			.toBe("discord\\.gg/abc");
+		expect(render("https://example.com {content}", "{a}", {a: "Ada"})).toBe("https://example.com Ada");
+	});
+
+	it("keeps the outer code span intact without displaying link escapes", () => {
+		expect(render("`{content}`", "{a}", {a: "/10"})).toBe("`/10`");
+		expect(render("`{content}`", "prefix `discord.g{a}` tail", {a: "g/abc"}))
+			.toBe("`prefix discord.gg/abc tail`");
+	});
+
+	it("drops hidden filler and extra variation selectors in variable values", () => {
+		const variables = {a: () => "A\u3164\u2800\u{e0159}✈️"};
+		expect(readVariables({variables}, {}, () => {})).toEqual({a: "A✈️"});
+	});
+
 	const sent = (template: string, values: Record<string, string>) => (
 		MessageTemplate.renderEvent("{content}", eventMessage({template}, values), {instanceName: "Nauvis", seconds: 0})
 	);

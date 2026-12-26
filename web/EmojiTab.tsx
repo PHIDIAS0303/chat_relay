@@ -8,6 +8,7 @@ import {
 	RENAME_EMOJI_PERMISSION, REMOVE_SERVER_ICON_PERMISSION, RemoveServerIconRequest,
 	type BotStatus, type IconJob, type ServerEntry,
 } from "../index.js";
+import {layoutFor} from "./emojiLayout.js";
 import type {View} from "./emojiCatalog.js";
 import {ICON_CAPACITY, type IconReport, type ReportRow} from "../lib/iconReport.js";
 import {planProblem, removalTarget, UNVERIFIED_SELECTION} from "../lib/iconReview.js";
@@ -43,7 +44,7 @@ interface Destination {
 interface ArtworkSource {
 	id?: number;
 	serverId?: string;
-	switching?: Pick<IconReport, "packId" | "packName" | "usable" | "unique">;
+	switching?: IconReport;
 	keep?: {revision: string | null; keys: Set<string>};
 }
 
@@ -78,15 +79,14 @@ function useIconReport(mayManage: boolean, destination: Destination) {
 		const previous = report ?? source.switching;
 		setReport(undefined);
 		setResult("");
-		refresh({id: previous?.packId ?? source.id, serverId, switching: previous && {
-			packId: previous.packId, packName: previous.packName, usable: previous.usable, unique: previous.unique,
-		}});
+		refresh({id: previous?.packId ?? source.id, serverId, switching: previous});
 	}
 
 	function reload(id = report?.packId ?? source.id, keep?: ArtworkSource["keep"]) {
 		setReport(undefined);
 		setResult("");
-		refresh({id, serverId, keep});
+		const switching = report && report.packId === id && layoutFor(report) ? report : undefined;
+		refresh({id, serverId, keep, switching});
 	}
 
 	useEffect(() => {
@@ -316,15 +316,24 @@ function jobResult(result: string | IconJob, destination: Destination) {
 	return <p role="status">{typeof result === "string" ? result : summary(result, destination)}</p>;
 }
 
-function Capacity({report}: {report: IconReport}) {
+function Capacity({report, delta}: {report?: IconReport | null; delta: number}) {
+	if (!report) { return <div className="ir-stats" role="status">Checking slots…</div>; }
 	const limit = report.server?.capacity ?? ICON_CAPACITY;
 	const free = report.remaining;
 	const used = report.used ?? (free === null ? null : limit - free);
-	return <div className="ir-stats">
-		<div><strong>{free?.toLocaleString() ?? "Unknown"}</strong> of {limit.toLocaleString()} slots free</div>
-		<progress max={Math.max(1, limit)} value={used ?? undefined} aria-label="Emoji slots in use" />
-		<small>{used?.toLocaleString() ?? "Unknown"} {report.server ? "server" : "app"} emoji slots in use</small>
+	const projected = used === null ? undefined : Math.max(0, used + delta);
+	const over = projected !== undefined && projected > limit;
+	return <div className="ir-stats" data-over={over} aria-live="polite">
+		<div><strong>{projected?.toLocaleString() ?? "Unknown"}</strong> of {limit.toLocaleString()} slots used</div>
+		{over ? <small>{(projected - limit).toLocaleString()} over</small> : delta !== 0 && <small>Preview</small>}
+		<progress max={Math.max(1, limit)} value={projected}
+			aria-label={report.server ? "Server emoji slots in use" : "App emoji slots in use"} />
 	</div>;
+}
+
+function pendingGrid({report, source, job}: ReturnType<typeof useInventory>) {
+	const previous = report === undefined ? source.switching : job && report;
+	return previous && layoutFor(previous) ? previous : undefined;
 }
 
 function Inventory({mayManage, destination, botProps}: {
@@ -335,6 +344,10 @@ function Inventory({mayManage, destination, botProps}: {
 	const inventory = useInventory(mayManage, destination, botProps);
 	const {packs, source, report, job, result, reload, starting, verified} = inventory;
 	const [renaming, setRenaming] = useState(false);
+	const [delta, setDelta] = useState(0);
+	// Only reuse the artwork during a refresh. Permissions and capacity require the new report.
+	const pending = pendingGrid(inventory);
+	const artwork = report ?? pending;
 	// A tab change can unmount the external list before Discord replies. Only refresh its original inventory.
 	const activeSource = useRef(source);
 	useLayoutEffect(() => { activeSource.current = source; }, [source]);
@@ -356,8 +369,8 @@ function Inventory({mayManage, destination, botProps}: {
 				: "Available to this bot across Discord servers."}>
 				<DestinationHeading bot={bot} destination={destination} applying={applying} />
 			</div>
-			{report && <PackLink report={report} />}
-			{report && <Capacity report={report} />}
+			{artwork && <PackLink report={artwork} />}
+			{artwork && <Capacity report={report} delta={delta} />}
 			<div className="ir-line ir-controls">
 				<Button title="Refresh" aria-label="Refresh" disabled={applying || report === undefined}
 					icon={<ReloadOutlined />} onClick={() => {
@@ -378,7 +391,7 @@ function Inventory({mayManage, destination, botProps}: {
 			Couldn’t verify the destination. Refresh to check the connected bot and server.
 		</p>}
 		{jobResult(result, destination)}
-		<InventoryContent
+		<InventoryContent pending={pending} onSlotChange={setDelta}
 			inventory={inventory} tokenDraft={tokenDraft} destination={destination} other={other} renaming={renaming} />
 	</section>;
 }
@@ -393,11 +406,23 @@ function useEmojiView(report: IconReport | null | undefined, other?: OtherEmojiP
 	return [view ?? "all", setView] as const;
 }
 
-function InventoryContent({inventory, tokenDraft, destination, other, renaming}: {
+function InventoryError({packs, source}: ReturnType<typeof useInventory>) {
+	if (packs?.length === 0) {
+		return <p role="status">
+			No artwork available. Chat, notifications and emojis already added keep working.
+			To add icons, <a target="_blank" rel="noopener noreferrer" href={imageGuide}>set up a catalog</a>.
+		</p>;
+	}
+	return <p role="alert">{source.serverId ? "Couldn’t read server emojis. Check access and refresh."
+		: "Couldn’t read the registry. Check permissions and refresh."}</p>;
+}
+
+function InventoryContent({inventory, tokenDraft, destination, other, renaming, pending, onSlotChange}: {
+	pending?: IconReport; onSlotChange(delta: number): void;
 	destination: Destination; other?: OtherEmojiProps; renaming: boolean;
 	inventory: ReturnType<typeof useInventory>; tokenDraft: boolean;
 }) {
-	const {packs, source, report, job, sync, starting, cancel} = inventory;
+	const {source, report, job, sync, starting, cancel} = inventory;
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
 	const [view, setView] = useEmojiView(report, other);
@@ -413,27 +438,23 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming}:
 				{job.state === "stopping" ? "Stopping…" : "Stop after current icon"}
 			</button>
 		</div>}
-		{!job && report === undefined && (source.switching
+		{!job && report === undefined && !pending && (source.switching
 			? <SwitchingInventory pack={source.switching} name={destination.name}
 				filter={filter} query={query} other={other} />
 			: <Spin />)}
-		{report === null && (packs?.length === 0
-			? <p role="status">
-				No artwork available. Chat, notifications and emojis already added keep working.
-				To add icons, <a target="_blank" rel="noopener noreferrer" href={imageGuide}>set up a catalog</a>.
-			</p>
-			: <p role="alert">{source.serverId ? "Couldn’t read server emojis. Check access and refresh."
-				: "Couldn’t read the registry. Check permissions and refresh."}</p>)}
+		{report === null && <InventoryError {...inventory} />}
 		{report?.server && !report.server.canCreate
 			&& <p role="alert">The bot needs Create Expressions on {report.server.name} to add emojis.</p>}
 		{sync && tokenDraft && <p role="status">
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
-		{report !== undefined && !job && <IconRegistry report={report} active={destination.active}
+		{(pending || (report !== undefined && !job)) && <IconRegistry report={pending ?? report ?? null}
+			active={destination.active} loading={Boolean(pending)} onSlotChange={onSlotChange}
 			applyGrid={inventory.applyGrid}
-			sync={sync} remove={inventory.remove} progress={inventory.progress}
-			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
-			keep={retainedSelection(source, report)}
+			sync={job ? undefined : sync} remove={job ? undefined : inventory.remove} progress={inventory.progress}
+			name={destination.name} other={other} busy={starting || renaming || Boolean(pending)}
+			tokenDraft={tokenDraft}
+			keep={retainedSelection(source, report ?? null)}
 			view={view} setView={setView}
 			query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
 	</>;

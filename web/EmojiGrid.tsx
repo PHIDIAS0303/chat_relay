@@ -7,6 +7,7 @@ import {
 } from "./emojiCatalog.js";
 import {gridTabs, type GridTab, type EmojiLayout} from "./emojiLayout.js";
 import {Sprite} from "./GraphicsThumbnails.js";
+import {useSlotPreview} from "./useSlotPreview.js";
 import type {Props} from "./IconRegistry.js";
 import "./EmojiGrid.css";
 
@@ -57,13 +58,13 @@ function status(row: ReportRow, selected: boolean) {
 	return addable(row) ? "Available" : "On Discord";
 }
 
-function Tile({group, selected, toggle, disabled, linked}: {
-	group: Group; selected: boolean; toggle(): void; disabled: boolean; linked?: ReportRow[];
+function Tile({group, selected, toggle, disabled, linked, loading}: {
+	group: Group; selected: boolean; toggle(): void; disabled: boolean; linked?: ReportRow[]; loading?: boolean;
 }) {
 	const {row} = group;
-	const state = status(row, selected);
+	const state = loading ? "Loading" : status(row, selected);
 	const label = `${row.label} · ${state}`;
-	const details = <div className="eg-tip">
+	const details = loading ? label : <div className="eg-tip">
 		<strong>{label}</strong>
 		{row.emojiName && <div>:{row.emojiName}:</div>}
 		{row.removal && <div>{row.removal.entries} linked across {row.removal.packs}
@@ -118,11 +119,11 @@ function selection(props: GridProps, items: Group[], selected: Set<string>) {
 	if (typeof remaining === "number" && slots > remaining) {
 		error = "Not enough slots. Apply removals separately first.";
 	}
-	return {add, remove, picked, error};
+	return {add, remove, picked, error, delta: slots - remove.length};
 }
 
 function useGrid(props: GridProps) {
-	const {report, layout, query} = props;
+	const {report, layout, query, onSlotChange} = props;
 	const tabs = useMemo(() => gridTabs(report, layout), [report, layout]);
 	const links = useMemo(() => byEmoji(report.rows), [report.rows]);
 	const items = useMemo(() => tabs.flatMap(tab => tab.rows.flat()), [tabs]);
@@ -134,16 +135,17 @@ function useGrid(props: GridProps) {
 	const current = tabs.find((tab, i) => tab.id === category && counts[i]) ?? tabs.find((_, i) => counts[i]);
 	const visible = current?.rows.flat().filter(g => hits.has(g)) ?? [];
 	const data = selection(props, items, selected);
-	if (props.active && !props.tokenDraft && data.picked.length !== selected.size) {
+	useSlotPreview(onSlotChange, data.delta);
+	if ((props.loading || (props.active && !props.tokenDraft)) && data.picked.length !== selected.size) {
 		choose(new Set(data.picked.map(g => keyOf(g.row))));
 	}
 	const {tray, pitch, columns} = useDimensions();
 	const slots = useMemo(() => cells(current, columns), [current, columns]);
+	const first = slots.findIndex(g => g && hits.has(g));
 	useLayoutEffect(() => {
-		const first = slots.findIndex(g => g && hits.has(g));
 		const offset = Math.floor(first / columns);
 		tray.current!.scrollTop = offset >= 7 ? offset * pitch : 0;
-	}, [slots, columns, hits, pitch, tray]);
+	}, [current?.id, search, first, columns, pitch, tray]);
 	return {tabs, counts, current, select, links, hits, visible, selected, choose, data, tray, slots, pitch, columns};
 }
 
@@ -159,6 +161,7 @@ function GridActions({props, model, change, apply}: {
 			{label}
 		</button>;
 	}
+	if (props.loading) { return <small role="status">Loading emojis for {props.name}…</small>; }
 	if (!props.sync && !props.remove) { return <small>Read only</small>; }
 	return <div className="eg-actions">
 		{props.sync && batch("add", "Add all")}
@@ -174,6 +177,7 @@ export function EmojiGrid(props: GridProps) {
 	const model = useGrid(props);
 	const {tabs, counts, current, select, links, hits, selected, choose, data, tray, slots, pitch, columns} = model;
 	const [error, setError] = useState("");
+	if (props.loading && error) { setError(""); }
 	function change(next: Set<string>) {
 		setError("");
 		choose(next);
@@ -202,7 +206,7 @@ export function EmojiGrid(props: GridProps) {
 					{slots.map((g, i) => {
 						if (!g || !hits.has(g)) { return <span key={i} className="eg-empty" />; }
 						const key = keyOf(g.row);
-						return <Tile key={key} group={g} linked={links.get(g.row.emojiId ?? "")}
+						return <Tile key={key} group={g} loading={props.loading} linked={links.get(g.row.emojiId ?? "")}
 							selected={selected.has(key)} toggle={() => toggle(key)}
 							disabled={props.busy || props.tokenDraft || !props.active || !action(g.row, props)} />;
 					})}

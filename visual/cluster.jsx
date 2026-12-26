@@ -159,6 +159,7 @@ const synced = new Map();
 const saved = new Map();
 const key = request => `${request.serverId || "app"}/${request.packId}`;
 function freeSlots(request) {
+	if (window.fullServer && request.serverId) { return 0; }
 	const external = otherEmojis.get(request.serverId ?? "app")?.length ?? 2;
 	return (request.serverId ? 34 : 2000) - external - saved.get(key(request)).size;
 }

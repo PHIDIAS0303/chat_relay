@@ -39,8 +39,9 @@
 .ir-panel .ir-header { gap: 12px 18px; }
 .ir-heading { min-width: 0; flex: 0 1 245px; }
 .ir-title .ant-select { width: 100%; }
-.ir-title .ant-select .ant-select-selector { background: transparent !important; border-color: transparent !important; }
-.ir-title .ant-select:hover .ant-select-selector { border-color: #495467 !important; }
+.ir-title .ant-select .ant-select-selector { background: transparent !important; border-color: #3c424d !important; }
+.ir-title .ant-select:hover .ant-select-selector { border-color: #64748b !important; }
+.ir-title .ant-select-focused .ant-select-selector { border-color: #60adff !important; }
 .ir-title .ir-destination > span:not(.ant-avatar), .ir-title .cr-server > span:last-child {
 	font-size: 17px; line-height: 23px;
 }
@@ -57,6 +58,8 @@
 .ir-stats progress { order: 1; display: block; width: 100%; height: 5px; border: none; border-radius: 6px; }
 .ir-stats progress::-webkit-progress-bar { background: #313741; border-radius: 6px; }
 .ir-stats progress::-webkit-progress-value { background: #60adff; border-radius: 6px; }
+.ir-stats[data-over="true"] small, .ir-stats[data-over="true"] strong { color: #ffbe67; }
+.ir-stats[data-over="true"] progress::-webkit-progress-value { background: #ffbe67; }
 .ir > section { background: #1a1c20; border: 1px solid #32363e; border-radius: 11px; }
 .ir-toolbar { padding: 16px 18px; flex-wrap: wrap; }
 .ir-views { display: flex; align-items: center; gap: 2px; padding: 2px; background: #101216;
@@ -144,7 +147,7 @@
 	.ir-views { width: 100%; }
 	.ir .ir-views button { flex: 1; padding-inline: 4px; }
 	.ir-search { max-width: none; }
-	.ir-stats { flex-basis: 172px; }
+	.ir-stats { flex-basis: 210px; }
 	.ir-heading { flex-basis: 210px; }
 }
 @container (max-width: 720px) {

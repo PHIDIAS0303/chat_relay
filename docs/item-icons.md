@@ -24,8 +24,8 @@ artwork, especially for modded packs.
 
 ## Emoji grid preview
 
-The browser tests supply sample layouts. The current Asset Library does not
-provide menu layouts yet, so the live dashboard continues to use the list.
+The grid needs an Asset Library reader and service that supply menu layouts.
+The pinned release still opens the list. Browser tests supply sample layouts.
 
 When the selected pack has a menu layout, the picker groups icons in the game's
 subgroup order. Search keeps matching icons in their original slots. Hover or
@@ -38,6 +38,11 @@ for upload or red for deletion. Click again to undo. **Add all** and **Remove al
 mark eligible search matches throughout the active category. **Clear** discards
 the whole selection. **Apply** commits all marked changes across categories,
 including hidden selections, with no additional confirmation.
+
+The meter previews slots used after your changes, counting each Discord emoji
+once. **Clear** restores the current count. If uploads alone would exceed the
+limit, apply removals separately first. Changing destinations clears the draft
+and keeps the same pack’s artwork visible while the new inventory loads.
 
 Hover or focus an installed icon to inspect its links. Removing it permanently
 deletes its Discord ID and unlinks it across packs. Re-adding creates a new ID.
@@ -156,7 +161,8 @@ The Emojis tab lists registered emojis for the default mod pack once it has a ca
 Without one, or for emojis added only for another pack, delete them in Discord if you
 need their slots.
 
-The dashboard requests 32 px previews of visible entries. Discord uploads use
+The dashboard keeps category icons at their supplied resolution and requests
+64 px previews of visible entries. Discord uploads use
 the original tile up to 128 px.
 For example, a 128 px planet can use its full detail and a 56 px item scales
 to fit. Original game files stay on the service.

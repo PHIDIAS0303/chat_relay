@@ -1,4 +1,5 @@
 import {createContext, useContext, useMemo, useState} from "react";
+import {useSlotPreview} from "./useSlotPreview.js";
 import {useGrowingList} from "./useGrowingList.js";
 import {matchSelection, RemovalDialog, removalLabel, SelectionBar, type Progress} from "./EmojiRemoval.js";
 import {OtherEmojis, type OtherEmojiProps} from "./OtherEmojis.js";
@@ -30,6 +31,8 @@ function selectable(row: ReportRow, {sync, remove}: Props) {
 }
 const number = (value?: number | null) => value?.toLocaleString() ?? "Unknown";
 export interface Props {
+	loading?: boolean;
+	onSlotChange(delta: number): void;
 	active: boolean;
 	view: View;
 	setView(value: View): void;
@@ -281,6 +284,7 @@ function Selection(props: Props) {
 	if (removing && (!remove || removing.some(row => !report?.rows.includes(row)))) { setRemoving(undefined); }
 	const showOther = showExternal(props, only);
 	const data = selectionData(props, groups, choices, selected, editing, only);
+	useSlotPreview(props.onSlotChange, data.slots - data.removals.length);
 	if (data.retained) { choose(data.retained); }
 	const {visible, blocked, free, showCatalog} = data;
 	const [reverse, setReverse] = useState(false);
@@ -408,9 +412,10 @@ export function IconRegistry(props: Props) {
 	const [list, setList] = useState(false);
 	if (!r) { return props.other ? <div className="ir"><Selection {...props} /></div> : null; }
 	const layout = layoutFor(r);
-	return <div className="ir">
-		{r.steps.map(step => <p role="alert" key={step}>{step}</p>)}
-		{(r.rows.length > 0 || props.other) && <GraphicsThumbnails report={r}>
+	if (props.loading && list) { return <SwitchingInventory {...props} pack={r} />; }
+	return <div className="ir" aria-busy={props.loading}>
+		{!props.loading && r.steps.map(step => <p role="alert" key={step}>{step}</p>)}
+		{(r.rows.length > 0 || props.other) && <GraphicsThumbnails key={`${r.packId}/${r.revision}`} report={r}>
 			{layout && !list
 				? <EmojiGrid {...props} report={r} layout={layout} />
 				: <Selection {...props} />}
@@ -419,7 +424,7 @@ export function IconRegistry(props: Props) {
 			<small>{props.name} · {iconSource(r)}</small>
 			{layout && <button className="ir-link" disabled={props.busy}
 				onClick={() => setList(!list)}>{list ? "Emoji grid" : "List and unlinked emojis"}</button>}
-			<small>Checked {new Date(r.checkedAt).toLocaleTimeString()}</small>
+			{!props.loading && <small>Checked {new Date(r.checkedAt).toLocaleTimeString()}</small>}
 		</div>
 	</div>;
 }

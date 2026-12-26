@@ -422,9 +422,9 @@ export class IconSync {
 		});
 	}
 
-	async thumbnails(target: IconTarget, selection: IconRef[], revision: string) {
+	async thumbnails(target: IconTarget, selection: IconRef[], revision: string, size?: 64) {
 		selection.forEach(validateSelection);
-		const result = await this.images.thumbnails(this.resolve(target), selection, revision);
+		const result = await this.images.thumbnails(this.resolve(target), selection, revision, size);
 		if (revision !== this.images.revision(this.resolve(target))) {
 			throw new ValidationError("Export changed");
 		}

@@ -23,6 +23,61 @@ test("a layout from an older inventory falls back to the list", async ({page}) =
 	await expect(page.getByRole("group", {name: "Emoji categories"})).toHaveCount(0);
 });
 
+test("the slot meter previews staged changes across categories and resets on Clear", async ({page}) => {
+	const tab = await openGrid(page);
+	const meter = tab.getByRole("progressbar");
+	const used = Number(await meter.getAttribute("value"));
+	await tile(tab, "Space").click();
+	await tile(tab, "Nauvis").click();
+	await expect(meter).toHaveAttribute("value", String(used + 1), {timeout: 1200});
+	await expect(tab.locator(".ir-stats")).toContainText(`${used + 1} of 2,000 slots used`);
+	await tile(tab, "Materials").click();
+	await tab.getByRole("button", {name: "Remove all"}).click();
+	await expect(meter).toHaveAttribute("value", String(used - 1));
+	await tab.getByRole("button", {name: "Clear"}).click();
+	await expect(meter).toHaveAttribute("value", String(used));
+	expect(await page.evaluate(() => window.removedIcons ?? window.addAttempts)).toBeUndefined();
+});
+
+test("a full server shows excess selections and blocks Apply before any writes", async ({page}) => {
+	const tab = await openGrid(page);
+	await page.evaluate(() => { window.fullServer = true; });
+	await chooseDestination(page, "Solar");
+	await tile(tab, "Space").click();
+	await tile(tab, "Nauvis").click();
+	await expect(tab.locator(".ir-stats")).toContainText("51 of 50 slots used");
+	await expect(tab.locator(".ir-stats")).toContainText("1 over");
+	const apply = tab.getByRole("button", {name: "Apply", exact: true});
+	await expect(apply).toBeDisabled();
+	await tile(tab, "Materials").click();
+	await tile(tab, "Iron plate").click();
+	await expect(tab.locator(".ir-stats")).toContainText("50 of 50 slots used");
+	await expect(apply).toBeDisabled();
+	await expect(tab.getByText(/Apply removals separately/)).toBeVisible();
+});
+
+test("a destination switch keeps the grid mounted but clears stale statuses and drafts", async ({page}) => {
+	const tab = await openGrid(page);
+	await tile(tab, "Space").click();
+	const planet = tile(tab, "Nauvis");
+	await planet.click();
+	const button = await planet.elementHandle();
+	await page.evaluate(() => { window.holdInventory = true; });
+	await chooseDestination(page, "Solar");
+	await page.waitForFunction(() => Boolean(window.releaseInventory));
+	expect(await button.evaluate(node => node.isConnected)).toBe(true);
+	await expect(planet).toBeDisabled();
+	await expect(planet).toHaveAttribute("data-state", "Loading");
+	await expect(tab.getByRole("progressbar")).toHaveCount(0);
+	await page.evaluate(() => { window.holdInventory = false; window.releaseInventory(); });
+	await expect(planet).toBeEnabled();
+	await expect(planet).toHaveAttribute("aria-pressed", "false");
+	await expect(tab.getByRole("button", {name: "Apply", exact: true})).toBeDisabled();
+	await tab.getByRole("button", {name: "Refresh"}).click();
+	await expect(planet).toBeEnabled();
+	expect(await button.evaluate(node => node.isConnected)).toBe(true);
+});
+
 for (const width of [1040, 390]) {
 	test(`fixed inventory slots preserve position, search and drafts at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 940});
@@ -82,9 +137,9 @@ test("one Apply uploads then removes only the marked emoji", async ({page}) => {
 	await expect.poll(() => page.evaluate(() => window.removedIcons?.length)).toBe(1);
 	expect(await page.evaluate(() => window.removedIcons[0].ref.id)).toBe("iron-plate");
 	expect(await page.evaluate(() => window.review.map(entry => entry.id))).toEqual(["nauvis"]);
-	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "Available");
-	await tile(tab, "Space").click();
 	await expect(tile(tab, "Nauvis")).toHaveAttribute("data-state", "On Discord");
+	await tile(tab, "Materials").click();
+	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "Available");
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 

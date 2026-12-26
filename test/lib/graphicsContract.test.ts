@@ -68,6 +68,9 @@ async function checkContract(reader: AssetSnapshot) {
 	expect(matches(IconThumbnailsRequest.Response.jsonSchema, thumbs)).toBe(true);
 	const previews = thumbs.map(png => decode(png!));
 	expect(previews.map(image => image.width)).toEqual([32, 32]);
+	const grid = await engine.thumbnails({packId: pack.id}, [plate, planet], report.revision!, 64);
+	expect(matches(IconThumbnailsRequest.Response.jsonSchema, grid)).toBe(true);
+	expect(grid.map(png => decode(png!).width)).toEqual([64, 64]);
 	expect(previews.map(image => image.data[31 * 32 * 4])).toEqual([40, 120]);
 	const plan = await engine.plan("operator", 1, selection);
 	expect(plan.revision).toBe(report.revision);

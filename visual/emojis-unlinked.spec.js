@@ -52,7 +52,7 @@ test("leaving a bulk external removal stops the batch and refreshes the original
 	await expect(page.getByRole("tab", {name: "Settings"})).toHaveAttribute("aria-selected", "true");
 	await page.evaluate(() => window.finishOtherRemove());
 	await page.getByRole("tab", {name: "Emojis"}).click();
-	await expect(tab.locator(".ir-stats")).toContainText("1,999", {timeout: 1500});
+	await expect(tab.locator(".ir-stats")).toContainText("1 of 2,000 slots used", {timeout: 1500});
 	expect(await page.evaluate(() => window.removed)).toHaveLength(1);
 });
 
@@ -168,7 +168,7 @@ test("removing an app emoji requires explicit confirmation and rereads the curre
 	await expect(tab.getByRole("button", {name: "Rename waving"})).toBeVisible();
 	await expect(tab.getByRole("button", {name: /^Remove /})).toHaveCount(2);
 	await expect(tab.getByRole("checkbox")).toHaveCount(3);
-	await expect(tab.locator(".ir-stats")).toContainText("1,998");
+	await expect(tab.locator(".ir-stats")).toContainText("2 of 2,000 slots used");
 	const remove = tab.getByRole("button", {name: "Remove from Discord: waving"});
 	const dialog = page.getByRole("dialog");
 	await remove.press("Enter");
@@ -186,7 +186,7 @@ test("removing an app emoji requires explicit confirmation and rereads the curre
 	expect(await page.evaluate(() => window.removed)).toBeUndefined();
 	await remove.click();
 	await dialog.getByRole("button", {name: "Remove emoji"}).click();
-	await expect(tab.locator(".ir-stats")).toContainText("1,999");
+	await expect(tab.locator(".ir-stats")).toContainText("1 of 2,000 slots used");
 	await expect(filter).toHaveValue("other");
 	await expect(tab.getByRole("button", {name: "Rename wink"})).toBeVisible();
 	await expect(remove).toHaveCount(0);

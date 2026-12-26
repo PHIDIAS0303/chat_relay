@@ -47,7 +47,7 @@ test("remove one app emoji only after confirmation and refresh the remaining slo
 	await dialog.getByRole("button", {name: "Remove emoji"}).click();
 	await expect(tab.getByRole("button", {name: "Add emoji for Iron plate"})).toBeVisible();
 	await expect(tab.getByRole("searchbox")).toHaveValue("iron");
-	await expect(tab.locator(".ir-stats")).toContainText("1,997");
+	await expect(tab.locator(".ir-stats")).toContainText("3 of 2,000 slots used");
 	await tab.getByRole("searchbox").fill("");
 	await expect(tab.getByText(":processing_unit:")).toBeVisible();
 	expect(await page.evaluate(() => window.removedIcons)).toEqual([
@@ -229,7 +229,7 @@ test("a delayed app removal refreshes the inventory while Settings is open", asy
 	await page.evaluate(() => window.finishAppRemove());
 	await page.getByRole("tab", {name: "Emojis"}).click();
 	await expect(tab.getByRole("button", {name: "Add emoji for Iron plate"})).toBeVisible({timeout: 1500});
-	await expect(tab.locator(".ir-stats")).toContainText("1,997");
+	await expect(tab.locator(".ir-stats")).toContainText("3 of 2,000 slots used");
 	expect(await page.evaluate(() => window.removedIcons)).toHaveLength(1);
 });
 

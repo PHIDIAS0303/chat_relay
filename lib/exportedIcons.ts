@@ -50,7 +50,7 @@ async function readLayout(index: Index, packId: number, names?: Map<string, stri
 		if (!rows.length) { continue; }
 		const image = await snapshot.getIcon(icon);
 		if (image?.source !== "enhanced") { continue; }
-		const png = thumbnail(decodeTile(await image.toPNG()), 64);
+		const png = PNG.sync.write(decodeTile(await image.toPNG())).toString("base64");
 		groups.push({id, label: localizedLabel(names?.get(localeKey), id), png, rows});
 	}
 	return groups.length ? {packId, revision: index.revision, groups} : undefined;
@@ -305,10 +305,10 @@ export function exportedIconLookup(
 			if (revision(pack) !== expected) { throw new ValidationError("Export changed"); }
 			return result;
 		},
-		async thumbnails(pack: IconPack | undefined, refs: IconRef[], expected: string) {
+		async thumbnails(pack: IconPack | undefined, refs: IconRef[], expected: string, size?: 64) {
 			if (!pack || expected !== revision(pack)) { throw new ValidationError("Export changed"); }
 			const tiles = await this.selection(pack, refs, expected);
-			return tiles.map(tile => (tile.image ? thumbnail(tile.image) : null));
+			return tiles.map(tile => (tile.image ? thumbnail(tile.image, size) : null));
 		},
 		/** The artwork of an announcement. */
 		async icon(pack: IconPack | undefined | (() => IconPack | undefined), category: Category, id: string) {

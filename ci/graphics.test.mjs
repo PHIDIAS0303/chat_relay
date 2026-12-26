@@ -26,7 +26,8 @@ const {emitDump, installation} = await import(graphicsFile("test/fixtures/instal
 async function startService(t) {
 	const {dir, client, executable, game} = await installation(t);
 	const {path, prototypes, categories} = await fixtureSources(dir);
-	prototypes["item-group"] = {custom: {icons: prototypes.recipe.layered.icons}};
+	const [, badge] = prototypes.recipe.layered.icons;
+	prototypes["item-group"] = {custom: {icons: [prototypes.technology["mining-productivity"], badge]}};
 	prototypes["item-subgroup"] = {plates: {group: "custom"}};
 	prototypes.item["iron-plate"] = {...prototypes.item["iron-plate"], subgroup: "plates"};
 	const subkeys = Object.entries(categories)
@@ -164,10 +165,13 @@ test("both controller plugins serve previews from the asset service over a virtu
 			const [tab] = direct.layout.groups;
 			assert.equal(tab.id, "custom");
 			assert.deepEqual(tab.rows, [["item:iron-plate"]]);
-			assert.equal(PNG.sync.read(Buffer.from(tab.png, "base64")).width, 64);
+			assert.equal(PNG.sync.read(Buffer.from(tab.png, "base64")).width, 128);
 		} else {
 			assert.equal(direct.layout, undefined);
 		}
+		const grid = new IconThumbnailsRequest({packId: pack.id}, direct.revision, query.selection, 64);
+		const large = await control.send(grid);
+		assert.deepEqual(large.map(icon => PNG.sync.read(Buffer.from(icon, "base64")).width), [64, 64, 64, 64, 64]);
 		const byPack = new IconThumbnailsRequest({packId: pack.id}, direct.revision, query.selection);
 		assert.deepEqual(await control.send(byPack), icons);
 		// A broken, unrelated export must neither replace nor invalidate a reviewed catalog.

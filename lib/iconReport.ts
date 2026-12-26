@@ -45,6 +45,12 @@ export const IconReportSchema = Type.Object({
 	steps: Type.Array(Type.String()),
 	exitCode: Type.Union([Type.Literal(0), Type.Literal(1), Type.Literal(2)]),
 	revision: nullableText,
+	layout: Type.Optional(Type.Object({
+		packId: Type.Integer(), revision: Type.String({pattern: GRAPHICS_REVISION.source}),
+		groups: Type.Array(Type.Object({
+			id: Type.String(), label: Type.String(), png: Type.String(), rows: Type.Array(Type.Array(Type.String())),
+		})),
+	})),
 	qualities: Type.Array(Type.Object({
 		id: Type.String(), label: Type.String(),
 	})),
@@ -65,6 +71,7 @@ export const IconReportSchema = Type.Object({
 	})),
 });
 export type IconReport = Static<typeof IconReportSchema>;
+export type EmojiLayout = NonNullable<IconReport["layout"]>;
 export type ReportRow = IconReport["rows"][number];
 
 export class IconDoctorRequest {

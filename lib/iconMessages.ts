@@ -37,7 +37,7 @@ const SelectableIcon = Type.Object({
 }, {additionalProperties: false});
 
 export const THUMBNAIL_BATCH = 16;
-const Thumbnails = Type.Array(Type.Union([Type.String({maxLength: 8192}), Type.Null()]), {maxItems: THUMBNAIL_BATCH});
+const Thumbnails = Type.Array(Type.Union([Type.String({maxLength: 24576}), Type.Null()]), {maxItems: THUMBNAIL_BATCH});
 
 const IconPacks = Type.Array(Type.Object({id: Type.Integer(), name: Type.String()}, {additionalProperties: false}));
 
@@ -125,14 +125,16 @@ export class IconThumbnailsRequest extends IconSelection {
 	static jsonSchema = selectionSchema({
 		revision: Type.String({pattern: GRAPHICS_REVISION.source}),
 		selection: Type.Array(SelectableIcon, {minItems: 1, maxItems: THUMBNAIL_BATCH}),
+		size: Type.Optional(Type.Literal(64)),
 	});
 
-	constructor(target: IconTarget, public revision: string, selection: Static<typeof IconRefSchema>[]) {
+	constructor(target: IconTarget, public revision: string, selection: Static<typeof IconRefSchema>[],
+		public size?: 64) {
 		super(target, selection);
 	}
 
 	static fromJSON(json: Static<typeof IconThumbnailsRequest.jsonSchema>) {
-		return new this("instanceId" in json ? json.instanceId : json, json.revision, json.selection);
+		return new this("instanceId" in json ? json.instanceId : json, json.revision, json.selection, json.size);
 	}
 }
 

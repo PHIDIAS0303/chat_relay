@@ -26,6 +26,10 @@ const {emitDump, installation} = await import(graphicsFile("test/fixtures/instal
 async function startService(t) {
 	const {dir, client, executable, game} = await installation(t);
 	const {path, prototypes, categories} = await fixtureSources(dir);
+	const [, badge] = prototypes.recipe.layered.icons;
+	prototypes["item-group"] = {custom: {icons: [prototypes.technology["mining-productivity"], badge]}};
+	prototypes["item-subgroup"] = {plates: {group: "custom"}};
+	prototypes.item["iron-plate"] = {...prototypes.item["iron-plate"], subgroup: "plates"};
 	const subkeys = Object.entries(categories)
 		.map(([name, types]) => ({name, values: Object.keys(types).map(type => ({name: type}))}));
 	await writeFile(join(client, "doc-html", "runtime-api.json"), JSON.stringify({
@@ -102,6 +106,8 @@ test("both controller plugins serve previews from the asset service over a virtu
 	const modPacks = new Map([[pack.id, pack], [other.id, other]]);
 	const controller = {
 		hooks, config, instances, modPacks, wsServer: {hostConnections: new Map()},
+		// Asset Library registers its own dashboard subscriptions even with no page open.
+		subscriptions: {handle() {}, broadcast() {}},
 		modStore: new lib.ModStore(modsDirectory, new Map([["sample_1.0.0.zip", sample]])),
 		handle: server.handle.bind(server),
 	};
@@ -152,6 +158,20 @@ test("both controller plugins serve previews from the asset service over a virtu
 		assert.equal(direct.instanceId, undefined);
 		assert.equal(direct.revision, report.revision);
 		assert.equal(direct.usable, report.usable);
+		assert.equal(report.layout, undefined);
+		if (reader.getIconMenu) {
+			assert.equal(direct.layout.packId, pack.id);
+			assert.equal(direct.layout.revision, report.revision);
+			const [tab] = direct.layout.groups;
+			assert.equal(tab.id, "custom");
+			assert.deepEqual(tab.rows, [["item:iron-plate"]]);
+			assert.equal(PNG.sync.read(Buffer.from(tab.png, "base64")).width, 128);
+		} else {
+			assert.equal(direct.layout, undefined);
+		}
+		const grid = new IconThumbnailsRequest({packId: pack.id}, direct.revision, query.selection, 64);
+		const large = await control.send(grid);
+		assert.deepEqual(large.map(icon => PNG.sync.read(Buffer.from(icon, "base64")).width), [64, 64, 64, 64, 64]);
 		const byPack = new IconThumbnailsRequest({packId: pack.id}, direct.revision, query.selection);
 		assert.deepEqual(await control.send(byPack), icons);
 		// A broken, unrelated export must neither replace nor invalidate a reviewed catalog.

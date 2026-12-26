@@ -27,7 +27,7 @@ test("destination changes keep searches and filters but clear selections and sta
 	await page.waitForFunction(() => Boolean(window.releaseInventory));
 	await expect(filter).toHaveValue("item", {timeout: 1000});
 	await expect(query).toHaveValue("iron");
-	await expect(tab.getByText("app emoji slots in use")).toHaveCount(0);
+	await expect(tab.getByRole("progressbar", {name: "App emoji slots in use"})).toHaveCount(0);
 	await expect(tab.getByRole("button", {name: /Add 1 (app|server) emoji/})).toHaveCount(0);
 	await page.evaluate(() => { window.holdInventory = false; window.releaseInventory(); });
 	await expect(tab.locator(".ir-footer")).toContainText("Solar");
@@ -84,7 +84,7 @@ test("capacity guidance follows the selected images and clears at the limit", as
 test("server messages use the destination name and rows show Discord shortcodes", async ({page}) => {
 	const tab = await openIcons(page);
 	await chooseDestination(page, "Solar");
-	await expect(tab.getByText("server emoji slots in use")).toBeVisible();
+	await expect(tab.getByRole("progressbar", {name: "Server emoji slots in use"})).toBeVisible();
 	await tab.getByLabel("Iron plate", {exact: true}).check();
 	await syncAction(tab).click();
 	await expect(tab.getByRole("status")).toContainText("Solar");
@@ -198,9 +198,9 @@ test("destination heading and breadcrumbs navigate without discarding a draft", 
 	await page.goBack();
 	await expect(nav).toHaveText(/Chat Relay.*Emojis.*FactoBot/);
 	await page.goForward();
-	await expect(tab.getByText("server emoji slots in use")).toBeVisible();
+	await expect(tab.getByRole("progressbar", {name: "Server emoji slots in use"})).toBeVisible();
 	await nav.getByRole("link", {name: "Emojis"}).click();
-	await expect(tab.getByText("app emoji slots in use")).toBeVisible();
+	await expect(tab.getByRole("progressbar", {name: "App emoji slots in use"})).toBeVisible();
 	await nav.getByRole("link", {name: "Chat Relay"}).click();
 	await expect(prefix).toHaveValue("[Team]");
 	expect(await page.evaluate(() => window.controllerWrites ?? window.applied)).toBeUndefined();
@@ -266,7 +266,7 @@ test("bot and server artwork appears in the heading and menu when Discord suppli
 	await expect(page.getByRole("navigation")).toContainText("Lunar");
 	await page.reload();
 	await expect(page.getByRole("navigation")).toContainText("Lunar");
-	await expect(page.getByText("server emoji slots in use")).toBeVisible();
+	await expect(page.getByRole("progressbar", {name: "Server emoji slots in use"})).toBeVisible();
 });
 
 test("one click sync checks the current pack and destination first", async ({page}) => {
@@ -339,12 +339,12 @@ for (const width of [1040, 390]) {
 		await tab.getByLabel("Filter icons").selectOption("item");
 		await expect(box).toHaveJSProperty("indeterminate", true);
 		await box.check();
-		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(5);
+		await expect(list.locator("tbody").getByRole("checkbox", {checked: true})).toHaveCount(5);
 		await expect(tab.getByText("6 selected", {exact: true})).toBeVisible();
 		await box.uncheck();
 		await expect(tab.getByText("1 selected", {exact: true})).toBeVisible();
 		await tab.getByRole("button", {name: /1 selected/}).click();
-		await expect(list.getByRole("checkbox", {checked: true})).toHaveCount(1);
+		await expect(list.locator("tbody").getByRole("checkbox", {checked: true})).toHaveCount(1);
 		await expect(list).toContainText("Nauvis");
 		await tab.getByRole("button", {name: "Clear selection"}).click();
 		await expect(syncAction(tab)).toHaveCount(0);
@@ -363,20 +363,21 @@ for (const width of [1040, 390]) {
 		const tab = await openIcons(page);
 		await selectItems(tab);
 		await chooseDestination(page, "Solar");
-		await expect(tab.getByText("server emoji slots in use")).toBeVisible();
-		await expect(tab.locator(".ir-stats")).toContainText("32 of 50");
+		await expect(tab.getByRole("progressbar", {name: "Server emoji slots in use"})).toBeVisible();
+		await expect(tab.locator(".ir-stats")).toContainText("18 of 50 slots used");
 		await expect(tab.getByRole("button", {name: "Clear selection"})).toHaveCount(0);
 		await expect(tab.getByLabel("Item quality")).toHaveCount(0);
 		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
 		await expect(syncAction(tab)).toHaveText("Add 1 server emoji");
+		await expect(tab.locator(".ir-stats")).toContainText("19 of 50 slots used");
 		await chooseDestination(page, "FactoBot");
-		await expect(tab.getByText("app emoji slots in use")).toBeVisible();
+		await expect(tab.getByRole("progressbar", {name: "App emoji slots in use"})).toBeVisible();
 		expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
 		await chooseDestination(page, "Lunar");
 		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
 		await syncAction(tab).click();
 		await expect(tab.getByText(/Created 1 emoji/)).toBeVisible();
-		await expect(tab.locator(".ir-stats")).toContainText("31 of 50");
+		await expect(tab.locator(".ir-stats")).toContainText("19 of 50 slots used");
 		await expect(tab.locator(".ir-list")).toContainText(":iron_plate:");
 		expect(await page.evaluate(() => window.job.serverId)).toBe("200000000000000001");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
@@ -387,7 +388,7 @@ for (const width of [1040, 390]) {
 test("the app remains available when server management is not granted", async ({page}) => {
 	const tab = await openIcons(page, "app-only");
 	await expect(tab.getByRole("combobox", {name: "Destination"})).toHaveCount(0);
-	await expect(tab.getByText("app emoji slots in use")).toBeVisible();
+	await expect(tab.getByRole("progressbar", {name: "App emoji slots in use"})).toBeVisible();
 	await expect(tab.getByLabel("Iron plate", {exact: true})).toBeEnabled();
 });
 
@@ -400,7 +401,7 @@ test("unavailable servers and missing permissions never substitute app slots", a
 			await syncAction(tab).click();
 		}
 		await expect(tab.getByRole("alert")).toContainText(/Create Expressions|server emojis|Refresh and try/);
-		await expect(tab.getByText(/app emoji slots in use/)).toHaveCount(0);
+		await expect(tab.getByRole("progressbar", {name: "App emoji slots in use"})).toHaveCount(0);
 		await expect(tab.getByRole("button", {name: /Add to Solar|Confirm sync/})).toHaveCount(0);
 		expect(await page.evaluate(() => window.applied)).toBeUndefined();
 	}
@@ -460,7 +461,7 @@ test("a recovered server job keeps the correct destination and artwork source af
 	await expect(tab.getByText(/Stopped after 1/)).toBeVisible();
 	await expect(tab.locator(".ir-title")).toContainText("Lunar");
 	await expect(tab.getByLabel("Artwork source")).toHaveValue("12");
-	await expect(tab.getByText("server emoji slots in use")).toBeVisible();
+	await expect(tab.getByRole("progressbar", {name: "Server emoji slots in use"})).toBeVisible();
 	await selectItems(tab);
 	await expect(syncAction(tab)).toHaveText("Add 2 server emojis");
 	expect(await page.evaluate(() => window.applied)).toBeUndefined();

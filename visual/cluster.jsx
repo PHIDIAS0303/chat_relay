@@ -170,6 +170,7 @@ const synced = new Map();
 const saved = new Map();
 const key = request => `${request.serverId || "app"}/${request.packId}`;
 function freeSlots(request) {
+	if (window.fullServer && request.serverId) { return 0; }
 	const external = otherEmojis.get(request.serverId ?? "app")?.length ?? 2;
 	return (request.serverId ? 34 : 2000) - external - saved.get(key(request)).size;
 }
@@ -195,6 +196,10 @@ const heldShared = {
 };
 
 function emojiFor(rows, id, state) {
+	if (id === "surfexp-gateway-1") {
+		return {emojiId: "500000000000000009", emojiName: "gateway_1",
+			removal: {entries: 1, packs: 1, fingerprint: "d".repeat(64)}};
+	}
 	if (outage === "old-shared-artwork" && heldShared[id]) {
 		const [emojiId, emojiName] = heldShared[id];
 		return {emojiId, emojiName, removal: {entries: 2, packs: 1, fingerprint: "c".repeat(64)}};
@@ -222,6 +227,31 @@ function aliasFixture(rows, scope) {
 	}
 }
 
+const numberedParameters = Array.from({length: 10}, (_, i) => `parameter-${i}`);
+function parameterRows() {
+	const rows = [];
+	for (const [i, id] of numberedParameters.entries()) {
+		for (const kind of ["item", "fluid", "entity"]) {
+			rows.push([id, `Parameter ${i}`, "new", false, undefined, kind]);
+		}
+	}
+	for (const kind of ["item", "fuel", "fluid", "signal"]) {
+		rows.push([`signal-${kind}-parameter`, `Signal ${kind} parameter`, "new", false, undefined, "virtual-signal"]);
+	}
+	rows.push(["signal-explosion", "Explosion", "new", false, undefined, "virtual-signal"],
+		["parameter-10", "Parameter 10"], ["parameter-reader", "Parameter reader", "new", false, undefined, "entity"],
+		["crude-oil", "Crude oil"]);
+	return rows;
+}
+
+function initialIcons() {
+	if (window.gridFixture) { return ["iron-plate", "processing-unit"]; }
+	if (outage === "parameters") { return numberedParameters; }
+	const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
+		"badged", "lost-app-remove", "no-app-remove", "slow-app-remove", "remove-revoked"];
+	return populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
+}
+
 /** More rows than fit on the screen. A mod pack has thousands. */
 const samples = outage === "many-emojis" ? 2500 : 120 * Number(graphics);
 
@@ -247,6 +277,7 @@ function iconReport(request) {
 	if (outage === "categories") {
 		rows.push(["small-biter", "Small biter"], ["signal-A", "Signal A"], ["crude-oil", "Crude oil"]);
 	}
+	if (outage === "parameters") { rows.push(...parameterRows()); }
 	if (outage === "mixed-icons") {
 		rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
 			["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
@@ -255,9 +286,7 @@ function iconReport(request) {
 	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
 	const scope = key(request);
 	if (!synced.has(scope)) {
-		const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
-			"badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
-		const initial = populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
+		const initial = initialIcons();
 		synced.set(scope, new Set(initial));
 		saved.set(scope, new Set(initial));
 	}
@@ -267,13 +296,21 @@ function iconReport(request) {
 	if (outage === "shared-art") {
 		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
 	}
-	if (outage === "old-artwork") { rows.push(...oldArtwork()); }
+	if (outage === "old-artwork") {
+		rows.push(...oldArtwork(),
+			["surfexp-gateway-1", "Surfexp gateway 1", "unused", false, undefined, "space-location"]);
+	}
 	if (outage === "old-shared-artwork") {
 		rows.push(["copper-plate", "Copper plate", "changed"], ["copper-cable", "Copper cable", "unchanged"],
 			["wire", "Wire", "changed"], ["lamp", "Lamp"]);
 	}
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
+		layout: window.gridFixture && {packId: request.packId, revision: window.gridRevision ?? revision, groups: [
+			{id: "intermediate-products", label: "Materials", png: fixture.icons[0].png,
+				rows: [["item:iron-plate"], ["item:processing-unit"]]},
+			{id: "space", label: "Space", png: fixture.icons[0].png, rows: [["space-location:nauvis"]]},
+		]},
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
 		qualities: [{id: "legendary", label: "Legendary"}],
 		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
@@ -316,7 +353,8 @@ function otherResponse(request) {
 		window.externalReads = (window.externalReads ?? 0) + 1;
 		const scope = request.serverId ?? "app";
 		if (!otherEmojis.has(scope)) {
-			const name = ({"cross-category": "steel_chest", categories: "nauvis"})[outage] ?? "waving";
+			const name = ({"cross-category": "steel_chest", categories: "nauvis",
+				parameters: "signal_fuel_parameter"})[outage] ?? "waving";
 			otherEmojis.set(scope, [
 				{id: "300000000000000001", name},
 				{id: "300000000000000002", name: "wink"},
@@ -348,7 +386,7 @@ function otherResponse(request) {
 		saved.get(key(request)).delete(id);
 		synced.get(key(request)).delete(id);
 		if (outage === "lost-app-remove") { throw new Error("Reply lost"); }
-		if (outage === "slow-app-remove") {
+		if (outage === "slow-app-remove" || window.holdRemoval) {
 			return new Promise(resolve => { window.finishAppRemove = resolve; });
 		}
 		return Promise.resolve();
@@ -398,6 +436,12 @@ function iconResponse(request) {
 		return sources;
 	}
 	if (request instanceof IconThumbnailsRequest) {
+		if (window.gridFixture) {
+			(window.thumbnails ??= []).push(request);
+			return request.selection.map(({id}) => (
+				window.missingGridThumbnails && id === "iron-plate" ? null : fixture.icons[0].png
+			));
+		}
 		if (!graphics) { return request.selection.map(() => null); }
 		(window.thumbnails ??= []).push(request);
 		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }

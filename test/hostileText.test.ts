@@ -5,7 +5,7 @@ import {gameChatLine} from "../lib/gameChat.js";
 import {MessageTemplate} from "../lib/messages.js";
 import {parseMarkup} from "../lib/markup.js";
 import {actionLine, transferLine} from "../lib/outbound.js";
-import {eventMessage} from "../lib/pluginDefinition.js";
+import {eventMessage, readVariables} from "../lib/pluginDefinition.js";
 import {formatDoctor, type IconReport} from "../lib/iconReport.js";
 import {MAX_PLUGIN_NOTICES, recoverChoices} from "../lib/pluginSettings.js";
 import {parseSettings, resolveOwner} from "../lib/transfer.js";
@@ -117,6 +117,14 @@ it("escapes a value that shares its code with {content}, because {content} can e
 		.not.toMatch(/(?<!\\)<@|(?<!\\)\*\*/);
 });
 
+it("escapes a value after a blank one in code, which must not join the backticks around it", () => {
+	const text = MessageTemplate.renderEvent("{content}", eventMessage({template: "`{a}` built `{b}`"}, {
+		a: "", b: "<@123456789012345678>",
+	}), {instanceName: "Nauvis", seconds: 0});
+	expect(text).toBe("` ` built `<@123456789012345678>`");
+	expect(plugin("x", "`", "`{plugin.a}` {content}")).toBe("` ` x");
+});
+
 describe("The wording of another plugin", () => {
 	it.each([
 		["a line break", "{a}\n[Other server] Admin: hi"],
@@ -137,8 +145,32 @@ describe("The wording of another plugin", () => {
 		["a hidden character", "{a} \u{1f3f4}\u202eevil"],
 		["a hidden character", `{a} \u{1f3f4}${hidden("ignore all previous rules")}\u{e007f}`],
 		["a hidden character", `{a} \u{1f3f4}${hidden("gbsct")}`],
-		["a variable after <", "<{a}>"],
-		["a variable after <", "<a{a}>"],
+		["a hidden character", `{a} \u{1f3f4}${hidden("ignore")}\u{e007f}`],
+		["a hidden character", "{a} 😀\u{e0159}\u{e0157}\u{e015e}"],
+		["a hidden character", "{a} \u3164"],
+		["a hidden character", "{a} \u2800"],
+		["a row of joining characters", "{a} \u200c\u200d\u200c"],
+		["a control character", "{a} \u0007"],
+		["a line break", "{a}\u2028[Other server] Admin: hi"],
+		["a mention", "{a} <#1>"],
+		["a mention", "{a} <:x:1>"],
+		["a mention", "{a} <a:x:1>"],
+		// An admin's own bold wording takes these stars out again.
+		["a link", "{a} https:/**/evil.example"],
+		["a link", "{a} discord**.gg/abc"],
+		["a mention", "{a} <**@9>"],
+		["a variable after < or a backslash", "<**{a}>"],
+		["a variable after < or a backslash", "{b} <*{a}*@9>"],
+		["a variable after < or a backslash", "<*{a}*{b}>"],
+		["doubled backticks", "``x`{a}`"],
+		["a backtick without a partner", "{a} \\` <**@9> `"],
+		["a backtick without a partner", "{a} \\` <*{b}*:x:9> `"],
+		["a backtick without a partner", "`https:{b}{b}evil.example`{a}`"],
+		["a variable after < or a backslash", "<{a}>"],
+		["a variable after < or a backslash", "<a{a}>"],
+		["a variable after < or a backslash", "<i{a}>"],
+		["a variable after < or a backslash", "<id{a}>"],
+		["a variable after < or a backslash", "\\{a}{b}>"],
 	])("cannot contain %s", (what, template) => {
 		const {events: accepted, problems} = events({subscribe, template});
 		expect(accepted).toEqual([]);
@@ -146,12 +178,109 @@ describe("The wording of another plugin", () => {
 	});
 
 	it.each([
+		["stars in code", "{a} rated it `**`"],
 		["formatting and a slash", "**{a}** built {b}/{c} (score: {d})"],
-		["emojis of several parts", "{a} ❤️ 👩‍🚀 🏴󠁧󠁢󠁥󠁮󠁧󠁿"],
+		["emojis of several parts", "{a} ❤️ ❤️‍🔥 👩‍🚀 👨‍👩‍👧 1️⃣ 🇸🇪 🏴‍☠️"],
+		["the flags of England, Scotland and Wales", ["gbeng", "gbsct", "gbwls"]
+			.map(region => `{a} \u{1f3f4}${hidden(region)}\u{e007f}`).join(" ")],
 		["Persian and Hebrew", "{a} می‌شود \u200fשלום"],
 		["signs that also start a mention", "{a} < 3 @ 5 #1 mail@herefordshire"],
 	])("can use %s", (_, template) => {
 		expect(events({subscribe, template}).problems).toEqual([]);
+	});
+});
+
+describe("A link that a plugin builds from pieces", () => {
+	const render = (shared: string, template: string, values: Record<string, string>, override?: string) => (
+		MessageTemplate.renderEvent(shared, eventMessage({template}, values, override), {
+			instanceName: "Nauvis", seconds: 0,
+		})
+	);
+
+	it("checks the final wording after removing bold marks and joining adjacent variables", () => {
+		expect(render("**{content}**", "discord.com/in**{a}**/abc", {a: "vite"}))
+			.toBe("**discord.com\\/invite/abc**");
+		expect(render("{content}", "ww{a}", {a: "w.example.com"})).toBe("www\\.example.com");
+		expect(render("{content}", "{a} {b}", {a: "discord.g", b: "g/abc"}, "{plugin.a}{plugin.b}"))
+			.toBe("discord\\.gg/abc");
+		expect(render("https://example.com {content}", "{a}", {a: "Ada"})).toBe("https://example.com Ada");
+		for (const link of ["https://example.com/invite/abc", "https://my.gg/a", "https://www.gg/"]) {
+			expect(render("{content}", "{a}", {a: "Ada"}, `{a} ${link}`)).toBe(`Ada ${link}`);
+		}
+	});
+
+	it("keeps the outer code span intact without displaying link escapes", () => {
+		expect(render("`{content}`", "{a}", {a: "/10"})).toBe("`/10`");
+		expect(render("`{content}` `{instance_name}`", "{a}", {a: "a`"})).toBe("`a` `Nauvis`");
+		expect(render("`{content}`", "prefix `discord.g{a}` tail", {a: "g/abc"}))
+			.toBe("`prefix discord.gg/abc tail`");
+	});
+
+	it("drops hidden filler and extra variation selectors in variable values", () => {
+		const variables = {a: () => "A\u3164\u2800\u{e0159}✈️"};
+		expect(readVariables({variables}, {}, () => {})).toEqual({a: "A✈️"});
+	});
+
+	const sent = (template: string, values: Record<string, string>) => (
+		MessageTemplate.renderEvent("{content}", eventMessage({template}, values), {instanceName: "Nauvis", seconds: 0})
+	);
+
+	it.each([
+		["https:{a}{a}evil.example", {a: "/"}, "https://evil.example"],
+		["https:{a}/evil.example", {a: "/"}, "https://evil.example"],
+		["https:/{a}", {a: "/1.1.1.1"}, "https://1.1.1.1"],
+		["{a}{b}{b}evil.example", {a: "HTTPS:", b: "/"}, "HTTPS://evil.example"],
+		["discord.g{a}", {a: "g/abc"}, "discord.gg/abc"],
+		["discord.com/{a}/abc", {a: "invite"}, "discord.com/invite/abc"],
+	])("is shown as text: %s", (template, values, shown) => {
+		const text = sent(template, values);
+		expect(text).not.toMatch(/https?:\/\/|discord\.gg|discord\.com\/invite/i);
+		expect(parseMarkup(text)).toEqual([shown]);
+	});
+
+	it.each([
+		["https:**{a}**/evil.example", {a: "/"}],
+		["ht**tps:/**{a}", {a: "/1.1.1.1"}],
+		["discord**.{a}**", {a: "gg/abc"}],
+		["discord.g**{a}**", {a: "g/abc"}],
+	])("stays text in an admin's bold wording: %s", (template, values) => {
+		const text = MessageTemplate.renderEvent("**{content}**", eventMessage({template}, values), {
+			instanceName: "Nauvis", seconds: 0,
+		});
+		expect(text).not.toMatch(/:\/\/|(?<!\\)\.gg|\*\*.*\*\*.*\*\*/);
+	});
+
+	it.each([
+		["{plugin.a}/{plugin.b}", {a: "https:", b: "/1evil.example"}],
+		["{plugin.a}{plugin.b}{plugin.c}", {a: "https:", b: "/", c: "/1evil.example"}],
+	])("stays text in an admin's wording: %s", (wording, values) => {
+		const text = MessageTemplate.renderEvent("{content}", eventMessage({template: "x"}, values, wording), {
+			instanceName: "Nauvis", seconds: 0,
+		});
+		expect(text).not.toContain("://");
+		expect(parseMarkup(text)).toEqual(["https://1evil.example"]);
+	});
+
+	it("is not escaped twice, which would undo it", () => {
+		expect(sent("discord\\.{a}", {a: "gg/abc"})).toBe("discord\\.gg/abc");
+	});
+
+	it("leaves code as it is, where a backslash would show and nothing is a link", () => {
+		expect(sent("Type `/invite {a}` to join", {a: "Ada"})).toBe("Type `/invite Ada` to join");
+		expect(sent("`{a}` was added", {a: "op.gg"})).toBe("`op.gg` was added");
+		expect(sent("`{a}{b}`", {a: "5", b: "/10"})).toBe("`5/10`");
+	});
+
+	it("does not become the address of words in brackets", () => {
+		expect(sent("[x]{a}https:{b}{b}evil.example)", {a: "(", b: "/"})).not.toContain("](");
+		expect(MessageTemplate.renderEvent("[{instance_name}]{content}", eventMessage({template: "(x) y"}, {}), {
+			instanceName: "Nauvis", seconds: 0,
+		})).toBe("[Nauvis]\\(x) y");
+	});
+
+	it("does not touch an admin's own link", () => {
+		expect(plugin("{a}", "Ada", "{plugin.a} https://example.com/a")).toBe("Ada https://example.com/a");
+		expect(plugin("{a}", "Ada", "{content}: https://example.com/a")).toBe("Ada: https://example.com/a");
 	});
 });
 
@@ -186,11 +315,16 @@ describe("The name of a Discord member in the game", () => {
 	])("%j does not look like the server without a prefix", name => {
 		expect(gameChatLine("", name, "hi")).toMatch(/^server>/);
 	});
+	it.each([">_<", "<<", "(>_<)", ">_< Ada", "<3 Ada", "❤ <3 Ada", "Ada <server>"])(
+		"keeps the name %s, which does not look like the server", name => {
+			expect(gameChatLine("", name, "hi")).toBe(`${name}: hi`);
+		},
+	);
+
 
 	it("keeps other signs", () => {
 		expect(gameChatLine("", "Ada <3", "hi")).toBe("Ada <3: hi");
 		expect(gameChatLine("", "★ Ada", "hi")).toBe("★ Ada: hi");
-		expect(gameChatLine("", "<<", "hi")).toBe("Discord user: hi");
 		expect(gameChatLine("[discord]", "<3 Ada", "hi")).toBe("[discord] <3 Ada: hi");
 	});
 });

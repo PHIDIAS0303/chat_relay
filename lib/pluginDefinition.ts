@@ -62,8 +62,8 @@ function display(value: unknown): string | null {
 	if (typeof value === "number" && !Number.isFinite(value)) { return null; }
 	if (typeof value !== "number" && typeof value !== "string") { return null; }
 	const raw = typeof value === "number" ? formatCount.format(value) : cut(value, MAX_READ);
-	// Drop invisible characters, except the one that joins emojis.
-	const visible = raw.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "");
+	// Keep emoji joins and their text / emoji presentation selectors.
+	const visible = raw.replace(/\s+/g, " ").replace(/(?![\u200d\ufe0e\ufe0f])[\p{Cc}\p{Cf}\p{DI}\u2800]/gu, "");
 	const text = visible.replace(STYLE_TAG, "").trim();
 	if (LINK_OR_PATH.test(text)) { return null; }
 	if (text.length <= LIMITS.value) { return text; }
@@ -88,19 +88,29 @@ export function readVariables(
 	}));
 }
 
-/** What could imitate a line of somebody else. An admin's own wording may still have it. */
+/**
+ * What could imitate a line of somebody else. An admin's own wording may still have it. After a release this can
+ * allow more, but not less. A link made of several values is caught in the finished text (lib/messages.ts).
+ */
 const NOT_IN_A_TEMPLATE: readonly (readonly [what: string, pattern: RegExp])[] = [
 	["a line break", /[\r\n\p{Zl}\p{Zp}]/u],
 	// Values are filled in later, so half of a link or a mention is enough.
 	["a link", /\/\/|\]\(|www\.|discord\.gg|discord(?:app)?\.com\/invite/i],
 	["a mention", /<(?:[@#:/]|a:|id:)|@(?:everyone|here)\b/],
-	["a variable after <", /<a?\{/],
+	// A value is escaped, but a backslash before it would undo that.
+	["a variable after < or a backslash", /<(?:a|id?)?\{|\\\{/],
 	["a control character", /\p{Cc}/u],
-	// Some scripts need the ones that are left out here.
-	["a hidden character", /(?![\u200c-\u200f])\p{Cf}/u],
+	// They make it unclear where code ends, and a value in code is not escaped.
+	["doubled backticks", /``/],
+	["a backtick without a partner", /\\`|^(?:[^`]*`[^`]*`)*[^`]*`[^`]*$/],
+	// Emojis and some scripts need the ones that are left out here, but never many in a row.
+	["a hidden character", /(?![\u200c-\u200f\ufe0e\ufe0f])[\p{Cf}\p{DI}\u2800]/u],
+	["a row of joining characters", /[\u200c-\u200f\ufe0e\ufe0f]{3}/u],
 ];
-/** A flag such as Scotland's is a black flag, a few hidden letters and a hidden end. */
-const REGION_FLAG = /\u{1f3f4}[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]{4,6}\u{e007f}/gu;
+/** The flags of England, Scotland and Wales are a black flag, five hidden letters and a hidden end. */
+const REGION_FLAG = new RegExp(["gbeng", "gbsct", "gbwls"].map(region => (
+	`\u{1f3f4}${region.replace(/./g, letter => String.fromCodePoint(0xe0000 + letter.charCodeAt(0)))}\u{e007f}`
+)).join("|"), "gu");
 
 /** The names a template uses beside the base variables. */
 function templateNames(template: unknown) {
@@ -109,8 +119,12 @@ function templateNames(template: unknown) {
 		throw new DefinitionError(`has a template over ${LIMITS.template} characters`);
 	}
 	const checked = template.replace(REGION_FLAG, "\u{1f3f4}");
+	// An admin's bold wording around the text takes its own stars out, also two with only a blank value between.
+	const plainText = checked.replace(/(`[^`]*`)|\*/g, (_star, code?: string) => code ?? "");
 	for (const [what, pattern] of NOT_IN_A_TEMPLATE) {
-		if (pattern.test(checked)) { throw new DefinitionError(`has ${what} in its template`); }
+		if (pattern.test(checked) || pattern.test(plainText)) {
+			throw new DefinitionError(`has ${what} in its template`);
+		}
 	}
 	const words = [...template.matchAll(/\{([^{}]*)\}/g)];
 	if (words.length > LIMITS.variables) {

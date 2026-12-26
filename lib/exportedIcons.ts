@@ -48,8 +48,8 @@ type MenuSnapshot = AssetSnapshot & {
 	getIconMenu?(categories: readonly string[]): Promise<{groups: readonly MenuGroup[]} | undefined>;
 };
 
-// The grid uses the first placed alias in catalog order. Sometimes only a remnant
-// or explosion has a slot. Give that slot to a real object with the same image.
+// Preserve the grid's shared slots, including those placed by a remnant or
+// explosion. A fluid with its own placement always keeps it (e.g. water vs splash).
 function excludeEffects(index: Index, groups: EmojiLayout["groups"]) {
 	if (!index.effects.size) { return groups; }
 	const listed = new Set(groups.flatMap(group => group.rows.flat()));
@@ -60,7 +60,9 @@ function excludeEffects(index: Index, groups: EmojiLayout["groups"]) {
 		for (const row of index.menuInventory) {
 			if (row.category !== category || !isCatalogIcon({category, id: row.name})) { continue; }
 			const key = `${category}:${row.name}`;
-			if (listed.has(key) && !first.has(row.digest)) { first.set(row.digest, key); }
+			if (listed.has(key) && (category === "fluid" || !first.has(row.digest))) {
+				first.set(row.digest, key);
+			}
 			if (isEffect(row)) { continue; }
 			if (!eligible.has(row.digest)) { eligible.set(row.digest, key); }
 			slots.set(key, key);

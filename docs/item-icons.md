@@ -210,9 +210,11 @@ They first verify the emoji on Discord and an existing match in the pack.
 An object whose artwork changed still needs your approval to update.
 
 Remnants and explosion effects stay out of the picker and automatic linking.
-An image also used by an eligible object keeps its grid position. Ordinary
-virtual signals such as Explosion remain available. Existing links still
-count toward the impact of removing a shared emoji.
+An image also used by an eligible object keeps its grid position. Fluids
+use their own menu placement, so Water appears in **Fluids** even though
+it shares artwork with a splash. Ordinary virtual signals such as Explosion
+remain available. Existing links still count toward the impact of removing
+a shared emoji.
 
 The built-in list excludes the prototype IDs `simple-entity-with-force`
 and `simple-entity-with-owner` across all categories from the catalog and new additions. Existing

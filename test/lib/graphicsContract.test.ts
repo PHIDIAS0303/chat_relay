@@ -174,7 +174,8 @@ describe("public Asset Library snapshots", () => {
 		expect(report.rows.map(row => row.id).sort()).toEqual(["elevated-rail", "iron-plate", "water"]);
 		expect(report.layout?.groups.map(g => [g.id, g.rows])).toEqual([
 			["items", [["item:iron-plate"]]],
-			["effects", [["entity:elevated-rail", "fluid:water"]]],
+			["fluids", [["fluid:water"]]],
+			["effects", [["entity:elevated-rail"]]],
 		]);
 		// A group with unavailable artwork cannot take a slot away from a working tab.
 		publish({...source, getIcon: async query => (query.name === "effects" ? undefined : getIcon(query))});

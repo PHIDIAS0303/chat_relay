@@ -19,11 +19,19 @@ export interface GridTab {
 	rows: Group[][];
 }
 
+// Share one tile, using the same priority for the tab, subgroup and order within it.
+function preferredSlots(group: Group, places: ReadonlyMap<string, unknown>) {
+	const placed = group.aliases.filter(row => places.has(keyOf(row)));
+	for (const category of ["fluid", "item"]) {
+		const preferred = placed.filter(row => row.category === category);
+		if (preferred.length) { return preferred; }
+	}
+	return placed;
+}
+
 function placement(entry: Group, places: Map<string, string[]>, parameters: string[]) {
-	const members = entry.aliases;
-	if (members.some(row => filterType(row) === "parameter")) { return parameters; }
-	const item = members.find(row => row.category === "item" && places.has(keyOf(row)));
-	const ref = item ?? members.find(row => places.has(keyOf(row)));
+	if (entry.aliases.some(row => filterType(row) === "parameter")) { return parameters; }
+	const [ref] = preferredSlots(entry, places);
 	return ref && places.get(keyOf(ref));
 }
 
@@ -58,13 +66,7 @@ export function gridTabs(report: Pick<IconReport, "rows">, layout: EmojiLayout) 
 			if (line === params) {
 				return groups.sort((a, b) => a.row.id.localeCompare(b.row.id, "en", {numeric: true}));
 			}
-			// An entity can inherit its item's subgroup but have no order string of its own.
-			// Prefer item positions within the row just as we do when choosing the row.
-			const order = (g: Group) => {
-				const items = g.aliases.filter(r => r.category === "item" && rank.has(keyOf(r)));
-				const refs = items.length ? items : g.aliases;
-				return Math.min(...refs.map(r => rank.get(keyOf(r)) ?? Infinity));
-			};
+			const order = (g: Group) => Math.min(...preferredSlots(g, rank).map(r => rank.get(keyOf(r))!));
 			return groups.sort((a, b) => order(a) - order(b));
 		});
 		return {id, label, png, rows: lines.filter(line => line.length)};

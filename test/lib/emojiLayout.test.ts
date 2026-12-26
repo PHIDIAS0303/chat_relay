@@ -2,20 +2,22 @@ import {expect, it} from "vitest";
 import type {ReportRow} from "../../lib/iconReport.js";
 import {gridTabs} from "../../web/emojiLayout.js";
 
-it("keeps shared fluids in the pack's fluid order and leaves blueprint parameters under Signals", () => {
+it("uses the ordinary shared-image rules for fluids and leaves blueprint parameters under Signals", () => {
 	const rows: ReportRow[] = [];
-	for (const [imageGroup, id] of ["steam", "water", "parameter-0"].entries()) {
+	for (const [imageGroup, id] of ["steam", "water", "brine", "parameter-0"].entries()) {
 		for (const category of ["item", "entity", "fluid"] as const) {
 			rows.push({category, id, label: id, imageGroup, state: "new", conflict: false});
 		}
 	}
 	const tabs = gridTabs({rows}, {packId: 1, revision: "test", groups: [
-		{id: "other", label: "Other", png: "", rows: [["item:steam", "entity:water", "item:water"]]},
-		{id: "fluids", label: "Fluids", png: "", rows: [["fluid:water", "fluid:steam", "fluid:parameter-0"]]},
+		{id: "other", label: "Other", png: "", rows: [["item:steam"]]},
+		{id: "fluids", label: "Fluids", png: "", rows: [
+			["fluid:brine", "fluid:water", "fluid:steam", "fluid:parameter-0"],
+		]},
 		{id: "signals", label: "Signals", png: "", rows: []},
 	]});
 	expect(tabs.map(t => [t.id, t.rows.flat().map(group => group.row.id)])).toEqual([
-		["fluids", ["water", "steam"]], ["signals", ["parameter-0"]],
+		["other", ["steam"]], ["fluids", ["brine", "water"]], ["signals", ["parameter-0"]],
 	]);
 });
 

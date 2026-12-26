@@ -22,14 +22,13 @@ type Tiles = Record<Category, Map<string, Tile>>;
 type ImageFailed = (category: Category, id: string, err: unknown) => void;
 type Index = {
 	tiles: Tiles; snapshot: AssetSnapshot; revision: string; failed: ImageFailed;
-	effects: ReadonlySet<string>;
-	menuInventory: readonly InventoryIcon[];
+	effects: ReadonlyMap<string, InventoryIcon>;
 	previews: Map<string, string>;
 };
 /** A failure is kept until it is known whether the pack still has a catalog. */
 type State = {revision?: string; generation: number; stop?: () => void; failure?: {cause: unknown}};
 export type CatalogTile = {ref: IconRef; label: string; digest?: string};
-export type EmojiCatalog = {entries: CatalogTile[]; effects: ReadonlySet<string>; revision: string};
+export type EmojiCatalog = {entries: CatalogTile[]; effects: Index["effects"]; revision: string};
 
 // Only some corpses are remnants. Explosions such as laser-bubble have no name hint.
 function isEffect(row: InventoryIcon) {
@@ -48,35 +47,36 @@ type MenuSnapshot = AssetSnapshot & {
 	getIconMenu?(categories: readonly string[]): Promise<{groups: readonly MenuGroup[]} | undefined>;
 };
 
-// Preserve the grid's shared slots, including those placed by a remnant or
-// explosion. A fluid with its own placement always keeps it (e.g. water vs splash).
+// A removed effect can supply a slot only if no eligible object with the same
+// artwork has a place in the usable menu. The first such slot wins in menu order.
 function excludeEffects(index: Index, groups: EmojiLayout["groups"]) {
 	if (!index.effects.size) { return groups; }
 	const listed = new Set(groups.flatMap(group => group.rows.flat()));
-	const first = new Map<string, string>();
-	const eligible = new Map<string, string>();
-	const slots = new Map<string, string>();
+	const placed = new Set<string>();
+	const fallback = new Map<string, string>();
 	for (const category of ICON_TYPES) {
-		for (const row of index.menuInventory) {
-			if (row.category !== category || !isCatalogIcon({category, id: row.name})) { continue; }
-			const key = `${category}:${row.name}`;
-			if (listed.has(key) && (category === "fluid" || !first.has(row.digest))) {
-				first.set(row.digest, key);
+		for (const [id, {row}] of index.tiles[category]) {
+			if (!isCatalogIcon({category, id})) { continue; }
+			const key = `${category}:${id}`;
+			if (listed.has(key)) {
+				placed.add(row.digest);
+			} else if (!fallback.has(row.digest)) {
+				fallback.set(row.digest, key);
 			}
-			if (isEffect(row)) { continue; }
-			if (!eligible.has(row.digest)) { eligible.set(row.digest, key); }
-			slots.set(key, key);
 		}
 	}
-	for (const [digest, position] of first) {
-		const key = eligible.get(digest);
-		if (slots.has(position) || !key) { continue; }
-		slots.delete(key);
-		slots.set(position, key);
+	const effects = new Map([...index.effects].map(([id, row]) => [`entity:${id}`, row.digest]));
+	function slot(key: string) {
+		const digest = effects.get(key);
+		if (!digest) { return [key]; }
+		const replacement = fallback.get(digest);
+		if (!replacement || placed.has(digest)) { return []; }
+		placed.add(digest);
+		return [replacement];
 	}
 	return groups.map(group => ({
 		...group,
-		rows: group.rows.map(row => row.flatMap(key => slots.get(key) ?? [])).filter(row => row.length),
+		rows: group.rows.map(row => row.flatMap(slot)).filter(row => row.length),
 	})).filter(group => group.rows.length);
 }
 
@@ -84,14 +84,15 @@ async function readLayout(index: Index, packId: number, names?: Map<string, stri
 	const snapshot: MenuSnapshot = index.snapshot;
 	const menu = await snapshot.getIconMenu?.(ICON_TYPES);
 	if (!menu) { return undefined; }
-	const types = new Map(index.menuInventory.map(row => [`${row.category}:${row.name}`, row.type]));
 	const available: EmojiLayout["groups"] = [];
 	for (const {id, localeKey, icon, subgroups} of menu.groups) {
 		if (id === "environment" || !id || icon?.type !== "item-group" || icon.name !== id) { continue; }
 		const rows = subgroups.map(({members}) => members.flatMap(member => {
-			const key = `${member.category}:${member.name}`;
-			return member.type && types.get(key) === member.type
-				&& ICON_TYPES.some(type => type === member.category) ? [key] : [];
+			const category = ICON_TYPES.find(key => key === member.category);
+			if (!category || !isCatalogIcon({category, id: member.name})) { return []; }
+			const row = index.tiles[category].get(member.name)?.row
+				?? (category === "entity" ? index.effects.get(member.name) : undefined);
+			return row && row.type === member.type ? [`${category}:${member.name}`] : [];
 		})).filter(row => row.length);
 		if (!rows.length) { continue; }
 		const image = await snapshot.getIcon(icon);
@@ -109,7 +110,7 @@ async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<O
 		entity: new Map(), "virtual-signal": new Map(), fluid: new Map(),
 	};
 	const rows = await snapshot.getInventory(categories);
-	const effects = new Set<string>();
+	const effects = new Map<string, InventoryIcon>();
 	for (const row of rows) {
 		const category = categories.find(key => key === row?.category);
 		if (!category || typeof row.name !== "string" || !row.name || row.name.length > 200
@@ -120,7 +121,7 @@ async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<O
 		}
 		// Keep metadata for historical bindings and grid placement, never request effect pixels.
 		if (isEffect(row)) {
-			effects.add(row.name);
+			effects.set(row.name, row);
 			continue;
 		}
 		tiles[category].set(row.name, {row});
@@ -129,7 +130,7 @@ async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<O
 	if (!rows.length) { return undefined; }
 	const key = JSON.stringify([pack.id, snapshot.identity]);
 	const revision = `graphics:${createHash("sha256").update(key).digest("hex")}`;
-	return {tiles, effects, menuInventory: rows, snapshot, revision, previews: new Map()};
+	return {tiles, effects, snapshot, revision, previews: new Map()};
 }
 
 async function readPixels({snapshot, failed}: Index, category: Category, row: InventoryIcon) {

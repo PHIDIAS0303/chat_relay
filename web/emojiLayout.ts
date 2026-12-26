@@ -19,14 +19,12 @@ export interface GridTab {
 	rows: Group[][];
 }
 
-// Share one tile, using the same priority for the tab, subgroup and order within it.
+// An entity can inherit its item's subgroup without its order. Use the item
+// position for both the tab and the order within the row when available.
 function preferredSlots(group: Group, places: ReadonlyMap<string, unknown>) {
 	const placed = group.aliases.filter(row => places.has(keyOf(row)));
-	for (const category of ["fluid", "item"]) {
-		const preferred = placed.filter(row => row.category === category);
-		if (preferred.length) { return preferred; }
-	}
-	return placed;
+	const items = placed.filter(row => row.category === "item");
+	return items.length ? items : placed;
 }
 
 function placement(entry: Group, places: Map<string, string[]>, parameters: string[]) {

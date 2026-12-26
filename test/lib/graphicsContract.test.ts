@@ -149,21 +149,25 @@ async function checkContract(reader: AssetSnapshot) {
 }
 
 describe("public Asset Library snapshots", () => {
-	it("preserves the grid position of a shared image when the menu places it by an excluded effect", async () => {
+	it("borrows an effect slot once, only for artwork without a usable menu position", async () => {
 		const sample = (name: string) => fixture.icons.find(icon => icon.name === name)!;
 		const rail = {...sample("spidertron"), name: "elevated-rail", type: "elevated-straight-rail"};
 		const remnants = {...rail, name: "rail-remnants", type: "rail-remnants"};
+		const railBlast = {...rail, name: "rail-blast", type: "explosion"};
+		const fountain = {...sample("orbit"), name: "fountain", category: "entity", type: "particle-source"};
+		const spray = {...fountain, name: "spray", type: "explosion"};
 		const water = {...sample("shared"), name: "water", type: "fluid", category: "fluid"};
 		const splash = {...water, name: "water-splash", category: "entity", type: "explosion"};
 		const blast = {...sample("nauvis"), name: "blast", category: "entity", type: "explosion"};
 		const chest = sample("iron-plate");
 		const burst = {...chest, name: "chest-explosion", category: "entity", type: "explosion"};
-		const reader = replay([rail, remnants, water, splash, blast, burst, chest]);
+		const reader = replay([rail, remnants, railBlast, spray, fountain, water, splash, blast, burst, chest]);
 		const group = (id: string, members: typeof fixture.icons) => ({
 			id, icon: {type: "item-group", name: id}, localeKey: id, subgroups: [{members}],
 		});
 		const getIconMenu = async () => ({groups: [
-			group("items", [chest]), group("fluids", [water]), group("effects", [remnants, blast, splash, burst]),
+			group("effects", [remnants, blast, splash, burst, spray, railBlast]),
+			group("items", [chest]), group("fluids", [water]), group("decorations", [fountain]),
 		]});
 		const getIcon = vi.fn((query: IconQuery) => reader.getIcon(
 			query.type === "item-group" ? {type: "item", name: "iron-plate"} : query,
@@ -171,16 +175,21 @@ describe("public Asset Library snapshots", () => {
 		const source = {...reader, getIconMenu, getIcon};
 		const {engine, create, publish} = harness(source);
 		const report = await engine.doctor({packId: pack.id});
-		expect(report.rows.map(row => row.id).sort()).toEqual(["elevated-rail", "iron-plate", "water"]);
+		expect(report.rows.map(row => row.id).sort()).toEqual(["elevated-rail", "fountain", "iron-plate", "water"]);
 		expect(report.layout?.groups.map(g => [g.id, g.rows])).toEqual([
+			["effects", [["entity:elevated-rail"]]],
 			["items", [["item:iron-plate"]]],
 			["fluids", [["fluid:water"]]],
-			["effects", [["entity:elevated-rail"]]],
+			["decorations", [["entity:fountain"]]],
 		]);
 		// A group with unavailable artwork cannot take a slot away from a working tab.
 		publish({...source, getIcon: async query => (query.name === "effects" ? undefined : getIcon(query))});
 		const partial = await engine.doctor({packId: pack.id});
-		expect(partial.layout?.groups.map(g => g.id)).toEqual(["items", "fluids"]);
+		expect(partial.layout?.groups.map(g => g.id)).toEqual(["items", "fluids", "decorations"]);
+		// An unavailable native tab leaves a fallback, even if it appeared earlier in the menu.
+		publish({...source, getIcon: async query => (query.name === "decorations" ? undefined : getIcon(query))});
+		const fallback = await engine.doctor({packId: pack.id});
+		expect(fallback.layout?.groups[0].rows).toEqual([["entity:elevated-rail", "entity:fountain"]]);
 		expect(create).not.toHaveBeenCalled();
 	});
 

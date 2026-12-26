@@ -1,7 +1,7 @@
 import {mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {ControllerConfig, InstanceConfig, type MigrationContext} from "@clusterio/lib";
+import {ControllerConfig, InstanceConfig, isTargetVersion, type MigrationContext} from "@clusterio/lib";
 import {test, vi} from "vitest";
 import {DiscordBot, type ChannelAccess} from "../discord/index.js";
 import type {InviteCheckResult} from "../index.js";
@@ -58,10 +58,12 @@ function starter(directory: string, running: Running[]) {
 		const file = join(directory, "controller.json");
 		controller.config.filepath = file;
 		await controller.config.save();
-		const instances = await Promise.all(records.map(async ({id, status, config}) => {
-			config.filepath = join(directory, `instance-${id}.json`);
+		const instances = await Promise.all(records.map(async ({config, ...host}) => {
+			config.filepath = join(directory, `instance-${host.id}.json`);
 			await config.save();
-			return {id, status, config: await InstanceConfig.fromFile("controller", config.filepath)};
+			const {factorioVersion} = host;
+			if (!isTargetVersion(factorioVersion)) { throw new Error("Invalid host version"); }
+			return {...host, factorioVersion, config: await InstanceConfig.fromFile("controller", config.filepath)};
 		}));
 		// Attach only during the reload, just as a fresh controller registers its migration once.
 		const controllerConfig = ControllerConfig.pluginMigrations;

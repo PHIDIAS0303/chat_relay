@@ -1,5 +1,6 @@
 import {createRequire} from "node:module";
 import {DiscordAPIError, RateLimitError, REST, Routes} from "discord.js";
+import {request} from "undici";
 import {describe, expect} from "vitest";
 import {DISCORD_JS} from "../../discord/bot.js";
 import {discordTest, rateLimited, refusal} from "./fakeDiscord.js";
@@ -61,6 +62,11 @@ describe("A request that Discord would not take fails the test, also when its er
 		["a field that Discord ignores", {content: "hi", allowedMentions: {}}, '"allowedMentions"'],
 		["a wrong field inside an embed", {embeds: [{...embeds[0], colour: 1}]}, '"colour"'],
 		["a value of the wrong type", {embeds: "Title"}, "/embeds must be array"],
+		["a null list of embeds without text", {embeds: null}, "/embeds must be array"],
+		["an empty message with null embeds", {content: "", embeds: null}, "/embeds must be array"],
+		["an empty embed", {embeds: [{}]}, "/embeds/0 must NOT have fewer than 1 properties"],
+		["an author without a name", {embeds: [{author: {}}]}, "required property 'name'"],
+		["a thumbnail without an image", {embeds: [{thumbnail: {}}]}, "required property 'url'"],
 		["a message with nothing in it", {content: ""}, "/content must NOT have fewer than 1"],
 		["a mention of a kind that does not exist", {content: "hi", allowed_mentions: {parse: ["all"]}}, "/parse/0"],
 	])("%s", async ([, body, problem], {discord, rest}) => {
@@ -116,6 +122,18 @@ describe("A request that Discord would not take fails the test, also when its er
 		await expect(rest.delete(Routes.guildEmoji(CHANNEL, CHANNEL), {body: {name: "iron"}}))
 			.rejects.toThrow("Invalid Form Body");
 		await expect(discord.close()).rejects.toThrow("This request has no body");
+	});
+
+	it.for([
+		["an unknown address", "http://127.0.0.1:65000/path?invite=private-marker", undefined],
+		["an invite", "https://discord.com/api/v10/invites/private-marker", undefined],
+		["a malformed body", "https://discord.com/api/v10/channels/1/messages", "private-marker"],
+	] as const)("keeps %s out of network failures", async ([, url, body], {discord}) => {
+		const failure = await request(url, {method: body ? "POST" : "GET", body}).catch((err: Error) => err);
+		expect(failure).toBeInstanceOf(Error);
+		const problem = await discord.close().catch((err: Error) => err);
+		expect(problem).toBeInstanceOf(Error);
+		expect([failure, problem].join(" ")).not.toContain("private-marker");
 	});
 
 	it("one whose answer is broken", async ({discord, rest}) => {

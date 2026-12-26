@@ -184,15 +184,16 @@ export class FakeDiscord {
 		try {
 			const answer = this.answerTo(sent);
 			return answer instanceof Error ? answer : respond(answer);
-		} catch (err) {
-			this.problems.push(`${sent.method} ${sent.path}: The answer failed: ${String(err)}`);
-			return new Error("The answer failed", {cause: err});
+		} catch {
+			// A malformed URL or body can be quoted in a parser's error message.
+			this.problems.push(`${sent.method}: Could not read the request or encode its answer`);
+			return new Error("Could not handle the request");
 		}
 	}
 
 	private answerTo({origin, path, method, headers, body}: Sent): object {
 		const address = new URL(path, origin);
-		const known = origin === "https://discord.com" && path.startsWith(API);
+		const known = origin === "https://discord.com" && path.startsWith(`${API}/`);
 		if (known) { address.pathname = address.pathname.slice(API.length); }
 		const {authorization = ""} = Object.fromEntries(new Headers({...headers}));
 		const request: DiscordRequest = {
@@ -201,15 +202,22 @@ export class FakeDiscord {
 		};
 		this.requests.push(request);
 
-		const what = `${method} ${known ? request.route : address.href}`;
-		const problems = checkRequest(method, address, request.body);
-		const planned = known ? this.answers.get(what) : undefined;
+		const {template, problems} = known ? checkRequest(method, address, request.body)
+			: {template: "unknown address", problems: ["Unexpected network request"]};
+		const what = `${method} ${template}`;
+		const planned = known ? this.answers.get(`${method} ${request.route}`) : undefined;
 		const answer = planned?.next.shift() ?? planned?.always;
 		if (!answer) { problems.push("The test plans no answer for it"); }
 		this.problems.push(...problems.map(problem => `${what}: ${problem}`));
 		if (!answer) { return new Error(`Not planned: ${what}`); }
 		if (problems.length) { return refusal(400, 50035, "Invalid Form Body"); }
-		return typeof answer === "function" ? (answer as (sent: DiscordRequest) => object)(request) : answer;
+		if (typeof answer !== "function") { return answer; }
+		try {
+			return (answer as (sent: DiscordRequest) => object)(request);
+		} catch (err) {
+			this.problems.push(`${what}: The answer failed: ${String(err)}`);
+			return new Error("The answer failed");
+		}
 	}
 }
 

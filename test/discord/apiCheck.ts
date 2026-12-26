@@ -4,8 +4,8 @@ import api from "./api.json" with {type: "json"};
 // Checks a request against Discord's official API description. scripts/discord_api.mts makes api.json, which has only
 // the requests that Chat Relay sends.
 //
-// Not checked: the token, that the author of an embed has a name, and whether a request takes files. An emoji could be
-// changed with an upload. Stricter than Discord: a message that has only a file is refused.
+// A request does not prove token validity or file permissions. We only send files with text or embeds,
+// so this check deliberately refuses a message that has only a file.
 
 interface Operation {
 	parameters: {name: string, in: string, schema: AnySchemaObject, required?: boolean}[];
@@ -23,9 +23,13 @@ Object.assign(schemas["MessageCreateRequest"], {
 	// The description allows a message without anything in it.
 	anyOf: [
 		{required: ["content"], properties: {content: {minLength: 1}}},
-		{required: ["embeds"], properties: {embeds: {minItems: 1}}},
+		{required: ["embeds"], properties: {embeds: {type: "array", minItems: 1}}},
 	],
 });
+// A thumbnail without a URL or an author without a name cannot stand in for a message.
+schemas["RichEmbed"]["minProperties"] = 1;
+schemas["RichEmbedAuthor"]["required"] = ["name"];
+schemas["RichEmbedThumbnail"]["required"] = ["url"];
 // The preview uses an integer. Discord documents a decimal string for the permissions on a command.
 // https://docs.discord.com/developers/interactions/application-commands#specifying-permissions
 schemas["ApplicationCommandCreateRequest"]["properties"]["default_member_permissions"] = {
@@ -64,7 +68,7 @@ const compileAddress = (parameters: Operation["parameters"]) => compile(addresse
 
 const operations = Object.entries(paths).flatMap(([path, methods]) => (
 	Object.entries(methods).map(([method, {parameters, requestBody}]) => ({
-		method: method.toUpperCase(),
+		method: method.toUpperCase(), template: path,
 		path: new RegExp(`^${path.replace(/\{(\w+)\}/g, "(?<$1>[^/]+)")}$`),
 		ids: compileAddress(parameters.filter(parameter => parameter.in === "path")),
 		query: compileAddress(parameters.filter(parameter => parameter.in !== "path")),
@@ -79,8 +83,8 @@ const problemsOf = (check: ValidateFunction, value: unknown, what: string) => (
 	check(value) ? [] : [`${what}: ${explain(check.errors)}`]
 );
 
-/** What Discord would refuse or ignore in a request. Empty for a good one. */
-export function checkRequest(method: string, address: URL, body: unknown): string[] {
+/** Report the route template, never an actual invite or an unrecognized URL. */
+export function checkRequest(method: string, address: URL, body: unknown) {
 	const path = decodeURIComponent(address.pathname);
 	for (const operation of operations) {
 		const found = operation.method === method && operation.path.exec(path);
@@ -91,8 +95,10 @@ export function checkRequest(method: string, address: URL, body: unknown): strin
 			...problemsOf(operation.query, Object.fromEntries(address.searchParams), "The query is wrong"),
 			...names.filter((name, index) => names.indexOf(name) < index).map(name => `The query has "${name}" twice`),
 		];
-		if (operation.body) { return [...problems, ...problemsOf(operation.body, body, "The body is wrong")]; }
-		return body === undefined ? problems : [...problems, "This request has no body"];
+		if (operation.body) {
+			problems.push(...problemsOf(operation.body, body, "The body is wrong"));
+		} else if (body !== undefined) { problems.push("This request has no body"); }
+		return {template: operation.template, problems};
 	}
-	return ["Discord's description in test/discord/api.json has no such request"];
+	return {template: "unknown route", problems: ["Discord's API description has no such request"]};
 }

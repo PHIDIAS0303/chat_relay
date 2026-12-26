@@ -7,6 +7,17 @@ import {it} from "./controllerFixtures.js";
 import {anyField} from "./fakes.js";
 
 describe("A restarted controller", () => {
+	it("keeps the version and port reported by a host that is still running", async ({start}) => {
+		const played = {factorioVersion: "2.0.77", gamePort: 34200} as const;
+		const before = await start({}, {instances: [{
+			id: 1, settings: {"factorio.version": "2.0.1", "factorio.game_port": 1000}, ...played,
+		}]});
+		expect(before.records[0]).toMatchObject(played);
+		const after = await before.restart();
+		expect(after.records[0]).toMatchObject({status: "running", ...played});
+		expect(after.records[0].config.get("factorio.game_port")).toBe(1000);
+	});
+
 	it("has the settings that were saved, and not those that were only in memory", async ({start}) => {
 		const cluster = await start({"controller.name": "saved"}, {instances: [{id: 1}, {id: 2}]});
 		for (const config of [cluster.controller.config, cluster.records[1].config]) {

@@ -1,20 +1,17 @@
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {describe, expect, vi} from "vitest";
 import {ChatEvent} from "../index.js";
 import {AtlasShareRequest} from "../lib/pings.js";
 import {fromInstance} from "./controller.js";
-import {CHAT, OTHER, startWithDemo} from "./demoPlugin.js";
+import {CHAT, OTHER} from "./controllerFixtures.js";
+import {it} from "./demoPlugin.js";
+import {settled} from "./settled.js";
 
 /* What an admin sees of another plugin and of the Atlas share, through the real controller. */
-
-afterEach(() => {
-	vi.unstubAllEnvs();
-	vi.restoreAllMocks();
-});
 
 describe("An event that its plugin turned on for the maintenance channel alone", () => {
 	const event = {defaults: {enabled: true, channel: "maintenance"}};
 
-	it("posts nothing while there is one channel, and starts once maintenance has its own", async () => {
+	it("posts nothing while there is one channel, and starts once maintenance has its own", async ({startWithDemo}) => {
 		const {controller, found} = await startWithDemo({
 			event, settings: {"chat_relay.default_maintenance_channel_id": OTHER},
 		});
@@ -24,7 +21,7 @@ describe("An event that its plugin turned on for the maintenance channel alone",
 	});
 });
 
-it("keeps the name of an instance on one line in what the relay posts and logs", async () => {
+it("keeps the name of an instance on one line in what the relay posts and logs", async ({startWithDemo}) => {
 	const {found, logger, controller} = await startWithDemo({
 		instances: [{id: 1, settings: {"instance.name": "Nauvis\n# Big"}}],
 		settings: {"chat_relay.message_template": "[{instance_name}] {content}"},
@@ -38,16 +35,17 @@ it("keeps the name of an instance on one line in what the relay posts and logs",
 });
 
 describe("A server variable that a plugin offers", () => {
-	it("appears in a chat message with the value of the server that it came from", async () => {
+	it("appears in a chat message with the value of the server that it came from", async ({startWithDemo, discord}) => {
 		const nickname = ({id}: {id: number}) => `Server ${id}`;
-		const {call, posts} = await startWithDemo({
+		const {call} = await startWithDemo({
 			offer: {serverVariables: {nickname}}, instances: [{id: 1}, {id: 2}],
 			settings: {"chat_relay.message_template": "[{demo.nickname}] {content}"},
 		});
 		for (const id of [1, 2]) {
 			await call(new ChatEvent("Nauvis", new Date().toISOString(), "Ada: hello", "CHAT"), fromInstance(id));
 		}
-		expect(posts()).toEqual([
+		await settled();
+		expect(discord.messages).toEqual([
 			{channel: CHAT, text: "[Server 1] Ada: hello"}, {channel: CHAT, text: "[Server 2] Ada: hello"},
 		]);
 	});
@@ -56,7 +54,9 @@ describe("A server variable that a plugin offers", () => {
 describe("Wording that an admin saved for a plugin event", () => {
 	const wording = (override: string) => JSON.stringify({"demo.found": {schema: "", override}});
 
-	it("is used after the controller starts, right after an edit, and no longer once it is cleared", async () => {
+	it("is used after the controller starts, right after an edit, and no longer once it is cleared", async ({
+		startWithDemo,
+	}) => {
 		const {controller, found} = await startWithDemo({
 			event: {defaults: {enabled: true}}, settings: {"chat_relay.plugin_templates": wording("Saved wording")},
 		});
@@ -69,12 +69,12 @@ describe("Wording that an admin saved for a plugin event", () => {
 });
 
 describe("The status of the Atlas share", () => {
-	it.each([
+	it.for([
 		["a server with its own channel", OTHER, OTHER, true],
 		["a server with its own channel, for a share of the default one", OTHER, CHAT, false],
 		["a server that uses the default channel", null, CHAT, true],
 		["a server without a channel", "off", CHAT, false],
-	])("is right for %s", async (_server, own, shared, configured) => {
+	] as const)("is right for %s", async ([_server, own, shared, configured], {startWithDemo}) => {
 		vi.stubEnv("CHAT_RELAY_ATLAS_URL", "https://atlas.invalid/v1/ping");
 		vi.stubEnv("CHAT_RELAY_ATLAS_TOKEN", "test");
 		vi.stubEnv("CHAT_RELAY_ATLAS_SHARE", "coop");

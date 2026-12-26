@@ -4,13 +4,13 @@ import type {Send} from "../lib/pluginApi.js";
 import currentForm from "./compat/chatRelay.mjs";
 import {runningInstance} from "./fakes.js";
 import {load} from "./pluginHost.js";
+import {settled} from "./settled.js";
 
 /* Both phases of the contract in docs/plugin-notifications.md. Each example goes through the real relay and the kit. */
 
 type Instance = Parameters<Send<unknown>>[0];
 type Act = (send: Send<unknown>, server: Instance) => unknown;
 let copy: () => void;
-const settled = () => new Promise(resolve => setImmediate(resolve));
 
 /** An event that is right, with `changes` made to it. */
 const one = (changes: object = {}) => (subscribe: unknown) => (

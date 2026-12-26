@@ -56,6 +56,44 @@ On the first update PR, check that the workspace build, unit tests and Windows b
 For pnpm updates, review the lockfile diff and confirm the package job passes its frozen install.
 If a grouped update fails, use the failing check to isolate the incompatible package before merging.
 
+### Requests to Discord
+
+Use `discordTest` from `test/discord/fakeDiscord.ts` for a fresh `FakeDiscord`. The tests run the real discord.js
+REST client. A fake gateway handles events and an Undici `MockAgent` intercepts HTTP requests. Plan each answer
+before sending the request. Missing answers and validation failures fail the test even if Chat Relay catches the
+error.
+
+`test/noNetwork.ts` blocks requests through the default Undici dispatcher, including `fetch` and the Discord REST
+client. This guard does not cover other network transports. Keep `undici` aligned with the version used by
+`@discordjs/rest`. A test checks that both resolve to the same installation.
+
+Requests to `FakeDiscord` are checked against [api.json](../test/discord/api.json), a pinned excerpt of
+[Discord's API description](https://github.com/discord/discord-api-spec). Add new operations to
+`scripts/discord_api.mts` and run `node scripts/discord_api.mts` to regenerate it. Change `COMMIT` there to
+update the source. `test/discord/apiCheck.ts` records where Discord's documentation differs from the preview
+schema, including message length and command permissions. The excerpt checks the request shape. Real permissions,
+upload limits and Discord's rendering still need separate checks.
+
+### Controller tests
+
+Import `it` from `test/controllerFixtures.ts` and name what the test needs. Each test gets a fresh one, which is cleaned
+up also after a failure.
+
+- `start` starts the controller plugin on a cluster in memory. `restart()` saves its settings to disk as Clusterio does
+  and starts again with what is on disk.
+- `discord` is the `FakeDiscord` that the controller connects to. `discord.messages` has what it shows.
+- `bot` replaces the bot's own methods, for tests of what the controller asks of it.
+- `clock` stands still until the test moves it with `vi.advanceTimersByTimeAsync`.
+- `directory` is an empty folder. `start` uses it and the clock.
+
+`demoPlugin()` in `test/demoPlugin.ts` is another plugin that offers one event. `settled()` in `test/settled.ts` yields
+to the event loop for pending test messages. Await the specific result when timing matters.
+
+Use `it.for` instead of `it.each`, which does not pass fixtures. Give a case that is `null` as `[null]`, because Vitest
+otherwise shows it as `undefined` in the name.
+
+`test/workflows.test.ts` follows an admin through several features in one test.
+
 ### Asset Library contract
 
 `pnpm test` opens [synthetic icons](../test/fixtures/chat-relay-v1.json) with the

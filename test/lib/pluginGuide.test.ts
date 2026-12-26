@@ -4,6 +4,7 @@ import {beforeAll, describe, expect, it} from "vitest";
 import {connect, type ChatRelay, type Send} from "../../contract.js";
 import {instanceRecord, runningInstance} from "../fakes.js";
 import {load} from "../pluginHost.js";
+import {settled} from "../settled.js";
 
 /* Every piece of code in docs/plugin-notifications.md, run as it is written there. */
 
@@ -23,7 +24,6 @@ async function use(start: string, around: string) {
 	if (!code) { throw new Error(`The guide has no example that starts with ${start}`); }
 	return import(/* @vite-ignore */ url(around.replace("CODE", () => code)));
 }
-const settled = () => new Promise(resolve => setImmediate(resolve));
 
 describe("The code in the guide", () => {
 	it("has a TypeScript example that the compiler checks", async () => {

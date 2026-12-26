@@ -231,6 +231,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
       antd:
         specifier: ^5.29.3
         version: 5.29.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -249,6 +252,9 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.1.2
+      undici:
+        specifier: ^6.29.2
+        version: 6.29.2
       vite:
         specifier: ^8.3.4
         version: 8.4.4(@types/node@24.19.5)(yaml@2.9.1)

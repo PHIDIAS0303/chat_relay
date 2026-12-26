@@ -1,19 +1,17 @@
-import {describe, expect, it, vi} from "vitest";
-import {isolated, setup} from "../controllerSetup.js";
+import {describe, expect, vi} from "vitest";
+import {it as base} from "../controllerFixtures.js";
+import {demoPlugin} from "../demoPlugin.js";
+import {settled} from "../settled.js";
 
 // What happens today to the messages of other plugins, seen from such a plugin and from Discord. discoverNotices in
 // lib/pluginEvents.ts can be split without a change here. How many messages a plugin may send is promised in
 // test/pluginLimits.test.ts.
 
-isolated();
-
-type SendEvent = (instance: unknown, data?: unknown) => void;
-
-/** The controller with a plugin named demo. `send` gives it an event from server 1, and returns what is posted. */
-async function start(demo: unknown) {
-	const {bot, controller, logged, hooks} = await setup({
+/** Starts the controller with a plugin named demo. `posted` returns what is posted for the events sent in it. */
+const it = base.extend("startWith", ({start, bot}) => async (demo: unknown) => {
+	const {controller, logged, stop} = await start({
 		"chat_relay.plugin_notifications": {"demo.found": {enabled: true, maintenance: false}},
-	}, undefined, undefined, {demo});
+	}, {others: {demo}});
 	const posted = async (emit: () => void) => {
 		bot.send.mockClear();
 		emit();
@@ -21,22 +19,20 @@ async function start(demo: unknown) {
 		return bot.send.mock.calls.map(([, text]) => text);
 	};
 	const aboutDemo = () => logged().filter(text => String(text).includes("demo"));
-	return {posted, server: controller.instances.get(1), aboutDemo, hooks};
-}
+	return {posted, server: controller.instances.get(1), aboutDemo, stop};
+});
 
 describe("A message of another plugin", () => {
-	it("is dropped with a warning when the plugin has sent five at once", async () => {
-		let send!: SendEvent;
-		const {posted, server, aboutDemo} = await start({chatRelay: {events: {found: {
-			subscribe: (given: SendEvent) => { send = given; }, template: "Found it",
-		}}}});
+	it("is dropped with a warning when the plugin has sent five at once", async ({startWith}) => {
+		const {others, send} = demoPlugin();
+		const {posted, server, aboutDemo} = await startWith(others.demo);
 		expect(await posted(() => { for (let i = 0; i < 6; i++) { send(server); } })).toHaveLength(5);
 		expect(aboutDemo()).toEqual([expect.stringContaining("demo: it sends events too fast")]);
 	});
 
-	it("is dropped with a warning when its text is over 512 characters, in the first form", async () => {
+	it("is dropped with a warning when its text is over 512 characters, in the first form", async ({startWith}) => {
 		let emit!: (instance: unknown, name: string, data: unknown) => void;
-		const {posted, server, aboutDemo} = await start({chatRelayV1: {
+		const {posted, server, aboutDemo} = await startWith({chatRelayV1: {
 			events: [{
 				name: "found", label: "Found", description: "Something was found.",
 				message: "{a}{a}{a}{a}{a}{b}", sample: {a: "x", b: "x"},
@@ -53,13 +49,13 @@ describe("A message of another plugin", () => {
 });
 
 describe("A plugin that is still loading when the controller shuts down", () => {
-	it("is never asked for its events, and nothing is logged about it", async () => {
+	it("is never asked for its events, and nothing is logged about it", async ({startWith}) => {
 		const loading = Promise.withResolvers<unknown>();
-		const {hooks, aboutDemo} = await start(loading.promise);
+		const {stop, aboutDemo} = await startWith(loading.promise);
 		const subscribe = vi.fn();
-		await hooks.shutdown.invoke();
-		loading.resolve({chatRelay: {events: {found: {subscribe, template: "Found it"}}}});
-		await new Promise(resolve => setImmediate(resolve));
+		await stop();
+		loading.resolve(demoPlugin({subscribe}).others.demo);
+		await settled();
 		expect(subscribe).not.toHaveBeenCalled();
 		expect(aboutDemo()).toEqual([]);
 	});

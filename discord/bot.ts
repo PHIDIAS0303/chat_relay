@@ -247,7 +247,8 @@ export interface DiscordConnections {
 /** How long the page's checks share what they read about a server. */
 const PAGE_LOOKUP_MS = 1_000;
 
-const DISCORD_JS: DiscordConnections = {
+/** The real connections. The tests replace only the gateway, so that they send with this REST client. */
+export const DISCORD_JS: DiscordConnections = {
 	rest: token => new REST({version: "10"}).setToken(token),
 	gateway: readsMessages => new Client({intents: [
 		GatewayIntentBits.Guilds,

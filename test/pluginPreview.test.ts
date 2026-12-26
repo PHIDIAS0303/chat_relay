@@ -1,18 +1,12 @@
 import {Check as matches} from "@sinclair/typebox/value";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {describe, expect, vi} from "vitest";
 import {PluginNoticesRequest, PluginTemplatesRequest, type PluginTemplateNotice} from "../lib/notices.js";
-import {startWithDemo} from "./demoPlugin.js";
+import {it} from "./demoPlugin.js";
 
 /* The example of a plugin event, as the dashboard asks for it. */
 
-afterEach(() => {
-	vi.useRealTimers();
-	vi.restoreAllMocks();
-});
-
 describe("The dashboard preview of a plugin event", () => {
-	it("shows the time at which it is asked for, not when the controller started", async () => {
-		vi.useFakeTimers({now: new Date("2026-03-04T05:06:07Z"), toFake: ["Date"]});
+	it("shows the time at which it is asked for, not when the controller started", async ({startWithDemo}) => {
 		const {call} = await startWithDemo({event: {template: "Found at {utctime:T}"}});
 		vi.setSystemTime(new Date("2026-03-04T17:30:00Z"));
 		const {events} = await call(new PluginTemplatesRequest());
@@ -20,10 +14,12 @@ describe("The dashboard preview of a plugin event", () => {
 		expect(await call(new PluginNoticesRequest())).toMatchObject([{sample: "Found at 17:30:00"}]);
 	});
 
-	it.each([
+	it.for([
 		["short", "2026-05-01T12:00:00Z"], ["long", "2026-09-23T12:00:00Z"],
-	])("offers the event within what Clusterio accepts, after a start on a %s date", async (_, start) => {
-		vi.useFakeTimers({now: new Date(start), toFake: ["Date"]});
+	])("offers the event within what Clusterio accepts, after a start on a %s date", async (
+		[_, day], {startWithDemo},
+	) => {
+		vi.setSystemTime(new Date(day));
 		const template = `${"{utctime:F}".repeat(4)}{a}{b}{c}{d}`;
 		// Just short enough on the first of May. An example may have 512 characters.
 		const example = {a: "x".repeat(100), b: "x".repeat(100), c: "x".repeat(100), d: "x".repeat(100)};

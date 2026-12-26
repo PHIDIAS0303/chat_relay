@@ -1,0 +1,98 @@
+import {Ajv2020, type AnySchemaObject, type ErrorObject, type ValidateFunction} from "ajv/dist/2020.js";
+import api from "./api.json" with {type: "json"};
+
+// Checks a request against Discord's official API description. scripts/discord_api.mts makes api.json, which has only
+// the requests that Chat Relay sends.
+//
+// Not checked: the token, that the author of an embed has a name, and whether a request takes files. An emoji could be
+// changed with an upload. Stricter than Discord: a message that has only a file is refused.
+
+interface Operation {
+	parameters: {name: string, in: string, schema: AnySchemaObject, required?: boolean}[];
+	requestBody?: {content: {"application/json": {schema: AnySchemaObject}}};
+}
+type Schemas = Record<string, AnySchemaObject>;
+
+const schemas: Schemas = structuredClone(api.components.schemas);
+
+// Where the description is looser than Discord's documentation, the documentation wins. It is a preview.
+// https://discord.com/developers/docs/resources/message#create-message
+Object.assign(schemas["MessageCreateRequest"], {
+	// The description allows 4000 characters.
+	properties: {...schemas["MessageCreateRequest"]["properties"], content: {type: "string", maxLength: 2000}},
+	// The description allows a message without anything in it.
+	anyOf: [
+		{required: ["content"], properties: {content: {minLength: 1}}},
+		{required: ["embeds"], properties: {embeds: {minItems: 1}}},
+	],
+});
+// The preview uses an integer. Discord documents a decimal string for the permissions on a command.
+// https://docs.discord.com/developers/interactions/application-commands#specifying-permissions
+schemas["ApplicationCommandCreateRequest"]["properties"]["default_member_permissions"] = {
+	type: ["string", "null"], pattern: "^[0-9]+$",
+};
+// https://discord.com/developers/docs/resources/emoji#emoji-object-emoji-formats. The description allows any text.
+const IMAGE_DATA = {type: "string", pattern: "^data:image/(jpeg|png|gif|webp|avif);base64,"};
+
+/** Discord ignores a field that it does not know, so nobody would notice a wrong name. Here it is an error. */
+function close(value: unknown): void {
+	if (typeof value !== "object" || value === null) { return; }
+	const schema: AnySchemaObject = value;
+	const {type, properties} = schema;
+	if (type === "object" && properties) {
+		schema["additionalProperties"] = false;
+		if (properties["image"]) { properties["image"] = IMAGE_DATA; }
+	}
+	for (const item of Object.values(value)) { close(item); }
+}
+
+const paths = structuredClone(api.paths) as Record<string, Record<string, Operation>>;
+close(schemas);
+close(paths);
+
+const bodies = new Ajv2020({strict: false, validateFormats: false});
+// An address holds only text, so that a number in it is text too.
+const addresses = new Ajv2020({strict: false, validateFormats: false, coerceTypes: true});
+/** The schemas of the description name each other from its root. */
+const compile = (ajv: Ajv2020, schema: AnySchemaObject) => ajv.compile({...schema, components: {schemas}});
+
+const compileAddress = (parameters: Operation["parameters"]) => compile(addresses, {
+	type: "object", additionalProperties: false,
+	properties: Object.fromEntries(parameters.map(({name, schema}) => [name, schema])),
+	required: parameters.filter(({required}) => required).map(({name}) => name),
+});
+
+const operations = Object.entries(paths).flatMap(([path, methods]) => (
+	Object.entries(methods).map(([method, {parameters, requestBody}]) => ({
+		method: method.toUpperCase(),
+		path: new RegExp(`^${path.replace(/\{(\w+)\}/g, "(?<$1>[^/]+)")}$`),
+		ids: compileAddress(parameters.filter(parameter => parameter.in === "path")),
+		query: compileAddress(parameters.filter(parameter => parameter.in !== "path")),
+		body: requestBody && compile(bodies, requestBody.content["application/json"].schema),
+	}))
+));
+
+const explain = (errors: ErrorObject[] | null | undefined) => (errors ?? []).map(({instancePath, message, params}) => (
+	`${instancePath || "it"} ${message} ${JSON.stringify(params)}`
+)).join(", ");
+const problemsOf = (check: ValidateFunction, value: unknown, what: string) => (
+	check(value) ? [] : [`${what}: ${explain(check.errors)}`]
+);
+
+/** What Discord would refuse or ignore in a request. Empty for a good one. */
+export function checkRequest(method: string, address: URL, body: unknown): string[] {
+	const path = decodeURIComponent(address.pathname);
+	for (const operation of operations) {
+		const found = operation.method === method && operation.path.exec(path);
+		if (!found) { continue; }
+		const names = [...address.searchParams.keys()];
+		const problems = [
+			...problemsOf(operation.ids, {...found.groups}, "The path is wrong"),
+			...problemsOf(operation.query, Object.fromEntries(address.searchParams), "The query is wrong"),
+			...names.filter((name, index) => names.indexOf(name) < index).map(name => `The query has "${name}" twice`),
+		];
+		if (operation.body) { return [...problems, ...problemsOf(operation.body, body, "The body is wrong")]; }
+		return body === undefined ? problems : [...problems, "This request has no body"];
+	}
+	return ["Discord's description in test/discord/api.json has no such request"];
+}

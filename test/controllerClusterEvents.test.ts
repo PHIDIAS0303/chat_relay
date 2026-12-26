@@ -1,14 +1,13 @@
-import {describe, expect, it, vi} from "vitest";
+import {describe, expect, vi} from "vitest";
 import {DiscordBot} from "../discord/index.js";
 import {ListChannelsRequest, ListServersRequest} from "../index.js";
-import {GUILD, isolated, setup} from "./controllerSetup.js";
+import {GUILD, it} from "./controllerFixtures.js";
 
 vi.mock("../lib/exportedIcons.js", () => import("./publishedIcons.js"));
-isolated();
 
 describe("Cluster events", () => {
-	it("name the instance and its status, and the host or its ID", async () => {
-		const {hooks, records, controller, bot} = await setup({
+	it("name the instance and its status, and the host or its ID", async ({start, bot}) => {
+		const {hooks, records, controller} = await start({
 			"chat_relay.message_template": "[{instance_name}] {content}",
 		});
 		controller.hosts.set(5, {name: "East"});
@@ -22,8 +21,8 @@ describe("Cluster events", () => {
 		]);
 	});
 
-	it("tell an unanswered server or channel list from an empty one", async () => {
-		const {call} = await setup();
+	it("tell an unanswered server or channel list from an empty one", async ({start}) => {
+		const {call} = await start();
 		const servers = vi.spyOn(DiscordBot.prototype, "listServers").mockResolvedValue(null);
 		const channels = vi.spyOn(DiscordBot.prototype, "listChannels").mockResolvedValue(null);
 		expect(await call(new ListServersRequest())).toEqual({listed: false, servers: []});

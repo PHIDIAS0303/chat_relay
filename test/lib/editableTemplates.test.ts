@@ -54,6 +54,8 @@ it.each(TEMPLATE_KINDS)("has usable editable wording for %s", kind => {
 });
 
 it("keeps status and grammar dynamic after editing", () => {
+	expect(MessageTemplate.forEvent("HOST", "{content}", "GHOST {status}", {}).hostNotice("West", "connect", 0))
+		.toBe("GHOST CONNECTED");
 	const format = MessageTemplate.forEvent("INSTANCE", "{content}", "Now {status}", {});
 	expect(format.instanceNotice("One", "starting", "running", 0)).toBe("Now STARTED");
 	expect(format.instanceNotice("One", "starting", "stopped", 0)).toBe("Now FAILED TO START");

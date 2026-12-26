@@ -12,6 +12,16 @@ describe("Messages from other plugins", () => {
 	const pluginNotices = {[key]: {enabled: true, maintenance: true}};
 	const maintenance = {defaultChannel: OTHER, selected: notices};
 
+	it("keeps a single outer code span for legacy messages and edited plugin fields", async () => {
+		const {relay, world, bot} = setup(undefined, {pluginNotices, template: "`{content}`"});
+		const send = (message: PluginMessage) => relay.pluginNotice(world.instances[0], key, message, active);
+		await send("A\\`da joined");
+		await send({text: "A\\`da joined", icons: [], custom: {
+			override: "`{content}`", template: "`{content}`", fields: new Map(),
+		}});
+		expect(bot.sent.map(row => row.message)).toEqual(["`Ada joined`", "`Ada joined`"]);
+	});
+
 	it("posts nothing for a status change that has no message, and asks Discord nothing", async () => {
 		const {relay, bot, world} = setup(undefined, {pluginNotices, maintenance});
 		relay.instanceStatusChanged(world.instances[0], "running", "unknown");

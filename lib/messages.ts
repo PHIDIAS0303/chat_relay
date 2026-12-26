@@ -209,7 +209,8 @@ export class MessageTemplate {
 		if ((kind === "HOST" || kind === "INSTANCE") && !namesSource(kind, layout)
 			&& !namesSource(kind, text) && !text.includes("{content}")) {
 			const source = kind === "HOST" ? "{host_name}" : "{instance_name}";
-			body = text.replace(`${kind} {status}`, `${kind} ${source} {status}`);
+			const label = new RegExp(String.raw`(?<![\p{L}\p{N}_])${kind} \{status\}`, "u");
+			body = text.replace(label, `${kind} ${source} {status}`);
 		}
 		// A player's name has inline code in the death sentence. {cause} alone remains plain text.
 		if (kind === "DEATH" && options.values?.killedByPlayer && variables.cause) {

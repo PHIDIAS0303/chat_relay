@@ -79,10 +79,12 @@ test("the local stack can initialize other plugins without enabling subscription
 async function setup(t) {
 	const directory = await mkdtemp(join(tmpdir(), "relay-prefix-"));
 	t.after(() => rm(directory, {recursive: true, force: true}));
-	const state = {current: original, restored: [], exercises: 0};
+	const state = {current: original, restored: [], exercises: 0, revision: 1};
 	const io = {
 		digest: "b".repeat(64),
 		read: () => state.current,
+		persisted: () => ({original: true, revision: String(state.revision)}),
+		waitForSave: () => { state.revision += 1; },
 		restore(expected) {
 			assert.equal(state.current, expected);
 			state.restored.push(expected);
@@ -118,6 +120,43 @@ test("a check requires an identified build before touching settings", async t =>
 	}
 	assert.equal(state.exercises, 0);
 	assert.deepEqual(state.restored, []);
+});
+
+test("a live check cannot start with an unsaved prefix change", async t => {
+	const {io, state, run} = await setup(t);
+	io.persisted = () => ({original: false, revision: "old"});
+	await assert.rejects(run("--live"), /on disk/);
+	assert.equal(state.exercises, 0);
+});
+
+test("an in-flight autosave can replace the old default file with a test prefix after the restore", async t => {
+	const {io, state, run} = await setup(t);
+	let disk = {original: true, revision: "old"};
+	io.persisted = () => disk;
+	io.waitForSave = () => { disk = {original: false, revision: "stale"}; };
+	await assert.rejects(run("--live"), /on disk/);
+	assert.equal(state.current, original);
+	assert.equal(disk.revision, "stale");
+	await assert.rejects(run("--live"), /Unfinished/);
+	await assert.rejects(run("--recover"), /on disk/);
+	io.waitForSave = () => { disk = {original: true, revision: "saved"}; };
+	assert.ok(await run("--recover"));
+	assert.equal(state.restored.length, 1);
+	assert.equal(state.exercises, 1);
+});
+
+test("a failed disk probe still attempts the guarded restore and leaves a pending record", async t => {
+	const {io, state, run} = await setup(t);
+	const persisted = io.persisted;
+	io.persisted = () => {
+		if (state.exercises) { throw new Error("file unavailable"); }
+		return persisted();
+	};
+	await assert.rejects(run("--live"), /file unavailable/);
+	assert.equal(state.current, original);
+	assert.equal(state.restored.length, 1);
+	io.persisted = persisted;
+	assert.ok(await run("--recover"));
 });
 
 test("a failure after the first write triggers restoration and still fails the check", async t => {

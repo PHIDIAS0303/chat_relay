@@ -1,16 +1,19 @@
 // Separate operator entry point. No test in CI selects a running stack or reads its credentials.
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import {homedir} from "node:os";
 import {dirname, join} from "node:path";
+import {setTimeout as wait} from "node:timers/promises";
 import {chromium} from "@playwright/test";
 import * as lib from "@clusterio/lib";
 import client from "@clusterio/ctl/package.json" with {type: "json"};
 import {controller, execute, inspectController, verify} from "../local.mjs";
+import {persistedPrefix} from "./persisted.mjs";
 import {checkPrefix, liveMode, PrefixCheckError} from "./prefix.mjs";
 import {original, prefix, prefixConflict} from "./settings.mjs";
 
 // An independent control connection checks what was stored and restores only this run's prefix.
-async function runCheck(mode, directory, {origin, token, digest}, Save) {
+async function runCheck(mode, directory, {origin, token, digest, persisted, waitForSave}, Save) {
 	assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin), "Expected a loopback controller");
 	class Connector extends lib.WebSocketClientConnector {
 		register() {
@@ -30,18 +33,23 @@ async function runCheck(mode, directory, {origin, token, digest}, Save) {
 			clearTimeout(timer);
 		}
 	}
-	const read = async () => (await bounded(control.send(new lib.ControllerConfigGetRequest())))[prefix];
+	const config = () => bounded(control.send(new lib.ControllerConfigGetRequest()));
+	const read = async () => (await config())[prefix];
 	const restore = current => bounded(control.send(new Save({[prefix]: original}, {[prefix]: current})));
+	async function exercise(first, second) {
+		const browser = await chromium.launch();
+		try {
+			await prefixConflict(browser, {origin, token}, {late: true, first, second, read});
+		} finally {
+			await browser.close();
+		}
+	}
 	try {
 		await bounded(connector.connect());
-		return await checkPrefix(directory, mode, {digest, read, restore, async exercise(first, second) {
-			const browser = await chromium.launch();
-			try {
-				await prefixConflict(browser, {origin, token}, {late: true, first, second, read});
-			} finally {
-				await browser.close();
-			}
-		}});
+		if (mode === "--live" && !(Number((await config())["controller.autosave_interval"]) > 0)) {
+			throw new PrefixCheckError("The check needs controller autosave. No changes made.");
+		}
+		return await checkPrefix(directory, mode, {digest, read, restore, persisted, waitForSave, exercise});
 	} finally {
 		await connector.close(lib.ConnectionClosed.NormalClosure, "Test finished");
 	}
@@ -51,7 +59,13 @@ async function runCheck(mode, directory, {origin, token, digest}, Save) {
 export async function rehearse(mode, {controller: local, origin, token}, Save) {
 	const {port} = local.httpServer.address();
 	assert(port !== 8080 && origin === `http://127.0.0.1:${port}`);
-	return runCheck(mode, dirname(local.config.filepath), {origin, token, digest: "0".repeat(64)}, Save);
+	const {filepath} = local.config;
+	if (mode === "--live") { await local.config.save(true); }
+	return runCheck(mode, dirname(filepath), {
+		origin, token, digest: "0".repeat(64),
+		persisted: () => persistedPrefix(filepath),
+		waitForSave: () => local.saveData(),
+	}, Save);
 }
 
 async function main() {
@@ -63,9 +77,17 @@ async function main() {
 	const token = execute(controller, ["cat", "/clusterio/tokens/config-control.json"], undefined,
 		"local controller access")["ctl.controller_token"];
 	assert(typeof token === "string" && token.length);
-	const receipt = await runCheck(mode, join(homedir(), ".chat-relay", "live"),
-		{origin: "http://127.0.0.1:8080", token, digest}, ControllerSettingsSaveRequest);
-	process.stdout.write(receipt ? `Original prefix verified. Local receipt ${receipt}\n` : "No pending check.\n");
+	const probe = await readFile(new URL("./persisted.mjs", import.meta.url));
+	const receipt = await runCheck(mode, join(homedir(), ".chat-relay", "live"), {
+		origin: "http://127.0.0.1:8080", token, digest,
+		persisted: () => execute(controller, ["node", "--input-type=module", "-"], probe, "the saved prefix"),
+		waitForSave(attempt) {
+			if (attempt === 0) { process.stdout.write("Waiting for the controller to save the restored prefix.\n"); }
+			return wait(2500);
+		},
+	}, ControllerSettingsSaveRequest);
+	const result = receipt ? `Original prefix verified in memory and on disk. Receipt ${receipt}` : "No pending check.";
+	process.stdout.write(`${result}\n`);
 }
 
 if (import.meta.main) {

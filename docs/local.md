@@ -30,7 +30,8 @@ These commands never change channel assignments or publish packages.
 
 Use this only with permission to change the in-game prefix on the Surface Export development
 stack at localhost port 8080. The default tests never select this stack. Keep both games empty
-and avoid other edits until the check finishes. Start from the standard `[discord]` prefix.
+and avoid other edits until the check finishes. The controller must have autosave enabled and
+the standard `[discord]` prefix both in memory and on disk.
 If you use a custom prefix, leave it alone and run the disposable tests instead.
 
 ```powershell
@@ -40,11 +41,14 @@ pnpm run test:concurrency:live --live
 After verifying the installation and player counts, a temporary browser opens two pages
 using the controller's existing control account. The pages compete to save two short, unique
 prefixes. A separate connection verifies the stored values and restores the default only
-if the current prefix still belongs to this run. Instance route changes stay on the disposable
+if the current prefix still belongs to this run. After restoring, the check waits for the
+controller to replace its configuration file and verifies the original prefix in that file
+and in memory. This can take a full autosave cycle. Instance route changes stay on the disposable
 controller. The live check sends no test messages. The running dashboard may perform normal
 Discord lookups. Do not enable browser debugging or tracing during a live check.
 
-If interrupted, confirm no check is running, inspect the current prefix, then run
+If interrupted or disk verification times out, confirm no check is running, check that the
+controller is saving, inspect the current prefix, then run
 `pnpm run test:concurrency:live --recover`. This only checks or restores the prefix. It never
 repeats the competing edits. It uses the pending record in `~/.chat-relay/live/settings.json`.
 If the build or prefix differs, stop and reconcile with the other administrator before doing

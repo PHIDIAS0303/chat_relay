@@ -18,13 +18,14 @@ export function liveMode(args, env) {
 	return args[0];
 }
 
-export async function checkPrefix(directory, mode, {digest, read, restore, exercise}) {
+export async function checkPrefix(directory, mode, {digest, read, restore, exercise, persisted, waitForSave}) {
 	requireCheck(mode === "--live" || mode === "--recover", "Choose --live or --recover.");
 	requireCheck(typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest), "Could not identify the build.");
 	const recover = mode === "--recover";
 	return withReceipt(directory, "settings", recover, async (state, record) => {
 		if (!recover) {
 			requireCheck(await read() === original, "The prefix must start at its default. No changes made.");
+			requireCheck((await persisted()).original, "The prefix on disk must also be the default. No changes made.");
 			record({target: {run: randomBytes(6).toString("hex"), digest}});
 		}
 		const {target} = state;
@@ -38,10 +39,21 @@ export async function checkPrefix(directory, mode, {digest, read, restore, exerc
 			const current = await read();
 			if (current !== original) {
 				requireCheck(current === first || current === second, "Another prefix is in use. Cleanup stopped.");
-				// The controller must compare this exact value at commit, even after our last read.
-				await restore(current);
+				// An in-flight autosave can still replace the old default file with a test value.
+				// Carry the file identity across recovery. Always try the guarded restore even if the probe fails.
+				try {
+					record({restoring: (await persisted()).revision});
+				} finally {
+					await restore(current);
+				}
 			}
-			requireCheck(await read() === original, "Could not verify the original prefix. Inspect before recovery.");
+			for (let attempt = 0; ; attempt++) {
+				const disk = await persisted();
+				requireCheck(await read() === original, "Could not verify the original prefix. Inspect settings.");
+				if (disk.original && disk.revision !== state.restoring) { break; }
+				requireCheck(attempt < 30, "Prefix unverified on disk. Check autosave and run --recover.");
+				await waitForSave(attempt);
+			}
 		}
 	});
 }

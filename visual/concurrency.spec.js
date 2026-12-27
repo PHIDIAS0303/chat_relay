@@ -82,6 +82,8 @@ test("the operator check restores its prefix on the disposable controller", asyn
 	const receipt = await rehearse("--live", cluster, ControllerSettingsSaveRequest);
 	expect(receipt).toBeTruthy();
 	expect(current(cluster)).toEqual([original, one, ops, two]);
+	const config = JSON.parse(await readFile(cluster.controller.config.filepath, "utf8"));
+	expect(config[prefix]).toBe(original);
 });
 
 test("an edit between the final read and cleanup survives both cleanup and recovery", async ({cluster}) => {

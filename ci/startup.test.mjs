@@ -5,7 +5,7 @@ import {join} from "node:path";
 import {test} from "node:test";
 import {pathToFileURL} from "node:url";
 import {CtlHooks, initialize, runCommand} from "@clusterio/ctl";
-import {ControllerHooks} from "@clusterio/controller";
+import {Controller, ControllerHooks, InstanceManager, InstanceRecord} from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 
 const library = "@solarcloud7/clusterio-asset-library";
@@ -34,7 +34,8 @@ function setupController(t, infos, relay) {
 	const logger = {verbose() {}, info() {}, warn: record, error: record, child() { return this; }};
 	const hooks = new ControllerHooks(logger);
 	t.after(() => hooks.shutdown.invoke());
-	const instance = {id: 1, status: "running", config: new lib.InstanceConfig("controller")};
+	const instance = new InstanceRecord(new lib.InstanceConfig("controller"), "running");
+	instance.config.set("instance.id", 1);
 	instance.config.set("instance.name", "Synthetic");
 	const [game, inbound] = lib.VirtualConnector.makePair(new lib.Address(lib.Address.instance, instance.id),
 		new lib.Address(lib.Address.controller, 0));
@@ -42,11 +43,32 @@ function setupController(t, infos, relay) {
 	player.validateSent = true;
 	const events = new lib.Link(inbound);
 	const controller = {
-		config, hooks, instances: new Map([[instance.id, instance]]), modPacks: new Map([[pack.id, pack]]),
+		config, hooks, modPacks: new Map([[pack.id, pack]]),
+		instanceConfigUpdated: Controller.prototype.instanceConfigUpdated,
 		wsServer: {hostConnections: new Map()},
 		handle: (type, handler) => (type.src === "instance" ? events : server).handle(type, handler),
 	};
+	const records = new lib.SubscribableDatastore();
+	records.set(instance);
+	controller.instances = new InstanceManager(records, controller);
 	return {controller, logger, control, player, problems};
+}
+
+// Use the installed message schemas, link and instance manager. Two tabs reviewed the same empty override.
+async function checkSettings(entry, control) {
+	const {InstanceSettingsSaveRequest, ControllerSettingsSaveRequest} =
+		await import(new URL("./lib/settingsMessages.js", entry));
+	const field = "chat_relay.channel_id";
+	const change = (expected, next) => control.send(new InstanceSettingsSaveRequest(1, {[field]: next},
+		{[field]: expected}));
+	assert.deepEqual(await change(null, channel), {[field]: channel});
+	await assert.rejects(change(null, "off"), /Changed since your review: Synthetic/);
+	const prefix = "chat_relay.in_game_prefix";
+	const save = new ControllerSettingsSaveRequest({[prefix]: "[Test]"}, {[prefix]: "[discord]"});
+	save.routes = [{instanceId: 1, expected: {[field]: null}}];
+	await assert.rejects(control.send(save), /Changed since your review: Synthetic/);
+	assert.deepEqual(await change(channel, ""), {[field]: null});
+	assert.deepEqual(await control.send(save), {[prefix]: "[Test]"});
 }
 
 // Use the installed entry point, Clusterio's parser and a real link in both consumer installations.
@@ -169,6 +191,7 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 	await sample();
 	assert.equal(send.mock.calls.at(-1).arguments[1],
 		"2.0.60 34197 Whitelist Only Synthetic **INSTANCE Synthetic STARTED** -test");
+	await checkSettings(entry, control);
 	assert.deepEqual(problems, ["[Chat Relay] Discord bot token not configured."]);
 });
 

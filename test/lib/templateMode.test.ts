@@ -2,13 +2,13 @@ import {describe, expect, it, vi} from "vitest";
 import {LayeredTestRequest, DEFAULT_TEMPLATE} from "../../index.js";
 import {MessageTemplate, validateTemplateOverride} from "../../lib/messages.js";
 import {auditChange, keyOf, TEMPLATE, valuesOf, wireOf} from "../../lib/settings.js";
-import {applyTemplateSave, templateRequest} from "../../lib/settingsSave.js";
+import {applyControllerSettings, controllerSettingsRequest} from "../../lib/settingsSave.js";
 import {TEMPLATES} from "../../lib/templates.js";
 import {decodeOverride, encodeOverride} from "../../lib/templateMode.js";
 import {exportSettings, parseSeed, parseSettings, seedVersion} from "../../lib/transfer.js";
 import {exampleMessage, sampleValues} from "../../lib/samples.js";
 import {sendTestNotification} from "../../lib/testNotification.js";
-import {TemplateSaveRequest} from "../../lib/templateSave.js";
+import {ControllerSettingsSaveRequest} from "../../lib/settingsMessages.js";
 import {controllerConfig, operator} from "../controller.js";
 import {checkedUser} from "../fakes.js";
 import {chatRoute, testBot} from "./testBot.js";
@@ -69,8 +69,9 @@ describe("Use shared layout", () => {
 		const config = controllerConfig();
 		expect(validateTemplateOverride(value, "JOIN").problem).toBeUndefined();
 		expect(validateTemplateOverride(encodeOverride(`${long}!`, true), "JOIN").problem).toMatch(/200/);
-		const save = templateRequest({[field]: value}, (_, key) => (key === TEMPLATE ? DEFAULT_TEMPLATE : null))!;
-		applyTemplateSave(config, save);
+		const save = controllerSettingsRequest({[field]: value},
+			(_, key) => (key === TEMPLATE ? DEFAULT_TEMPLATE : null))!;
+		applyControllerSettings(config, save);
 		const controller = exportSettings(null, config.toJSON());
 		const version = seedVersion(controller);
 		expect(version).toBe(2);
@@ -96,15 +97,15 @@ describe("Use shared layout", () => {
 
 	it("requires controller read and write access and rejects stale layout or text before any writes", () => {
 		const reviewed = new Map(valuesOf(null, controllerConfig().toJSON()));
-		const request = templateRequest({[field]: wrapped, "chat_relay.detect_transfers": "false"},
+		const request = controllerSettingsRequest({[field]: wrapped, "chat_relay.detect_transfers": "false"},
 			(owner, key) => reviewed.get(keyOf(owner, key)) ?? null)!;
 		for (const permission of ["get_config", "update_config"]) {
 			const user = operator("limited", [`core.controller.${permission}`]);
-			expect(() => TemplateSaveRequest.permission(checkedUser(user))).toThrow();
+			expect(() => ControllerSettingsSaveRequest.permission(checkedUser(user))).toThrow();
 		}
 		for (const changed of [{[TEMPLATE]: "{content}"}, {[field]: body}]) {
 			const config = controllerConfig(changed);
-			expect(() => applyTemplateSave(config, request)).toThrow(/Changed since/);
+			expect(() => applyControllerSettings(config, request)).toThrow(/Changed since/);
 			expect(config.get("chat_relay.detect_transfers")).toBe(true);
 		}
 	});

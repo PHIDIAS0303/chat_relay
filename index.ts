@@ -15,7 +15,7 @@ import {
 } from "./lib/lookupMessages.js";
 import {pluginTemplates} from "./lib/pluginTemplates.js";
 import {transferFields} from "./lib/templates.js";
-import {TemplateSaveRequest} from "./lib/templateSave.js";
+import {ControllerSettingsSaveRequest, InstanceSettingsSaveRequest} from "./lib/settingsMessages.js";
 import {
 	noticeFields, LayeredTestRequest, PluginTemplatesRequest,
 	PluginTemplateSourcesRequest, PluginNoticesRequest, TestNotificationRequest,
@@ -270,7 +270,7 @@ export const plugin: lib.PluginDeclaration = {
 	},
 	messages: [
 		PluginNoticesRequest, PluginTemplatesRequest,
-		PluginTemplateSourcesRequest, TemplateSaveRequest, LayeredTestRequest,
+		PluginTemplateSourcesRequest, ControllerSettingsSaveRequest, InstanceSettingsSaveRequest, LayeredTestRequest,
 		DiscordCommandsRequest, DiscordCommandReviewRequest, SaveDiscordCommandRequest, RunCommandRequest,
 		IconDoctorRequest,
 		IconPacksRequest,

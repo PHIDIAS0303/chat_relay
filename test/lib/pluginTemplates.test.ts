@@ -9,7 +9,7 @@ import {encodeOverride} from "../../lib/templateMode.js";
 import {PluginTemplatesRequest} from "../../lib/notices.js";
 import {MessageTemplate} from "../../lib/messages.js";
 import {TEMPLATE} from "../../lib/settings.js";
-import {TemplateSaveRequest} from "../../lib/templateSave.js";
+import {ControllerSettingsSaveRequest} from "../../lib/settingsMessages.js";
 import {exportSettings, parseSeed, seedVersion} from "../../lib/transfer.js";
 import {controllerConfig, startController} from "../controller.js";
 import {controllerContext, postingRelay, runningInstance} from "../fakes.js";
@@ -151,18 +151,18 @@ describe("Plugin templates", () => {
 	it("preserves two disjoint provider edits, rejects stale edits and allows clearing the last row", async () => {
 		const {controller, call, hooks} = await startController();
 		const shared = controller.config.get(TEMPLATE);
-		const apply = (next: PluginTemplates, previous: string | null = null) => call(new TemplateSaveRequest(
+		const apply = (next: PluginTemplates, previous: string | null = null) => call(new ControllerSettingsSaveRequest(
 			{[PLUGIN_TEMPLATES]: Object.keys(next).length ? JSON.stringify(next) : ""},
 			{[TEMPLATE]: shared, [PLUGIN_TEMPLATES]: previous},
 		));
 		const a = {[key]: {schema: pluginSchema(example), override: "{plugin.count}"}};
 		const b = {"optional.done": {schema: "", override: "Done!"}};
 		await apply(a);
-		const latest = await apply(b);
+		const latest = (await apply(b))[PLUGIN_TEMPLATES];
 		expect(pluginTemplates(latest)).toEqual({...a, ...b});
 		await expect(apply({[key]: {...a[key], override: "{plugin.item}"}})).rejects.toThrow(/changed/i);
 		expect(controller.config.get(PLUGIN_TEMPLATES)).toBe(latest);
-		expect(await apply({}, latest)).toBeNull();
+		expect(await apply({}, String(latest))).toEqual({[PLUGIN_TEMPLATES]: null});
 		expect(controller.config.get(PLUGIN_TEMPLATES)).toBeNull();
 		await hooks.shutdown.invoke();
 	});

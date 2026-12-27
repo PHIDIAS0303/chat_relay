@@ -1,7 +1,7 @@
 import {Link as RouterLink} from "react-router-dom";
 import {createContext, useEffect, useState} from "react";
 import {
-	ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest, InstanceConfigSetRequest,
+	ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest,
 } from "./config.js";
 import {
 	ExternalEmojisRequest, RenameEmojiRequest, RemoveAppIconRequest, RemoveEmojiRequest,
@@ -13,11 +13,11 @@ import {
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import {AtlasShareRequest} from "../lib/pings";
-import {TemplateSaveRequest} from "../lib/templateSave";
+import {ControllerSettingsSaveRequest, InstanceSettingsSaveRequest} from "../lib/settingsMessages";
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages";
 import {FindPeopleRequest, ListRolesRequest} from "../lib/lookupMessages";
 import * as fields from "../lib/settings";
-import {verifyExpected} from "../lib/settingsSave";
+import {storedSettings, verifyExpected, verifyRoute} from "../lib/settingsSave";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
 const server = {id: "100000000000000001", name: "Solar", icon: null};
@@ -51,6 +51,9 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "late-maintenance-conflict" || outage === "late-both-conflict") {
+	instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: maintenance.id});
+}
 if (outage === "provider-route-spaces-default") {
 	for (const id of instances.keys()) {
 		instanceOverrides.set(id, {...instanceOverrides.get(id), [fields.INSTANCE_MAINTENANCE]: "   "});
@@ -594,6 +597,46 @@ function instanceConfig(id) {
 	return instanceOverrides.get(id) ?? {};
 }
 
+function saveController(request) {
+	if (outage === "late-prefix-conflict") { config[fields.GAME_PREFIX] = "[Theirs]"; }
+	for (const route of request.routes ?? []) {
+		verifyRoute(route, instances.get(route.instanceId).name, instanceConfig(route.instanceId));
+	}
+	verifyExpected(request, new Map(fields.valuesOf(null, config)));
+	window.controllerWrites = request.fields;
+	store(request.fields);
+	const pluginField = "chat_relay.plugin_templates";
+	if (outage === "provider-delayed-merge" && !window.finishTemplateSave) {
+		const merged = JSON.stringify({
+			...JSON.parse(request.fields[pluginField]),
+			"another_plugin.ready": {schema: "", override: "Another admin's wording"},
+		});
+		return new Promise(resolve => {
+			window.finishTemplateSave = () => {
+				config[pluginField] = merged;
+				resolve(storedSettings(null, request.fields, config));
+			};
+		});
+	}
+	return storedSettings(null, request.fields, config);
+}
+
+function saveInstance(request) {
+	const id = request.instanceId;
+	if (outage === "late-route-conflict" || (outage === "late-both-conflict" && id === 1)) {
+		instanceOverrides.set(2, {[fields.INSTANCE_CHANNEL]: maintenance.id});
+	}
+	if (outage === "late-maintenance-conflict" || (outage === "late-both-conflict" && id === 1)) {
+		instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: second.id});
+	}
+	if (outage === "late-same-conflict") { instanceOverrides.delete(2); }
+	verifyRoute(request, instances.get(id).name, instanceConfig(id), request.fields);
+	instanceOverrides.set(id, {...instanceOverrides.get(id), ...request.fields});
+	(window.savedInstances ??= []).push(id);
+	window.instanceWrites = request.fields;
+	return storedSettings(id, request.fields, instanceOverrides.get(id));
+}
+
 export const ControlContext = createContext({
 	connector: {on: window.addEventListener.bind(window), off: window.removeEventListener.bind(window)},
 	async sendTo(address, request) {
@@ -616,34 +659,12 @@ export const ControlContext = createContext({
 			bot = new BotStatus("connected", "ReplacementBot", true, "100000000000000005");
 			return undefined;
 		}
-		if (request instanceof TemplateSaveRequest) {
-			verifyExpected(request, new Map(fields.valuesOf(null, config)));
-			window.controllerWrites = request.fields;
-			store(request.fields);
-			const pluginField = "chat_relay.plugin_templates";
-			if (outage === "provider-delayed-merge" && !window.finishTemplateSave) {
-				const merged = JSON.stringify({
-					...JSON.parse(request.fields[pluginField]),
-					"another_plugin.ready": {schema: "", override: "Another admin's wording"},
-				});
-				return new Promise(resolve => {
-					window.finishTemplateSave = () => {
-						config[pluginField] = merged;
-						resolve(merged);
-					};
-				});
-			}
-			return request.fields[pluginField] || null;
-		}
+		if (request instanceof ControllerSettingsSaveRequest) { return saveController(request); }
 		if (request instanceof ControllerConfigSetRequest) {
 			window.controllerWrites = request.fields;
 			return undefined;
 		}
-		if (request instanceof InstanceConfigSetRequest) {
-			instanceOverrides.set(request.id, {...instanceOverrides.get(request.id), ...request.fields});
-			window.instanceWrites = request.fields;
-			return undefined;
-		}
+		if (request instanceof InstanceSettingsSaveRequest) { return saveInstance(request); }
 		if (request instanceof TestNotificationRequest) {
 			window.testNotice = request;
 			return undefined;
@@ -740,7 +761,8 @@ export function useInstances() {
 					config[NOTICES.RESEARCH.bothField] = true;
 				}
 				config["chat_relay.plugin_notifications"] = {};
-				setCurrent(new Map(instances).set(3, {id: 3, name: "Dev Three"}));
+				instances.set(3, {id: 3, name: "Dev Three"});
+				setCurrent(new Map(instances));
 			};
 			window.addEventListener("other-admin", optOut);
 			return () => window.removeEventListener("other-admin", optOut);

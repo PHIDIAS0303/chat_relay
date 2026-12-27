@@ -105,7 +105,16 @@ export async function startController({
 	const controller = {
 		hooks, pluginInfos, loadedPlugins,
 		config,
-		instances: new Map(records.map(record => [record.id, record])),
+		instances: Object.assign(new Map(records.map(record => [record.id, record])), {
+			getForRequest(id: number) {
+				const record = records.find(item => item.id === id);
+				if (!record) { throw new Error("Instance not found"); }
+				return record;
+			},
+			checkInheritance: vi.fn(),
+			overrideField: vi.fn(),
+		}),
+		instanceConfigUpdated: vi.fn(async () => {}),
 		modPacks: new Map(packs.map(pack => [pack.id, pack])),
 		hosts: new Map<number, {name: string}>(),
 		users: new Map<string, ReturnType<typeof operator>>(),

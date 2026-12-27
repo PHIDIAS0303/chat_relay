@@ -6,7 +6,7 @@ import {choices, PLUGIN_NOTIFICATIONS, type Choices} from "../pluginSettings.js"
 import {
 	PLUGIN_TEMPLATES, pluginSchema, pluginTemplates, validatePluginTemplate, type PluginTemplates,
 } from "../pluginTemplates.js";
-import {templateRequest} from "../settingsSave.js";
+import {controllerSettingsRequest} from "../settingsSave.js";
 import {encodeOverride} from "../templateMode.js";
 import {applyOption, reviewed, show, writeOnce} from "./review.js";
 
@@ -80,7 +80,7 @@ async function set(edit: Edit, ctl: Ctl) {
 		before: describe(event), after: describe(event, next, wording),
 	};
 	if (!reviewed(ctl, edit.apply, change)) { return; }
-	const request = templateRequest(fields, (_, field) => saved(field))!;
+	const request = controllerSettingsRequest(fields, (_, field) => saved(field))!;
 	request.eventReview = review(event);
 	await writeOnce("Check events list", () => ctl.send(request));
 	show(ctl, {applied: true, event: event.key, after: change.after});

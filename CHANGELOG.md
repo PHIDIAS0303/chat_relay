@@ -32,7 +32,7 @@
 - Chat Relay logs that a plugin sends too many messages, that chat was dropped because Discord was slow, and at each start that a saved choice for an event is invalid, until the settings are saved. Up to 1,000 lines wait for each channel, and a very long line is cut after five messages.
 - Control characters in names, settings files and data from a save no longer reach Discord, the log or the terminal.
 - One invalid saved template for a plugin event no longer erases the others when the controller starts. The controller log names each template that was dropped and why.
-- When two admins edit the settings at the same time, the second save no longer replaces the first without a word. It stops and names what changed. Most drafts stay for another review. Two edits to the same plugin event or plugin template still ask for a reload.
+- When two admins change the same dashboard setting, including an instance channel, the second save stops and names what changed. The next review shows current values beside the remaining edits, including changes to plugin events and templates. Changes already saved on other rows stay in place. Coordinate bot token changes separately because the token is write-only.
 - The controller log now says when messages are lost: when another plugin sends events too fast, when an event of a plugin that uses `chatRelayV1` is too long or does not match its sample, and when a game server that worked again cannot be reached another time.
 - A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
 - Chat Relay no longer writes incoming Discord chat to the verbose log or repeats chat and invite links in errors when sending them to Factorio.

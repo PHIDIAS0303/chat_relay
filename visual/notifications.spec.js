@@ -478,10 +478,29 @@ test("plugin notices reject stale edits to the same event before any writes", as
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 	await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(4);
 	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Reload");
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Review any remaining edits");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	await page.getByRole("button", {name: "Revert"}).click();
 	await expect(routeButton(page, "Surface export finished", "Regular")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a refused plugin edit can be reviewed against the new choice without reloading", async ({page}) => {
+	await openDashboard(page, "provider-conflict");
+	await routeButton(page, "Surface export finished", "Maintenance").click();
+	const apply = page.getByRole("button", {name: "Apply"});
+	await apply.click();
+	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Plugin notifications changed");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await apply.click();
+	await expect(page.getByRole("dialog").getByRole("row", {name: /surface_export.export_finished Off Both/}))
+		.toBeVisible();
+	await page.getByText("Confirm save").click();
+	await expect(apply).toHaveCount(0);
+	expect(await page.evaluate(() => window.controllerWrites["chat_relay.plugin_notifications"])).toEqual({
+		"surface_export.export_finished": {enabled: true, maintenance: true, both: true},
+	});
 });
 
 test("keeps mixed join and leave settings until each shared control is changed", async ({page}) => {

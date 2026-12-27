@@ -1,15 +1,14 @@
 import {useCallback, useContext, useEffect, useState, type ContextType} from "react";
 import * as lib from "@clusterio/lib";
 import {ControlContext, notifyErrorHandler} from "@clusterio/web_ui";
-import {PLUGIN_TEMPLATES} from "../lib/pluginTemplates.js";
 import {changedChoices, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {
 	TOKEN, batches, keyOf, valuesOf, withEdit, withoutStored,
 	type Edit, type Owner, type Value,
 } from "../lib/settings.js";
 import {
-	templateRequest, affectedFields, controllerUpdate, mergeNotices, rebaseEdits, reviewedChannels, reviewedSettings,
-	reviewScopes, verifyReviewed, type Setting,
+	affectedFields, controllerSettingsRequest, controllerUpdate, instanceSettingsRequest, mergeNotices,
+	rebaseDraft, reviewedChannels, reviewedSettings, reviewScopes, verifyReviewed, type SettingsDraft,
 } from "../lib/settingsSave.js";
 
 /** What a save is told by the page that asks for it. */
@@ -60,9 +59,8 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const control = useContext(ControlContext);
 	const [saved, setSaved] = useState<ReadonlyMap<string, Value> | null>(null);
 	const [unread, setUnread] = useState<ReadonlySet<Owner>>(new Set());
-	const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
+	const [{base, edits}, setDraft] = useState<SettingsDraft>({base: new Map(), edits: new Map()});
 	const [draftId, setDraftId] = useState(0);
-	const [base, setBase] = useState<ReadonlyMap<string, Value>>(new Map());
 	const reviewed = reviewedSettings({saved, edits, base});
 	const {savedOf, get} = reviewed;
 	const [saving, setSaving] = useState(false);
@@ -107,25 +105,24 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	}, [control, ids, readController, asked]);
 
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
-		setBase(before => new Map([...before, ...affectedFields(owner, field => field in fields).map(
-			(field): [string, Value] => [keyOf(owner, field), savedOf(owner, field)],
-		)]));
-		setEdits(before => Object.entries(fields).reduce(
-			(next, [field, value]) => withEdit(next, savedOf(owner, field), {owner, field, value}), before,
-		));
+		setDraft(before => ({
+			base: new Map([...before.base, ...affectedFields(owner, field => field in fields).map(
+				(field): [string, Value] => [keyOf(owner, field), savedOf(owner, field)],
+			)]),
+			edits: Object.entries(fields).reduce(
+				(next, [field, value]) => withEdit(next, savedOf(owner, field), {owner, field, value}), before.edits,
+			),
+		}));
 	};
 
 	/** The next review starts from these values, so a refused draft can be saved after another look. */
 	function rebase(latest: ReadonlyMap<string, Value>) {
-		const keys = reviewed.pending.map(({owner, field}) => keyOf(owner, field));
 		setSaved(before => new Map([...before ?? [], ...latest]));
-		setBase(before => new Map([...before, ...keys.map((key): [string, Value] => [key, latest.get(key) ?? null])]));
-		setEdits(before => rebaseEdits(before, reviewed, latest));
+		setDraft(before => rebaseDraft(reviewed, latest, before));
 	}
 
-	/** Read every config again that has one of these settings. */
-	async function readAgain(settings: readonly Setting[]) {
-		const owners = [...new Set(settings.map(({owner}) => owner))];
+	/** Read each configuration in the review once. */
+	async function readAgain(owners: readonly Owner[]) {
 		const configs = await Promise.all(owners.map(async owner => valuesOf(owner, await readConfig(control, owner))));
 		return new Map(configs.flat());
 	}
@@ -140,6 +137,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		// taken out of the edits afterwards, and nothing that was typed in the meantime.
 		const stored = new Map<string, Value>();
 		const done = new Map<string, Edit>();
+		let refresh: Iterable<Owner> | undefined;
 
 		try {
 			const refused = await Promise.all([...edits.values()].map(isRefused));
@@ -148,56 +146,74 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			const writes = batches(edits.values());
 			const noticeDraft = writes.get(null)?.[PLUGIN_NOTIFICATIONS];
 			const patch = noticeDraft ? changedChoices(savedOf(null, PLUGIN_NOTIFICATIONS), noticeDraft) : undefined;
-			const relied = [
-				...reviewed.pending, ...reviewedChannels(reviewed, reviewScopes(reviewed, patch), instanceIds),
-			];
-			const latest = await readAgain(relied);
-			rebase(latest);
-			verifyReviewed(reviewed, relied, latest, nameOf);
-			const mergedNotices = patch && mergeNotices(
-				savedOf(null, PLUGIN_NOTIFICATIONS), latest.get(keyOf(null, PLUGIN_NOTIFICATIONS)), patch,
-			);
+			const channels = reviewedChannels(reviewed, reviewScopes(reviewed, patch), instanceIds);
+			const relied = [...reviewed.pending, ...channels];
+			const owners = [...new Set(relied.map(({owner}) => owner))];
+			const latest = await readAgain(owners);
+			try {
+				verifyReviewed(reviewed, relied, latest, nameOf);
+				if (patch) {
+					const current = latest.get(keyOf(null, PLUGIN_NOTIFICATIONS));
+					mergeNotices(savedOf(null, PLUGIN_NOTIFICATIONS), current, patch);
+				}
+			} catch (error) {
+				rebase(latest);
+				throw error;
+			}
+			setSaved(before => new Map([...before ?? [], ...latest]));
 			// The controller can still refuse its settings, so they go before any per-instance writes.
 			const ordered = [...writes].sort(([a], [b]) => Number(b === null) - Number(a === null));
+			const remaining = new Set(writes.keys());
 			for (const [owner, fields] of ordered) {
+				let result: Record<string, Value> = {};
 				if (owner === null) {
 					const update = controllerUpdate(reviewed, fields, patch);
-					const guarded = templateRequest(update, savedOf);
+					const guarded = controllerSettingsRequest(update, savedOf, channels);
 					if (guarded) {
-						const plugins = await control.send(guarded);
-						Object.assign(fields, PLUGIN_TEMPLATES in fields ? {[PLUGIN_TEMPLATES]: plugins ?? ""} : {});
+						refresh = owners;
+						result = await control.send(guarded);
 					} else {
 						await control.send(new lib.ControllerConfigSetRequest(update));
 					}
 				} else {
-					await control.send(new lib.InstanceConfigSetRequest(owner, fields));
+					// A concurrent change can affect later rows too. Never re-open a completed row.
+					refresh = remaining;
+					result = await control.send(instanceSettingsRequest(owner, fields, savedOf));
 				}
+				remaining.delete(owner);
+				refresh = undefined;
 
-				for (const [field, value] of Object.entries(fields)) {
+				for (const field of Object.keys(fields)) {
 					const key = keyOf(owner, field);
-					const edit = edits.get(key)!;
-					done.set(key, edit);
+					done.set(key, edits.get(key)!);
 					if (field === TOKEN) {
 						onTokenStored();
-					} else if (field === PLUGIN_NOTIFICATIONS && mergedNotices) {
-						stored.set(key, mergedNotices);
 					} else {
-						stored.set(key, typeof edit.value === "boolean" ? edit.value : value || null);
+						stored.set(key, result[field]);
 					}
 				}
 			}
 		} catch (err) {
+			// Another admin may have saved between readAgain and the controller's comparison.
+			// Refresh the refused review, never replay the write or discard a newer draft.
+			if (refresh) {
+				try { rebase(await readAgain([...refresh])); } catch {
+					notifyErrorHandler("Could not refresh the review")(new Error("Refresh before reviewing again."));
+				}
+			}
 			const error = err instanceof Error ? err : new Error(String(err));
 			notifyErrorHandler("Error saving the Chat Relay settings")(error);
 		} finally {
 			// A setting that was edited again meanwhile is now an edit of what this save stored. Not so for plugin
 			// notifications: other admins' events are stored with them, and the newer draft would turn those off.
 			// Plugin templates are stored the same way, but cannot be edited while a save runs.
-			setBase(before => new Map([
-				...before, ...[...stored].filter(([key]) => key !== keyOf(null, PLUGIN_NOTIFICATIONS)),
-			]));
+			setDraft(before => ({
+				base: new Map([
+					...before.base, ...[...stored].filter(([key]) => key !== keyOf(null, PLUGIN_NOTIFICATIONS)),
+				]),
+				edits: withoutStored(before.edits, done),
+			}));
 			setSaved(before => new Map([...before ?? [], ...stored]));
-			setEdits(before => withoutStored(before, done));
 			if (done.size === edits.size) {
 				setDraftId(id => id + 1);
 				onAllStored();
@@ -222,7 +238,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		set: (owner, field, value) => setMany(owner, {[field]: value}),
 		setMany,
 		discard: () => {
-			setEdits(new Map());
+			setDraft({base: new Map(), edits: new Map()});
 			setDraftId(id => id + 1);
 		},
 		save,

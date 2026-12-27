@@ -2,7 +2,7 @@ import * as lib from "@clusterio/lib";
 import {beforeEach, describe, expect, it} from "vitest";
 import {TEMPLATE} from "../../lib/settings.js";
 import {PLUGIN_TEMPLATES, storedTemplates} from "../../lib/pluginTemplates.js";
-import {TemplateSaveRequest} from "../../lib/templateSave.js";
+import {ControllerSettingsSaveRequest} from "../../lib/settingsMessages.js";
 import migrate from "../../migration.js";
 import {startController} from "../controller.js";
 import {mockLogger} from "../logger.js";
@@ -120,7 +120,7 @@ describe("A dashboard draft of plugin templates", () => {
 		const draft = {
 			"alpha.report": {schema, override: "New {plugin.item}"}, "zulu.report": {schema, override: "typing"},
 		};
-		await expect(call(new TemplateSaveRequest({[PLUGIN_TEMPLATES]: JSON.stringify(draft)}, expected)))
+		await expect(call(new ControllerSettingsSaveRequest({[PLUGIN_TEMPLATES]: JSON.stringify(draft)}, expected)))
 			.rejects.toThrow("Include {content} or a variable from this plugin event.");
 		expect(controller.config.get(PLUGIN_TEMPLATES)).toBe(saved);
 		await hooks.shutdown.invoke();
@@ -132,7 +132,7 @@ describe("A dashboard draft of plugin templates", () => {
 		const expected = {
 			[TEMPLATE]: controller.config.get(TEMPLATE), [PLUGIN_TEMPLATES]: JSON.stringify({...good, ...unreadable}),
 		};
-		await expect(call(new TemplateSaveRequest({[PLUGIN_TEMPLATES]: saved}, expected))).rejects.toThrow();
+		await expect(call(new ControllerSettingsSaveRequest({[PLUGIN_TEMPLATES]: saved}, expected))).rejects.toThrow();
 		expect(controller.config.get(PLUGIN_TEMPLATES)).toBe(saved);
 		await hooks.shutdown.invoke();
 	});

@@ -1,10 +1,11 @@
 import {ValidationError, type ControllerConfigFields} from "@clusterio/lib";
 import {describe, expect, test as base, vi} from "vitest";
+import {DiscordBot} from "../discord/index.js";
 import {DEFAULT_TEMPLATE, NOTICES} from "../index.js";
-import {TemplateSaveRequest} from "../lib/templateSave.js";
+import {ControllerSettingsSaveRequest} from "../lib/settingsMessages.js";
 import {MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {PLUGIN_TEMPLATES} from "../lib/pluginTemplates.js";
-import {templateRequest} from "../lib/settingsSave.js";
+import {controllerSettingsRequest} from "../lib/settingsSave.js";
 import {
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, DETECT_TRANSFERS, GAME_PREFIX, INVITE, PING_COORDINATES,
 	TEMPLATE, TO_DISCORD, TOKEN, keyOf, valuesOf,
@@ -23,8 +24,8 @@ const test = base.extend("cluster", async ({}, {onCleanup}) => {
 	/** The page of one admin: it reads the settings now, and saves later. */
 	const openPage = () => {
 		const read = new Map(valuesOf(null, config.toRemote("control")));
-		return (fields: TemplateSaveRequest["fields"]) => (
-			cluster.call(templateRequest(fields, (owner, field) => read.get(keyOf(owner, field)) ?? null)!)
+		return (fields: ControllerSettingsSaveRequest["fields"]) => (
+			cluster.call(controllerSettingsRequest(fields, (owner, field) => read.get(keyOf(owner, field)) ?? null)!)
 		);
 	};
 	return {...cluster, openPage, stored: (field: string) => config.get(field as keyof ControllerConfigFields)};
@@ -48,7 +49,7 @@ describe("When two admins have the page open", () => {
 		await first({[field]: theirs});
 		const [kept, alert] = [stored(field), stored(AUTOSAVES)];
 		await expect(second({[field]: ours, [AUTOSAVES]: String(!alert)})).rejects.toThrow(
-			`Changed since your review: ${name}. Your edits are kept. Review them again.`,
+			`Changed since your review: ${name}. Review any remaining edits.`,
 		);
 		expect(stored(field)).toBe(kept);
 		expect(stored(AUTOSAVES)).toBe(alert);
@@ -60,7 +61,16 @@ describe("When two admins have the page open", () => {
 		await first({[PLUGIN_NOTIFICATIONS]: {"a.one": on}});
 		await expect(second({[PLUGIN_NOTIFICATIONS]: {"a.one": {...on, maintenance: true}}}))
 			.rejects.toThrow("Plugin notifications changed: a.one.");
-		await third({[PLUGIN_NOTIFICATIONS]: {"b.two": on}});
+		expect(await third({[PLUGIN_NOTIFICATIONS]: {"b.two": on}})).toEqual({
+			[PLUGIN_NOTIFICATIONS]: JSON.stringify({"a.one": on, "b.two": on}),
+		});
+		expect(stored(PLUGIN_NOTIFICATIONS)).toEqual({"a.one": on, "b.two": on});
+	});
+
+	test("a plugin event patch sent as JSON still preserves other events", async ({cluster: {openPage, stored}}) => {
+		const [first, second] = [openPage(), openPage()];
+		await first({[PLUGIN_NOTIFICATIONS]: {"a.one": on}});
+		await second({[PLUGIN_NOTIFICATIONS]: JSON.stringify({"b.two": on})});
 		expect(stored(PLUGIN_NOTIFICATIONS)).toEqual({"a.one": on, "b.two": on});
 	});
 
@@ -78,7 +88,7 @@ describe("A refusal tells the admin why, and is not logged as a failure of the c
 	);
 	const wording = (override: string) => JSON.stringify({"a.one": {schema: "", override}});
 
-	test.for<[string, TemplateSaveRequest["fields"], TemplateSaveRequest["fields"], string]>([
+	test.for<[string, ControllerSettingsSaveRequest["fields"], ControllerSettingsSaveRequest["fields"], string]>([
 		["a changed setting", {[GAME_PREFIX]: "[Theirs]"}, {[GAME_PREFIX]: "[Ours]"}, "In-game prefix"],
 		["a changed plugin event", {[PLUGIN_NOTIFICATIONS]: {"a.one": on}},
 			{[PLUGIN_NOTIFICATIONS]: {"a.one": {...on, maintenance: true}}}, "a.one"],
@@ -113,7 +123,7 @@ test("damaged stored templates are our failure, also when the page has read the 
 
 test("a tab from before an update, which does not send what was reviewed, is asked to reload", async ({cluster}) => {
 	const {call, stored} = cluster;
-	const old = new TemplateSaveRequest({[GAME_PREFIX]: "[Ours]", [TEMPLATE]: "Ours {content}"},
+	const old = new ControllerSettingsSaveRequest({[GAME_PREFIX]: "[Ours]", [TEMPLATE]: "Ours {content}"},
 		{[TEMPLATE]: DEFAULT_TEMPLATE});
 	const refusal: unknown = await call(old).catch((error: unknown) => error);
 	expect(refusal).toBeInstanceOf(ValidationError);
@@ -136,6 +146,12 @@ describe("The bot token", () => {
 	});
 
 	test("alone has nothing to compare, because the page cannot read it", () => {
-		expect(templateRequest({[TOKEN]: secret}, () => null)).toBeNull();
+		expect(controllerSettingsRequest({[TOKEN]: secret}, () => null)).toBeNull();
+	});
+
+	test("is omitted from the reply even when the rest of the batch is returned", async ({cluster}) => {
+		vi.spyOn(DiscordBot.prototype, "connect").mockResolvedValue(true);
+		const result = await cluster.openPage()({[TOKEN]: secret, [TO_DISCORD]: "false", [GAME_PREFIX]: "[Ours]"});
+		expect(result).toEqual({[TO_DISCORD]: false, [GAME_PREFIX]: "[Ours]"});
 	});
 });

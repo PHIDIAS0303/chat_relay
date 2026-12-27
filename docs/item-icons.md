@@ -118,25 +118,25 @@ The images come from a full Factorio client. The Asset Library plugin prepares t
 of its own beside the controller, so your game servers can stay headless.
 
 1. **Get the release.** The plugin is not published on npm. Check out
-   [v0.10.0](https://github.com/solarcloud7/clusterio-graphics/releases/tag/v0.10.0), then run
+   [v0.10.0](https://github.com/solarcloud7/clusterio-asset-library/releases/tag/v0.10.0), then run
    `pnpm install --frozen-lockfile` and
    `pnpm --filter @solarcloud7/clusterio-asset-library-plugin build` in it.
 2. **Install the plugin** on the controller and the machine running `clusterioctl`. Add its
    `packages/plugin` folder to each plugin list as `asset_library`. Hosts do not need it.
    Restart the controller.
 3. **Choose the artwork.** Open **Asset Library** on the dashboard and follow the
-   [plugin guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.10.0/docs/clusterio.md#setup).
+   [plugin guide](https://github.com/solarcloud7/clusterio-asset-library/blob/v0.10.0/docs/clusterio.md#setup).
    It covers the Factorio account, the folder for Factorio versions and the default mod pack.
 4. **Check the result.** An operator with `asset_library.manage` can run
    `clusterioctl asset-library status <pack-id>` and look for `available: true`. In
    **Chat Relay → Emojis**, choose **Refresh** and check the pack and its inventory.
 
 To keep a service that you run separately, update it to v0.10.0 too and
-[connect the plugin to it](https://github.com/solarcloud7/clusterio-graphics/blob/v0.10.0/docs/clusterio.md#use-a-library-that-runs-elsewhere).
+[connect the plugin to it](https://github.com/solarcloud7/clusterio-asset-library/blob/v0.10.0/docs/clusterio.md#use-a-library-that-runs-elsewhere).
 
 If you used the `graphics` plugin, update Chat Relay first. This version finds the plugin under both
 names, but Chat Relay 2.2 and earlier only look for `graphics`. Then
-[move to `asset_library`](https://github.com/solarcloud7/clusterio-graphics/blob/v0.10.0/docs/clusterio.md#move-from-the-graphics-plugin).
+[move to `asset_library`](https://github.com/solarcloud7/clusterio-asset-library/blob/v0.10.0/docs/clusterio.md#move-from-the-graphics-plugin).
 Its settings and permissions do not carry over.
 
 If the service stops, chat and notifications continue without new images. An announcement waits up

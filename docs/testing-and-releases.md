@@ -108,7 +108,7 @@ names, with its frozen install and plugin build. From Chat Relay, point `GRAPHIC
 and run the following commands in PowerShell.
 
 ```powershell
-$env:GRAPHICS_CHECKOUT = (Resolve-Path ../clusterio-graphics).Path
+$env:GRAPHICS_CHECKOUT = (Resolve-Path ../clusterio-asset-library).Path
 pnpm run test:graphics
 Remove-Item Env:GRAPHICS_CHECKOUT
 ```

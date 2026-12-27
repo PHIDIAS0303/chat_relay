@@ -161,6 +161,24 @@ for (const width of [1040, 390]) {
 	});
 }
 
+test("a long picker keeps a deleted command and its replacement in view", async ({page}) => {
+	await page.setViewportSize({width: 1040, height: 640});
+	const tab = await openCommands(page, "commands-50");
+	await pick(page, "test9");
+	await click(tab, "Edit command");
+	await tab.getByLabel("Description").fill("My test command");
+	await page.evaluate(() => window.changeCommand("test9", null));
+	await click(tab, "Save command");
+	const current = tab.getByRole("complementary").locator("[aria-current]");
+	await expect(current).toHaveText(/\/test9.*Deleted/);
+	await expect(current).toBeInViewport({ratio: 0.9, timeout: 1500});
+	await click(tab, "/online");
+	await click(page, "Keep editing");
+	await click(tab, "Save command");
+	await expect(current).toHaveText("/test9");
+	await expect(current).toBeInViewport({ratio: 0.9, timeout: 1500});
+});
+
 test("after deletion and recreation the editor can save without restoring stale access", async ({page}) => {
 	const tab = await openCommands(page);
 	await click(tab, "Edit command");
@@ -215,7 +233,11 @@ test("a deleted command leaves focus inside the open access dialog", async ({pag
 	await click(dialog, "Save access");
 	await expect(dialog.getByRole("alert")).toContainText("deleted");
 	await expect(page.locator(".cr-command-picker [aria-current]")).toHaveText(/\/kick.*Deleted/);
+	await expect(page.locator(".cr-command-stack h2")).toBeHidden();
 	await expect.poll(() => dialog.evaluate(node => node.contains(document.activeElement))).toBe(true);
+	await click(dialog, "Cancel");
+	await click(page, "Discard changes");
+	await expect(tab.getByRole("heading", {name: "/online"})).toBeVisible();
 });
 
 test("picking a command from an editor leaves keyboard focus on the picker", async ({page}) => {

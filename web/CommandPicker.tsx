@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useLayoutEffect, useRef, useState} from "react";
 import {PlusOutlined, SearchOutlined} from "@ant-design/icons";
 import {Button, Input} from "antd";
 import {MAX_COMMANDS, type Commands} from "../lib/discordCommands.js";
@@ -10,6 +10,16 @@ export function CommandPicker({commands, names, current, disabled, onPick, onAdd
 }) {
 	const [query, setQuery] = useState("");
 	const deleted = current !== "" && !names.includes(current);
+	const list = useRef<HTMLDivElement>(null);
+	// The deleted draft moves to the top. Scroll only the list, leaving the editor in place.
+	useLayoutEffect(() => {
+		const panel = list.current!;
+		const row = panel.querySelector("[aria-current]")?.getBoundingClientRect();
+		if (!row) { return; }
+		const {top, bottom} = panel.getBoundingClientRect();
+		if (row.top < top) { panel.scrollTop += row.top - top; }
+		if (row.bottom > bottom) { panel.scrollTop += row.bottom - bottom; }
+	}, [current, deleted]);
 	const search = names.length > 10;
 	const matches = names.filter(name => !search || `/${name} ${commands[name].description}`
 		.toLowerCase().includes(query.trim().toLowerCase()));
@@ -26,7 +36,7 @@ export function CommandPicker({commands, names, current, disabled, onPick, onAdd
 				prefix={<SearchOutlined />} value={query} onChange={event => setQuery(event.target.value)}
 				onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); } }}
 				onPressEnter={() => { if (matches.length === 1) { pick(matches[0]); } }} />}
-			<div>
+			<div ref={list}>
 				{deleted && <button type="button" disabled aria-current="true">
 					<span>/{current}</span><small className="cr-muted">Deleted</small>
 				</button>}

@@ -3,6 +3,7 @@ import {text} from "node:stream/consumers";
 import * as lib from "@clusterio/lib";
 import type {Ctl, CtlPluginContext} from "@clusterio/ctl";
 import {AppEmojiNamesRequest, MAX_TOKEN_LENGTH, NAME_BATCH, cleanTokenInput} from "./index.js";
+import {eventCommands} from "./lib/ctl/events.js";
 import {isDiscordId} from "./lib/channels.js";
 import {formatDoctor, IconDoctorRequest} from "./lib/iconReport.js";
 import {TOKEN, batches, keyOf, valuesOf, type Edit, type Owner} from "./lib/settings.js";
@@ -16,6 +17,7 @@ export const commands = new lib.CommandTree({
 });
 const icons = new lib.CommandTree({name: "icons", description: "Discord application icons"});
 commands.add(icons);
+commands.add(eventCommands);
 icons.add(new lib.Command({
 	definition: ["doctor", "Check catalog icons, bindings and Discord capacity", y => {
 		y.option("instance", {type: "number", demandOption: true, describe: "Instance ID"});

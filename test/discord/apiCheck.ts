@@ -42,7 +42,12 @@ schemas["ApplicationCommandCreateRequest"]["properties"]["default_member_permiss
 	type: ["string", "null"], pattern: "^[0-9]+$",
 };
 // https://discord.com/developers/docs/resources/emoji#emoji-object-emoji-formats. The description allows any text.
-const IMAGE_DATA = {type: "string", pattern: "^data:image/(jpeg|png|gif|webp|avif);base64,"};
+const digit = "[A-Za-z0-9+/]";
+const IMAGE_DATA = {
+	type: "string",
+	pattern: "^data:image/(jpeg|png|gif|webp|avif);base64," +
+		`(?:${digit}{4})*(?:${digit}{4}|${digit}{3}=|${digit}{2}==)$`,
+};
 
 /** Discord ignores a field that it does not know, so nobody would notice a wrong name. Here it is an error. */
 function close(value: unknown): void {

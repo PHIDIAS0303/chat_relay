@@ -165,6 +165,14 @@ describe("A request that Discord would not take fails the test, also when its er
 });
 
 describe("A picture of an emoji", () => {
+	it.for(["", "%%%", "abc", "Ym==Xw==", "abcd=="])("rejects malformed Base64 %j", async (data, {discord, rest}) => {
+		const route = Routes.guildEmojis(CHANNEL);
+		discord.answer("POST", route, {});
+		const image = `data:image/png;base64,${data}`;
+		await expect(rest.post(route, {body: {name: "iron", image}})).rejects.toThrow("Invalid Form Body");
+		await expect(discord.close()).rejects.toThrow("/image must match pattern");
+	});
+
 	it.for(["jpeg", "png", "gif", "webp", "avif"])("can be %s", async (type, {discord, rest}) => {
 		const route = Routes.guildEmojis(CHANNEL);
 		discord.answer("POST", route, {id: "1"});

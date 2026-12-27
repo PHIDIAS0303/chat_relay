@@ -47,7 +47,9 @@ const it = base.extend("open", ({start, bot}) => async (
 		instances: games.map(([id, packId]) => (
 			{id: id!, settings: {"instance.name": `Game ${id}`, "factorio.mod_pack_id": packId}}
 		)),
-		packs: [pack, other], others: graphics && {graphics: graphics()},
+		packs: [pack, other],
+		// Resolve at plugins.waitFor, so a thrown lookup becomes a rejected promise.
+		others: graphics && {get graphics() { return graphics(); }},
 	});
 	const user = {...operator("operator"), checkPermission() {}};
 	controller.users.set(user.id, user);
@@ -71,6 +73,11 @@ const scenarios = [
 	{name: "Graphics is not installed", warnings: []},
 	// Clusterio gives nothing for a plugin that did not load.
 	{name: "Graphics failed to start", graphics: () => undefined, warnings: [/Asset Library: /]},
+	{
+		name: "the Graphics lookup rejects", graphics: () => { throw new Error("offline"); },
+		// Both the image reader and the plugin event registry query an enabled plugin.
+		warnings: [/Asset Library: .*graphics failed/, /graphics: chatRelay could not be read/],
+	},
 	{name: "no catalog is published yet", graphics: () => provider, warnings: []},
 ];
 

@@ -224,7 +224,7 @@ test("image status links to the Asset Library guide without changing settings", 
 		await guide.hover();
 		await expect(guide).toBeVisible();
 		await expect(guide).toHaveAttribute("href",
-			"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics");
+			"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-asset-library");
 		await expect(guide).toHaveAttribute("target", "_blank");
 		await expect(guide).toHaveAttribute("rel", /noreferrer/);
 		await trigger.focus();

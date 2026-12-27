@@ -44,6 +44,8 @@ function available(report, t) {
 	"Select one new, unshared item in this pack");
 }
 
+export const CARD_ACCESS = "CRE needs View Channel, Send Messages, Embed Links, Attach Files and Read Message History.";
+
 export function preflight({ctl, probe}, selection) {
 	const {guild, channel} = selection;
 	const servers = ctl(["discord", "servers"]);
@@ -63,7 +65,8 @@ export function preflight({ctl, probe}, selection) {
 	savePreview(ctl, target);
 	const busy = ctl(["icons", "job"]).job;
 	check(!busy || ["complete", "failed", "cancelled"].includes(busy.state), "Another emoji job is active");
-	const {artwork} = probe("check", target);
+	const {artwork, canPost} = probe("check", target);
+	check(canPost !== false, CARD_ACCESS);
 	check(/^[0-9a-f]{64}$/.test(artwork), "Research artwork unavailable");
 	return {
 		target: {...target, artwork}, before: baseline(report, saved, remote), previousJob: busy?.id, phase: "ready",

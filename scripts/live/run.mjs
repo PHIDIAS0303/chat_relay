@@ -6,7 +6,7 @@ import {homedir} from "node:os";
 import {join} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
 import {control, controller, execute, inspectController, verify} from "../local.mjs";
-import {cleanup, exercise, preflight, restored} from "./operations.mjs";
+import {CARD_ACCESS, cleanup, exercise, preflight, restored} from "./operations.mjs";
 import {withReceipt} from "./receipts.mjs";
 
 const usage = "Use --check or --live with the CRE channel link, instance ID, pack ID and item name. " +
@@ -89,7 +89,11 @@ export async function run(opts, io, directory) {
 			await exercise(io, state, record);
 			// Record intent before posting. Recovery looks up this exact marker and never sends again.
 			record({phase: "post"});
-			io.probe("send", state.target);
+			if (io.probe("send", state.target)?.canPost === false) {
+				// The controller refused before issuing the send. No message could need recovery.
+				record({phase: "complete", skipped: true});
+				throw new Error(CARD_ACCESS);
+			}
 			await checkPost(io, state, record);
 		}
 		restored(io, state);

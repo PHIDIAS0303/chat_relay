@@ -4,8 +4,9 @@ import {mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
+import {PermissionFlagsBits as bits} from "discord.js";
 import {PNG} from "pngjs";
-import {checkChannel, checkImage, findSample} from "../scripts/live/probe.mjs";
+import {canPostCard, checkChannel, checkImage, findSample} from "../scripts/live/probe.mjs";
 import {options, run} from "../scripts/live/run.mjs";
 import {findThumbnail, verifyScreenshot} from "../scripts/live/visual.mjs";
 
@@ -142,6 +143,40 @@ test("live effects require a full explicit local command", async t => {
 	await s.start(recover);
 	assert.deepEqual(s.writes, []);
 	assert.deepEqual(await readdir(s.directory), []);
+});
+
+test("a text-only destination or missing history cannot verify a research post", () => {
+	const needed = [bits.ViewChannel, bits.SendMessages, bits.EmbedLinks, bits.AttachFiles, bits.ReadMessageHistory];
+	const all = needed.reduce((permissions, bit) => permissions | bit);
+	assert(canPostCard(all, bits));
+	assert(canPostCard(~0n, bits));
+	for (const permission of needed) { assert(!canPostCard(all & ~permission, bits)); }
+});
+
+test("missing image permissions block the live check before any write", async t => {
+	const s = await setup(t);
+	const original = s.io.probe;
+	s.io.probe = action => (action === "check" ? {canPost: false, artwork: art} : original(action));
+	await assert.rejects(s.start(), /Attach Files/);
+	assert.deepEqual(s.writes, []);
+	assert.deepEqual(await readdir(s.directory), []);
+});
+
+test("revoked image permissions leave no unfindable post or temporary resources", async t => {
+	const s = await setup(t);
+	const original = s.io.probe;
+	s.io.probe = action => {
+		assert.notEqual(action, "sample");
+		return action === "send" ? {canPost: false} : original(action);
+	};
+	await assert.rejects(s.start(), /Attach Files/);
+	const prior = [...s.writes];
+	await s.start(recover);
+	assert.deepEqual(s.writes, prior);
+	assert(!s.writes.includes("send"));
+	assert.deepEqual(s.discord.emojis, [existing]);
+	assert.deepEqual(s.discord.commands, []);
+	assert(!(await readdir(s.directory)).includes(`${guild}.json`));
 });
 
 test("visual check locates a full thumbnail in a message and rejects blank, wrong or clipped art", () => {

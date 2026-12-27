@@ -17,12 +17,16 @@ async function gh(args, cwd) {
 
 async function post({repo, kind, number, revision, body, id, bytes}, run, receipts) {
 	const api = async path => JSON.parse(await run(["api", "--hostname", "github.com", `repos/${repo}/${path}`]));
+	const remote = await api(`${kind === "pr" ? "pulls" : "issues"}/${number}`);
 	if (kind === "pr") {
-		const {head} = await api(`pulls/${number}`);
-		assert.equal(head.sha, revision, "The PR head changed. Record and review again.");
+		assert.equal(remote.head.sha, revision, "The PR head changed. Record and review again.");
 	} else {
-		assert(!(await api(`issues/${number}`)).pull_request, "Use --pr for a pull request");
+		assert(!remote.pull_request, "Use --pr for a pull request");
 	}
+	// GitHub can follow redirects on reads. Check the canonical destination before any upload.
+	const expected = `https://github.com/${repo}/${kind === "pr" ? "pull" : "issues"}/${number}`;
+	assert(remote.number === Number(number) && remote.html_url?.toLowerCase() === expected.toLowerCase(),
+		"The GitHub destination changed. Check the repository and number before approving again.");
 	const parent = await realpath(tmpdir());
 	const work = await mkdtemp(join(parent, "demo-share-"));
 	try {
@@ -37,7 +41,7 @@ async function post({repo, kind, number, revision, body, id, bytes}, run, receip
 		});
 		const url = await run([kind, "comment", number, "--repo", `github.com/${repo}`,
 			"--body-file", "comment.md", "--attach", "demo.webm"], work);
-		const target = `https://github.com/${repo}/${kind === "pr" ? "pull" : "issues"}/${number}#issuecomment-`;
+		const target = `${remote.html_url}#issuecomment-`;
 		assert(url.startsWith(target) && /^\d+$/.test(url.slice(target.length)), "Verify the post on GitHub");
 		const comment = await api(`issues/comments/${url.slice(target.length)}`);
 		assert(comment.body.includes(body.trim()) && comment.body.includes("github.com/user-attachments/"),

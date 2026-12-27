@@ -3,7 +3,7 @@ import {execFile} from "node:child_process";
 import {mkdir, mkdtemp, realpath, rm} from "node:fs/promises";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
-import {dirname, join, resolve} from "node:path";
+import {delimiter, dirname, join, resolve} from "node:path";
 import {parseArgs, promisify} from "node:util";
 import {captureTools, record} from "./capture.mjs";
 import {render} from "./edit.mjs";
@@ -20,6 +20,20 @@ export async function revisionOf(ref = "HEAD") {
 	return revision;
 }
 
+// pnpm adds the caller's tools to PATH. Let the archive's pnpm supply its own.
+export function buildEnvironment(parent = process.env) {
+	const env = {...parent};
+	for (const [key, value] of Object.entries(parent)) {
+		if (key.toUpperCase() === "NODE_PATH") { delete env[key]; }
+		if (key.toUpperCase() === "PATH") {
+			env[key] = value.split(delimiter)
+				.filter(dir => !/(^|[\\/])node_modules[\\/]\.bin[\\/]*"?$/i.test(dir))
+				.join(delimiter);
+		}
+	}
+	return env;
+}
+
 async function withBuild(revision, build, run) {
 	const pnpm = process.env.npm_execpath;
 	assert(pnpm, "Run the demo with pnpm run demo");
@@ -33,7 +47,7 @@ async function withBuild(revision, build, run) {
 		await exec("tar", ["-xf", archive, "-C", source]);
 		const command = args => {
 			const [bin, ...rest] = /\.[cm]?js$/.test(pnpm) ? [process.execPath, pnpm] : [pnpm];
-			return exec(bin, [...rest, ...args], {cwd: source, windowsHide: true});
+			return exec(bin, [...rest, ...args], {cwd: source, env: buildEnvironment(), windowsHide: true});
 		};
 		await command(["install", "--frozen-lockfile", "--offline", "--ignore-scripts"]);
 		await command(build);

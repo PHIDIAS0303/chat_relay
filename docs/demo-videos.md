@@ -26,9 +26,11 @@ local commit from the current branch's history to replay a particular revision. 
 [the two-tab test](https://github.com/PHIDIAS0303/chat_relay/pull/150) used
 `pnpm run demo concurrency --ref 5a99c80`. The archive uses its own frozen lockfile with
 `--offline --ignore-scripts`. The packages for that revision must already be in the pnpm store.
+The build drops the caller's `node_modules/.bin` paths and `NODE_PATH` so missing tools surface.
 
 - **Notifications** opens the dashboard fixture, clears the last regular override, selects
-  Both and switches servers. It checks the destinations in the review and asserts zero saves.
+  Both and switches servers. It checks the destinations in the review and verifies that the
+  fixture recorded no controller or instance saves.
 - **Concurrency** runs two independent Chromium tabs on a disposable loopback controller.
   The video follows Tab B. While its write is held, Tab A saves `[East]`. The harness checks
   the rejected request, retained draft, new review and successful retry. It verifies both
@@ -56,8 +58,9 @@ repeat the command with `--approve` and the displayed ID. The ID changes with th
 text, commit or video. Recording and CI never invoke this step.
 
 Posting requires an authenticated GitHub CLI with `--attach` support and upload access.
-The command rechecks the PR head, stages the verified bytes and posts just the comment
-and WebM. It checks the returned comment for the attachment. The receipt in
+The command checks the destination and PR head before staging the verified bytes. It
+stops if GitHub redirects to another repository or issue. It posts just the comment and
+WebM, then checks the returned comment for the attachment. The receipt in
 `~/.clusterio-demos/receipts/` prevents an automatic retry after a lost response.
 If a receipt says `pending`, check the thread for the upload before resolving it manually.
 

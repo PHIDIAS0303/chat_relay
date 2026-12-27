@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {test} from "node:test";
 import {record, saveJson} from "../scripts/demo/capture.mjs";
 import {screenplay} from "../scripts/demo/edit.mjs";
@@ -27,6 +27,24 @@ test("another plugin can import the runner without loading Chat Relay or a secon
 	await assert.rejects(main({sample: {}}, ["sample", "--approve", "anything"]), /Unknown option/);
 	await assert.rejects(main({sample: {}}, ["sample", "--url", "http:\/\/localhost:8080"]), /Unknown option/);
 	await assert.rejects(revisionOf("upstream/another-branch"), /local commit/);
+});
+
+test("the archive cannot borrow build tools or modules from the caller", async () => {
+	const {buildEnvironment} = await import("../scripts/demo/run.mjs");
+	const dirs = ["tools", "checkout/node_modules/.bin/", "workspace\\node_modules\\.bin", "sys"];
+	for (const key of ["PATH", "Path"]) {
+		const env = {[key]: dirs.join(delimiter), NODE_PATH: "checkout/node_modules", other: "kept"};
+		assert.deepEqual(buildEnvironment(env), {[key]: ["tools", "sys"].join(delimiter), other: "kept"});
+		assert.equal(env[key], dirs.join(delimiter));
+	}
+});
+
+test("the notification walkthrough detects controller and per-instance saves", async () => {
+	const {settingsWrites} = await import("../scripts/demo/chat-relay.mjs");
+	assert.deepEqual(settingsWrites({}), []);
+	for (const key of ["controllerWrites", "instanceWrites", "savedInstances"]) {
+		assert.deepEqual(settingsWrites({[key]: {}}), [key]);
+	}
 });
 
 test("map cues and input with compositor time and actual pixels even when device scale disagrees", () => {
@@ -126,6 +144,21 @@ test("a changed PR head or an issue that is actually a PR blocks the attachment"
 	await assert.rejects(share([...issue, "--approve", preview.split(" ").at(-1)], options), /Use --pr/);
 });
 
+test("a transferred issue or renamed repository cannot redirect an approved upload", async t => {
+	const {dir, options} = await sharing(t);
+	for (const kind of ["issue", "pr"]) {
+		const args = [dir, `--${kind}`, "95"];
+		const preview = await share(args, options);
+		const htmlUrl = kind === "issue"
+			? "https://github.com/team/other/issues/33" : "https://github.com/team/new/pull/95";
+		options.run = ([cmd]) => {
+			assert.equal(cmd, "api", "Upload attempted after a redirect");
+			return JSON.stringify({head: {sha: story.revision}, number: kind === "issue" ? 33 : 95, html_url: htmlUrl});
+		};
+		await assert.rejects(share([...args, "--approve", preview.split(" ").at(-1)], options), /destination changed/);
+	}
+});
+
 for (const kind of ["pr", "issue"]) {
 	test(`only the approved ${kind} attachment is staged and a retry cannot duplicate a post`, async t => {
 		const {dir, repo, options} = await sharing(t);
@@ -141,7 +174,7 @@ for (const kind of ["pr", "issue"]) {
 					return JSON.stringify({body: `${body}\nhttps://github.com/user-attachments/assets/example`});
 				}
 				await writeFile(join(dir, "demo.webm"), "changed after approval");
-				return JSON.stringify({head: {sha: story.revision}});
+				return JSON.stringify({head: {sha: story.revision}, number: 150, html_url: url.split("#")[0]});
 			}
 			assert.deepEqual(command, [kind, "comment", "150", "--repo", `github.com/${repo}`,
 				"--body-file", "comment.md", "--attach", "demo.webm"]);

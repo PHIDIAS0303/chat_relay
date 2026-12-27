@@ -9,6 +9,11 @@ import {
 } from "../concurrency/settings.mjs";
 import {readJson} from "./capture.mjs";
 
+// Read only the fixture's save markers, never the contents of the settings.
+export function settingsWrites(view = window) {
+	return ["controllerWrites", "instanceWrites", "savedInstances"].filter(key => view[key] !== undefined);
+}
+
 async function notifications({browser, source, film}) {
 	const page = await browser.newPage({baseURL: "http://dashboard.test", colorScheme: "dark",
 		serviceWorkers: "block", viewport: {width: 1088, height: 816}, deviceScaleFactor: 1.5});
@@ -74,7 +79,7 @@ async function notifications({browser, source, film}) {
 		await expect(delivery).toBeInViewport({ratio: 1});
 		await cue("Dev One will get regular alerts only.", {focus: dialog, zoom: 1.24, cover: true});
 		await pause(3200);
-		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+		expect(await page.evaluate(settingsWrites)).toEqual([]);
 		return "The review lists #lunar-chat and flags the skipped maintenance channel. No settings were saved.";
 	});
 }

@@ -1,6 +1,6 @@
 import {createRequire} from "node:module";
 import {DiscordAPIError, RateLimitError, REST, Routes} from "discord.js";
-import {request} from "undici";
+import {getGlobalDispatcher, MockAgent, request} from "undici";
 import {describe, expect} from "vitest";
 import {DISCORD_JS} from "../../discord/bot.js";
 import {discordTest, rateLimited, refusal} from "./fakeDiscord.js";
@@ -16,10 +16,18 @@ const it = discordTest.extend("rest", ({discord}) => {
 	return DISCORD_JS.rest("token");
 });
 
-it("replaces the network of the undici that discord.js itself uses", () => {
+it("replaces the network of the undici that discord.js itself uses", async ({discord}) => {
 	const ours = createRequire(import.meta.url);
 	const ofDiscord = createRequire(createRequire(ours.resolve("discord.js")).resolve("@discordjs/rest"));
-	expect(ours.resolve("undici")).toBe(ofDiscord.resolve("undici"));
+	// Node 26 fetch and discord.js use different dispatcher versions. Both must see the same guard.
+	const client = ofDiscord("undici") as Pick<typeof import("undici"), "getGlobalDispatcher">;
+	const fake = getGlobalDispatcher();
+	expect(fake).toBeInstanceOf(MockAgent);
+	expect(client.getGlobalDispatcher()).toBe(fake);
+	await discord.close();
+	expect(getGlobalDispatcher()).not.toBe(fake);
+	expect(getGlobalDispatcher()).toBeInstanceOf(MockAgent);
+	expect(client.getGlobalDispatcher()).toBe(getGlobalDispatcher());
 });
 
 describe("A planned request", () => {

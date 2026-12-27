@@ -64,8 +64,9 @@ before sending the request. Missing answers and validation failures fail the tes
 error.
 
 `test/noNetwork.ts` blocks requests through the default Undici dispatcher, including `fetch` and the Discord REST
-client. This guard does not cover other network transports. Keep `undici` aligned with the version used by
-`@discordjs/rest`. A test checks that both resolve to the same installation.
+client. This guard does not cover other network transports. Use a version of `undici` that installs the dispatcher
+for both Node’s built-in `fetch` and `@discordjs/rest`. The tests check that the REST client sees the same mock
+during a test and the same guard after cleanup. Probes use a loopback address in case interception fails.
 
 Requests to `FakeDiscord` are checked against [api.json](../test/discord/api.json), a pinned excerpt of
 [Discord's API description](https://github.com/discord/discord-api-spec). Add new operations to

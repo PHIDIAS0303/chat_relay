@@ -14,6 +14,16 @@ const reads = new Set([
 	"chat_relay:CheckInviteRequest",
 ]);
 
+// The local stack initializes these plugins on every page. Allow only their inactive
+// subscriptions and the read-only query for lineage conflicts.
+const startup = new Map([
+	["subspace_storage:SetStorageSubscriptionRequest", {storage: false}],
+	["surface_export:SetSurfaceExportSubscriptionRequest", {
+		tree: false, transfers: false, logs: false, transferId: null,
+	}],
+	["surface_export:ListLineageConflictsRequest", {instanceId: null}],
+]);
+
 // Only the isolated route scenarios enable instance writes. Refuse any fallback to unguarded core saves.
 export function settingsAdapter(first, second, instances = false) {
 	return {
@@ -23,6 +33,7 @@ export function settingsAdapter(first, second, instances = false) {
 		},
 		classify({name, data}) {
 			if (reads.has(name)) { return undefined; }
+			if (startup.has(name) && isDeepStrictEqual(data, startup.get(name))) { return undefined; }
 			if (name === "chat_relay:ControllerSettingsSaveRequest") {
 				const expected = data.expected[prefix];
 				const next = data.fields[prefix];

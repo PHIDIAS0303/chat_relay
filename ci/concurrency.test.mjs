@@ -61,6 +61,21 @@ test("the prefix-only adapter blocks unrelated and unguarded writes before forwa
 	}
 });
 
+test("the local stack can initialize other plugins without enabling subscriptions or changing their data", () => {
+	const {classify} = settingsAdapter("[A]", "[B]");
+	const storage = "subspace_storage:SetStorageSubscriptionRequest";
+	const surface = "surface_export:SetSurfaceExportSubscriptionRequest";
+	const conflicts = "surface_export:ListLineageConflictsRequest";
+	const idle = {tree: false, transfers: false, logs: false, transferId: null};
+	assert.equal(classify({name: storage, data: {storage: false}}), undefined);
+	assert.equal(classify({name: surface, data: idle}), undefined);
+	assert.equal(classify({name: conflicts, data: {instanceId: null}}), undefined);
+	assert.throws(() => classify({name: storage, data: {storage: true}}));
+	assert.throws(() => classify({name: surface, data: {...idle, logs: true}}));
+	assert.throws(() => classify({name: conflicts, data: {instanceId: null, other: true}}));
+	assert.throws(() => classify({name: "surface_export:ResolvePlatformLineageRequest", data: {instanceId: null}}));
+});
+
 async function setup(t) {
 	const directory = await mkdtemp(join(tmpdir(), "relay-prefix-"));
 	t.after(() => rm(directory, {recursive: true, force: true}));

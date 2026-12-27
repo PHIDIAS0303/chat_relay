@@ -54,16 +54,18 @@ clusterioctl --output json chat-relay icons add item:iron-plate item:copper-plat
 
 Use the pack ID, `applicationId` and `selector` values from your own inventory. Choose rows marked `addable`. An empty pack list means no usable catalog is available. Check the [Asset Library setup](../README.md) and try the list again once the pack is ready.
 
-Omitting `--server` targets the bot application. For a server, include the same `--server 123456789012345678` on `list` and `add`. Check the application, server, pack, proposed names, creates and available slots in the preview. Several objects may share one emoji. Chat Relay links matching artwork in the pack automatically.
+Omitting `--server` targets the bot application. For a server, include the same `--server 123456789012345678` on `list` and `add`. Check the application, server, pack, selected objects, actions, creates and available slots in the preview. Check final emoji names in `icons list` after the upload. Several objects may share one emoji. Chat Relay links matching artwork in the pack automatically.
 
 `icons add` creates a review without uploading anything. It replaces the previous upload review for your account, including one from the dashboard. Copy its `review` ID into `review` and use the same account within five minutes.
 
 ```sh
 clusterioctl --output json chat-relay icons apply "$review"
-clusterioctl --output json chat-relay icons job
+clusterioctl --output json chat-relay icons job --expect "$review"
 ```
 
-An accepted job can still fail. Poll `icons job` until its state is `complete`, `failed` or `cancelled`. To stop a running job, use `icons job --cancel "$review"` with that exact job ID. Cancellation acts between uploads. Already created emojis remain. Check `job.created` and run `icons list` for the same destination before planning any further uploads. After a controller restart use the inventory, since the job and review are temporary.
+An accepted job can still fail. Poll `icons job --expect "$review"` until its state is `complete`, `failed` or `cancelled`. Without `--expect` the result is the latest job for that account, including jobs started on the dashboard. A missing or different job ID leaves the outcome unknown. To stop a running job, use `icons job --cancel "$review"` with that exact job ID. Cancellation acts between uploads. Already created emojis remain. Check `job.created` and inspect Discord before trying again. After a controller restart the job and review are lost.
+
+After a partial failure, an uploaded image can still appear as new because the links are saved at the end. Keep the original selectors. Check `icons list` and preview the remaining selection with `icons add` on the same destination. An action of `reuse` means Chat Relay can use an existing emoji. Review `retry` actions carefully before applying. Never repeat a write automatically after a lost reply.
 
 ## Remove or rename an emoji
 

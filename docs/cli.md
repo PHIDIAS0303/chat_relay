@@ -57,6 +57,7 @@ Start only the most recently reviewed upload for this account
 
 Check the last upload for this account or stop that job between uploads
 
+- `[--expect <string>]` — Fail unless this job ID is still current
 - `[--cancel <string>]` — Exact job ID to stop
 
 ## icons external

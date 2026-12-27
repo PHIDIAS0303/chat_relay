@@ -5,7 +5,7 @@ import {
 	PlanIconSyncRequest, RemoveAppIconRequest, RemoveEmojiRequest, RemoveServerIconRequest, RenameEmojiRequest,
 	type IconJob,
 } from "../iconMessages.js";
-import {ICON_CAPACITY} from "../iconReport.js";
+import {ICON_CAPACITY, type ReportRow} from "../iconReport.js";
 import {addable, keyOf, planProblem, removable, removalTarget, validateName} from "../iconReview.js";
 import {applyOption, discordId, reviewed, show, writeOnce, type Builder} from "./review.js";
 
@@ -48,6 +48,10 @@ async function inventory(ctl: Ctl, args: Scope, pack: number) {
 	return report;
 }
 
+function selectable(row: ReportRow) {
+	return !row.quality && row.category !== "quality" && addable(row);
+}
+
 async function add(args: Target & {pack: number; selection: string[]}, ctl: Ctl) {
 	const {pack, selection} = args;
 	if (!selection.length || selection.length > ICON_CAPACITY || new Set(selection).size !== selection.length) {
@@ -55,8 +59,10 @@ async function add(args: Target & {pack: number; selection: string[]}, ctl: Ctl)
 	}
 	const report = await inventory(ctl, args, pack);
 	checkApp(args, report.applicationId);
-	if (report.server && !report.server.canCreate) { throw new CommandError("The bot cannot add server emojis."); }
-	const available = new Map(report.rows.filter(addable).map(row => [keyOf(row), row]));
+	if (report.server && !report.server.canCreate) {
+		throw new CommandError("The bot needs Create Expressions to add server emojis.");
+	}
+	const available = new Map(report.rows.filter(selectable).map(row => [keyOf(row), row]));
 	const rows = selection.map(key => {
 		const row = available.get(key);
 		if (!row) { throw new CommandError("Choose available category:id values from icons list."); }
@@ -79,7 +85,9 @@ function jobId(value: string) {
 
 function progress(ctl: Ctl, job?: IconJob) {
 	if (job?.state === "failed" || job?.state === "cancelled") {
-		show(ctl, {job, problem: "Check icons list for confirmed uploads and pending entries before planning again."});
+		show(ctl, {
+			job, problem: "Check Discord and preview the same selectors with icons add to see reuse or retry actions.",
+		});
 		process.exitCode = 1;
 	} else {
 		show(ctl, {job: job ?? null});
@@ -91,6 +99,9 @@ async function external(ctl: Ctl, args: Scope) {
 	const result = await ctl.send(new ExternalEmojisRequest(server));
 	if (server !== result.serverId || server && !result.serverName) {
 		throw new CommandError("Could not verify the Discord server.");
+	}
+	if (server && !result.canRename) {
+		throw new CommandError("The bot needs Manage Expressions to edit other people's server emojis.");
 	}
 	return result;
 }
@@ -159,7 +170,7 @@ export function registerIconCommands(icons: CommandTree) {
 			const report = await inventory(ctl, args, args.pack);
 			// Keep the catalog and slot counts. Only the dashboard needs the tab images.
 			show(ctl, {...report, layout: undefined, rows: report.rows.map(row => ({
-				...row, selector: keyOf(row), addable: addable(row),
+				...row, selector: keyOf(row), addable: report.server?.canCreate !== false && selectable(row),
 			}))});
 		},
 	}));
@@ -183,12 +194,19 @@ export function registerIconCommands(icons: CommandTree) {
 	}));
 	icons.add(new Command({
 		definition: ["job", "Check the last upload for this account or stop that job between uploads", y => {
+			y.option("expect", {type: "string", nargs: 1, describe: "Fail unless this job ID is still current"});
 			y.option("cancel", {type: "string", nargs: 1, describe: "Exact job ID to stop"});
 		}],
-		handler: async ({cancel}: {cancel?: string}, ctl: Ctl) => {
+		handler: async ({cancel, expect}: {cancel?: string; expect?: string}, ctl: Ctl) => {
+			const id = expect === undefined ? cancel : jobId(expect);
+			if (cancel !== undefined && cancel !== id) {
+				throw new CommandError("Use the same job ID for cancellation.");
+			}
 			const request = new IconJobRequest(cancel === undefined ? undefined : jobId(cancel));
 			const {job} = await (cancel ? writeOnce("Check icons job", () => ctl.send(request)) : ctl.send(request));
-			if (cancel && job?.id !== cancel) { throw new CommandError("Job changed. Check icons job."); }
+			if (id && job?.id !== id) {
+				throw new CommandError("Job changed or missing. Verify the upload in Discord before planning again.");
+			}
 			progress(ctl, job);
 		},
 	}));

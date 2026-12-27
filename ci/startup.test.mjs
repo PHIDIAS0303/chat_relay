@@ -69,6 +69,7 @@ async function checkTerminal(t, root, plugin, logger, control) {
 	}
 	assert.deepEqual(await run("icons", "packs"), []);
 	assert.deepEqual(await run("commands", "list"), {});
+	await assert.rejects(run("commands", "get", "/online"), /Command not found/);
 	assert.deepEqual((await run("events", "list")).events, []);
 	await assert.rejects(run("discord", "servers"), /lookup unavailable/);
 	print.mock.restore();

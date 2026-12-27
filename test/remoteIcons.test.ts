@@ -162,8 +162,11 @@ it("reports a partial upload without repeating the failed create", async ({open,
 	const {review} = await add(IRON, SECOND);
 	await run("apply", review);
 	expect(await wait()).toMatchObject({state: "failed", created: 1, total: 2});
-	expect(await run("job")).toMatchObject({job: {state: "failed", created: 1, total: 2}});
+	expect(await run("job")).toMatchObject({
+		job: {state: "failed", created: 1, total: 2}, problem: expect.stringMatching(/icons add/),
+	});
 	expect(process.exitCode).toBe(1);
+	expect(await add(IRON, SECOND)).toMatchObject({rows: [{action: "reuse"}, {action: "retry"}]});
 	expect(discord.routes("POST")).toEqual([route, route]);
 });
 
@@ -204,7 +207,9 @@ it("cancels only the named job before its first upload", async ({open, discord})
 	});
 	try {
 		await run("apply", review);
-		await expect(run("job", "--cancel", "00000000-0000-0000-0000-000000000000")).rejects.toThrow("Job changed");
+		const other = "00000000-0000-0000-0000-000000000000";
+		await expect(run("job", "--cancel", review, "--expect", other)).rejects.toThrow(/same job/);
+		await expect(run("job", "--cancel", other)).rejects.toThrow("Job changed");
 		expect(await run("job")).toMatchObject({job: {state: "running"}});
 		expect(await run("job", "--cancel", review)).toMatchObject({job: {state: "stopping"}});
 	} finally {
@@ -219,4 +224,32 @@ it("reports an unconfirmed cancellation without repeating the request", async ({
 	send.mockRejectedValueOnce(new Error("private connection detail"));
 	await expect(run("job", "--cancel", "00000000-0000-0000-0000-000000000000")).rejects.toThrow(/check icons job/i);
 	expect(send).toHaveBeenCalledOnce();
+});
+
+it("does not mistake a later dashboard job or a missing job for the reviewed upload", async ({open}) => {
+	const {run, add, wait} = await open();
+	const first = await add(IRON);
+	await expect(run("job", "--expect", first.review)).rejects.toThrow(/job/i);
+	await run("apply", first.review);
+	expect(await wait()).toMatchObject({state: "complete"});
+	const second = await add(SECOND);
+	await run("apply", second.review);
+	expect(await wait()).toMatchObject({state: "complete"});
+	await expect(run("job", "--expect", first.review)).rejects.toThrow(/job/i);
+	expect(await run("job", "--expect", second.review)).toMatchObject({job: {id: second.review, state: "complete"}});
+});
+
+it("distinguishes missing Discord expression permissions from an empty inventory", async ({open, discord}) => {
+	const {run, destination, add} = await open(true);
+	discord.answer("GET", Routes.guild(GUILD), {
+		id: GUILD, owner_id: OTHER, name: "Factory", premium_tier: 0, features: [],
+		roles: [{id: GUILD, permissions: "0"}],
+	});
+	const list = await run<{rows: {addable: boolean}[]}>("list", ...PACK, ...destination);
+	expect(list.rows.length).toBeGreaterThan(0);
+	expect(list.rows.filter(row => row.addable)).toEqual([]);
+	await expect(add(IRON)).rejects.toThrow(/Create Expressions/);
+	await expect(run("external", ...destination)).rejects.toThrow(/Manage Expressions/);
+	await expect(run("remove", KEEP.id, "--external", ...TARGET, ...destination)).rejects.toThrow(/Manage Expressions/);
+	expect(discord.routes("DELETE")).toEqual([]);
 });

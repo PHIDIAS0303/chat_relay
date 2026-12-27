@@ -123,6 +123,44 @@ test("a deleted command says what comes back with it, and an earlier message goe
 	await expect(alert).not.toContainText("added");
 });
 
+for (const width of [1040, 390]) {
+	test(`the picker stays with a deleted draft until it is saved or discarded at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 900});
+		const tab = await openCommands(page);
+		const picker = tab.getByLabel("Choose a command");
+		const current = tab.getByRole("complementary").locator("[aria-current]");
+		await click(tab, "Edit command");
+		await tab.getByLabel("Description").fill("My kick");
+		await page.evaluate(() => window.changeCommand("kick", null));
+		await click(tab, "Save command");
+		await expect(tab.getByRole("alert")).toContainText("deleted /kick");
+		const deleted = width === 390 ? picker.locator("option:checked") : current;
+		await expect(deleted).toHaveText(/\/kick.*Deleted/);
+		await expect(deleted).toBeDisabled();
+		await page.evaluate(() => { window.commandSave = undefined; });
+
+		if (width === 390) { await picker.press("ArrowDown"); } else { await click(tab, "/online"); }
+		await click(page, "Keep editing");
+		await expect(deleted).toHaveText(/\/kick.*Deleted/);
+		await expect(tab.getByLabel("Description")).toHaveValue("My kick");
+		expect(await saved(page)).toBeUndefined();
+
+		if (width === 390) {
+			await picker.selectOption("online");
+			await click(page, "Discard changes");
+			await expect(picker).toHaveValue("online");
+			await expect(tab.getByRole("heading", {name: "/online"})).toBeVisible();
+			expect(await saved(page)).toBeUndefined();
+		} else {
+			await click(tab, "Save command");
+			await expect(current).toContainText("/kick");
+			await expect(current).toBeEnabled();
+			await expect(tab.getByText("My kick")).toBeVisible();
+			expect(await saved(page)).toMatchObject({name: "kick", expected: null});
+		}
+	});
+}
+
 test("after deletion and recreation the editor can save without restoring stale access", async ({page}) => {
 	const tab = await openCommands(page);
 	await click(tab, "Edit command");
@@ -176,6 +214,7 @@ test("a deleted command leaves focus inside the open access dialog", async ({pag
 	await page.evaluate(() => window.changeCommand("kick", null));
 	await click(dialog, "Save access");
 	await expect(dialog.getByRole("alert")).toContainText("deleted");
+	await expect(page.locator(".cr-command-picker [aria-current]")).toHaveText(/\/kick.*Deleted/);
 	await expect.poll(() => dialog.evaluate(node => node.contains(document.activeElement))).toBe(true);
 });
 

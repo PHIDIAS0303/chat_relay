@@ -10,6 +10,7 @@
 .cr-command-picker > .ant-btn { width: 100%; }
 .cr-command-picker > div:last-child { overflow-y: auto; }
 .cr-commands .cr-command-picker > div > button { padding: 9px 10px; }
+.cr-commands .cr-command-picker > div > button:disabled { cursor: default; }
 .cr-command-fields .cr-code { font-family: Consolas, monospace; }
 .cr-command-picker small { margin-left: auto; font-size: 12px; }
 .cr-command-compact { display: none; }

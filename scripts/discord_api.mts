@@ -32,7 +32,7 @@ const OPERATIONS: Record<string, readonly string[]> = {
 /** The fields that Chat Relay sends, for the schemas that would bring in many others. */
 const FIELDS: Record<string, readonly string[]> = {
 	MessageCreateRequest: ["content", "embeds", "allowed_mentions"],
-	RichEmbed: ["title", "description", "color", "author", "thumbnail"],
+	RichEmbed: ["title", "description", "color", "author", "thumbnail", "image"],
 };
 
 interface Schema {

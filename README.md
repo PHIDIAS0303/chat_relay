@@ -122,8 +122,8 @@ Chat, routing and notifications work without the optional Asset Library.
 The image status beside **Connected** shows whether preview artwork is available. Open the
 [Asset Library guide](docs/item-icons.md#optional-clusterio-graphics) to set it up.
 **Some images missing** means the Asset Library lacks some sample artwork. For instances using
-the controller’s default mod pack, Discord shows the technology or achievement icon as a thumbnail
-beside the alert title. **Research Complete** controls whether to announce finished research.
+the controller’s default mod pack, Discord shows the technology artwork below **Research Complete**.
+Achievement icons stay beside their titles. **Research Complete** controls whether to announce finished research.
 Older configurations and imports can still contain `show_research_icons` and
 `show_quality_badges`. The relay ignores both.
 
@@ -131,7 +131,7 @@ The host reads installed English achievement names and descriptions and uses a r
 prototype name for missing or modded entries. The controller gets every Factorio image
 from the Asset Library. The **Templates** preview and **Send test** use only the controller’s
 default pack. Without the matching image, alerts and previews
-keep their text. See [Discord permissions](docs/discord-bot.md) for thumbnail and embed permissions.
+keep their text. See [Discord permissions](docs/discord-bot.md) for image and embed permissions.
 
 Instance config
 ------------------------
@@ -264,8 +264,8 @@ the checks at the same time and saves the output of each in `dist/verify/`.
 The optional [two-host test](docs/testing-and-releases.md#full-game-tests) runs two real games with a mock Discord
 connection and a reusable headless installation. See [local operations](docs/local.md) for
 preflight, deployment and recovery on a Surface Export development stack. The optional
-[Discord check](docs/local.md#live-discord-check) exercises a temporary server emoji and
-admin command, verifies cleanup and checks a Research Complete sample in the test channel.
+[Discord check](docs/local.md#live-discord-check) can verify just a Research Complete sample
+or also exercise a temporary server emoji and admin command and verify cleanup.
 
 ### Dashboard regression tests
 

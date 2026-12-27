@@ -46,7 +46,7 @@ export function ExtendedPreview(props: Preview) {
 				&& <AchievementPreview icon={images?.achievementIcon} light={message.attachment} />}
 			{kind === "RESEARCH" && images?.researchIcon && <div className="cr-research">
 				<strong>{NOTICES.RESEARCH.label}</strong>
-				<Thumbnail icon={images.researchIcon} />
+				<img src={`data:image/png;base64,${images.researchIcon}`} alt="Mining productivity" />
 			</div>}
 		</>;
 	}

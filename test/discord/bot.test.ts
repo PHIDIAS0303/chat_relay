@@ -501,7 +501,7 @@ describe("DiscordBot.send", () => {
 		expect(world.posts[0].body).toEqual({content: chat, allowed_mentions: {parse: []}});
 	});
 
-	it("attaches the research tile without repeating the templated content", async ({bot, world}) => {
+	it("shows research as the main image without repeating the templated content", async ({bot, world}) => {
 		await withPermissions(bot, true, true);
 		const research = "[Gleba] Mining productivity at level 6 has been researched";
 		expect(await bot.send(CHANNEL, research, {researchIcon: card.icon})).toEqual({sent: 1});
@@ -509,7 +509,7 @@ describe("DiscordBot.send", () => {
 		expect(world.posts[0].body).toEqual({
 			content: research, allowed_mentions: {parse: []},
 			embeds: [{
-				title: "Research Complete", color: 0x59b8ec, thumbnail: {url: "attachment://research.png"},
+				title: "Research Complete", color: 0x59b8ec, image: {url: "attachment://research.png"},
 			}],
 		});
 	});

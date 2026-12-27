@@ -10,16 +10,17 @@ import {
 	canPostCard, checkChannel, checkImage, checkRoute, findSample, guardedSend, registryFingerprint,
 } from "../scripts/live/probe.mjs";
 import {options, run} from "../scripts/live/run.mjs";
-import {findThumbnail, verifyScreenshot} from "../scripts/live/visual.mjs";
+import {findArtwork, verifyScreenshot} from "../scripts/live/visual.mjs";
 
 const guild = "100000000000000001";
 const channel = "100000000000000002";
 const bot = "100000000000000003";
 const link = `https://discord.com/channels/${guild}/${channel}`;
-const thumbnail = new PNG({width: 128, height: 128});
-thumbnail.data.fill(255);
-thumbnail.data.fill(32, 0, 128 * 64 * 4);
-const png = PNG.sync.write(thumbnail);
+const size = 260;
+const native = new PNG({width: size, height: size});
+native.data.fill(255);
+native.data.fill(32, 0, size * size * 2);
+const png = PNG.sync.write(native);
 const art = checkImage(png);
 const args = [link, "10", "42", "battery"];
 const live = options(["--live", ...args], {});
@@ -122,7 +123,7 @@ async function setup(t) {
 			if (action === "inventory") { return structuredClone(discord); }
 			if (action === "sample") { return {message, artwork: art, png: png.toString("base64")}; }
 			if (action === "send") { writes.push(action); }
-			return {artwork: art};
+			return {artwork: art, size};
 		},
 		log() {}, pause() {},
 	};
@@ -147,6 +148,48 @@ test("live effects require a full explicit local command", async t => {
 	assert.deepEqual(await readdir(s.directory), []);
 });
 
+test("the research-only mode checks the destination and posts without command or emoji changes", async t => {
+	const s = await setup(t);
+	s.report.remaining = 0;
+	s.report.server.canCreate = false;
+	s.discord.registry = null; // Stale links matter only for an upload.
+	const target = args.slice(0, 3);
+	assert.throws(() => options(["--live-research", ...args], {}));
+	assert.throws(() => options(["--live-research", ...target], {CI: "true"}));
+	await s.start(options(["--check-research", ...target], {}));
+	assert.deepEqual(s.writes, []);
+	const ctl = s.io.ctl;
+	s.io.ctl = argv => {
+		assert(!argv.includes("save") && !argv.includes("add") && !argv.includes("--apply"));
+		return ctl(argv);
+	};
+	await s.start(options(["--live-research", ...target], {}));
+	assert.deepEqual(s.writes, ["send"]);
+	const [receipt] = await readdir(s.directory);
+	assert.equal(JSON.parse(await readFile(join(s.directory, receipt), "utf8")).target.size, 260);
+});
+
+test("a lost research-only post response recovers by reading the marker, never sending again", async t => {
+	const s = await setup(t);
+	const original = s.io.probe;
+	s.io.probe = action => {
+		const reply = original(action);
+		if (action === "send") { throw new Error("Interrupted"); }
+		return reply;
+	};
+	await assert.rejects(s.start(options(["--live-research", ...args.slice(0, 3)], {})), /Interrupted/);
+	await s.start(recover);
+	assert.deepEqual(s.writes, ["send"]);
+});
+
+test("a capped preview blocks a live write before creating a command or emoji", async t => {
+	const s = await setup(t);
+	const original = s.io.probe;
+	s.io.probe = action => (action === "check" ? {artwork: art, size: 128} : original(action));
+	await assert.rejects(s.start(), /native/);
+	assert.deepEqual(s.writes, []);
+});
+
 test("a text-only destination or missing history cannot verify a research post", () => {
 	const needed = [bits.ViewChannel, bits.SendMessages, bits.EmbedLinks, bits.AttachFiles, bits.ReadMessageHistory];
 	const all = needed.reduce((permissions, bit) => permissions | bit);
@@ -155,30 +198,72 @@ test("a text-only destination or missing history cannot verify a research post",
 	for (const permission of needed) { assert(!canPostCard(all & ~permission, bits)); }
 });
 
-test("missing image permissions block the live check before any write", async t => {
-	const s = await setup(t);
-	const original = s.io.probe;
-	s.io.probe = action => (action === "check" ? {canPost: false, artwork: art} : original(action));
-	await assert.rejects(s.start(), /Attach Files/);
-	assert.deepEqual(s.writes, []);
-	assert.deepEqual(await readdir(s.directory), []);
+test("missing image permissions block both live modes before any write", async t => {
+	for (const mode of [live, options(["--live-research", ...args.slice(0, 3)], {})]) {
+		const s = await setup(t);
+		const original = s.io.probe;
+		s.io.probe = action => (action === "check" ? {canPost: false, artwork: art, size} : original(action));
+		await assert.rejects(s.start(mode), /Attach Files/);
+		assert.deepEqual(s.writes, []);
+		assert.deepEqual(await readdir(s.directory), []);
+	}
 });
 
-test("revoked image permissions leave no unfindable post or temporary resources", async t => {
-	const s = await setup(t);
-	const original = s.io.probe;
-	s.io.probe = action => {
-		assert.notEqual(action, "sample");
-		return action === "send" ? {canPost: false} : original(action);
-	};
-	await assert.rejects(s.start(), /Attach Files/);
-	const prior = [...s.writes];
-	await s.start(recover);
-	assert.deepEqual(s.writes, prior);
-	assert(!s.writes.includes("send"));
-	assert.deepEqual(s.discord.emojis, [existing]);
-	assert.deepEqual(s.discord.commands, []);
-	assert(!(await readdir(s.directory)).includes(`${guild}.json`));
+test("revoked image permissions leave no unfindable post or temporary resources in either mode", async t => {
+	for (const mode of [live, options(["--live-research", ...args.slice(0, 3)], {})]) {
+		const s = await setup(t);
+		const original = s.io.probe;
+		s.io.probe = action => {
+			assert.notEqual(action, "sample");
+			return action === "send" ? {canPost: false} : original(action);
+		};
+		await assert.rejects(s.start(mode), /Attach Files/);
+		const prior = [...s.writes];
+		await s.start(recover);
+		assert.deepEqual(s.writes, prior);
+		if (mode.researchOnly) { assert.deepEqual(s.writes, []); }
+		assert(!s.writes.includes("send"));
+		assert.deepEqual(s.discord.emojis, [existing]);
+		assert.deepEqual(s.discord.commands, []);
+		assert(!(await readdir(s.directory)).includes(`${guild}.json`));
+	}
+});
+
+test("the Discord download can exceed the old byte cap and must match the exact native dimensions", () => {
+	const tile = new PNG({width: 272, height: 272});
+	let seed = 42;
+	for (let i = 0; i < tile.data.length; i++) {
+		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+		tile.data[i] = seed >>> 24;
+	}
+	const bytes = PNG.sync.write(tile);
+	assert(bytes.length > 131072);
+	const expected = checkImage(bytes);
+	assert.equal(checkImage(bytes, expected, undefined, 272), expected);
+	assert.throws(() => checkImage(bytes, expected, undefined, 256));
+	assert.throws(() => checkImage(Buffer.concat([bytes, Buffer.alloc(512 * 1024)])));
+});
+
+test("the native visual match fails if only the floating badge is missing", () => {
+	const tile = new PNG({width: size, height: size});
+	tile.data.fill(255);
+	const screen = new PNG({width: size, height: size});
+	for (let y = 0; y < size; y++) {
+		for (let x = 0; x < size; x++) {
+			const offset = (y * size + x) * 4;
+			tile.data.fill(135 + (x + y) % 100, offset, offset + 3);
+		}
+	}
+	PNG.bitblt(tile, screen, 0, 0, size, size, 0, 0);
+	for (let y = size - 62; y < size; y++) {
+		for (let x = size - 62; x < size; x++) {
+			const offset = (y * size + x) * 4;
+			tile.data.fill(5, offset, offset + 3);
+		}
+	}
+	assert.equal(findArtwork(screen, tile), null);
+	PNG.bitblt(tile, screen, 0, 0, size, size, 0, 0);
+	assert.deepEqual(findArtwork(screen, tile), {size, error: 0});
 });
 
 test("visual check locates a full thumbnail in a message and rejects blank, wrong or clipped art", () => {
@@ -186,20 +271,20 @@ test("visual check locates a full thumbnail in a message and rejects blank, wron
 	const crop = new PNG({width: 160, height: 100});
 	tile.data.fill(255);
 	crop.data.fill(255);
-	assert.equal(findThumbnail(crop, tile), null);
+	assert.equal(findArtwork(crop, tile), null);
 	for (let i = 0; i < tile.data.length; i += 4) {
 		tile.data[i] = (i / 4) % 255;
 		tile.data[i + 1] = (i / 320) % 255;
 		tile.data[i + 2] = 20;
 	}
-	assert.equal(findThumbnail(crop, tile), null);
+	assert.equal(findArtwork(crop, tile), null);
 	PNG.bitblt(tile, crop, 0, 0, 80, 80, 61, 7);
-	assert.deepEqual(findThumbnail(crop, tile), {size: 80, error: 0});
+	assert.deepEqual(findArtwork(crop, tile), {size: 80, error: 0});
 	crop.data.fill(0, 0, 160 * 50 * 4);
-	assert.equal(findThumbnail(crop, tile), null);
+	assert.equal(findArtwork(crop, tile), null);
 	crop.data.fill(0);
 	PNG.bitblt(tile, crop, 0, 0, 32, 32, 61, 7);
-	assert.equal(findThumbnail(crop, tile), null);
+	assert.equal(findArtwork(crop, tile), null);
 });
 
 test("visual checks reject incomplete receipts or changed artwork before opening Chromium", async t => {
@@ -486,24 +571,27 @@ test("a foreign job or failed preflight never starts the live test", async t => 
 	}
 });
 
-test("only the named CRE text channel, exact run, bot, PNG and large thumbnail qualify", () => {
+test("only the named CRE text channel, exact run, bot, PNG and main image qualify", () => {
 	checkChannel({guild, channel}, destination, room);
 	for (const wrong of [{name: "change-log"}, {type: 1}, {guild_id: bot}, {id: bot}]) {
 		assert.throws(() => checkChannel({guild, channel}, destination, {...room, ...wrong}));
 	}
 	const url = `https://cdn.discordapp.com/attachments/${channel}/${message}/research.png?ex=hidden`;
-	const image = {width: 128, height: 128, url};
+	const image = {width: size, height: size, url};
 	const sample = {
 		id: message, author: {id: bot}, channel_id: channel, content: "Mining productivity at level 6 · CRE-123 -test",
-		embeds: [{title: "Research Complete", thumbnail: image}],
+		embeds: [{title: "Research Complete", image}],
 	};
-	const find = (...rows) => findSample(rows, {channel, bot, run: "123"});
+	const find = (...rows) => findSample(rows, {channel, bot, run: "123", size});
 	assert.equal(find(sample).id, message);
+	const old = {...sample, embeds: [{title: "Research Complete", thumbnail: {...image, width: 128, height: 128}}]};
+	assert.throws(() => find(old));
+	assert.equal(findSample([old], {channel, bot, run: "123"}).id, message);
 	assert.equal(find({...sample, author: {id: channel}}, {...sample, content: "older"}), null);
 	assert.throws(() => find(sample, sample));
 	const badImages = [{width: 24}, {height: 24}, {url: "https://example.org/other"}, {url: url.replace(channel, bot)}];
 	for (const bad of badImages) {
-		assert.throws(() => find({...sample, embeds: [{title: "Research Complete", thumbnail: {...image, ...bad}}]}));
+		assert.throws(() => find({...sample, embeds: [{title: "Research Complete", image: {...image, ...bad}}]}));
 	}
 	const picture = new PNG({width: 128, height: 128});
 	picture.data.fill(0);

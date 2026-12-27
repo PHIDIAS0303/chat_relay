@@ -163,9 +163,9 @@ describe("public Asset Library snapshots", () => {
 		const burst = {...chest, name: "chest-explosion", category: "entity", type: "explosion"};
 		const reader = replay([rail, remnants, railBlast, spray, fountain, water, splash, blast, burst, chest]);
 		const group = (id: string, members: typeof fixture.icons) => ({
-			id, icon: {type: "item-group", name: id}, localeKey: id, subgroups: [{members}],
+			id, icon: {type: "item-group" as const, name: id}, localeKey: id, subgroups: [{id, members}],
 		});
-		const getIconMenu = async () => ({groups: [
+		const getIconMenu = async () => ({unplaced: [], groups: [
 			group("effects", [remnants, blast, splash, burst, spray, railBlast]),
 			group("items", [chest]), group("fluids", [water]), group("decorations", [fountain]),
 		]});
@@ -195,12 +195,12 @@ describe("public Asset Library snapshots", () => {
 
 	it("puts ordered navigation in pack reports only and keeps it separate from the inventory", async () => {
 		const reader = replay();
-		const group = {type: "item-group", name: "custom-tab"};
-		const getIconMenu = vi.fn(async () => ({groups: [{
+		const group = {type: "item-group", name: "custom-tab"} as const;
+		const getIconMenu = vi.fn(async () => ({unplaced: [], groups: [{
 			id: group.name, localeKey: "item-name.iron-plate", icon: group,
 			subgroups: [
-				{members: [{category: "space-location", type: "planet", name: "nauvis"}]},
-				{members: [{category: "item", type: "tool", name: "iron-plate"},
+				{id: "planets", members: [{category: "space-location", type: "planet", name: "nauvis"}]},
+				{id: "plates", members: [{category: "item", type: "tool", name: "iron-plate"},
 					{category: "item", type: "item", name: "iron-plate"}]},
 			],
 		}]}));

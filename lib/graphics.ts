@@ -1,9 +1,10 @@
 import type {ControllerPluginContext} from "@clusterio/controller";
-import type {AssetImage, AssetSnapshot, IconQuery, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
+import type {AssetImage, AssetSnapshot, InventoryIcon} from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
 import {assetLibrary, loadError} from "./assetLibrary.js";
 import {reasonOf} from "./diagnostics.js";
 import {pixelDigest} from "./iconTiles.js";
+import {RESEARCH_MAX_SIDE, RESEARCH_PNG_BYTES} from "./iconPack.js";
 
 /** Artwork is optional. Without a connection the relay keeps sending text. */
 export async function connectGraphics({controller, plugins, logger}: ControllerPluginContext) {
@@ -38,12 +39,33 @@ async function checkedPixels(snapshot: AssetSnapshot, {source, digest}: Inventor
 	return pixelDigest(image) === digest ? image : undefined;
 }
 
-// The published reader and offline providers may only support individual lookups.
-type BatchSnapshot = AssetSnapshot & {
-	getIcons?(queries: readonly IconQuery[]): Promise<readonly (AssetImage | undefined)[]>;
-};
+// Technology badges can extend beyond the base sprite. Verify the actual PNG
+// against the native digest, leaving the inventory's capped approval untouched.
+export async function nativeResearch(snapshot: AssetSnapshot, row: InventoryIcon) {
+	const {type, name, source} = row;
+	let asset;
+	try {
+		asset = await snapshot.getNativeIcon?.({type, name});
+	} catch (err) {
+		if (err instanceof Error && "code" in err && err.code === "INCOMPATIBLE_SERVICE") { return undefined; }
+		throw err;
+	}
+	if (!asset) { return undefined; }
+	const {width, height} = asset;
+	if (asset.source !== source || !Number.isInteger(width) || width < 1 || width > RESEARCH_MAX_SIDE
+		|| width !== height) { throw new Error("Invalid native technology image"); }
+	const png = await asset.toPNG();
+	snapshot.assertCurrent();
+	if (!Buffer.isBuffer(png) || png.length < 33 || png.length > RESEARCH_PNG_BYTES
+		|| png.readBigUInt64BE(0) !== 0x89504e470d0a1a0an || png.toString("latin1", 12, 16) !== "IHDR"
+		|| png.readUInt32BE(16) !== width || png.readUInt32BE(20) !== height
+		|| pixelDigest(PNG.sync.read(png)) !== asset.digest) {
+		throw new Error("Invalid native technology PNG or digest");
+	}
+	return png.toString("base64");
+}
 
-export async function readImages(snapshot: BatchSnapshot, rows: InventoryIcon[],
+export async function readImages(snapshot: AssetSnapshot, rows: InventoryIcon[],
 	failed: (row: InventoryIcon, error: unknown) => void) {
 	const pixels = new Map<InventoryIcon, PNG>();
 	if (!rows.length) { return pixels; }

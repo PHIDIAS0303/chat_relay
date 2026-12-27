@@ -11,11 +11,9 @@ import {plugin} from "../index.js";
 import type {IconPack} from "../lib/iconPack.js";
 import {anyField, controllerContext, pluginInfo} from "./fakes.js";
 import {mockLogger} from "./logger.js";
+import {settled} from "./settled.js";
 
 addPluginConfigFields([plugin as PluginNodeEnvInfo]);
-
-// Some tests freeze every timer before they start a controller.
-const realImmediate = setImmediate;
 
 type Handler = (...args: unknown[]) => unknown;
 type Settings = Record<string, unknown>;
@@ -58,16 +56,28 @@ export interface InstanceSetup {
 	id: number;
 	status?: InstanceStatus;
 	settings?: Settings;
-	/** What the host reported about the running game. */
+	/** The game that runs. */
 	factorioVersion?: InstanceRecord["factorioVersion"];
 	gamePort?: number;
+	/** What the controller had saved, in place of `settings`. */
+	config?: InstanceConfig;
 }
+
+type Game = Pick<InstanceSetup, "factorioVersion" | "gamePort">;
+
+/** As in notifyStatus of Clusterio's host: the port always, and the real version only while the game runs. */
+const reported = (status: InstanceStatus, config: InstanceConfig, {factorioVersion, gamePort}: Game) => ({
+	status, gamePort: gamePort ?? config.get("factorio.game_port") ?? 34197,
+	factorioVersion: status === "running" && factorioVersion || config.get("factorio.version"),
+});
 
 export const fromControl = (id = 1) => new Address(Address.control, id);
 export const fromInstance = (id: number) => new Address(Address.instance, id);
 
 export interface ClusterSetup {
 	settings?: Settings;
+	/** What the controller had saved, in place of `settings`. */
+	config?: ControllerConfig;
 	instances?: InstanceSetup[];
 	packs?: IconPack[];
 	/** What the controller entrypoints of other plugins return, by name. */
@@ -75,14 +85,18 @@ export interface ClusterSetup {
 }
 
 /** Load the controller plugin on a cluster in memory. Tests choose what the Discord bot answers. */
-export async function startController({settings, instances = [], packs = [], others = {}}: ClusterSetup = {}) {
+export async function startController({
+	settings, config: saved, instances = [], packs = [], others = {},
+}: ClusterSetup = {}) {
 	const pluginInfos = Object.keys(others).map(name => pluginInfo({name, controllerEntrypoint: "controller"}));
 	addPluginConfigFields(pluginInfos);
+	// A config has only the fields that are known when it is made.
+	const config = saved ?? controllerConfig(settings);
 	const loadedPlugins = new Set<PluginNodeEnvInfo>();
-	const records = instances.map(({id, status = "running", settings: own, ...reported}) => ({
-		id, status, factorioVersion: reported.factorioVersion, gamePort: reported.gamePort,
-		config: instanceConfig({"instance.id": id, "instance.name": `Instance ${id}`, ...own}),
-	}));
+	const records = instances.map(({id, status = "running", settings: own, config: kept, ...game}) => {
+		const instance = kept ?? instanceConfig({"instance.id": id, "instance.name": `Instance ${id}`, ...own});
+		return {id, config: instance, ...reported(status, instance, game)};
+	});
 	const hooks = {
 		modPacksUpdated: hook(), playerEvent: hook(), instanceConfigFieldChanged: hook(), instanceStatusChanged: hook(),
 		hostConnectionEvent: hook(), shutdown: hook(),
@@ -90,7 +104,7 @@ export async function startController({settings, instances = [], packs = [], oth
 	const handlers = new Map<unknown, Handler>();
 	const controller = {
 		hooks, pluginInfos, loadedPlugins,
-		config: controllerConfig(settings),
+		config,
 		instances: new Map(records.map(record => [record.id, record])),
 		modPacks: new Map(packs.map(pack => [pack.id, pack])),
 		hosts: new Map<number, {name: string}>(),
@@ -99,7 +113,7 @@ export async function startController({settings, instances = [], packs = [], oth
 		handle: vi.fn((type: unknown, handler: Handler) => { handlers.set(type, handler); }),
 		sendTo: vi.fn(async (_dst: unknown, _message: unknown): Promise<unknown> => undefined),
 	};
-	const logger = mockLogger();
+	const logger = {...mockLogger(), audit: vi.fn()};
 	await loadController(controllerContext({
 		controller, plugin: {name: "chat_relay"}, logger,
 		plugins: {
@@ -107,7 +121,7 @@ export async function startController({settings, instances = [], packs = [], oth
 		},
 	}));
 	// Clusterio marks plugins as loaded only when all of them are.
-	await new Promise(resolve => realImmediate(resolve));
+	await settled();
 	for (const info of pluginInfos) { loadedPlugins.add(info); }
 
 	/**
@@ -124,7 +138,18 @@ export async function startController({settings, instances = [], packs = [], oth
 		return await handlers.get(message.constructor)!(received, src) as Answer<Message>;
 	}
 
-	return {controller, hooks, logger, call, records};
+	/** Let the host report another status. Without a game it is one with the values that are set. */
+	async function changeStatus(record: typeof records[number], status: InstanceStatus, game: Game = {}) {
+		const previous = record.status;
+		Object.assign(record, reported(status, record.config, game));
+		await hooks.instanceStatusChanged.invoke(record, previous);
+	}
+
+	let stopped: Promise<void> | undefined;
+	/** Shut the plugin down as Clusterio does. Only the first call does something. */
+	const stop = () => (stopped ??= hooks.shutdown.invoke());
+
+	return {controller, hooks, logger, call, records, changeStatus, stop};
 }
 
 /**

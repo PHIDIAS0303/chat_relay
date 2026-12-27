@@ -4,7 +4,9 @@ import {CommandName, CommandSchema, type DiscordCommand} from "./discordCommands
 import {MANAGE_COMMANDS_PERMISSION} from "./permissions.js";
 
 const Saved = Type.Union([CommandSchema, Type.Null()]);
-const Replacement = Type.Object({session: Type.String(), taken: Type.String()});
+const Replacement = Type.Object({
+	session: Type.String(), taken: Type.String(), identity: Type.Optional(Type.String({maxLength: 64})),
+});
 const Replace = Type.Union([Type.Literal(false), Replacement]);
 export type Replace = Static<typeof Replace>;
 const SaveOutcomeSchema = Type.Union([
@@ -13,7 +15,7 @@ const SaveOutcomeSchema = Type.Union([
 	/** The note is for the admin, when Discord could not follow. */
 	Type.Object({saved: Type.Literal(true), note: Type.Union([Type.String(), Type.Null()])}),
 	/** The description of a command with this name that the bot already has there, and that is not ours. */
-	Type.Object({saved: Type.Literal(false), taken: Type.String(), session: Type.String()}),
+	Type.Object({saved: Type.Literal(false), ...Replacement.properties}),
 ]);
 export type SaveOutcome = Static<typeof SaveOutcomeSchema>;
 
@@ -29,6 +31,28 @@ export class DiscordCommandsRequest {
 	static Response = {
 		jsonSchema: Type.Record(Type.String(), CommandSchema),
 		fromJSON: (commands: Record<string, DiscordCommand>) => commands,
+	};
+}
+
+const CommandReview = Type.Object({
+	session: Type.Union([Type.String(), Type.Null()]), applicationId: Type.Union([Type.String(), Type.Null()]),
+	stored: Saved, count: Type.Integer({minimum: 0}),
+});
+
+/** CLI invocations are separate connections. Compare the chosen command and bot across them. */
+export class DiscordCommandReviewRequest {
+	declare ["constructor"]: typeof DiscordCommandReviewRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = MANAGE_COMMANDS_PERMISSION;
+	constructor(public name: string) {}
+	static jsonSchema = Type.Object({name: CommandName});
+	static fromJSON(json: {name: string}) { return new this(json.name); }
+	static Response = {
+		jsonSchema: CommandReview,
+		fromJSON: (review: Static<typeof CommandReview>) => review,
 	};
 }
 
@@ -56,14 +80,16 @@ export class SaveDiscordCommandRequest {
 		public expected: DiscordCommand | null,
 		/** The bot session and description the admin agreed to replace, or false for the initial check. */
 		public replace: Replace,
+		public reviewedSession?: string,
 	) {}
 
 	static jsonSchema = Type.Object({
 		name: CommandName, command: Saved, expected: Saved, replace: Replace,
+		reviewedSession: Type.Optional(Type.String()),
 	});
 
 	static fromJSON(json: Static<typeof SaveDiscordCommandRequest.jsonSchema>) {
-		return new this(json.name, json.command, json.expected, json.replace);
+		return new this(json.name, json.command, json.expected, json.replace, json.reviewedSession);
 	}
 
 	static Response = {jsonSchema: SaveOutcomeSchema, fromJSON: (outcome: SaveOutcome) => outcome};

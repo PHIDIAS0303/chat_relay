@@ -6,6 +6,7 @@ import type {Send} from "../lib/pluginApi.js";
 import type {PluginTemplates} from "../lib/pluginTemplates.js";
 import {controllerContext, postingRelay, runningInstance} from "./fakes.js";
 import {mockLogger} from "./logger.js";
+import {settled} from "./settled.js";
 
 /** Load one other plugin, named demo, against the real relay. Only Discord is replaced. */
 export async function load(
@@ -54,7 +55,7 @@ export async function load(
 	expect(matches(PluginNoticesRequest.Response.jsonSchema, await list())).toBe(true);
 	const send = async (data?: unknown) => {
 		expect(ref.current?.(source, data)).toBeUndefined();
-		await new Promise(resolve => setImmediate(resolve));
+		await settled();
 	};
 	return {rows, sent, send, stop, warnings: () => warn.mock.calls.map(call => String(call[0]))};
 }

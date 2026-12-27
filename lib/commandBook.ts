@@ -1,11 +1,19 @@
 import {timeout, ValidationError} from "@clusterio/lib";
 import type {Replace, SaveOutcome} from "./commandMessages.js";
 import {stackOf} from "./diagnostics.js";
-import {InvalidValue, MAX_COMMANDS, readCommand, type Commands, type DiscordCommand} from "./discordCommands.js";
+import {
+	InvalidValue, MAX_COMMANDS, readCommand, type CommandRemoval, type Commands, type DiscordCommand,
+} from "./discordCommands.js";
 import {Serial} from "./serial.js";
 
 /** discord.js can wait for an hour when Discord asks it to. */
 const DISCORD_PATIENCE_MS = 15_000;
+
+interface Listing {
+	taken: string;
+	matches: boolean;
+	identity?: string;
+}
 
 export interface BookKeeping {
 	session(): string;
@@ -15,11 +23,14 @@ export interface BookKeeping {
 	serverExists(id: number): boolean;
 	/** What the bot has on a Discord server: names and descriptions. Null while the bot is not connected. */
 	existing(guild: string, signal: AbortSignal): Promise<ReadonlyMap<string, string> | null>;
+	/** Compare the reviewed registration, including the option list and Discord permissions. */
+	inspect(guild: string, name: string, expected: DiscordCommand | undefined, signal: AbortSignal):
+		Promise<{entry?: Listing} | null>;
 	/**
 	 * Add or replace commands on a Discord server and delete others there. False while the bot is not connected.
 	 * Nothing more is changed there once the signal is aborted.
 	 */
-	publish(guild: string, wanted: Commands, removed: readonly string[], signal: AbortSignal): Promise<boolean>;
+	publish(guild: string, wanted: Commands, removed: readonly CommandRemoval[], signal: AbortSignal): Promise<boolean>;
 	readonly logger: {warn(message: string): unknown, audit(message: string): unknown};
 }
 
@@ -70,15 +81,17 @@ export class CommandBook {
 	 */
 	async save(
 		user: string, name: string, raw: DiscordCommand | null, expected: DiscordCommand | null,
-		replace: Replace = false,
+		replace: Replace = false, reviewedSession?: string,
 	): Promise<SaveOutcome> {
+		if (reviewedSession !== undefined) { this.checkSession(reviewedSession); }
 		const current = this.get(name) ?? null;
 		if (!same(current, expected)) { return {saved: false, stored: current}; }
 		const session = replace ? replace.session : this.keep.session();
+		const removal = reviewedSession && current ? {name, command: current} : name;
 		if (!raw) {
 			if (!current) { return saved(); }
 			this.store(user, name, null);
-			return this.publishing.run(async () => saved(await this.takeOff(current.guild, name, session)));
+			return this.publishing.run(async () => saved(await this.takeOff(current.guild, removal, session)));
 		}
 		const next = this.check(name, raw, current);
 		if (current && !same(current, next) && inDiscord(current) === inDiscord(next)) {
@@ -92,33 +105,41 @@ export class CommandBook {
 				throw new ValidationError(`Expected up to ${MAX_COMMANDS} commands.`);
 			}
 			this.checkSession(session);
-			const taken = await this.taken(next.guild, name, current);
+			const row = await this.lookup(next.guild, name, current, Boolean(reviewedSession));
 			this.checkSession(session);
-			if (taken !== null && (!replace || replace.taken !== taken)) {
-				return {saved: false, taken, session};
+			const checked = this.get(name) ?? null;
+			if (!same(checked, expected)) { return {saved: false, stored: checked}; }
+			if (reviewedSession && replace && (!row || row.matches)) {
+				throw new ValidationError("The Discord conflict changed. Review again without --replace.");
+			}
+			if (row && !row.matches && (!replace || replace.taken !== row.taken || replace.identity !== row.identity)) {
+				const {taken, identity} = row;
+				return {saved: false, taken, session, ...identity && {identity}};
 			}
 			// Discord first. What it refuses is not saved.
 			await this.publish(next.guild, {[name]: next}, []);
 			this.checkSession(session);
 			const stored = this.get(name) ?? null;
 			if (!same(stored, expected)) {
-				await this.showStored(next.guild, name);
+				await this.showStored(name, next, reviewedSession);
 				return {saved: false, stored};
 			}
 			this.store(user, name, next);
 			return saved(current && current.guild !== next.guild
-				? await this.takeOff(current.guild, name, session) : null);
+				? await this.takeOff(current.guild, removal, session) : null);
 		});
 	}
 
-	/**
-	 * The description of what the bot has there under this name, when that is not ours. Ours has the description
-	 * that is stored. The stored name alone proves nothing, because the bot can be another one by now.
-	 */
-	private async taken(guild: string, name: string, current: DiscordCommand | null): Promise<string | null> {
-		const description = (await this.ask(signal => this.keep.existing(guild, signal))).get(name);
-		if (description === undefined) { return null; }
-		return current?.guild === guild && current.description.trim() === description.trim() ? null : description;
+	/** Keep the existing dashboard protocol. A terminal replacement also identifies the exact registration. */
+	private async lookup(
+		guild: string, name: string, current: DiscordCommand | null, reviewed: boolean,
+	): Promise<Listing | undefined> {
+		const here = current?.guild === guild ? current : undefined;
+		if (reviewed) {
+			return (await this.ask(signal => this.keep.inspect(guild, name, here, signal))).entry;
+		}
+		const taken = (await this.ask(signal => this.keep.existing(guild, signal))).get(name);
+		return taken === undefined ? undefined : {taken, matches: here?.description.trim() === taken.trim()};
 	}
 
 	private check(name: string, raw: DiscordCommand, current: DiscordCommand | null) {
@@ -145,21 +166,30 @@ export class CommandBook {
 	}
 
 	/** Somebody was faster while Discord took this change. Bring Discord back to what is stored. */
-	private async showStored(guild: string, name: string) {
+	private async showStored(name: string, published: DiscordCommand, session?: string) {
+		const {guild} = published;
+		// Never undo a newer registration made by another tool. A future save can repair a failed sync.
+		if (session) {
+			const live = await this.lookup(guild, name, published, true).catch(() => null);
+			if (this.keep.session() !== session || !live?.matches) { return; }
+		}
 		const stored = this.get(name);
 		const here = stored?.guild === guild;
-		// A failure is in the log. The next save that Discord hears about repairs it.
-		await this.publish(guild, here ? {[name]: stored} : {}, here ? [] : [name]).catch(() => {});
+		const removal = session ? {name, command: published} : name;
+		await this.publish(guild, here ? {[name]: stored} : {}, here ? [] : [removal]).catch(() => {});
 	}
 
 	/** What is left there does nothing: the bot does not answer to it any more. */
-	private async takeOff(guild: string, name: string, session: string): Promise<string | null> {
+	private async takeOff(guild: string, removal: CommandRemoval, session: string): Promise<string | null> {
 		try {
 			this.checkSession(session);
-			await this.publish(guild, {}, [name]);
+			await this.publish(guild, {}, [removal]);
 			return null;
 		} catch {
-			return `Saved. Discord could not be told, so it can still show /${name} there. It does nothing.`;
+			if (typeof removal !== "string") {
+				return `Saved. Could not confirm removal of /${removal.name}. Check the original Discord server.`;
+			}
+			return `Saved. Discord could not be told, so it can still show /${removal} there. It does nothing.`;
 		}
 	}
 
@@ -167,7 +197,7 @@ export class CommandBook {
 		if (session !== this.keep.session()) { throw new ValidationError("The bot changed. Check Discord and retry."); }
 	}
 
-	private publish(guild: string, wanted: Commands, removed: readonly string[]) {
+	private publish(guild: string, wanted: Commands, removed: readonly CommandRemoval[]) {
 		return this.ask(signal => this.keep.publish(guild, wanted, removed, signal));
 	}
 

@@ -22,6 +22,24 @@ test("Research Complete controls the announcement while artwork follows availabi
 	});
 });
 
+test("Research Complete shows an achievement-sized thumbnail in both previews", async ({page}) => {
+	await openDashboard(page, "exported");
+	await openTemplates(page);
+	await editEvent(page, "Research Complete");
+	await previewAll(page);
+	const sample = page.locator(".cr-preview-card .cr-research");
+	const table = page.getByRole("table", {name: "Discord preview"});
+	const reference = table.locator(".cr-achievement img");
+	await expect(reference).toBeVisible();
+	const {width, height} = await reference.boundingBox();
+	for (const card of [sample, table.locator(".cr-research")]) {
+		await expect(card.locator("strong")).toHaveText("Research Complete");
+		await expect(card.locator("img")).toHaveJSProperty("width", width);
+		await expect(card.locator("img")).toHaveJSProperty("height", height);
+	}
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+});
+
 test("ping display updates the Chat preview and saves only after review", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);

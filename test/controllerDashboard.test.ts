@@ -1,16 +1,14 @@
 import {Check as matches} from "@sinclair/typebox/value";
-import {describe, expect, it, vi} from "vitest";
+import {describe, expect, vi} from "vitest";
 import {DiscordBot} from "../discord/index.js";
 import {BotStatus, BotStatusRequest, CheckChannelRequest, CheckInviteRequest} from "../index.js";
-import {isolated, OTHER, setup} from "./controllerSetup.js";
-
-isolated();
+import {it, OTHER} from "./controllerFixtures.js";
 
 describe("What the dashboard asks about Discord", () => {
 	const place = {guildId: "444444444444444444", guildName: "Factory", guildIcon: "a1", channelName: "chat"};
 
-	it("is answered for a channel with where it is, or with why it cannot be used", async () => {
-		const {call, bot} = await setup();
+	it("is answered for a channel with where it is, or with why it cannot be used", async ({start, bot}) => {
+		const {call} = await start();
 		const usable = {verdict: "ok" as const, brief: null, label: "#chat in Factory", problems: [], place};
 		const refused = {
 			verdict: "refused" as const, brief: "no access", label: null, place: null,
@@ -25,8 +23,8 @@ describe("What the dashboard asks about Discord", () => {
 		expect(bot.checkChannel.mock.calls).toEqual([[OTHER], [OTHER]]);
 	});
 
-	it("is answered for an invite with its server, its members and when it ends", async () => {
-		const {call, bot} = await setup();
+	it("is answered for an invite with its server, its members and when it ends", async ({start, bot}) => {
+		const {call} = await start();
 		const check = {
 			verdict: "ok" as const, brief: null, problems: [], place, members: 120, online: 7,
 			expiresAt: "2026-04-01T00:00:00.000Z",
@@ -38,8 +36,10 @@ describe("What the dashboard asks about Discord", () => {
 		expect(bot.checkInvite).toHaveBeenCalledExactlyOnceWith("https://discord.gg/abc123");
 	});
 
-	it("is answered for the bot, which starts to listen once its Message Content intent was turned on", async () => {
-		const {call, bot} = await setup();
+	it("is answered for the bot, which starts to listen once its Message Content intent was turned on", async (
+		{start, bot},
+	) => {
+		const {call} = await start();
 		const status = vi.spyOn(DiscordBot.prototype, "status", "get");
 		const connected = (reads: boolean) => (
 			new BotStatus("connected", "FactoBot", reads, "555555555555555555", null, reads ? "listening" : "off")

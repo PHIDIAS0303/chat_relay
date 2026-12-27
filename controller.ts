@@ -34,11 +34,14 @@ import {
 } from "./lib/settings.js";
 import {mapTemplates, TEMPLATES} from "./lib/templates.js";
 import {TemplateSaveRequest} from "./lib/templateSave.js";
+import {eventSettings} from "./lib/eventReview.js";
 import {applyTemplateSave} from "./lib/settingsSave.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {CommandBook} from "./lib/commandBook.js";
 import {CommandDesk} from "./lib/commandDesk.js";
-import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "./lib/commandMessages.js";
+import {
+	DiscordCommandReviewRequest, DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest,
+} from "./lib/commandMessages.js";
 import {DISCORD_COMMANDS} from "./lib/discordCommands.js";
 import {FindPeopleRequest, ListRolesRequest, PeopleResult, RoleListResult} from "./lib/lookupMessages.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
@@ -104,20 +107,30 @@ export default async function(context: ControllerPluginContext) {
 		return !instance || instance.status === "deleted" || instance.config.get("instance.is_template") ? undefined
 			: {name: instance.config.get("instance.name"), running: instance.status === "running"};
 	};
+	const serverNames = () => {
+		const names = new Map<number, string>();
+		for (const {id} of controller.instances.values()) {
+			const server = commandServer(id);
+			if (server) { names.set(id, server.name); }
+		}
+		return names;
+	};
 	const book = new CommandBook({
 		read: () => controller.config.get(DISCORD_COMMANDS),
 		write: commands => { controller.config.set(DISCORD_COMMANDS, commands); },
 		serverExists: id => commandServer(id) !== undefined,
 		session: () => bot.commandSession,
 		existing: (guild, signal) => bot.listCommands(guild, signal),
+		inspect: (guild, name, expected, signal) => bot.inspectCommand(
+			guild, name, expected && registration(name, expected, serverNames()), signal,
+		),
 		publish: (guild, wanted, removed, signal) => {
-			const names = new Map<number, string>();
-			for (const {id} of controller.instances.values()) {
-				const server = commandServer(id);
-				if (server) { names.set(id, server.name); }
-			}
+			const names = serverNames();
 			const commands = Object.entries(wanted).map(([name, command]) => registration(name, command, names));
-			return bot.updateCommands(guild, commands, removed, signal);
+			const targets = removed.map(row => (
+				typeof row === "string" ? row : registration(row.name, row.command, names)
+			));
+			return bot.updateCommands(guild, commands, targets, signal);
 		},
 		logger,
 	});
@@ -130,8 +143,18 @@ export default async function(context: ControllerPluginContext) {
 		run: async (instanceId, line) => await controller.sendTo({instanceId}, new RunCommandRequest(line)) as string,
 	}, logger);
 	controller.handle(DiscordCommandsRequest, async () => book.all());
+	controller.handle(DiscordCommandReviewRequest, async ({name}: DiscordCommandReviewRequest) => {
+		const commands = new Map(Object.entries(book.all()));
+		const status = bot.status;
+		return {
+			session: status.state === "connecting" ? null : bot.commandSession, applicationId: status.userId,
+			stored: commands.get(name) ?? null, count: commands.size,
+		};
+	});
 	controller.handle(SaveDiscordCommandRequest, async (request: SaveDiscordCommandRequest, src: lib.Address) => (
-		book.save(operatorId(src), request.name, request.command, request.expected, request.replace)
+		book.save(
+			operatorId(src), request.name, request.command, request.expected, request.replace, request.reviewedSession,
+		)
 	));
 
 	const graphics = await connectGraphics(context);
@@ -389,9 +412,6 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.
-	controller.handle(TemplateSaveRequest, async (request: TemplateSaveRequest) => (
-		applyTemplateSave(controller.config, request)
-	));
 	controller.handle(BotStatusRequest, async () => relay.botStatus());
 
 	controller.handle(AtlasShareRequest, async () => atlas.configuredFor(id => {
@@ -564,6 +584,19 @@ export default async function(context: ControllerPluginContext) {
 	controller.handle(PluginNoticesRequest, () => offered());
 	controller.handle(PluginTemplatesRequest, () => offered.offers());
 	controller.handle(PluginTemplateSourcesRequest, () => offered.offers(true));
+	controller.handle(TemplateSaveRequest, async (request: TemplateSaveRequest) => {
+		if (request.eventReview) {
+			const {key, fingerprint} = request.eventReview;
+			const sources = await offered.offers(true);
+			// Read the current settings and commit without yielding to another admin's save.
+			const current = eventSettings(sources, controller.config.toRemote("control"));
+			const event = current.events.find(row => row.key === key);
+			if (!event || current.review(event).fingerprint !== fingerprint) {
+				throw new ValidationError("The event changed. Review the edit again.");
+			}
+		}
+		return applyTemplateSave(controller.config, request);
+	});
 	// A default can need the maintenance channels, which were checked without it.
 	void offered.ready.then(() => { if (Object.keys(offered.defaults()).length) { relay.noticesChanged(); } });
 }

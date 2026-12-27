@@ -1,5 +1,7 @@
 import {prototypeSlug, type IconCategory, type ReportRow} from "../lib/iconReport.js";
+import {keyOf, addable, removable} from "../lib/iconReview.js";
 
+export {keyOf, addable, removable};
 export const categoryNames: Record<IconCategory, string> = {
 	item: "Item", entity: "Entity", "space-location": "Planet or location",
 	fluid: "Fluid", "virtual-signal": "Virtual signal", quality: "Quality",
@@ -32,10 +34,6 @@ export function nameIndex(rows: ReportRow[]) {
 }
 
 export type View = "installed" | "available" | "all";
-export const keyOf = (row: ReportRow) => `${row.category}:${row.id}`;
-export const addable = (row: ReportRow) => !row.conflict && ["new", "changed", "missing"].includes(row.state);
-// A changed or unused entry can still hold a slot for its old image.
-export const removable = (row: ReportRow) => Boolean(row.removal && row.emojiId && row.emojiName && !row.conflict);
 export function normalized(value: string) {
 	const raw = value.trim().toLowerCase().replace(/^:|:$/g, "");
 	return raw.replace(/[_\s-]+/g, " ").trim() || raw || value.trim();

@@ -2,7 +2,7 @@ import {useState} from "react";
 import {RobotOutlined} from "@ant-design/icons";
 import {Avatar, Button} from "antd";
 import atlasExample from "./atlas-sample.jpg";
-import {botAvatarUrl, type BotStatus} from "../index.js";
+import {botAvatarUrl, NOTICES, type BotStatus} from "../index.js";
 import {showsCoordinates} from "../lib/pings.js";
 import {previewEvents, sampleAchievement} from "../lib/samples.js";
 import type {TemplateKind} from "../lib/templates.js";
@@ -11,13 +11,17 @@ import {PreviewMessage, previewLine, type PreviewLine} from "./PreviewMessage.js
 import type {EditorItem} from "./TemplatePicker.js";
 import {TestDialog, type PreviewProps} from "./TestDialog.js";
 
+function Thumbnail({icon}: {icon: string}) {
+	return <img src={`data:image/png;base64,${icon}`} width={54} height={54} alt="" />;
+}
+
 function AchievementPreview({icon, light}: {icon?: string, light?: boolean}) {
 	return <div className="cr-achievement">
 		<div>
 			<strong>{light ? <mark>{sampleAchievement.title}</mark> : sampleAchievement.title}</strong>
 			{sampleAchievement.description}
 		</div>
-		{icon ? <img src={`data:image/png;base64,${icon}`} width={54} height={54} alt="" /> : null}
+		{icon && <Thumbnail icon={icon} />}
 	</div>;
 }
 
@@ -41,8 +45,8 @@ export function ExtendedPreview(props: Preview) {
 			{kind === "ACHIEVEMENT" && images !== undefined
 				&& <AchievementPreview icon={images?.achievementIcon} light={message.attachment} />}
 			{kind === "RESEARCH" && images?.researchIcon && <div className="cr-research">
-				<img src={`data:image/png;base64,${images.researchIcon}`} width={24} height={24} alt="" />
-				Research Complete
+				<strong>{NOTICES.RESEARCH.label}</strong>
+				<Thumbnail icon={images.researchIcon} />
 			</div>}
 		</>;
 	}

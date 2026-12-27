@@ -1,9 +1,10 @@
 import * as lib from "@clusterio/lib";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {describe, expect} from "vitest";
 import migrate from "../migration.js";
 import {controllerConfig} from "./controller.js";
 import {importSeed, runCtl} from "./ctlHost.js";
-import {CHAT, startWithDemo} from "./demoPlugin.js";
+import {CHAT} from "./controllerFixtures.js";
+import {it} from "./demoPlugin.js";
 import {mockLogger} from "./logger.js";
 
 /* What an import does to the plugin events, as promised in docs/seeding.md: omitted settings are unchanged. */
@@ -15,10 +16,10 @@ const maintenance = {enabled: true, maintenance: true};
 const nothing = {dryRun: false, changes: []};
 const changed = {dryRun: false, changes: [`controller/${FIELD}`]};
 
-afterEach(() => { vi.restoreAllMocks(); });
-
 describe("Importing plugin events", () => {
-	it.each([{}, null])("keeps an event off that an admin turned off, for a seed with %j", async mentioned => {
+	it.for([[{}], [null]])("keeps an event off that an admin turned off, for a seed with %j", async (
+		[mentioned], {startWithDemo},
+	) => {
 		const {controller, found} = await startWithDemo({
 			settings: {[FIELD]: {"demo.found": off}}, event: {defaults: {enabled: true}},
 		});
@@ -30,7 +31,7 @@ describe("Importing plugin events", () => {
 		expect(await found()).toEqual([{channel: CHAT, text: "Found it"}]);
 	});
 
-	it("turns an event off that nobody decided about and that starts on by default", async () => {
+	it("turns an event off that nobody decided about and that starts on by default", async ({startWithDemo}) => {
 		const {controller, found} = await startWithDemo({event: {defaults: {enabled: true}}});
 		expect(await found()).toHaveLength(1);
 		expect(await importSeed(controller.config, {plugin_notifications: {"demo.found": off}})).toEqual(changed);

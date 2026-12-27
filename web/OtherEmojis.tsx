@@ -2,10 +2,11 @@ import {useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 
 import {ControlContext, useAccount} from "@clusterio/web_ui";
 import {Avatar, Input, Spin} from "antd";
 import {
-	EMOJI_NAME, ExternalEmojisRequest, REMOVE_EMOJI_PERMISSION, RemoveEmojiRequest,
-	RenameEmojiRequest, RESERVED_EMOJI_NAME,
+	ExternalEmojisRequest, REMOVE_EMOJI_PERMISSION, RemoveEmojiRequest,
+	RenameEmojiRequest,
 } from "../index.js";
 
+import {validateName} from "../lib/iconReview.js";
 import type {IconReport, ReportRow} from "../lib/iconReport.js";
 import {categoryNames, filterType, nameIndex, normalized} from "./emojiCatalog.js";
 import {RemovalDialog, removalLabel, SelectionBar, useRemovalQueue} from "./EmojiRemoval.js";
@@ -43,15 +44,6 @@ function OtherSelection({entries, visible, selected, select, blocked, server, co
 			{removalLabel(targets.length, server)}
 		</button>}
 	</SelectionBar>;
-}
-
-function validateName(entries: Entry[] | undefined, editing: Entry | undefined, name: string) {
-	if (RESERVED_EMOJI_NAME.test(name)) { return "This name is reserved for Chat Relay icons."; }
-	if (!EMOJI_NAME.test(name)) { return "Use 2–32 letters (A–Z, a–z), digits or underscores."; }
-	const duplicate = entries?.some(entry => (
-		entry.id !== editing?.id && entry.name.toLowerCase() === name.toLowerCase()
-	));
-	return duplicate ? "That name is already taken." : "";
 }
 
 function noResults(query: string, filter: string) {

@@ -1,12 +1,11 @@
-import {describe, expect, it, vi} from "vitest";
+import {describe, expect, vi} from "vitest";
 import {PluginTemplatesRequest} from "../lib/notices.js";
 import {discoverNotices} from "../lib/pluginEvents.js";
-import {isolated, setup} from "./controllerSetup.js";
+import {it} from "./controllerFixtures.js";
+import {demoPlugin} from "./demoPlugin.js";
 import {controllerContext, pluginInfo} from "./fakes.js";
 
 /* What the plugins on one controller share. A plugin of one author cannot use it up for the others. */
-
-isolated();
 
 type SendEvent = (instance: unknown) => void;
 
@@ -20,13 +19,13 @@ function plugin(names: string[]) {
 }
 
 describe("The events of all plugins together", () => {
-	it("are at most 256, and the log names the plugin that no longer fits", async () => {
+	it("are at most 256, and the log names the plugin that no longer fits", async ({start, bot}) => {
 		const names = Array.from({length: 32}, (_, i) => `event_${i}`);
 		const makers = Array.from({length: 8}, (_, i) => [`maker_${i}`, plugin(names)] as const);
 		const last = plugin(["late"]);
-		const {call, bot, logger, controller} = await setup({}, undefined, undefined, {
+		const {call, logger, controller} = await start({}, {others: {
 			...Object.fromEntries(makers.map(([name, {offer}]) => [name, offer])), one_too_many: last.offer,
-		});
+		}});
 
 		const {events} = await call(new PluginTemplatesRequest());
 		expect(events).toHaveLength(256);
@@ -52,7 +51,7 @@ describe("The events of all plugins together", () => {
 			},
 			plugins: {
 				checkEnabled: () => true,
-				waitFor: async () => ({chatRelay: {events: {found: {subscribe, template: "Found it"}}}}),
+				waitFor: async () => demoPlugin({subscribe}).others.demo,
 			},
 			logger: {warn},
 		}), async () => {}, new AbortController().signal);
@@ -64,9 +63,11 @@ describe("The events of all plugins together", () => {
 });
 
 describe("The messages of a plugin", () => {
-	it("are posted five at once and then one a second, over all its events and apart from other plugins", async () => {
+	it("are posted five at once and then one a second, over all its events and apart from other plugins", async (
+		{start, bot},
+	) => {
 		const [busy, calm] = [plugin(["one", "two"]), plugin(["quiet"])];
-		const {bot, controller} = await setup({}, undefined, undefined, {busy: busy.offer, calm: calm.offer});
+		const {controller} = await start({}, {others: {busy: busy.offer, calm: calm.offer}});
 		const posted = async (...sends: SendEvent[]) => {
 			bot.send.mockClear();
 			for (const send of sends) { send(controller.instances.get(1)); }

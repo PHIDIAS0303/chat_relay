@@ -21,7 +21,9 @@ import {
 	PluginTemplateSourcesRequest, PluginNoticesRequest, TestNotificationRequest,
 	type NoticeFields,
 } from "./lib/notices.js";
-import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "./lib/commandMessages.js";
+import {
+	DiscordCommandReviewRequest, DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest,
+} from "./lib/commandMessages.js";
 import {DISCORD_COMMANDS, type Commands} from "./lib/discordCommands.js";
 import {
 	CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION, MANAGE_ICONS_PERMISSION, REMOVE_APP_ICON_PERMISSION,
@@ -269,7 +271,7 @@ export const plugin: lib.PluginDeclaration = {
 	messages: [
 		PluginNoticesRequest, PluginTemplatesRequest,
 		PluginTemplateSourcesRequest, TemplateSaveRequest, LayeredTestRequest,
-		DiscordCommandsRequest, SaveDiscordCommandRequest, RunCommandRequest,
+		DiscordCommandsRequest, DiscordCommandReviewRequest, SaveDiscordCommandRequest, RunCommandRequest,
 		IconDoctorRequest,
 		IconPacksRequest,
 		ExternalEmojisRequest,

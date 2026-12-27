@@ -18,7 +18,8 @@ import {
 import {checkInvite, type InviteCheck} from "./invites.js";
 import {applicationEmojis, type EmojiSession} from "./emojis.js";
 import {
-	answerInteraction, listCommands, syncCommands, type CommandHandler, type CommandRest, type Registration,
+	answerInteraction, checkRegistration, listCommands, syncCommands, type CommandHandler, type CommandRest,
+	type Registration,
 } from "./commands.js";
 
 // The plugin's connection to Discord, and the only place that holds one.
@@ -189,9 +190,8 @@ function cardPost(content: string, card: NotificationCard, attach: boolean) {
 		return {body: messageBody(content), files: [file]};
 	}
 	if ("researchIcon" in card) {
-		const embed = new EmbedBuilder().setColor(0x59b8ec).setAuthor({
-			name: NOTICES.RESEARCH.label, iconURL: "attachment://research.png",
-		});
+		const embed = new EmbedBuilder().setColor(0x59b8ec).setTitle(NOTICES.RESEARCH.label)
+			.setThumbnail("attachment://research.png");
 		const file = {name: "research.png", data: Buffer.from(card.researchIcon, "base64"), contentType: "image/png"};
 		return {body: {...messageBody(content), embeds: [embed.toJSON()]}, files: [file]};
 	}
@@ -247,7 +247,8 @@ export interface DiscordConnections {
 /** How long the page's checks share what they read about a server. */
 const PAGE_LOOKUP_MS = 1_000;
 
-const DISCORD_JS: DiscordConnections = {
+/** The real connections. The tests replace only the gateway, so that they send with this REST client. */
+export const DISCORD_JS: DiscordConnections = {
 	rest: token => new REST({version: "10"}).setToken(token),
 	gateway: readsMessages => new Client({intents: [
 		GatewayIntentBits.Guilds,
@@ -261,6 +262,7 @@ export class DiscordBot {
 	private client: GatewayClient | null = null;
 	private token: string | null = null;
 	private session = randomUUID();
+	private commandLifetime = new AbortController();
 	/** Identifies this connection without sharing its credentials with the dashboard. */
 	get commandSession(): string { return this.session; }
 
@@ -301,6 +303,10 @@ export class DiscordBot {
 
 	/** A new token is stored and has not been tried yet. */
 	markConnecting(): void {
+		// A token change can wait behind gateway work. Retire reviews and pending command writes now.
+		this.session = randomUUID();
+		this.commandLifetime.abort();
+		this.commandLifetime = new AbortController();
 		this.emojis = undefined;
 		this.current = new BotStatus("connecting", null, null);
 	}
@@ -317,15 +323,16 @@ export class DiscordBot {
 	 * token: the bot can then send and answer, and `listen` decides whether it also receives.
 	 */
 	async connect(token: string | undefined): Promise<boolean> {
-		this.emojis = undefined;
+		this.markConnecting();
+		const {signal} = this.commandLifetime;
 		// Drop both halves first: the old REST client holds the previous token, and
 		// the old gateway is logged in with it.
-		this.session = randomUUID();
 		this.rest = null;
 		this.token = null;
 		this.botUserId = null;
 		this.wanted = false;
 		await this.closeGateway();
+		if (signal.aborted) { return false; }
 
 		if (!token) {
 			this.current = new BotStatus("no_token", null, null);
@@ -346,6 +353,7 @@ export class DiscordBot {
 			botName = me.username;
 			botAvatar = me.avatar ?? null;
 		} catch (err) {
+			if (signal.aborted) { return false; }
 			// 401 is Discord's answer to a token it does not know. Anything else says nothing
 			// about the token.
 			const refused = (err as {status?: unknown} | null)?.status === 401;
@@ -355,15 +363,14 @@ export class DiscordBot {
 			return false;
 		}
 
+		if (this.closed || signal.aborted) { return false; }
+		// Without it the gateway refuses the login, with an error that does not say what to do.
+		const readsMessages = await hasMessageContentIntent(newRest);
+		if (this.closed || signal.aborted) { return false; }
 		this.botUserId = userId;
-		if (this.closed) { return false; }
-
 		this.session = randomUUID();
 		this.rest = newRest;
 		this.token = token;
-
-		// Without it the gateway refuses the login, with an error that does not say what to do.
-		const readsMessages = await hasMessageContentIntent(newRest);
 		this.current = new BotStatus("connected", botName, readsMessages, userId, botAvatar);
 		if (readsMessages === false) {
 			this.logger.warn(
@@ -469,20 +476,35 @@ export class DiscordBot {
 	}
 
 	/** The names and descriptions of the bot's commands on a Discord server. Null while it is not connected. */
-	async listCommands(guild: string, signal: AbortSignal): Promise<ReadonlyMap<string, string> | null> {
+	private async registered(guild: string, signal: AbortSignal) {
 		const discord = this.rest;
-		if (!discord || !this.botUserId || this.closed) { return null; }
-		const commands = await listCommands(discord, this.botUserId, guild, signal);
-		return new Map(commands.map(({name, description}) => [name, description]));
+		if (!discord || !this.botUserId || this.closed || this.current.state !== "connected") { return null; }
+		const live = AbortSignal.any([signal, this.commandLifetime.signal]);
+		const commands = await listCommands(discord, this.botUserId, guild, live);
+		live.throwIfAborted();
+		return commands;
+	}
+
+	async listCommands(guild: string, signal: AbortSignal): Promise<ReadonlyMap<string, string> | null> {
+		const commands = await this.registered(guild, signal);
+		return commands && new Map(commands.map(({name, description}) => [name, description]));
+	}
+
+	async inspectCommand(guild: string, name: string, expected: Registration | undefined, signal: AbortSignal) {
+		const commands = await this.registered(guild, signal);
+		return commands && checkRegistration(commands, name, expected);
 	}
 
 	/** Put commands on a Discord server, and take removed ones off it. False while the bot is not connected. */
 	async updateCommands(
-		guild: string, wanted: readonly Registration[], removed: readonly string[], signal: AbortSignal,
+		guild: string, wanted: readonly Registration[], removed: readonly (string | Registration)[],
+		signal: AbortSignal,
 	): Promise<boolean> {
 		const discord = this.rest;
-		if (!discord || !this.botUserId || this.closed) { return false; }
-		await syncCommands(discord, this.botUserId, guild, wanted, removed, signal);
+		if (!discord || !this.botUserId || this.closed || this.current.state !== "connected") { return false; }
+		const live = AbortSignal.any([signal, this.commandLifetime.signal]);
+		await syncCommands(discord, this.botUserId, guild, wanted, removed, live);
+		live.throwIfAborted();
 		return true;
 	}
 
@@ -600,9 +622,8 @@ export class DiscordBot {
 
 	/** The controller is shutting down: nothing is sent, asked or received after this. */
 	async close(): Promise<void> {
-		// Nothing to tear down on the REST side; in-flight calls aren't cancellable
-		// and will finish or time out. The gateway does need an explicit destroy.
 		this.closed = true;
+		this.commandLifetime.abort();
 		await this.closeGateway();
 	}
 

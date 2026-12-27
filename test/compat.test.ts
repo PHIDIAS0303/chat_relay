@@ -6,6 +6,7 @@ import currentForm from "./compat/chatRelay.mjs";
 import firstForm from "./compat/chatRelayV1.mjs";
 import {runningInstance} from "./fakes.js";
 import {load} from "./pluginHost.js";
+import {settled} from "./settled.js";
 
 /* What other people's plugins rely on. If a test here fails, change the relay and not the test. */
 
@@ -21,7 +22,7 @@ async function run(start: () => {finish: (instance: Instance, player: string) =>
 	const host = await load(() => plugin, overrides, new Map([[1, source]]));
 	for (const player of ["Ada", "Bob_*"]) {
 		plugin.finish(source, player);
-		await new Promise(resolve => setImmediate(resolve));
+		await settled();
 	}
 	return host;
 }

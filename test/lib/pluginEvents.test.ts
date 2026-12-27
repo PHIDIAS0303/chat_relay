@@ -6,6 +6,7 @@ import {discoverNotices} from "../../lib/pluginEvents.js";
 import {MessageTemplate} from "../../lib/messages.js";
 import {pluginValues} from "../../lib/pluginTemplates.js";
 import {anyField, controllerContext} from "../fakes.js";
+import {settled} from "../settled.js";
 import {auditChange} from "../../lib/settings.js";
 import {mockLogger} from "../logger.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS} from "../../lib/pluginSettings.js";
@@ -174,7 +175,7 @@ describe("Controller plugin notifications v1", () => {
 		const list = broken.discover();
 		expect(await list()).toHaveLength(1);
 		broken.signal.abort();
-		await new Promise(resolve => setImmediate(resolve));
+		await settled();
 		expect(broken.warn).toHaveBeenCalledTimes(2);
 		expect(JSON.stringify(broken.warn.mock.calls)).not.toContain("private detail");
 	});

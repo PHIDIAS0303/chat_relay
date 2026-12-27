@@ -121,10 +121,11 @@ players are online on that instance after the event, for example **2 online**.
 Chat, routing and notifications work without the optional Asset Library.
 The image status beside **Connected** shows whether preview artwork is available. Open the
 [Asset Library guide](docs/item-icons.md#optional-clusterio-graphics) to set it up.
-**Some images missing** means the Asset Library lacks some sample artwork. Live research and
-achievement alerts show artwork for instances using the controller’s default mod pack. **Research Complete**
-controls whether to announce finished research. Older configurations and imports can
-still contain `show_research_icons` and `show_quality_badges`. The relay ignores both.
+**Some images missing** means the Asset Library lacks some sample artwork. For instances using
+the controller’s default mod pack, Discord shows the technology or achievement icon as a thumbnail
+beside the alert title. **Research Complete** controls whether to announce finished research.
+Older configurations and imports can still contain `show_research_icons` and
+`show_quality_badges`. The relay ignores both.
 
 The host reads installed English achievement names and descriptions and uses a readable
 prototype name for missing or modded entries. The controller gets every Factorio image
@@ -194,6 +195,8 @@ The config pages show only `Load Plugin` for the plugin.
 | Send test | For a built-in notification, open **Send test** and choose an event and a saved route. Player chat, transfers, reconnects and plugin events offer a local preview only. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 When you edit a setting, a bar appears at the bottom of the screen. Settings and Templates share it. **Revert** discards all pending edits on both tabs. If a problem on the other tab blocks **Apply**, the bar links to it. **Apply** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
+
+Use [remote administration](docs/remote-administration.md) to find Discord destinations, edit plugin events, manage emojis and save Discord commands with `clusterioctl`. Preview a change before applying it.
 
 See the [CLI reference](docs/cli.md) and [Docker seeding examples](docs/seeding.md) to configure, export and import the same settings from the command line.
 

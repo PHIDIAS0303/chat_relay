@@ -1,7 +1,7 @@
 import {writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {CtlHooks, initialize, runCommand, type Ctl} from "@clusterio/ctl";
-import {CommandTree, ControllerConfigGetRequest, logger} from "@clusterio/lib";
+import * as lib from "@clusterio/lib";
 import {Check as matches} from "@sinclair/typebox/value";
 import {expect, vi} from "vitest";
 import {commands} from "../ctl.js";
@@ -16,6 +16,10 @@ export const write = "core.controller.update_config";
 export const it = base.extend("terminal", async ({directory}, {onCleanup}) => {
 	const file = join(directory, "ctl.json");
 	await writeFile(file, JSON.stringify({"ctl.controller_url": "http://controller.test/"}));
+	// Clusterio 2.1.2 shares a logger. The development version takes one before argv.
+	const logging = lib as {logger: lib.Logger} | {createLogger(): lib.Logger};
+	const shared = "logger" in logging;
+	const logger = shared ? logging.logger : logging.createLogger();
 	const hooks = new CtlHooks(logger);
 	hooks.addCommands.attach("chat_relay", async root => { root.add(commands); });
 	vi.spyOn(logger, "verbose").mockReturnThis();
@@ -37,7 +41,7 @@ export const it = base.extend("terminal", async ({directory}, {onCleanup}) => {
 			} else {
 				permission(user, {data: message});
 			}
-			if (message instanceof ControllerConfigGetRequest) { return controller.config.toRemote("control"); }
+			if (message instanceof lib.ControllerConfigGetRequest) { return controller.config.toRemote("control"); }
 			const data = await call(message);
 			if (!Response) { return data; }
 			const wire: unknown = JSON.parse(JSON.stringify(data));
@@ -49,9 +53,10 @@ export const it = base.extend("terminal", async ({directory}, {onCleanup}) => {
 			async run<T = {review: string}>(...args: string[]): Promise<T> {
 				// Refuse a missing command here, before yargs can exit the test runner.
 				const child = commands.get(args[0]);
-				expect(child instanceof CommandTree ? child.get(args[1]) : child).toBeDefined();
+				expect(child instanceof lib.CommandTree ? child.get(args[1]) : child).toBeDefined();
 				const flags = ["--config", file, "--output", "json", "chat-relay", ...args];
-				const parsed = await initialize(flags, hooks, true);
+				const argv = shared ? [flags, hooks, true] : [logger, flags, hooks, true];
+				const parsed = await initialize(...argv as Parameters<typeof initialize>);
 				const link = {send, config: parsed.ctlConfig} as unknown as Ctl;
 				process.exitCode = 0;
 				print.mockClear();

@@ -152,6 +152,28 @@ describe("Automatic shared artwork links", () => {
 		expect(engine.lookup(1, copy)).toEqual(inventory[0]);
 	});
 
+	it("shows one read-only group per image when Discord is unavailable and restores the original IDs", async () => {
+		const {engine, registry, list, create} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, [plate, unit])).id);
+		const saved = await registry.read();
+		// Two previously distinct Discord emojis now share an image. Both must remain manageable.
+		catalog.publish(replay([tile("item", plate.id, "iron-plate"), tile("item", unit.id, "iron-plate")]));
+		const before = emojiGroups((await engine.doctor(target)).rows);
+		expect(before.map(group => group.row.emojiId).sort()).toEqual(saved.icons.map(icon => icon.emojiId).sort());
+		list.mockRejectedValueOnce(new Error("offline"));
+		const offline = await engine.doctor(target);
+		expect(offline.unique).toBe(1);
+		const groups = emojiGroups(offline.rows);
+		expect(groups).toHaveLength(1);
+		expect(groups[0].row.state).toBe("unknown");
+		expect(groups[0].members).toHaveLength(2);
+		expect(additionsOf(groups)).toEqual([]);
+		expect(groups[0].row.removal).toBeUndefined();
+		expect(emojiGroups((await engine.doctor(target)).rows)).toEqual(before);
+		expect(await registry.read()).toEqual(saved);
+		expect(create).toHaveBeenCalledTimes(2);
+	});
+
 	it("requires a verified emoji and a current matching source object", async () => {
 		const {engine, registry, inventory, list} = setup();
 		await engine.apply(admin, (await engine.plan(admin, 1, [plate])).id);

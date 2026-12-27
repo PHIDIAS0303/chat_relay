@@ -471,6 +471,13 @@ function iconResponse(request) {
 		));
 	}
 	if (request instanceof PackIconDoctorRequest) {
+		if (window.inventoryOffline) {
+			const report = iconReport(request);
+			return {...report, counts: null, used: null, remaining: null,
+				rows: report.rows.map(({category, id, label, imageGroup}) => ({
+					category, id, label, imageGroup, state: "unknown", conflict: false,
+				}))};
+		}
 		if (window.holdInventory) {
 			return new Promise(resolve => { window.releaseInventory = () => resolve(iconReport(request)); });
 		}

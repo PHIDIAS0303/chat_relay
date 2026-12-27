@@ -182,6 +182,31 @@ async function stageBoth(tab) {
 	await tile(tab, "Nauvis").click();
 }
 
+test("a failed inventory read keeps shared tiles together and searchable through recovery", async ({page}) => {
+	const tab = await openGrid(page, "partial-alias");
+	const refresh = tab.getByRole("button", {name: "Refresh"});
+	const slots = tab.locator(".eg-slot button");
+	await expect(slots).toHaveCount(2);
+	await page.evaluate(() => { window.inventoryOffline = true; });
+	await refresh.click();
+	await expect(tab.getByText("Read only", {exact: true})).toBeVisible();
+	await expect(slots).toHaveCount(2);
+	const search = tab.getByRole("searchbox");
+	for (const query of ["iron plate", "placed plate"]) {
+		await search.fill(query);
+		await expect(slots).toHaveCount(1);
+		await expect(slots).toHaveAccessibleName("Iron plate · Unknown");
+		await expect(slots).toBeDisabled();
+	}
+	await search.clear();
+	await page.evaluate(() => { window.inventoryOffline = false; });
+	await refresh.click();
+	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "On Discord");
+	await expect(tile(tab, "Iron plate")).toBeEnabled();
+	await expect(slots).toHaveCount(2);
+	expect(await page.evaluate(() => window.review ?? window.removedIcons)).toBeUndefined();
+});
+
 test("grid search for an unlinked alias cannot remove the installed emoji", async ({page}) => {
 	const tab = await openGrid(page, "partial-alias");
 	const search = tab.getByRole("searchbox");

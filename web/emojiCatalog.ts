@@ -81,7 +81,9 @@ export function catalog(rows: ReportRow[]) {
 			const linked = row.state === "new" && !row.emojiId && !row.conflict ? installed.get(image) : undefined;
 			const primary = linked ?? row;
 			const action = addable(primary) ? "add" : "";
-			const key = JSON.stringify([image, action, primary.emojiId ?? (action || keyOf(primary))]);
+			// During an inventory outage we still know which objects share the image.
+			const identity = primary.emojiId ?? (primary.state === "unknown" ? "unknown" : action || keyOf(primary));
+			const key = JSON.stringify([image, action, identity]);
 			const group = groups.get(key) ?? {row: primary, members: [], aliases};
 			group.members.push(row);
 			if (!linked && preferred(row, group.row)) { group.row = row; }

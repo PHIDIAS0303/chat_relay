@@ -1,8 +1,46 @@
 import assert from "node:assert/strict";
+import {execFile} from "node:child_process";
 import {createHash} from "node:crypto";
 import {test} from "node:test";
+import {promisify} from "node:util";
 import {checkPublished, checkSource, discover, status} from "./finalize.mjs";
 import {releaseInfo} from "./release.mjs";
+
+// Run the actual entry point with a fetch stub in the child only. Never pass GitHub credentials.
+function runChangelog(fetchStub) {
+	const stub = encodeURIComponent(`globalThis.fetch = ${fetchStub};`);
+	const args = ["--import", `data:text/javascript,${stub}`, "scripts/pr_to_changelog.mts"];
+	return promisify(execFile)(process.execPath, args, {
+		cwd: new URL("../", import.meta.url),
+		encoding: "utf8",
+		env: {SystemRoot: process.env.SystemRoot},
+		timeout: 10000,
+	});
+}
+
+test("the changelog generator reports a failed GitHub read to the calling process", async () => {
+	await assert.rejects(runChangelog(async () => { throw new Error("offline fixture"); }), error => {
+		assert.equal(error.code, 1);
+		assert.match(error.stderr, /offline fixture/);
+		assert.doesNotMatch(error.stdout, /Release Markdown|Changelog Markdown/);
+		return true;
+	});
+});
+
+test("the changelog generator prints both formats and exits successfully on valid input", async () => {
+	const {stdout} = await runChangelog(async (url, {headers}) => {
+		if (url.pathname.endsWith("/releases")) {
+			return Response.json([{target_commitish: "main", tag_name: "v2.0.0", created_at: "2026-01-01T00:00:00Z"}]);
+		}
+		if (url.pathname.endsWith("/issues")) { return Response.json([]); }
+		if (headers.Accept === "application/vnd.github.diff") {
+			return new Response("", {headers: {"Content-Type": headers.Accept}});
+		}
+		return Response.json({total_commits: 0});
+	});
+	assert.match(stdout, /Github Release Markdown/);
+	assert.match(stdout, /Discord \/ Changelog Markdown/);
+});
 
 const pkg = {name: "@phidias0303/chat_relay", version: "2.0.0"};
 const changelog = "# Changes\r\n## v2.0.0\r\n\r\n### Fixes\r\n- Fixed\r\n## v1.0.0\r\nOlder";

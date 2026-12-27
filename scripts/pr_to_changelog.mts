@@ -336,5 +336,10 @@ async function main() {
 }
 
 if (import.meta.main) {
-	main().catch(reportError);
+	try {
+		await main();
+	} catch (error) {
+		reportError(error);
+		process.exitCode = failure;
+	}
 }

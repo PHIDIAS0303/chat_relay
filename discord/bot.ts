@@ -189,9 +189,8 @@ function cardPost(content: string, card: NotificationCard, attach: boolean) {
 		return {body: messageBody(content), files: [file]};
 	}
 	if ("researchIcon" in card) {
-		const embed = new EmbedBuilder().setColor(0x59b8ec).setAuthor({
-			name: NOTICES.RESEARCH.label, iconURL: "attachment://research.png",
-		});
+		const embed = new EmbedBuilder().setColor(0x59b8ec).setTitle(NOTICES.RESEARCH.label)
+			.setThumbnail("attachment://research.png");
 		const file = {name: "research.png", data: Buffer.from(card.researchIcon, "base64"), contentType: "image/png"};
 		return {body: {...messageBody(content), embeds: [embed.toJSON()]}, files: [file]};
 	}

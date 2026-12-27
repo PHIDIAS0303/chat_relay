@@ -131,6 +131,28 @@ describe("the variables of deaths, achievements, rockets and research", () => {
 		MessageTemplate.forEvent(line.kind, shared, template, {values: line.values}).render("Dev One", line.message, 0)
 	);
 
+	it.each([
+		deathLine("Ada", "big-biter"),
+		achievementLine("Ada", {title: "Getting on track"}),
+		rocketLine(5),
+		researchLine("mining-productivity-4", 6),
+	])("preserves $kind template values from instance to controller", line => {
+		const event = new ChatEvent("Dev", "2026-12-22T00:00:00.000Z", line.message, line.kind,
+			line.achievement, line.technology, undefined, line.values);
+		const wire = JSON.parse(JSON.stringify(event));
+		expect(matches(ChatEvent.jsonSchema, wire)).toBe(true);
+		expect(line.values).toBeDefined();
+		expect(ChatEvent.fromJSON(wire).values).toEqual(line.values);
+	});
+
+	it("rejects a rocket count sent as text", () => {
+		const event = {
+			instance_name: "Dev", datetime: "2026-12-22T00:00:00.000Z", kind: "ROCKET", message: "5 rockets launched",
+		};
+		expect(matches(ChatEvent.jsonSchema, {...event, values: {count: 5}})).toBe(true);
+		expect(matches(ChatEvent.jsonSchema, {...event, values: {count: "5"}})).toBe(false);
+	});
+
 	it("reads like the normal sentence", () => {
 		expect(post(deathLine("Ada", "big-biter"), "{user} lost to {cause}")).toBe("Ada lost to a big biter");
 		expect(post(deathLine("Ada", "iron_golem"), "{user} lost to {cause}")).toBe("Ada lost to an iron golem");

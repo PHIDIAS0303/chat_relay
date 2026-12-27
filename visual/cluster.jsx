@@ -86,6 +86,16 @@ export const useModPacks = () => [new Map([[pack.id, pack]])];
 const tile = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 function imageExport() {
 	if (outage === "artwork") { throw new Error("Older controller"); }
+	if (outage === "native") {
+		const canvas = document.createElement("canvas");
+		canvas.width = 260;
+		canvas.height = 260;
+		const ctx = canvas.getContext("2d");
+		ctx.fillStyle = "#59b8ec";
+		ctx.fillRect(0, 0, 260, 260);
+		return {pack: "Space", achievements: 20, research: 303, achievementIcon: tile,
+			researchIcon: canvas.toDataURL().split(",")[1]};
+	}
 	if (outage === "exported" || outage === "item-only") {
 		const ironPlateIcon = fixture.icons.find(icon => icon.name === "iron-plate").png;
 		if (outage === "item-only") { return {pack: "Space", achievements: 0, research: 0, ironPlateIcon}; }

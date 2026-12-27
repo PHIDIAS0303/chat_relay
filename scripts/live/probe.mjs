@@ -5,13 +5,17 @@ import {hash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createRequire} from "node:module";
 
+// This probe also runs from stdin inside the controller, independently of the plugin build.
+export const MAX_PNG_BYTES = 512 * 1024;
+export const MAX_SIDE = 2048;
+
 export function checkChannel(target, guild, channel) {
 	assert(guild.id === target.guild && guild.name === "Chat Relay E2E"
 		&& channel.guild_id === guild.id && channel.id === target.channel
 		&& channel.type === 0 && channel.name === "visual-review", "Wrong CRE destination");
 }
 
-export function findSample(messages, {channel, bot, run}) {
+export function findSample(messages, {channel, bot, run, size}) {
 	const matches = messages.filter(m => m.author?.id === bot && m.channel_id === channel
 		&& m.content?.endsWith(`CRE-${run} -test`));
 	assert(matches.length < 2, "More than one sample");
@@ -19,8 +23,9 @@ export function findSample(messages, {channel, bot, run}) {
 	if (!sample) { return null; }
 	assert(sample.content.includes("Mining productivity at level 6") && /^\d{17,20}$/.test(sample.id));
 	const card = sample.embeds.find(embed => embed.title === "Research Complete");
-	const image = card?.thumbnail;
-	assert(image?.url && image.width === 128 && image.height === 128);
+	// Only pending receipts created before main images were introduced lack a size.
+	const image = size === undefined ? card?.thumbnail : card?.image;
+	assert(image?.url && image.width === (size ?? 128) && image.height === image.width);
 	const url = new URL(image.url);
 	const parts = url.pathname.split("/");
 	assert(url.origin === "https://cdn.discordapp.com" && !url.username && !url.password
@@ -29,10 +34,11 @@ export function findSample(messages, {channel, bot, run}) {
 	return {id: sample.id, url};
 }
 
-export function checkImage(bytes, expected, root) {
-	assert(bytes.length <= 131072 && bytes.length >= 33 && bytes.readBigUInt64BE() === 0x89504e470d0a1a0an);
-	assert(bytes.toString("latin1", 12, 16) === "IHDR"
-		&& bytes.readUInt32BE(16) === 128 && bytes.readUInt32BE(20) === 128);
+export function checkImage(bytes, expected, root, size) {
+	assert(bytes.length <= MAX_PNG_BYTES && bytes.length >= 33 && bytes.readBigUInt64BE() === 0x89504e470d0a1a0an);
+	const width = bytes.readUInt32BE(16);
+	assert(bytes.toString("latin1", 12, 16) === "IHDR" && width > 0 && width <= MAX_SIDE
+		&& bytes.readUInt32BE(20) === width && (size === undefined || size === width));
 	const {PNG} = createRequire(root ? `${root}/package.json` : import.meta.url)("pngjs");
 	const {data} = PNG.sync.read(bytes);
 	assert(data.some((value, i) => i % 4 === 3 && value > 0), "Research artwork is transparent");
@@ -75,7 +81,9 @@ async function research(target, root, send, verify) {
 		});
 		assert(route && !route.both && (route.maintenance ?? route.chat) === target.channel);
 		const {researchIcon} = await ctl.send(new ImageExportRequest());
-		const artwork = checkImage(Buffer.from(researchIcon, "base64"), target.artwork, root);
+		const png = Buffer.from(researchIcon, "base64");
+		const artwork = checkImage(png, target.artwork, root, target.size);
+		const size = png.readUInt32BE(16);
 		if (send) {
 			await verify();
 			await ctl.send(new LayeredTestRequest(
@@ -83,7 +91,7 @@ async function research(target, root, send, verify) {
 				`[{instance_name}] {content} · CRE-${target.run}`,
 			));
 		}
-		return {artwork};
+		return {artwork, size};
 	} finally {
 		await ctl.shutdown();
 	}
@@ -110,10 +118,11 @@ async function probe(action, root, target) {
 		if (!message) { return {pending: true}; }
 		const image = await fetch(message.url, {redirect: "error", signal: AbortSignal.timeout(10000)});
 		const length = Number(image.headers.get("content-length"));
-		assert(image.ok && length > 0 && length <= 131072);
+		assert(image.ok && length > 0 && length <= MAX_PNG_BYTES);
 		const bytes = Buffer.from(await image.arrayBuffer());
 		assert(bytes.length === length);
-		return {message: message.id, artwork: checkImage(bytes, target.artwork, root), png: bytes.toString("base64")};
+		const artwork = checkImage(bytes, target.artwork, root, target.size ?? 128);
+		return {message: message.id, artwork, png: bytes.toString("base64")};
 	}
 	assert(action === "inventory");
 	const commands = await rest.get(Routes.applicationGuildCommands(bot, guild));

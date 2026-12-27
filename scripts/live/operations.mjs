@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {hash} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
 import {isDeepStrictEqual as same} from "node:util";
+import {MAX_SIDE} from "./probe.mjs";
 
 const digest = value => hash("sha256", JSON.stringify(value));
 const id = value => typeof value === "string" && /^\d{17,20}$/.test(value);
@@ -56,17 +57,22 @@ export function preflight({ctl, probe}, selection) {
 	const target = {...selection, bot: report.applicationId, revision: report.revision};
 	check(id(target.bot), "Missing application ID");
 	checkPack(report, target);
-	available(report, target);
 	const saved = commands(ctl);
 	const remote = probe("inventory", target);
-	check(!Object.hasOwn(saved, target.name) && !remote.command, "Discord command name is already in use");
-	savePreview(ctl, target);
+	if (!target.researchOnly) {
+		available(report, target);
+		check(!Object.hasOwn(saved, target.name) && !remote.command, "Discord command name is already in use");
+		savePreview(ctl, target);
+	}
 	const busy = ctl(["icons", "job"]).job;
 	check(!busy || ["complete", "failed", "cancelled"].includes(busy.state), "Another emoji job is active");
-	const {artwork} = probe("check", target);
+	const {artwork, size} = probe("check", target);
 	check(/^[0-9a-f]{64}$/.test(artwork), "Research artwork unavailable");
+	check(Number.isInteger(size) && size > 128 && size <= MAX_SIDE,
+		"Expected native Mining productivity artwork");
 	return {
-		target: {...target, artwork}, before: baseline(report, saved, remote), previousJob: busy?.id, phase: "ready",
+		target: {...target, artwork, size}, before: baseline(report, saved, remote),
+		previousJob: busy?.id, phase: "ready",
 	};
 }
 

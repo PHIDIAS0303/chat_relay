@@ -10,6 +10,7 @@ import {cleanup, exercise, preflight, restored} from "./operations.mjs";
 import {withReceipt} from "./receipts.mjs";
 
 const usage = "Use --check or --live with the CRE channel link, instance ID, pack ID and item name. " +
+	"Use --check-research or --live-research without the item name to test only the research post. " +
 	"Use --recover with just the same CRE channel link or --visual with a completed receipt and message crop.";
 const snowflake = /^\d{17,20}$/;
 const prototype = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
@@ -25,11 +26,15 @@ export function options(args, env) {
 	}
 	const [, link, instance, pack, item] = args;
 	const match = /^https:\/\/discord\.com\/channels\/(\d{17,20})\/(\d{17,20})$/.exec(link);
-	assert(match && ["--live", "--check", "--recover"].includes(mode), usage);
+	assert(match && ["--live", "--check", "--live-research", "--check-research", "--recover"].includes(mode), usage);
 	const destination = {guild: match[1], channel: match[2]};
 	if (mode === "--recover") {
 		assert(args.length === 2, usage);
 		return {mode, ...destination};
+	}
+	if (mode === "--live-research" || mode === "--check-research") {
+		assert(args.length === 4 && number(instance) && number(pack), usage);
+		return {mode, ...destination, instance: Number(instance), pack: Number(pack), researchOnly: true};
 	}
 	assert(args.length === 5 && number(instance) && number(pack) && prototype.test(item), usage);
 	return {mode, ...destination, instance: Number(instance), pack: Number(pack), item};
@@ -43,7 +48,9 @@ function validateReceipt(state, opts) {
 	const {target: t, phase} = state;
 	assert(t?.guild === opts.guild && t.channel === opts.channel && snowflake.test(t.bot)
 		&& /^[0-9a-f]{12}$/.test(t.run) && t.name === identity(t.run).name
-		&& t.description === identity(t.run).description && prototype.test(t.item)
+		&& t.description === identity(t.run).description
+		&& (t.researchOnly === true ? ["ready", "post", "complete"].includes(phase)
+			: typeof t.item === "string" && prototype.test(t.item))
 		&& Number.isSafeInteger(t.pack) && Number.isSafeInteger(t.instance)
 		&& ["ready", "command", "emoji", "post", "complete"].includes(phase), "Wrong or invalid live receipt");
 }
@@ -59,7 +66,8 @@ async function checkPost(io, state, record) {
 		assert(snowflake.test(sample.message) && sample.artwork === t.artwork, "Incorrect research artwork");
 		const url = `https://discord.com/channels/${t.guild}/${t.channel}/${sample.message}`;
 		record({phase: "complete", message: sample.message, url, png: sample.png});
-		io.log(`Discord verified the matching 128 × 128 research thumbnail. Check its display in Discord Web: ${url}`);
+		const size = t.size ?? 128;
+		io.log(`Verified the matching ${size} × ${size} research image. Check its display in Discord Web: ${url}`);
 		return;
 	}
 	throw new Error("Research sample not found. Check #visual-review before doing anything else.");
@@ -67,11 +75,12 @@ async function checkPost(io, state, record) {
 
 export async function run(opts, io, directory) {
 	const {mode, ...selection} = opts;
-	assert(["--check", "--recover", "--live"].includes(mode), usage);
+	assert(["--check", "--recover", "--live", "--check-research", "--live-research"].includes(mode), usage);
+	assert(Boolean(selection.researchOnly) === mode.endsWith("-research"), usage);
 	const prepare = () => preflight(io, {...selection, ...identity(randomBytes(6).toString("hex"))});
-	if (mode === "--check") {
-		prepare();
-		io.log("CRE, saved route, permissions, pack and artwork checked. No changes.");
+	if (mode === "--check" || mode === "--check-research") {
+		const {target} = prepare();
+		io.log(`Checked CRE, route, pack and ${target.size} × ${target.size} artwork. No changes.`);
 		return;
 	}
 	const recover = mode === "--recover";
@@ -81,12 +90,12 @@ export async function run(opts, io, directory) {
 			if (state.phase === "post") {
 				await checkPost(io, state, record);
 			} else if (state.phase !== "complete") {
-				await cleanup(io, state, record, true);
+				if (!state.target.researchOnly) { await cleanup(io, state, record, true); }
 				record({phase: "complete", recovered: true});
 			}
 		} else {
 			record(prepare());
-			await exercise(io, state, record);
+			if (!state.target.researchOnly) { await exercise(io, state, record); }
 			// Record intent before posting. Recovery looks up this exact marker and never sends again.
 			record({phase: "post"});
 			io.probe("send", state.target);
@@ -103,7 +112,7 @@ async function main() {
 		const {verifyScreenshot} = await import("./visual.mjs");
 		const {size, error} = await verifyScreenshot(opts.receipt, opts.screenshot);
 		const delta = error.toFixed(1);
-		process.stdout.write(`Matched the ${size} × ${size} thumbnail. Mean color difference ${delta} / 255.\n`);
+		process.stdout.write(`Matched the ${size} × ${size} image. Mean color difference ${delta} / 255.\n`);
 		return;
 	}
 	const {games, path} = opts.mode === "--recover" ? inspectController() : await verify();
@@ -121,7 +130,7 @@ async function main() {
 	try {
 		await run(opts, io, join(homedir(), ".chat-relay", "live"));
 	} catch (error) {
-		if (opts.mode !== "--check") {
+		if (!opts.mode.startsWith("--check")) {
 			process.stderr.write("Inspect CRE and use --recover with the same channel link. Do not replay writes.\n");
 		}
 		throw error;

@@ -22,8 +22,8 @@ test("Research Complete controls the announcement while artwork follows availabi
 	});
 });
 
-test("Research Complete shows an achievement-sized thumbnail in both previews", async ({page}) => {
-	await openDashboard(page, "exported");
+test("Research Complete puts the full image below the title in both previews", async ({page}) => {
+	await openDashboard(page, "native");
 	await openTemplates(page);
 	await editEvent(page, "Research Complete");
 	await previewAll(page);
@@ -31,11 +31,23 @@ test("Research Complete shows an achievement-sized thumbnail in both previews", 
 	const table = page.getByRole("table", {name: "Discord preview"});
 	const reference = table.locator(".cr-achievement img");
 	await expect(reference).toBeVisible();
-	const {width, height} = await reference.boundingBox();
-	for (const card of [sample, table.locator(".cr-research")]) {
-		await expect(card.locator("strong")).toHaveText("Research Complete");
-		await expect(card.locator("img")).toHaveJSProperty("width", width);
-		await expect(card.locator("img")).toHaveJSProperty("height", height);
+	await expect(reference).toHaveJSProperty("width", 54);
+	for (const width of [1366, 390]) {
+		await page.setViewportSize({width, height: 900});
+		for (const card of [sample, table.locator(".cr-research")]) {
+			const title = card.locator("strong");
+			const image = card.getByRole("img", {name: "Mining productivity"});
+			await expect(title).toHaveText("Research Complete");
+			await expect(image).toHaveJSProperty("naturalWidth", 260);
+			const label = await title.boundingBox();
+			const bounds = await image.boundingBox();
+			expect(bounds.y).toBeGreaterThanOrEqual(label.y + label.height);
+			expect(bounds.height).toBeCloseTo(bounds.width, 0);
+			expect(bounds.width).toBeGreaterThan(54);
+			if (width > 400) { expect(bounds.width).toBe(260); }
+			expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+		}
+		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	}
 	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
 });

@@ -116,7 +116,8 @@ Remove-Item Env:GRAPHICS_CHECKOUT
 This builds Chat Relay, runs the catalog contract and compares both fixture files
 with a fresh export. Both controller plugins load in Clusterio and read synthetic art from a
 running asset service, where only the Factorio process is simulated. The test checks batch
-enumeration, iron plate and Nauvis previews, independence from unrelated export files, changed
+enumeration, iron plate and Nauvis previews, native research artwork with an overhanging badge,
+independence from unrelated export files, changed
 settings, a service outage and pack removal over a virtual control link.
 
 The Asset Library owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
@@ -141,6 +142,10 @@ requested categories. The digest includes the image dimensions and ignores RGB v
 under fully transparent pixels. Preserve this identity across updates so that
 existing application emojis can be reused. File integrity and publication
 fingerprints remain separate checks.
+
+Research uses `getNativeIcon` on the same snapshot and verifies its PNG against the digest
+returned with that image. Keep the inventory digest for the capped icon. Check the snapshot
+again after downloading either image and discard results if the mod pack changed.
 
 ### Full game tests
 

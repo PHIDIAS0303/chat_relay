@@ -7,7 +7,7 @@ import {ValidationError, type ExportLocale} from "@clusterio/lib";
 import {ChangedText, reasonOf} from "./diagnostics.js";
 import {itemLabel, localizedLabel} from "./items.js";
 import {decodeTile, readTile, thumbnail} from "./iconTiles.js";
-import {readImage, readImages} from "./graphics.js";
+import {nativeResearch, readImage, readImages} from "./graphics.js";
 import {isCatalogIcon} from "./iconDiff.js";
 import {ICON_TYPES, type EmojiLayout} from "./iconReport.js";
 import type {IconRef} from "./iconRegistry.js";
@@ -24,6 +24,7 @@ type Index = {
 	tiles: Tiles; snapshot: AssetSnapshot; revision: string; failed: ImageFailed;
 	effects: ReadonlyMap<string, InventoryIcon>;
 	previews: Map<string, string>;
+	research: ReturnType<typeof assetCache<string | undefined>>;
 };
 /** A failure is kept until it is known whether the pack still has a catalog. */
 type State = {revision?: string; generation: number; stop?: () => void; failure?: {cause: unknown}};
@@ -35,17 +36,6 @@ function isEffect(row: InventoryIcon) {
 	return row.category === "entity" && (row.type === "explosion" || row.type === "rail-remnants"
 		|| (row.type === "corpse" && row.name.endsWith("-remnants")));
 }
-
-// The published 0.9.0 reader predates this optional snapshot capability.
-interface MenuGroup {
-	id: string;
-	localeKey: string;
-	icon?: {type: "item-group"; name: string};
-	subgroups: readonly {members: readonly Pick<InventoryIcon, "category" | "type" | "name">[]}[];
-}
-type MenuSnapshot = AssetSnapshot & {
-	getIconMenu?(categories: readonly string[]): Promise<{groups: readonly MenuGroup[]} | undefined>;
-};
 
 // A removed effect can supply a slot only if no eligible object with the same
 // artwork has a place in the usable menu. The first such slot wins in menu order.
@@ -81,7 +71,7 @@ function excludeEffects(index: Index, groups: EmojiLayout["groups"]) {
 }
 
 async function readLayout(index: Index, packId: number, names?: Map<string, string>): Promise<EmojiLayout | undefined> {
-	const snapshot: MenuSnapshot = index.snapshot;
+	const {snapshot} = index;
 	const menu = await snapshot.getIconMenu?.(ICON_TYPES);
 	if (!menu) { return undefined; }
 	const available: EmojiLayout["groups"] = [];
@@ -130,7 +120,7 @@ async function indexSnapshot(pack: IconPack, snapshot: AssetSnapshot): Promise<O
 	if (!rows.length) { return undefined; }
 	const key = JSON.stringify([pack.id, snapshot.identity]);
 	const revision = `graphics:${createHash("sha256").update(key).digest("hex")}`;
-	return {tiles, effects, snapshot, revision, previews: new Map()};
+	return {tiles, effects, snapshot, revision, previews: new Map(), research: assetCache<string | undefined>()};
 }
 
 async function readPixels({snapshot, failed}: Index, category: Category, row: InventoryIcon) {
@@ -143,6 +133,12 @@ async function encoded(index: Index | undefined, category: Category, id: string)
 	const tile = index?.tiles[category].get(id);
 	if (!index || !tile?.row) { return undefined; }
 	try {
+		if (category === "technology" && index.snapshot.getNativeIcon) {
+			const native = await index.research(id, () => nativeResearch(index.snapshot, tile.row), index.snapshot,
+				err => index.failed(category, id, err));
+			index.snapshot.assertCurrent();
+			if (native) { return native; }
+		}
 		if (!tile.encoded) {
 			const image = await readPixels(index, category, tile.row);
 			if (image) { tile.encoded = PNG.sync.write(image).toString("base64"); }

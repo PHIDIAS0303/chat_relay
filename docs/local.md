@@ -28,8 +28,20 @@ These commands never change channel assignments or publish packages.
 
 Use the local development controller and **Chat Relay E2E → #visual-review** only. In Discord
 Web, copy that channel's link. Pick a running test instance whose saved Research Complete
-route goes to that channel alone. Use the default mod pack and an item with one unique image
-that is available to add. Check `chat-relay icons packs` and `chat-relay icons list` in the
+route goes to that channel alone. Use the default mod pack. To verify the research card
+alone, run the read-only check first. The second command posts one marked sample and
+leaves it for visual review. Neither changes any commands, emojis or routes.
+
+```powershell
+pnpm run test:discord --check-research $channelLink $instanceId $packId
+pnpm run test:discord --live-research $channelLink $instanceId $packId
+```
+
+Both modes require the native Mining productivity image. The probe checks the saved
+route and pack again before sending. If a post is interrupted, use recovery below.
+
+For the full check, choose an item with one unique image that is available to add.
+Check `chat-relay icons packs` and `chat-relay icons list` in the
 [CLI reference](cli.md) for the pack ID and selectors. Pass just the item name, e.g. `battery`.
 
 ```powershell
@@ -50,8 +62,8 @@ Avoid concurrent edits, including upload previews under the same control account
 2. Upload one new server emoji. Check its uploader, Discord ID, job and single pack link,
    then remove it. Both steps compare saved data and Discord inventory with the originals.
 3. Send one marked Research Complete sample using the dashboard's test request. Leave it
-   in the channel. The bot checks the message author, marker, embed and dimensions, then
-   downloads the 128 × 128 PNG and compares its SHA-256 with the pack artwork.
+   in the channel. The bot checks the author, marker, main embed image and its actual
+   dimensions, then downloads the PNG and compares its SHA-256 with the pack artwork.
 
 ### Compare a Discord Web screenshot
 
@@ -66,8 +78,9 @@ by the run.
 pnpm run test:discord --visual $receiptPath $screenshotPath
 ```
 
-**Visual** works offline. It checks the verified PNG stored in the receipt, then looks for the
-same artwork in the crop at 80, 100, 120 or 160 pixels, allowing for compression. It uses a
+**Visual** works offline. It checks the PNG stored in the receipt, then looks for the
+same artwork in the crop at standard display scales, allowing for compression. Older
+receipts still check the original thumbnail. The comparison uses a
 fresh offline Chromium session to decode the files. It never opens your signed-in browser.
 At other display scales, inspect the result at 100% zoom. Check text and layout in the client
 even if the image matches. An older message can share the same art.

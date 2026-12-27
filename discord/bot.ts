@@ -191,7 +191,7 @@ function cardPost(content: string, card: NotificationCard, attach: boolean) {
 	}
 	if ("researchIcon" in card) {
 		const embed = new EmbedBuilder().setColor(0x59b8ec).setTitle(NOTICES.RESEARCH.label)
-			.setThumbnail("attachment://research.png");
+			.setImage("attachment://research.png");
 		const file = {name: "research.png", data: Buffer.from(card.researchIcon, "base64"), contentType: "image/png"};
 		return {body: {...messageBody(content), embeds: [embed.toJSON()]}, files: [file]};
 	}

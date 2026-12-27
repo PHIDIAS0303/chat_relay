@@ -1,5 +1,6 @@
 import type * as lib from "@clusterio/lib";
 import {Type, type Static, type TProperties} from "@sinclair/typebox";
+import {RESEARCH_PNG_BYTES} from "./iconPack.js";
 import {
 	emojiNameSchema, GRAPHICS_REVISION, IconCategory, IconDoctorRequest, SelectableCategory, serverIdSchema,
 	type IconTarget,
@@ -18,7 +19,7 @@ const ImageExportSchema = Type.Object({
 	pack: Type.Optional(Type.String()),
 	research: Type.Integer({minimum: 0}),
 	achievements: Type.Integer({minimum: 0}),
-	researchIcon: PreviewIcon,
+	researchIcon: Type.Optional(Type.String({maxLength: 4 * Math.ceil(RESEARCH_PNG_BYTES / 3)})),
 	achievementIcon: PreviewIcon,
 	ironPlateIcon: PreviewIcon,
 });

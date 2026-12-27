@@ -27,12 +27,12 @@ Object.assign(schemas["MessageCreateRequest"], {
 		{required: ["embeds"], properties: {embeds: {type: "array", minItems: 1}}},
 	],
 });
-// A thumbnail without a URL or an author without a name cannot stand in for a message.
-schemas["RichEmbed"]["anyOf"] = ["title", "description", "author", "thumbnail"].map(name => ({
+// Images need URLs and authors need names to stand in for a message.
+schemas["RichEmbed"]["anyOf"] = ["title", "description", "author", "thumbnail", "image"].map(name => ({
 	required: [name],
-	properties: {[name]: name === "author" || name === "thumbnail" ? {type: "object"} : displayText},
+	properties: {[name]: name === "title" || name === "description" ? displayText : {type: "object"}},
 }));
-for (const [type, field] of [["RichEmbedAuthor", "name"], ["RichEmbedThumbnail", "url"]]) {
+for (const [type, field] of [["RichEmbedAuthor", "name"], ["RichEmbedThumbnail", "url"], ["RichEmbedImage", "url"]]) {
 	schemas[type]["required"] = [field];
 	Object.assign(schemas[type]["properties"][field], displayText);
 }
@@ -56,7 +56,7 @@ function close(value: unknown): void {
 	const {type, properties} = schema;
 	if (type === "object" && properties) {
 		schema["additionalProperties"] = false;
-		if (properties["image"]) { properties["image"] = IMAGE_DATA; }
+		if (properties["image"]?.contentEncoding === "base64") { properties["image"] = IMAGE_DATA; }
 	}
 	for (const item of Object.values(value)) { close(item); }
 }

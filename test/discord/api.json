@@ -1110,6 +1110,12 @@
 							{"type": "null"},
 							{"$ref": "#/components/schemas/RichEmbedThumbnail"}
 						]
+					},
+					"image": {
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/RichEmbedImage"}
+						]
 					}
 				}
 			},
@@ -1133,6 +1139,38 @@
 				}
 			},
 			"RichEmbedThumbnail": {
+				"type": "object",
+				"properties": {
+					"url": {
+						"type": ["string", "null"],
+						"maxLength": 2048,
+						"format": "uri"
+					},
+					"width": {
+						"type": ["integer", "null"]
+					},
+					"height": {
+						"type": ["integer", "null"]
+					},
+					"placeholder": {
+						"type": ["string", "null"],
+						"maxLength": 64
+					},
+					"placeholder_version": {
+						"type": ["integer", "null"],
+						"minimum": 0,
+						"maximum": 2147483647
+					},
+					"is_animated": {
+						"type": ["boolean", "null"]
+					},
+					"description": {
+						"type": ["string", "null"],
+						"maxLength": 4096
+					}
+				}
+			},
+			"RichEmbedImage": {
 				"type": "object",
 				"properties": {
 					"url": {

@@ -81,6 +81,8 @@ describe("A request that Discord would not take fails the test, also when its er
 		["an empty embed", {embeds: [{}]}, "required property 'title'"],
 		["an author without a name", {embeds: [{author: {}}]}, "required property 'name'"],
 		["a thumbnail without an image", {embeds: [{thumbnail: {}}]}, "required property 'url'"],
+		["an image without a URL", {embeds: [{image: {}}]}, "required property 'url'"],
+		["an empty image URL", {embeds: [{image: {url: ""}}]}, "/embeds/0/image/url"],
 		["a message with nothing in it", {content: ""}, "/content must NOT have fewer than 1"],
 		["a mention of a kind that does not exist", {content: "hi", allowed_mentions: {parse: ["all"]}}, "/parse/0"],
 	])("%s", async ([, body, problem], {discord, rest}) => {

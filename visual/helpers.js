@@ -11,7 +11,8 @@ export const previewCount = labels.length + 3; // Chat, transfers and reconnects
 
 export const routingTable = page => page.getByRole("table", {name: "Channel routing"});
 
-export async function openDashboard(page, outage = "") {
+export async function openDashboard(page, outage = "", options = {}) {
+	const {root = new URL("../dist/visual/", import.meta.url), realTime = false} = options;
 	page.on("pageerror", error => { throw error; });
 	// Serve only the built fixture in memory. No controller, Discord or external requests.
 	await page.route("**/*", route => {
@@ -21,9 +22,10 @@ export async function openDashboard(page, outage = "") {
 		if (url.hostname !== "dashboard.test" || !(sample || /^\/(index\.html|assets\/[\w-]+\.(js|css))$/.test(file))) {
 			return route.abort();
 		}
-		return route.fulfill({path: fileURLToPath(new URL(`../dist/visual${file}`, import.meta.url))});
+		return route.fulfill({path: fileURLToPath(new URL(file.slice(1), root))});
 	});
-	await page.clock.install({time: new Date("2026-12-09T08:05:03Z")});
+	// Recorded pointer events and Chromium's compositor must use the same real clock.
+	if (!realTime) { await page.clock.install({time: new Date("2026-12-09T08:05:03Z")}); }
 	const motion = process.env.COMMANDS_MOTION === "on" ? "&motion=on" : "";
 	await page.goto(`/?outage=${outage}${motion}`);
 	if (outage === "no-instances") {

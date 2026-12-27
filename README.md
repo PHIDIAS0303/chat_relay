@@ -275,7 +275,9 @@ or also exercise a temporary server emoji and admin command and verify cleanup.
 ### Dashboard regression tests
 
 On Windows with Node 24, run `pnpm exec playwright install chromium --only-shell` and `pnpm run test:visual`.
-These tests mount the dashboard with an isolated controller fixture. They simulate token rotation, cross-server changes and recovery from failed Discord lookups and compare desktop and mobile screenshots. No token or running cluster is needed.
+The browser tests simulate token rotation, cross-server changes and recovery from failed Discord lookups and compare desktop and mobile screenshots. No token or running cluster is needed.
+
+The suite also opens two Chromium tabs on a disposable Clusterio controller to check competing saves and stale reviews. Run just these tests with `pnpm run test:concurrency`. See [how to reuse the tests](docs/testing-and-releases.md#two-tab-settings-tests) and the separate [opt-in localhost check](docs/local.md#two-tab-check-on-localhost).
 
 CI uses Windows to match the baseline fonts. Review differences in `dist/visual-results` before accepting intentional changes with `pnpm run test:visual --update-snapshots`.
 

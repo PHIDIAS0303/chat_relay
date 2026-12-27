@@ -15,6 +15,12 @@ export function checkChannel(target, guild, channel) {
 		&& channel.type === 0 && channel.name === "visual-review", "Wrong CRE destination");
 }
 
+export function canPostCard(permissions, bits) {
+	const required = bits.ViewChannel | bits.SendMessages | bits.EmbedLinks | bits.AttachFiles
+		| bits.ReadMessageHistory;
+	return (permissions & required) === required;
+}
+
 export function findSample(messages, {channel, bot, run, size}) {
 	const matches = messages.filter(m => m.author?.id === bot && m.channel_id === channel
 		&& m.content?.endsWith(`CRE-${run} -test`));
@@ -85,7 +91,7 @@ async function research(target, root, send, verify) {
 		const artwork = checkImage(png, target.artwork, root, target.size);
 		const size = png.readUInt32BE(16);
 		if (send) {
-			await verify();
+			if (!await verify()) { return {canPost: false}; }
 			await ctl.send(new LayeredTestRequest(
 				"RESEARCH", target.instance, route.chat, route.maintenance, target.guild,
 				`[{instance_name}] {content} · CRE-${target.run}`,
@@ -99,15 +105,24 @@ async function research(target, root, send, verify) {
 
 async function probe(action, root, target) {
 	assert(["/clusterio/plugins/chat_relay", "/clusterio/external_plugins/chat_relay"].includes(root));
-	const {REST, Routes} = createRequire(`${root}/package.json`)("discord.js");
+	const {REST, Routes, PermissionFlagsBits} = createRequire(`${root}/package.json`)("discord.js");
 	const config = JSON.parse(await readFile("/clusterio/data/config-controller.json", "utf8"));
 	const rest = new REST({retries: 0, timeout: 12000}).setToken(config["chat_relay.discord_bot_token"]);
 	const {guild, channel, bot, name} = target;
 	const verify = async () => {
 		assert((await rest.get(Routes.user("@me"))).id === bot);
-		checkChannel(target, await rest.get(Routes.guild(guild)), await rest.get(Routes.channel(channel)));
+		const server = await rest.get(Routes.guild(guild));
+		const room = await rest.get(Routes.channel(channel));
+		checkChannel(target, server, room);
+		// Reading an earlier post or checking inventory must still work after a permission change.
+		if (action !== "check" && action !== "send") { return true; }
+		const member = await rest.get(Routes.guildMember(guild, bot));
+		const {effectivePermissions} = await import(`${root}/dist/node/discord/access.js`);
+		const permissions = effectivePermissions(server, {userId: bot, roleIds: member.roles},
+			room.permission_overwrites ?? []);
+		return canPostCard(permissions, PermissionFlagsBits);
 	};
-	await verify();
+	if (!await verify()) { return {canPost: false}; }
 	const history = limit => rest.get(Routes.channelMessages(channel), {query: new URLSearchParams({limit})});
 	if (action === "check" || action === "send") {
 		await history("1");

@@ -11,17 +11,27 @@ export function findArtwork({data, width, height}, tile) {
 	const points = [];
 	const size = tile.width;
 	const step = Math.max(2, Math.floor(size / 48));
+	// A missing productivity badge can affect too few pixels to fail the whole-image average.
+	const regions = Array.from({length: 16}, () => []);
 	for (let y = 0; y < size; y += step) {
 		for (let x = 0; x < size; x += step) {
 			const i = (y * size + x) * 4;
 			if (tile.data[i + 3] < 248) { continue; }
-			points.push({offset: (y * width + x) * 4, r: tile.data[i], g: tile.data[i + 1], b: tile.data[i + 2]});
+			const point = {offset: (y * width + x) * 4, r: tile.data[i], g: tile.data[i + 1], b: tile.data[i + 2]};
+			points.push(point);
+			regions[Math.floor(4 * y / size) * 4 + Math.floor(4 * x / size)].push(point);
 		}
 	}
 	if (points.length < 40) { return null; }
 	// A blank card must not match a solid-colour placeholder.
 	const shades = points.map(p => p.r + p.g + p.b);
 	if (Math.max(...shades) - Math.min(...shades) < 60) { return null; }
+	const difference = (start, point) => {
+		const i = start + point.offset;
+		return Math.abs(point.r - data[i]) + Math.abs(point.g - data[i + 1]) + Math.abs(point.b - data[i + 2]);
+	};
+	const intact = start => regions.every(region => region.length < 12
+		|| region.reduce((sum, p) => sum + difference(start, p), 0) <= region.length * 3 * 45);
 	const channels = points.length * 3;
 	// At 1× the actual Discord JPEG averaged 13.8 per channel. A stretched
 	// 32px placeholder, missing art and half-clipped icons all exceeded 16.
@@ -32,11 +42,10 @@ export function findArtwork({data, width, height}, tile) {
 			const start = (y * width + x) * 4;
 			let sum = 0;
 			for (const p of points) {
-				const i = start + p.offset;
-				sum += Math.abs(p.r - data[i]) + Math.abs(p.g - data[i + 1]) + Math.abs(p.b - data[i + 2]);
+				sum += difference(start, p);
 				if (sum >= best) { break; }
 			}
-			if (sum < best) {
+			if (sum < best && intact(start)) {
 				best = sum;
 				match = {size, error: sum / channels};
 			}

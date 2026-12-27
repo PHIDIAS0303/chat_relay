@@ -4,8 +4,9 @@ import {mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
+import {PermissionFlagsBits as bits} from "discord.js";
 import {PNG} from "pngjs";
-import {checkChannel, checkImage, findSample} from "../scripts/live/probe.mjs";
+import {canPostCard, checkChannel, checkImage, findSample} from "../scripts/live/probe.mjs";
 import {options, run} from "../scripts/live/run.mjs";
 import {findArtwork, verifyScreenshot} from "../scripts/live/visual.mjs";
 
@@ -184,6 +185,75 @@ test("a capped preview blocks a live write before creating a command or emoji", 
 	s.io.probe = action => (action === "check" ? {artwork: art, size: 128} : original(action));
 	await assert.rejects(s.start(), /native/);
 	assert.deepEqual(s.writes, []);
+});
+
+test("a text-only destination or missing history cannot verify a research post", () => {
+	const needed = [bits.ViewChannel, bits.SendMessages, bits.EmbedLinks, bits.AttachFiles, bits.ReadMessageHistory];
+	const all = needed.reduce((permissions, bit) => permissions | bit);
+	assert(canPostCard(all, bits));
+	assert(canPostCard(~0n, bits));
+	for (const permission of needed) { assert(!canPostCard(all & ~permission, bits)); }
+});
+
+test("missing image permissions block both live modes before any write", async t => {
+	for (const mode of [live, options(["--live-research", ...args.slice(0, 3)], {})]) {
+		const s = await setup(t);
+		const original = s.io.probe;
+		s.io.probe = action => (action === "check" ? {canPost: false, artwork: art, size} : original(action));
+		await assert.rejects(s.start(mode), /Attach Files/);
+		assert.deepEqual(s.writes, []);
+		assert.deepEqual(await readdir(s.directory), []);
+	}
+});
+
+test("permissions revoked just before the post leave no unfindable message to recover", async t => {
+	const s = await setup(t);
+	const original = s.io.probe;
+	s.io.probe = action => {
+		assert.notEqual(action, "sample");
+		return action === "send" ? {canPost: false} : original(action);
+	};
+	await assert.rejects(s.start(options(["--live-research", ...args.slice(0, 3)], {})), /Attach Files/);
+	await s.start(recover);
+	assert.deepEqual(s.writes, []);
+	assert(!(await readdir(s.directory)).includes(`${guild}.json`));
+});
+
+test("the Discord download can exceed the old byte cap and must match the exact native dimensions", () => {
+	const tile = new PNG({width: 272, height: 272});
+	let seed = 42;
+	for (let i = 0; i < tile.data.length; i++) {
+		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+		tile.data[i] = seed >>> 24;
+	}
+	const bytes = PNG.sync.write(tile);
+	assert(bytes.length > 131072);
+	const expected = checkImage(bytes);
+	assert.equal(checkImage(bytes, expected, undefined, 272), expected);
+	assert.throws(() => checkImage(bytes, expected, undefined, 256));
+	assert.throws(() => checkImage(Buffer.concat([bytes, Buffer.alloc(512 * 1024)])));
+});
+
+test("the native visual match fails if only the floating badge is missing", () => {
+	const tile = new PNG({width: size, height: size});
+	tile.data.fill(255);
+	const screen = new PNG({width: size, height: size});
+	for (let y = 0; y < size; y++) {
+		for (let x = 0; x < size; x++) {
+			const offset = (y * size + x) * 4;
+			tile.data.fill(135 + (x + y) % 100, offset, offset + 3);
+		}
+	}
+	PNG.bitblt(tile, screen, 0, 0, size, size, 0, 0);
+	for (let y = size - 62; y < size; y++) {
+		for (let x = size - 62; x < size; x++) {
+			const offset = (y * size + x) * 4;
+			tile.data.fill(5, offset, offset + 3);
+		}
+	}
+	assert.equal(findArtwork(screen, tile), null);
+	PNG.bitblt(tile, screen, 0, 0, size, size, 0, 0);
+	assert.deepEqual(findArtwork(screen, tile), {size, error: 0});
 });
 
 test("visual check locates a full thumbnail in a message and rejects blank, wrong or clipped art", () => {

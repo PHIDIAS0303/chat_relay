@@ -45,6 +45,8 @@ function available(report, t) {
 	"Select one new, unshared item in this pack");
 }
 
+export const CARD_ACCESS = "CRE needs View Channel, Send Messages, Embed Links, Attach Files and Read Message History.";
+
 export function preflight({ctl, probe}, selection) {
 	const {guild, channel} = selection;
 	const servers = ctl(["discord", "servers"]);
@@ -66,7 +68,8 @@ export function preflight({ctl, probe}, selection) {
 	}
 	const busy = ctl(["icons", "job"]).job;
 	check(!busy || ["complete", "failed", "cancelled"].includes(busy.state), "Another emoji job is active");
-	const {artwork, size} = probe("check", target);
+	const {artwork, size, canPost} = probe("check", target);
+	check(canPost !== false, CARD_ACCESS);
 	check(/^[0-9a-f]{64}$/.test(artwork), "Research artwork unavailable");
 	check(Number.isInteger(size) && size > 128 && size <= MAX_SIDE,
 		"Expected native Mining productivity artwork");

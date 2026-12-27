@@ -37,8 +37,9 @@ pnpm run test:discord --check-research $channelLink $instanceId $packId
 pnpm run test:discord --live-research $channelLink $instanceId $packId
 ```
 
-Both modes require the native Mining productivity image. The probe checks the saved
-route and pack again before sending. If a post is interrupted, use recovery below.
+Both modes require the native Mining productivity image. The bot needs View Channel,
+Send Messages, Embed Links, Attach Files and Read Message History. The probe rechecks
+the permissions, saved route and pack before sending. If a post is interrupted, use recovery below.
 
 For the full check, choose an item with one unique image that is available to add.
 Check `chat-relay icons packs` and `chat-relay icons list` in the

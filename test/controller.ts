@@ -113,7 +113,7 @@ export async function startController({
 		handle: vi.fn((type: unknown, handler: Handler) => { handlers.set(type, handler); }),
 		sendTo: vi.fn(async (_dst: unknown, _message: unknown): Promise<unknown> => undefined),
 	};
-	const logger = mockLogger();
+	const logger = {...mockLogger(), audit: vi.fn()};
 	await loadController(controllerContext({
 		controller, plugin: {name: "chat_relay"}, logger,
 		plugins: {

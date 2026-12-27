@@ -37,9 +37,8 @@ async function setup(saved: Record<string, unknown> = {}) {
 		instances: [{id: 1}, {id: 2}, {id: 3, settings: {"instance.is_template": true}}],
 		settings: {[DISCORD_COMMANDS]: saved},
 	});
-	const {call, controller, logger} = cluster;
+	const {call, controller} = cluster;
 	controller.wsServer.controlConnections.set(1, {user: {id: "grace"}});
-	Object.assign(logger, {audit: vi.fn()});
 	return {
 		...cluster,
 		save: (
@@ -204,7 +203,7 @@ describe("saving a command", () => {
 		await save(kick);
 		await save({...kick, enabled: false}, kick);
 		await save(null, {...kick, enabled: false});
-		expect((logger as unknown as {audit: MockInstance}).audit.mock.calls.map(([line]) => line)).toEqual([
+		expect(logger.audit.mock.calls.map(([line]) => line)).toEqual([
 			`[Chat Relay] User "grace" saved the Discord command /kick: ${JSON.stringify(kick)}`,
 			`[Chat Relay] User "grace" saved the Discord command /kick: ${JSON.stringify({...kick, enabled: false})}`,
 			'[Chat Relay] User "grace" deleted the Discord command /kick',
@@ -216,7 +215,7 @@ describe("saving a command", () => {
 		publish.mockReturnValueOnce(new Promise(() => {}));
 		void save(null, kick);
 		await save(null, null, "gone");
-		expect((logger as unknown as {audit: MockInstance}).audit.mock.calls).toEqual([
+		expect(logger.audit.mock.calls).toEqual([
 			['[Chat Relay] User "grace" deleted the Discord command /kick'],
 		]);
 	});

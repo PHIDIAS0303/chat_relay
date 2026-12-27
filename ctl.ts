@@ -1,8 +1,10 @@
-import {readFile, writeFile} from "node:fs/promises";
-import {text} from "node:stream/consumers";
+import {writeFile} from "node:fs/promises";
 import * as lib from "@clusterio/lib";
 import type {Ctl, CtlPluginContext} from "@clusterio/ctl";
 import {AppEmojiNamesRequest, MAX_TOKEN_LENGTH, NAME_BATCH, cleanTokenInput} from "./index.js";
+import {savedCommands} from "./lib/ctl/commands.js";
+import {discordCommands} from "./lib/ctl/discord.js";
+import {input, inputJson} from "./lib/ctl/input.js";
 import {eventCommands} from "./lib/ctl/events.js";
 import {isDiscordId} from "./lib/channels.js";
 import {formatDoctor, IconDoctorRequest} from "./lib/iconReport.js";
@@ -18,6 +20,8 @@ export const commands = new lib.CommandTree({
 const icons = new lib.CommandTree({name: "icons", description: "Discord application icons"});
 commands.add(icons);
 commands.add(eventCommands);
+commands.add(discordCommands);
+commands.add(savedCommands);
 icons.add(new lib.Command({
 	definition: ["doctor", "Check catalog icons, bindings and Discord capacity", y => {
 		y.option("instance", {type: "number", demandOption: true, describe: "Instance ID"});
@@ -119,29 +123,13 @@ commands.add(new lib.Command({
 	},
 }));
 
-async function input(file: string) {
-	// yargs delivers the positional "-" as an empty string, but --file - is a literal dash.
-	if (file === "-" || file === "") { return text(process.stdin); }
-	try {
-		return await readFile(file, "utf8");
-	} catch {
-		throw new lib.CommandError("Cannot read input file");
-	}
-}
-
 commands.add(new lib.Command({
 	definition: ["import <file>", "Apply a complete or partial Chat Relay JSON seed", y => {
 		y.positional("file", {type: "string", describe: "JSON file or - for stdin"});
 		y.option("dry-run", {type: "boolean", describe: "Show affected settings without applying them"});
 	}],
 	handler: async ({file, dryRun}: {file: string, dryRun?: boolean}, ctl: Ctl) => {
-		let data: unknown;
-		const raw = await input(file);
-		try {
-			data = JSON.parse(raw.replace(/^\uFEFF/, ""));
-		} catch {
-			throw new lib.CommandError("Invalid Chat Relay JSON");
-		}
+		const data = await inputJson(file);
 		const rows = data && typeof data === "object" && "instances" in data ? await instances(ctl) : [];
 		await apply(ctl, parseSeed(data, rows), {dryRun, seed: true});
 	},

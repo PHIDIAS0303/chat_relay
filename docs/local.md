@@ -15,6 +15,7 @@ Set `SURFACE_EXPORT_ROOT` to the absolute Surface Export checkout path if it dif
 | `pnpm run doctor` | Check mount paths, container health, the loaded plugin, served assets, host assignments and player counts. Requires empty games. |
 | `pnpm run verify` | Run lint, tests, package smoke and the Windows browser suite without touching the local cluster. |
 | `pnpm run test:game` | Run the [optional isolated two-host test](testing-and-releases.md#full-game-tests). |
+| `pnpm run test:discord` | Require an explicit [live Discord mode](#live-discord-check). Never run by CI or `verify`. |
 | `pnpm run deploy:local` | Run preflight and verification, stage the packed plugin and replace the running copy. **Interrupts both games.** |
 | `pnpm run deploy:verify` | Check the running installation, allowing online players. |
 | `pnpm run deploy:rollback run-XXXXXX` | Restore a saved copy by operation ID, retaining the displaced copy under a new ID. **Interrupts both games.** |
@@ -23,7 +24,88 @@ Use a reviewed checkout, check for unrelated changes and schedule a quiet window
 between the final player query and shutdown. Normal live notifications may fire during restarts.
 These commands never change channel assignments or publish packages.
 
+## Live Discord check
+
+Use the local development controller and **Chat Relay E2E → #visual-review** only. In Discord
+Web, copy that channel's link. Pick a running test instance whose saved Research Complete
+route goes to that channel alone. Use the default mod pack and an item with one unique image
+that is available to add. Check `chat-relay icons packs` and `chat-relay icons list` in the
+[CLI reference](cli.md) for the pack ID and selectors. Pass just the item name, e.g. `battery`.
+
+```powershell
+pnpm run test:discord --check $channelLink $instanceId $packId battery
+pnpm run test:discord --live $channelLink $instanceId $packId battery
+```
+
+**Check** verifies the running installation, destination, command preview, free slot, selected
+item, saved route and artwork. It reads Discord without sending anything. The bot must be able
+to read message history, post embeds and attachments, and create and remove its own server
+emojis. The controller supplies its existing credentials. Keep them out of command lines.
+
+**Live** repeats those checks. Use it only with permission to make the following changes.
+Avoid concurrent edits, including upload previews under the same control account.
+
+1. Register one randomly named admin-only slash command. Check its saved definition and
+   Discord registration, then remove it. The test never invokes the command.
+2. Upload one new server emoji. Check its uploader, Discord ID, job and single pack link,
+   then remove it. The check stops if existing server emojis are missing or renamed,
+   even in another pack. It compares the whole server registry and Discord inventory
+   with the originals after cleanup.
+3. Send one marked Research Complete sample using the dashboard's test request. Leave it
+   in the channel. The bot checks the message author, marker, embed and dimensions, then
+   downloads the 128 × 128 PNG and compares its SHA-256 with the pack artwork.
+
+### Compare a Discord Web screenshot
+
+Open the printed message link in the existing
+[Discord Web session](discord-visual-review.md#compare-a-change-in-discord-web).
+Check the run marker, **Research Complete** title and complete sample text. Wait for `research.png`
+to load. A blurry 32-pixel placeholder can appear first. Crop to this message alone, including
+the whole card, and save the PNG or JPEG without resizing. Use the JSON receipt path printed
+by the run.
+
+```powershell
+pnpm run test:discord --visual $receiptPath $screenshotPath
+```
+
+**Visual** works offline. It checks the verified PNG stored in the receipt, then looks for the
+same artwork in the crop at 80, 100, 120 or 160 pixels, allowing for compression. It uses a
+fresh offline Chromium session to decode the files. It never opens your signed-in browser.
+At other display scales, inspect the result at 100% zoom. Check text and layout in the client
+even if the image matches. An older message can share the same art.
+
+### Recover an interrupted Discord check
+
+```powershell
+pnpm run test:discord --recover $channelLink
+```
+
+The harness keeps one pending record per server under `~/.chat-relay/live/`. A new live run
+refuses to overwrite it. Check for an active operator and inspect the channel first.
+Recovery checks the recorded identity and impact again before cleaning up a test entry.
+The check verifies the regular channel too when research goes to maintenance. If it stops
+before submitting the post, recovery checks the inventories without looking for a message.
+It never creates a new entry or posts another message. If the post was in progress, it
+looks for the exact marker among the last 50 messages. Completed receipts include the
+message link and verified PNG when available. Keep these files and the screenshot private.
+
+If the ID, version, job, pack or links no longer match, stop and reconcile the record with
+the controller and Discord. Never guess ownership from an emoji or command name. Keep the
+record until the original inventory is accounted for.
+
 ## How deployment works
+
+Doctor and verification check the path in each service's Clusterio plugin list. Hosts must use
+the shared external plugins folder. The controller can use that folder or an image containing
+`/clusterio/plugins/chat_relay`. Both checks compare the runtime files on all three services
+with the host package and compare the served browser assets byte for byte. An unexpected
+mount, missing registration or different build fails verification even at the same version.
+
+Staging, deployment and rollback here require the shared folder on all three services. On an
+image-based controller these commands stop before staging or shutting anything down. Restarting
+the container reloads the same plugin. To roll back that setup, recreate the controller from
+its previous image and restore the matching host folder together, preserving the data volumes.
+Run `pnpm run deploy:verify` after both hosts reconnect.
 
 The staging helper extracts the tarball under `ci-artifacts/chat-relay/run-XXXXXX` in the
 Surface Export checkout and tries dependency installation in the host image. To rehearse this

@@ -16,6 +16,10 @@ coverage/
 .DS_Store
 Thumbs.db
 
+# Nested checkouts have their own source files and lint configuration.
+/.codex/worktrees/
+/.claude/worktrees/
+
 # Secrets, such as a Discord bot token kept for a local run.
 .env
 .env.*

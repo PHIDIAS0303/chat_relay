@@ -282,3 +282,6 @@ The suite also opens two Chromium tabs on a disposable Clusterio controller to c
 CI uses Windows to match the baseline fonts. Review differences in `dist/visual-results` before accepting intentional changes with `pnpm run test:visual --update-snapshots`.
 
 For a [shareable acceptance checklist](docs/discord-visual-review.md#review-dashboard-screenshots), run `pnpm run acceptance`. It captures the dashboard with sample data and prints a link to an offline HTML file.
+
+To [record a local walkthrough](docs/demo-videos.md), run `pnpm run demo notifications` or `pnpm run demo concurrency`.
+These optional demos use synthetic data. GitHub sharing is a separate command that requires approval for each video.

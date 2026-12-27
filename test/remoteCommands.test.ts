@@ -134,3 +134,27 @@ it("validates command syntax, grants, write permission and the exact input of th
 	await expect(run(...save, "--apply", review)).rejects.toThrow(/review/i);
 	expect(discord.routes("POST")).toEqual([]);
 });
+
+it("distinguishes a local command deletion from a failed Discord update", async (
+	{start, directory, terminal, discord},
+) => {
+	const file = join(directory, "reward.json");
+	await writeFile(file, JSON.stringify(definition));
+	const {run} = terminal(await start(), ADMIN);
+	const save = ["commands", "save", "reward", file];
+	discord.answer("GET", route, []);
+	discord.answer("POST", route, stored);
+	await run(...save, "--apply", (await run(...save)).review);
+	const remove = ["commands", "delete", "reward"];
+	const {review} = await run(...remove);
+	discord.answer("GET", route, [stored]);
+	const target = Routes.applicationGuildCommand("42", GUILD, stored.id);
+	discord.answer("DELETE", target, new Error("unavailable"));
+	expect(await run(...remove, "--apply", review)).toMatchObject({
+		applied: true, note: expect.stringContaining("/reward"),
+	});
+	expect(process.exitCode).toBe(1);
+	expect(await run("commands", "list")).toEqual({});
+	expect(discord.routes("DELETE")).toEqual([target]);
+	await expect(run(...remove, "--apply", review)).rejects.toThrow(/not found/i);
+});

@@ -5,6 +5,7 @@ import {AppEmojiNamesRequest, MAX_TOKEN_LENGTH, NAME_BATCH, cleanTokenInput} fro
 import {savedCommands} from "./lib/ctl/commands.js";
 import {discordCommands} from "./lib/ctl/discord.js";
 import {input, inputJson} from "./lib/ctl/input.js";
+import {registerIconCommands} from "./lib/ctl/icons.js";
 import {eventCommands} from "./lib/ctl/events.js";
 import {isDiscordId} from "./lib/channels.js";
 import {formatDoctor, IconDoctorRequest} from "./lib/iconReport.js";
@@ -17,8 +18,9 @@ import {
 export const commands = new lib.CommandTree({
 	name: "chat-relay", alias: ["chat_relay"], description: "Chat Relay settings",
 });
-const icons = new lib.CommandTree({name: "icons", description: "Discord application icons"});
+const icons = new lib.CommandTree({name: "icons", description: "Discord app and server emojis"});
 commands.add(icons);
+registerIconCommands(icons);
 commands.add(eventCommands);
 commands.add(discordCommands);
 commands.add(savedCommands);

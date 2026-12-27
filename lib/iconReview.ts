@@ -1,7 +1,23 @@
-import type {IconReview} from "../index.js";
-import type {IconReport, ReportRow} from "./iconReport.js";
+import {RESERVED_EMOJI_NAME, type IconReview, type ExternalEmojis} from "./iconMessages.js";
+import {EMOJI_NAME, type IconReport, type ReportRow} from "./iconReport.js";
 
-/* What the Emojis tab checks between the inventory it shows and what it asks the controller to change. */
+/* These checks are shared by the grid and the CLI. The controller rechecks the actual inventory on write. */
+
+export const keyOf = (row: ReportRow) => `${row.category}:${row.id}`;
+export const addable = (row: ReportRow) => !row.conflict && ["new", "changed", "missing"].includes(row.state);
+// A changed or unused entry can still hold a slot for its old image.
+export const removable = (row: ReportRow) => Boolean(row.removal && row.emojiId && row.emojiName && !row.conflict);
+
+type Entry = ExternalEmojis["emojis"][number];
+
+export function validateName(entries: Entry[] | undefined, editing: Entry | undefined, name: string) {
+	if (RESERVED_EMOJI_NAME.test(name)) { return "This name is reserved for Chat Relay icons."; }
+	if (!EMOJI_NAME.test(name)) { return "Use 2–32 letters (A–Z, a–z), digits or underscores."; }
+	const duplicate = entries?.some(entry => (
+		entry.id !== editing?.id && entry.name.toLowerCase() === name.toLowerCase()
+	));
+	return duplicate ? "That name is already taken." : "";
+}
 
 export const UNVERIFIED_SELECTION = "Couldn’t verify the selection. Refresh and try again.";
 

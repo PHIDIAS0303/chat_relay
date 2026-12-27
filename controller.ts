@@ -39,7 +39,9 @@ import {applyTemplateSave} from "./lib/settingsSave.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {CommandBook} from "./lib/commandBook.js";
 import {CommandDesk} from "./lib/commandDesk.js";
-import {DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest} from "./lib/commandMessages.js";
+import {
+	DiscordCommandReviewRequest, DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest,
+} from "./lib/commandMessages.js";
 import {DISCORD_COMMANDS} from "./lib/discordCommands.js";
 import {FindPeopleRequest, ListRolesRequest, PeopleResult, RoleListResult} from "./lib/lookupMessages.js";
 import {sampleInstance, sampleRoute} from "./lib/samples.js";
@@ -131,8 +133,17 @@ export default async function(context: ControllerPluginContext) {
 		run: async (instanceId, line) => await controller.sendTo({instanceId}, new RunCommandRequest(line)) as string,
 	}, logger);
 	controller.handle(DiscordCommandsRequest, async () => book.all());
+	controller.handle(DiscordCommandReviewRequest, async ({name}: DiscordCommandReviewRequest) => {
+		const commands = new Map(Object.entries(book.all()));
+		return {
+			session: bot.commandSession, applicationId: bot.status.userId,
+			stored: commands.get(name) ?? null, count: commands.size,
+		};
+	});
 	controller.handle(SaveDiscordCommandRequest, async (request: SaveDiscordCommandRequest, src: lib.Address) => (
-		book.save(operatorId(src), request.name, request.command, request.expected, request.replace)
+		book.save(
+			operatorId(src), request.name, request.command, request.expected, request.replace, request.reviewedSession,
+		)
 	));
 
 	const graphics = await connectGraphics(context);

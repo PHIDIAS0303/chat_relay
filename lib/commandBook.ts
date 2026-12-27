@@ -1,7 +1,9 @@
 import {timeout, ValidationError} from "@clusterio/lib";
 import type {Replace, SaveOutcome} from "./commandMessages.js";
 import {stackOf} from "./diagnostics.js";
-import {InvalidValue, MAX_COMMANDS, readCommand, type Commands, type DiscordCommand} from "./discordCommands.js";
+import {
+	InvalidValue, MAX_COMMANDS, readCommand, type CommandRemoval, type Commands, type DiscordCommand,
+} from "./discordCommands.js";
 import {Serial} from "./serial.js";
 
 /** discord.js can wait for an hour when Discord asks it to. */
@@ -19,7 +21,7 @@ export interface BookKeeping {
 	 * Add or replace commands on a Discord server and delete others there. False while the bot is not connected.
 	 * Nothing more is changed there once the signal is aborted.
 	 */
-	publish(guild: string, wanted: Commands, removed: readonly string[], signal: AbortSignal): Promise<boolean>;
+	publish(guild: string, wanted: Commands, removed: readonly CommandRemoval[], signal: AbortSignal): Promise<boolean>;
 	readonly logger: {warn(message: string): unknown, audit(message: string): unknown};
 }
 
@@ -70,15 +72,17 @@ export class CommandBook {
 	 */
 	async save(
 		user: string, name: string, raw: DiscordCommand | null, expected: DiscordCommand | null,
-		replace: Replace = false,
+		replace: Replace = false, reviewedSession?: string,
 	): Promise<SaveOutcome> {
+		if (reviewedSession !== undefined) { this.checkSession(reviewedSession); }
 		const current = this.get(name) ?? null;
 		if (!same(current, expected)) { return {saved: false, stored: current}; }
 		const session = replace ? replace.session : this.keep.session();
+		const removal = reviewedSession && current ? {name, description: current.description} : name;
 		if (!raw) {
 			if (!current) { return saved(); }
 			this.store(user, name, null);
-			return this.publishing.run(async () => saved(await this.takeOff(current.guild, name, session)));
+			return this.publishing.run(async () => saved(await this.takeOff(current.guild, removal, session)));
 		}
 		const next = this.check(name, raw, current);
 		if (current && !same(current, next) && inDiscord(current) === inDiscord(next)) {
@@ -107,7 +111,7 @@ export class CommandBook {
 			}
 			this.store(user, name, next);
 			return saved(current && current.guild !== next.guild
-				? await this.takeOff(current.guild, name, session) : null);
+				? await this.takeOff(current.guild, removal, session) : null);
 		});
 	}
 
@@ -153,13 +157,16 @@ export class CommandBook {
 	}
 
 	/** What is left there does nothing: the bot does not answer to it any more. */
-	private async takeOff(guild: string, name: string, session: string): Promise<string | null> {
+	private async takeOff(guild: string, removal: CommandRemoval, session: string): Promise<string | null> {
 		try {
 			this.checkSession(session);
-			await this.publish(guild, {}, [name]);
+			await this.publish(guild, {}, [removal]);
 			return null;
 		} catch {
-			return `Saved. Discord could not be told, so it can still show /${name} there. It does nothing.`;
+			if (typeof removal !== "string") {
+				return `Saved. Could not confirm removal of /${removal.name}. Check the original Discord server.`;
+			}
+			return `Saved. Discord could not be told, so it can still show /${removal} there. It does nothing.`;
 		}
 	}
 
@@ -167,7 +174,7 @@ export class CommandBook {
 		if (session !== this.keep.session()) { throw new ValidationError("The bot changed. Check Discord and retry."); }
 	}
 
-	private publish(guild: string, wanted: Commands, removed: readonly string[]) {
+	private publish(guild: string, wanted: Commands, removed: readonly CommandRemoval[]) {
 		return this.ask(signal => this.keep.publish(guild, wanted, removed, signal));
 	}
 

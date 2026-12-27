@@ -3,7 +3,9 @@ import {
 	type ChatInputCommandInteraction, type Interaction,
 } from "discord.js";
 import {ALL_SERVERS, type CommandUse, type Suggestion, type SuggestionRequest} from "../lib/commandDesk.js";
-import {SERVER, type CommandParameter, type CommandUser, type DiscordCommand} from "../lib/discordCommands.js";
+import {
+	SERVER, type CommandParameter, type CommandRemoval, type CommandUser, type DiscordCommand,
+} from "../lib/discordCommands.js";
 
 const OPTION_TYPES = {
 	player: {type: ApplicationCommandOptionType.String, max_length: 60, autocomplete: true},
@@ -55,15 +57,19 @@ export async function listCommands(rest: CommandRest, application: string, guild
  */
 export async function syncCommands(
 	rest: CommandRest, application: string, guild: string,
-	wanted: readonly Registration[], removed: readonly string[], signal: AbortSignal,
+	wanted: readonly Registration[], removed: readonly CommandRemoval[], signal: AbortSignal,
 ): Promise<void> {
 	const route = Routes.applicationGuildCommands(application, guild);
 	for (const body of wanted) { await rest.post(route, {body, signal}); }
 	if (!removed.length) { return; }
-	for (const {id, name} of await listCommands(rest, application, guild, signal)) {
+	for (const {id, name, description} of await listCommands(rest, application, guild, signal)) {
 		// Somebody can have added it again by the time a late list arrives.
 		signal.throwIfAborted();
-		if (removed.includes(name)) {
+		const match = removed.find(row => (typeof row === "string" ? row : row.name) === name);
+		if (match !== undefined) {
+			if (typeof match !== "string" && match.description.trim() !== description.trim()) {
+				throw new Error("A different command now has this name");
+			}
 			await rest.delete(Routes.applicationGuildCommand(application, guild, id), {signal});
 		}
 	}

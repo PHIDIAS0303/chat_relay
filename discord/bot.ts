@@ -10,6 +10,7 @@ import {
 import {escapeMarkup} from "../lib/markup.js";
 import {isDiscordId, type ChannelId} from "../lib/channels.js";
 import {stackOf} from "../lib/diagnostics.js";
+import type {CommandRemoval} from "../lib/discordCommands.js";
 import type {PeopleResult} from "../lib/lookupMessages.js";
 import {
 	ChannelInspector, channelFailure, checkChannel, hasMessageContentIntent, listServers,
@@ -478,7 +479,7 @@ export class DiscordBot {
 
 	/** Put commands on a Discord server, and take removed ones off it. False while the bot is not connected. */
 	async updateCommands(
-		guild: string, wanted: readonly Registration[], removed: readonly string[], signal: AbortSignal,
+		guild: string, wanted: readonly Registration[], removed: readonly CommandRemoval[], signal: AbortSignal,
 	): Promise<boolean> {
 		const discord = this.rest;
 		if (!discord || !this.botUserId || this.closed) { return false; }

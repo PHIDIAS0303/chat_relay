@@ -9,8 +9,8 @@ What the bot needs
 | Scope | `bot` | Joining a server. |
 | Permission | View Channels | Seeing the channel. |
 | Permission | Send Messages | Game to Discord. |
-| Permission | Embed Links | Optional for achievement cards. Without it the bot sends the achievement name as text. |
-| Permission | Attach Files | Optional for thumbnails from the default mod pack’s catalog. |
+| Permission | Embed Links | Optional for achievement cards and research thumbnails. Without it the bot sends text. |
+| Permission | Attach Files | Optional for achievement and research images from the mod pack’s catalog. |
 | Permission | [Create Expressions](https://docs.discord.com/developers/resources/emoji#create-guild-emoji) | Optional for adding [server emojis](item-icons.md#choose-a-destination). Only grant it on servers where the bot should add emojis. |
 | Permission | Send Messages in Threads | Only when the channel is a thread. |
 | Privileged intent | Message Content | Discord to game. |

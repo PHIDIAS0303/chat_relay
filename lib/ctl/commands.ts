@@ -1,6 +1,8 @@
 import type {Ctl} from "@clusterio/ctl";
 import {Command, CommandError, CommandTree} from "@clusterio/lib";
-import {DiscordCommandsRequest, SaveDiscordCommandRequest, type Replace} from "../commandMessages.js";
+import {
+	DiscordCommandReviewRequest, DiscordCommandsRequest, SaveDiscordCommandRequest, type Replace,
+} from "../commandMessages.js";
 import {MAX_COMMANDS, NAME_PATTERN, readCommand, type DiscordCommand} from "../discordCommands.js";
 import {inputJson} from "./input.js";
 import {applyOption, reviewed, show, writeOnce, type Builder} from "./review.js";
@@ -8,12 +10,13 @@ import {applyOption, reviewed, show, writeOnce, type Builder} from "./review.js"
 export const savedCommands = new CommandTree({name: "commands", description: "Saved Discord commands"});
 
 function commandName(y: Builder) {
-	y.positional("name", {type: "string", describe: "Command name without /"});
+	y.positional("name", {type: "string", describe: "Command name, optionally starting with /"});
 }
 
-function existing(commands: Record<string, DiscordCommand>, name: string) {
+function commandKey(raw: string) {
+	const name = raw.replace(/^\//, "");
 	if (!new RegExp(NAME_PATTERN).test(name)) { throw new CommandError("Invalid command name"); }
-	return Object.hasOwn(commands, name) ? commands[name] : null;
+	return name;
 }
 
 async function definition(name: string, file: string) {
@@ -49,24 +52,26 @@ function replacement({replace, apply}: Options): Replace {
 async function edit(ctl: Ctl, args: Options, after: DiscordCommand | null) {
 	const {name, apply} = args;
 	const replace = replacement(args);
-	const commands = await ctl.send(new DiscordCommandsRequest());
-	const before = existing(commands, name);
+	const {session, applicationId, stored: before, count} = await ctl.send(new DiscordCommandReviewRequest(name));
 	if (!before && !after) { throw new CommandError("Command not found"); }
-	if (!before && Object.keys(commands).length >= MAX_COMMANDS) {
+	if (!before && count >= MAX_COMMANDS) {
 		throw new CommandError(`Expected up to ${MAX_COMMANDS} commands.`);
 	}
-	const change = {action: after ? "commands save" : "commands delete", name, before, after};
+	const change = {
+		action: after ? "commands save" : "commands delete", applicationId, session, name, before, after,
+	};
 	if (!reviewed(ctl, apply, change)) { return; }
 
 	const result = await writeOnce("Check commands list and Discord", () => (
-		ctl.send(new SaveDiscordCommandRequest(name, after, before, replace))
+		ctl.send(new SaveDiscordCommandRequest(name, after, before, replace, session))
 	));
 	if (result.saved) {
 		show(ctl, {applied: true, name, note: result.note});
 		if (result.note) { process.exitCode = 1; }
 	} else if ("taken" in result) {
-		const {session, taken} = result;
-		const conflict = Buffer.from(JSON.stringify({review: apply, session, taken})).toString("base64url");
+		const {taken} = result;
+		const details = {review: apply, session: result.session, taken};
+		const conflict = Buffer.from(JSON.stringify(details)).toString("base64url");
 		show(ctl, {
 			applied: false, name, taken, replace: conflict,
 			problem: "Name in use on Discord. Check the description before repeating with --replace.",
@@ -84,7 +89,7 @@ savedCommands.add(new Command({
 savedCommands.add(new Command({
 	definition: ["get <name>", "Read one definition in the format accepted by save", commandName],
 	handler: async ({name}: Options, ctl: Ctl) => {
-		const command = existing(await ctl.send(new DiscordCommandsRequest()), name);
+		const {stored: command} = await ctl.send(new DiscordCommandReviewRequest(commandKey(name)));
 		if (!command) { throw new CommandError("Command not found"); }
 		show(ctl, command);
 	},
@@ -97,7 +102,8 @@ savedCommands.add(new Command({
 		y.option("replace", {type: "string", nargs: 1, describe: "Conflict value for a reviewed Discord replacement"});
 	}],
 	handler: async (args: Options & {file: string}, ctl: Ctl) => {
-		await edit(ctl, args, await definition(args.name, args.file));
+		const name = commandKey(args.name);
+		await edit(ctl, {...args, name}, await definition(name, args.file));
 	},
 }));
 savedCommands.add(new Command({
@@ -105,5 +111,5 @@ savedCommands.add(new Command({
 		commandName(y);
 		applyOption(y);
 	}],
-	handler: async (args: Options, ctl: Ctl) => edit(ctl, args, null),
+	handler: async (args: Options, ctl: Ctl) => edit(ctl, {...args, name: commandKey(args.name)}, null),
 }));

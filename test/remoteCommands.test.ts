@@ -3,6 +3,8 @@ import {join} from "node:path";
 import {Readable} from "node:stream";
 import {Routes} from "discord.js";
 import {expect, vi} from "vitest";
+import {DiscordBot} from "../discord/bot.js";
+import {DISCORD_COMMANDS} from "../lib/discordCommands.js";
 import {SaveDiscordCommandRequest} from "../lib/commandMessages.js";
 import {CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION} from "../lib/permissions.js";
 import {CHAT, GUILD, OTHER} from "./controllerFixtures.js";
@@ -157,4 +159,64 @@ it("distinguishes a local command deletion from a failed Discord update", async 
 	expect(await run("commands", "list")).toEqual({});
 	expect(discord.routes("DELETE")).toEqual([target]);
 	await expect(run(...remove, "--apply", review)).rejects.toThrow(/not found/i);
+});
+
+it.for(["before apply", "while applying"])("refuses to delete a command if the bot changed %s", async (
+	timing, {start, terminal, discord},
+) => {
+	const {run, send} = terminal(await start({[DISCORD_COMMANDS]: {reward: definition}}), ADMIN);
+	const remove = ["commands", "delete", "reward"];
+	const {review} = await run(...remove);
+	const changeBot = () => vi.spyOn(DiscordBot.prototype, "commandSession", "get").mockReturnValue("new session");
+	if (timing === "before apply") {
+		changeBot();
+	} else {
+		const handle = send.getMockImplementation()!;
+		send.mockImplementation(request => {
+			if (request instanceof SaveDiscordCommandRequest) { changeBot(); }
+			return handle(request);
+		});
+	}
+	discord.answer("GET", route, [stored]);
+	discord.answer("DELETE", Routes.applicationGuildCommand("42", GUILD, stored.id), new Reply(204));
+	await expect(run(...remove, "--apply", review)).rejects.toThrow(/changed|review/i);
+	expect(await run("commands", "get", "reward")).toEqual(definition);
+	expect(discord.routes("DELETE")).toEqual([]);
+});
+
+it.for(["delete", "move"])("leaves another tool's changed Discord registration alone on %s", async (
+	operation, {start, terminal, directory, discord},
+) => {
+	const {run} = terminal(await start({[DISCORD_COMMANDS]: {reward: definition}}), ADMIN);
+	const file = join(directory, "move.json");
+	const edit = operation === "move" ? ["commands", "save", "reward", file] : ["commands", "delete", "reward"];
+	const moved = {...definition, guild: OTHER};
+	await writeFile(file, JSON.stringify(moved));
+	const destination = Routes.applicationGuildCommands("42", OTHER);
+	discord.answer("GET", destination, []);
+	discord.answer("POST", destination, stored);
+	const {review} = await run(...edit);
+	discord.answer("GET", route, [{...stored, description: "Another tool"}]);
+	discord.answer("DELETE", Routes.applicationGuildCommand("42", GUILD, stored.id), new Reply(204));
+	const result = await run(...edit, "--apply", review);
+	expect(discord.routes("DELETE")).toEqual([]);
+	expect(result).toMatchObject({applied: true, note: expect.stringContaining("/reward")});
+	expect(process.exitCode).toBe(1);
+	expect(await run("commands", "list")).toEqual(operation === "move" ? {reward: moved} : {});
+});
+
+it("accepts a slash to address a command that would otherwise be parsed as an option", async (
+	{start, terminal, directory, discord},
+) => {
+	const {run} = terminal(await start(), ADMIN);
+	const file = join(directory, "help.json");
+	await writeFile(file, JSON.stringify(definition));
+	const save = ["commands", "save", "/--help", file];
+	const created = {...stored, name: "--help"};
+	discord.answer("GET", route, []);
+	discord.answer("POST", route, created);
+	await run(...save, "--apply", (await run(...save)).review);
+	expect(await run("commands", "get", "/--help")).toEqual(definition);
+	expect(await run("commands", "delete", "/--help")).toMatchObject({name: "--help", before: definition});
+	await expect(run("commands", "get", "//--help")).rejects.toThrow(/name/i);
 });

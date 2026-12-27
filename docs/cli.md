@@ -192,7 +192,7 @@ List all saved Discord command definitions
 
 Read one definition in the format accepted by save
 
-- `name` — Command name without /
+- `name` — Command name, optionally starting with /
 
 ## commands save
 
@@ -200,7 +200,7 @@ Read one definition in the format accepted by save
 
 Preview creating or updating a command without running it
 
-- `name` — Command name without /
+- `name` — Command name, optionally starting with /
 - `file` — One JSON command definition or - for stdin
 - `[--apply <string>]` — Apply the change using the review from the preview
 - `[--replace <string>]` — Conflict value for a reviewed Discord replacement
@@ -211,7 +211,7 @@ Preview creating or updating a command without running it
 
 Preview deleting one definition and its Discord command
 
-- `name` — Command name without /
+- `name` — Command name, optionally starting with /
 - `[--apply <string>]` — Apply the change using the review from the preview
 
 ## export

@@ -90,7 +90,7 @@ clusterioctl --output json chat-relay commands save online online.json
 clusterioctl --output json chat-relay commands delete online
 ```
 
-Use the name without a leading slash. Edit the JSON from `get` or create one definition in a new file. Use `-` in place of the filename to read the same JSON from standard input. Preserve Discord IDs as strings and Clusterio instance IDs as numbers. For example, the following command lets Discord administrators request the connected player list on instance 1 once enabled.
+The leading slash is optional. Keep it for names that start with a hyphen, such as `commands get /--help`. Edit the JSON from `get` or create one definition in a new file. Use `-` in place of the filename to read the same JSON from standard input. Preserve Discord IDs as strings and Clusterio instance IDs as numbers. For example, the following command lets Discord administrators request the connected player list on instance 1 once enabled.
 
 ```json
 {
@@ -107,6 +107,8 @@ Use the name without a leading slash. Edit the JSON from `get` or create one def
 ```
 
 See [Discord commands](discord-commands.md) for permissions, parameters and access rules. Reading definitions requires `chat_relay.commands.manage`. Saving and deleting also require `core.instance.send_rcon`. Applying a save can register the command on Discord. It never runs the command in Factorio.
+
+Review the application ID, command definition and grants. A bot reconnect or controller restart invalidates the review. On deletion or a move, the controller compares the original name and description with Discord before removing the old registration. Another tool using the same bot, server, name and description is indistinguishable. Check the registration before proceeding if you share a bot.
 
 A conflicting Discord name returns a nonzero exit status with `applied: false`, the existing description in `taken` and a `replace` value. If you deliberately want to replace it, repeat the reviewed save with both `--apply "$review"` and `--replace "$replace"`. Recheck any new conflict. If `applied: true` comes with a `note` and a nonzero exit status, the definition changed on the controller and Discord still needs attention. Read the note and verify both sides before taking further action.
 

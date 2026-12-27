@@ -5,6 +5,9 @@ import {isDiscordId} from "./channels.js";
 // Commands that somebody in Discord may run in a game. An admin writes the command and names its parameters. The game
 // gets the values after the command, in the order of the parameters. None can hold a space, a quote or a new line.
 
+/** A reviewed removal also checks what Discord currently advertises under that name. */
+export type CommandRemoval = string | {name: string; description: string};
+
 export const MAX_COMMANDS = 50;
 export const MAX_PARAMETERS = 10;
 export const MAX_INSTANCES = 24;

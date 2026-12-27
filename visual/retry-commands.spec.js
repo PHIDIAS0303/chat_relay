@@ -167,8 +167,11 @@ test("a long picker keeps a deleted command and its replacement in view", async 
 	await pick(page, "test9");
 	await click(tab, "Edit command");
 	await tab.getByLabel("Description").fill("My test command");
+	await page.setViewportSize({width: 390, height: 870});
 	await page.evaluate(() => window.changeCommand("test9", null));
 	await click(tab, "Save command");
+	await expect(tab.getByRole("alert")).toContainText("deleted /test9");
+	await page.setViewportSize({width: 1040, height: 640});
 	const current = tab.getByRole("complementary").locator("[aria-current]");
 	await expect(current).toHaveText(/\/test9.*Deleted/);
 	await expect(current).toBeInViewport({ratio: 0.9, timeout: 1500});
@@ -238,6 +241,25 @@ test("a deleted command leaves focus inside the open access dialog", async ({pag
 	await click(dialog, "Cancel");
 	await click(page, "Discard changes");
 	await expect(tab.getByRole("heading", {name: "/online"})).toBeVisible();
+});
+
+test("a deleted /constructor does not resolve to an inherited command", async ({page}) => {
+	const tab = await openCommands(page, "commands-one");
+	await click(tab, "Add command");
+	await tab.getByLabel("Name in Discord").fill("constructor");
+	await tab.getByLabel("Description").fill("List online");
+	await tab.getByLabel("Factorio RCON command").fill("/players");
+	await tab.getByLabel("Dev One").check();
+	await click(tab, "Save command");
+	await click(tab, "Edit access");
+	const dialog = page.getByRole("dialog");
+	await dialog.getByLabel("Helpers").check();
+	await page.evaluate(() => window.changeCommand("constructor", null));
+	await click(dialog, "Save access");
+	await expect(dialog.getByRole("alert")).toContainText("deleted /constructor");
+	await click(dialog, "Save access");
+	await expect(tab.getByRole("heading", {name: "/constructor"})).toBeVisible();
+	expect(await saved(page)).toMatchObject({name: "constructor", expected: null});
 });
 
 test("picking a command from an editor leaves keyboard focus on the picker", async ({page}) => {

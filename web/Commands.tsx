@@ -132,7 +132,8 @@ function useSelection({commands}: Data, draft: Editor["edit"]) {
 	const fallback = names.includes(selected) ? selected : names[0] ?? "";
 	// The saved list may lose this command while its draft is still open.
 	const name = draft?.isNew ? "" : draft?.name ?? fallback;
-	return {name, names, current: commands?.[name], setSelected};
+	const current = names.includes(name) ? commands?.[name] : undefined;
+	return {name, names, current, setSelected};
 }
 
 export function CommandsTab({servers, leave, active}: {

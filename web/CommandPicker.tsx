@@ -11,14 +11,18 @@ export function CommandPicker({commands, names, current, disabled, onPick, onAdd
 	const [query, setQuery] = useState("");
 	const deleted = current !== "" && !names.includes(current);
 	const list = useRef<HTMLDivElement>(null);
-	// The deleted draft moves to the top. Scroll only the list, leaving the editor in place.
+	// The deleted draft moves to the top. The list may be hidden behind the compact picker until resize.
 	useLayoutEffect(() => {
 		const panel = list.current!;
-		const row = panel.querySelector("[aria-current]")?.getBoundingClientRect();
-		if (!row) { return; }
-		const {top, bottom} = panel.getBoundingClientRect();
-		if (row.top < top) { panel.scrollTop += row.top - top; }
-		if (row.bottom > bottom) { panel.scrollTop += row.bottom - bottom; }
+		const observer = new ResizeObserver(() => {
+			const row = panel.querySelector("[aria-current]")?.getBoundingClientRect();
+			if (!row) { return; }
+			const {top, bottom} = panel.getBoundingClientRect();
+			if (row.top < top) { panel.scrollTop += row.top - top; }
+			if (row.bottom > bottom) { panel.scrollTop += row.bottom - bottom; }
+		});
+		observer.observe(panel);
+		return () => observer.disconnect();
 	}, [current, deleted]);
 	const search = names.length > 10;
 	const matches = names.filter(name => !search || `/${name} ${commands[name].description}`

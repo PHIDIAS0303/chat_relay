@@ -43,7 +43,8 @@ using the controller's existing control account. The pages compete to save two s
 prefixes. A separate connection verifies the stored values and restores the default only
 if the current prefix still belongs to this run. After restoring, the check waits for the
 controller to replace its configuration file and verifies the original prefix in that file
-and in memory. This can take a full autosave cycle. Instance route changes stay on the disposable
+and in memory. Allow a full autosave cycle. The check polls 30 times at 2.5-second intervals,
+so a longer autosave interval may require recovery. Instance route changes stay on the disposable
 controller. The live check sends no test messages. The running dashboard may perform normal
 Discord lookups. Do not enable browser debugging or tracing during a live check.
 

@@ -156,7 +156,12 @@ test("a failed disk probe still attempts the guarded restore and leaves a pendin
 	assert.equal(state.current, original);
 	assert.equal(state.restored.length, 1);
 	io.persisted = persisted;
+	const wait = io.waitForSave;
+	io.waitForSave = () => {};
+	await assert.rejects(run("--recover"), /on disk/);
+	io.waitForSave = wait;
 	assert.ok(await run("--recover"));
+	assert.equal(state.restored.length, 1);
 });
 
 test("a failure after the first write triggers restoration and still fails the check", async t => {

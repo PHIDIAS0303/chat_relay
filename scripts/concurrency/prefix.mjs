@@ -18,6 +18,16 @@ export function liveMode(args, env) {
 	return args[0];
 }
 
+// If the probe itself fails, immediate recovery must still reject the original, unchanged file.
+async function rememberRevision(state, record, persisted) {
+	let revision = state.restoring ?? state.initial;
+	try {
+		revision = (await persisted()).revision;
+	} finally {
+		record({restoring: revision});
+	}
+}
+
 export async function checkPrefix(directory, mode, {digest, read, restore, exercise, persisted, waitForSave}) {
 	requireCheck(mode === "--live" || mode === "--recover", "Choose --live or --recover.");
 	requireCheck(typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest), "Could not identify the build.");
@@ -25,8 +35,9 @@ export async function checkPrefix(directory, mode, {digest, read, restore, exerc
 	return withReceipt(directory, "settings", recover, async (state, record) => {
 		if (!recover) {
 			requireCheck(await read() === original, "The prefix must start at its default. No changes made.");
-			requireCheck((await persisted()).original, "The prefix on disk must also be the default. No changes made.");
-			record({target: {run: randomBytes(6).toString("hex"), digest}});
+			const disk = await persisted();
+			requireCheck(disk.original, "The prefix on disk must also be the default. No changes made.");
+			record({target: {run: randomBytes(6).toString("hex"), digest}, initial: disk.revision});
 		}
 		const {target} = state;
 		requireCheck(target?.digest === digest && typeof target.run === "string" && /^[a-f0-9]{12}$/.test(target.run),
@@ -42,7 +53,7 @@ export async function checkPrefix(directory, mode, {digest, read, restore, exerc
 				// An in-flight autosave can still replace the old default file with a test value.
 				// Carry the file identity across recovery. Always try the guarded restore even if the probe fails.
 				try {
-					record({restoring: (await persisted()).revision});
+					await rememberRevision(state, record, persisted);
 				} finally {
 					await restore(current);
 				}

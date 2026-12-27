@@ -19,15 +19,19 @@ export class TemplateSaveRequest {
 	constructor(
 		public fields: Payload["fields"],
 		public expected: Payload["expected"],
+		public eventReview?: Payload["eventReview"],
 	) {}
 
 	static jsonSchema = Type.Object({
+		eventReview: Type.Optional(Type.Object({
+			key: Type.String({maxLength: 129}), fingerprint: Type.String({pattern: "^[a-f0-9]{64}$"}),
+		}, {additionalProperties: false})),
 		fields: Type.Record(Type.String(), Type.Union([Type.String(), Type.Record(Type.String(), Type.Unknown())])),
 		expected: Type.Record(Type.String(), Type.Union([Type.String(), Type.Boolean(), Type.Null()])),
 	}, {additionalProperties: false});
 
 	static fromJSON(json: Payload) {
-		return new this(json.fields, json.expected);
+		return new this(json.fields, json.expected, json.eventReview);
 	}
 
 	static Response = {

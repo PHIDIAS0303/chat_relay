@@ -1,43 +1,19 @@
 import type {Ctl} from "@clusterio/ctl";
 import {Command, CommandError, CommandTree, ControllerConfigGetRequest} from "@clusterio/lib";
-import {DEFAULT_TEMPLATE} from "../../index.js";
+import {eventSettings} from "../eventReview.js";
 import {PluginTemplateSourcesRequest, type PluginTemplateNotice} from "../notices.js";
+import {choices, PLUGIN_NOTIFICATIONS, type Choices} from "../pluginSettings.js";
 import {
-	choices, describeDelivery, initialChoices, PLUGIN_NOTIFICATIONS, type Choices,
-} from "../pluginSettings.js";
-import {
-	fitsEvent, PLUGIN_TEMPLATES, pluginSchema, pluginTemplates, validatePluginTemplate, variableName,
-	type PluginTemplates,
+	PLUGIN_TEMPLATES, pluginSchema, pluginTemplates, validatePluginTemplate, type PluginTemplates,
 } from "../pluginTemplates.js";
-import {keyOf, SEPARATE_MAINTENANCE, TEMPLATE, valuesOf} from "../settings.js";
 import {templateRequest} from "../settingsSave.js";
-import {decodeOverride, encodeOverride} from "../templateMode.js";
+import {encodeOverride} from "../templateMode.js";
 import {applyOption, reviewed, show, writeOnce} from "./review.js";
 
 async function load(ctl: Ctl) {
-	const {events, variables} = await ctl.send(new PluginTemplateSourcesRequest());
+	const sources = await ctl.send(new PluginTemplateSourcesRequest());
 	const config = await ctl.send(new ControllerConfigGetRequest());
-	const values = new Map(valuesOf(null, config));
-	const saved = (field: string) => values.get(keyOf(null, field)) ?? null;
-	const separate = saved(SEPARATE_MAINTENANCE) === true;
-	const layout = saved(TEMPLATE) ?? DEFAULT_TEMPLATE;
-	const defaults = initialChoices(events);
-	const routes = choices(saved(PLUGIN_NOTIFICATIONS));
-	const templates = valid(() => pluginTemplates(saved(PLUGIN_TEMPLATES)));
-
-	function describe(event: PluginTemplateNotice, enabled = routes, wording = templates) {
-		const row = wording[event.key];
-		const {text, wrapped} = decodeOverride(row?.override);
-		return {
-			...event, placeholders: Object.keys(event.fields).map(name => `{${variableName(name)}}`),
-			savedRoute: enabled[event.key] ?? null, delivery: describeDelivery(event.key, enabled, defaults, separate),
-			override: row ? {
-				mode: wrapped ? "body" : "full", text, schema: row.schema,
-				compatible: fitsEvent(row, pluginSchema(event.fields)),
-			} : null,
-		};
-	}
-	return {events, variables, layout, separate, saved, routes, templates, describe};
+	return valid(() => eventSettings(sources, config));
 }
 
 function valid<T>(read: () => T) {
@@ -85,7 +61,7 @@ async function set(edit: Edit, ctl: Ctl) {
 	if (modes > 1 || (!modes && edit.route === undefined)) {
 		throw new CommandError("Choose one of --body, --full or --reset, or set --route");
 	}
-	const {events, variables, layout, separate, saved, routes, templates, describe} = await load(ctl);
+	const {events, variables, layout, separate, saved, routes, templates, describe, review} = await load(ctl);
 	const event = events.find(entry => entry.key === edit.event);
 	if (!event) { throw new CommandError("Plugin event not found. Check events list."); }
 	const fields: Record<string, string | Choices> = {};
@@ -105,6 +81,7 @@ async function set(edit: Edit, ctl: Ctl) {
 	};
 	if (!reviewed(ctl, edit.apply, change)) { return; }
 	const request = templateRequest(fields, (_, field) => saved(field))!;
+	request.eventReview = review(event);
 	await writeOnce("Check events list", () => ctl.send(request));
 	show(ctl, {applied: true, event: event.key, after: change.after});
 }
@@ -114,7 +91,9 @@ eventCommands.add(new Command({
 	definition: ["list", "List installed plugin events, fields, defaults, saved templates and delivery"],
 	handler: async (_, ctl: Ctl) => {
 		const {events, variables, layout, separate, describe} = await load(ctl);
-		show(ctl, {layout, separate, variables, events: events.map(event => describe(event))});
+		show(ctl, {
+			layout, separate, variables, events: events.map(event => ({...describe(event), sample: event.sample})),
+		});
 	},
 }));
 eventCommands.add(new Command({

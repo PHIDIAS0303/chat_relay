@@ -34,6 +34,7 @@ import {
 } from "./lib/settings.js";
 import {mapTemplates, TEMPLATES} from "./lib/templates.js";
 import {TemplateSaveRequest} from "./lib/templateSave.js";
+import {eventSettings} from "./lib/eventReview.js";
 import {applyTemplateSave} from "./lib/settingsSave.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {CommandBook} from "./lib/commandBook.js";
@@ -389,9 +390,6 @@ export default async function(context: ControllerPluginContext) {
 	});
 
 	// The top of the plugin's page: whether the token that is stored works.
-	controller.handle(TemplateSaveRequest, async (request: TemplateSaveRequest) => (
-		applyTemplateSave(controller.config, request)
-	));
 	controller.handle(BotStatusRequest, async () => relay.botStatus());
 
 	controller.handle(AtlasShareRequest, async () => atlas.configuredFor(id => {
@@ -564,6 +562,19 @@ export default async function(context: ControllerPluginContext) {
 	controller.handle(PluginNoticesRequest, () => offered());
 	controller.handle(PluginTemplatesRequest, () => offered.offers());
 	controller.handle(PluginTemplateSourcesRequest, () => offered.offers(true));
+	controller.handle(TemplateSaveRequest, async (request: TemplateSaveRequest) => {
+		if (request.eventReview) {
+			const {key, fingerprint} = request.eventReview;
+			const sources = await offered.offers(true);
+			// Read the current settings and commit without yielding to another admin's save.
+			const current = eventSettings(sources, controller.config.toRemote("control"));
+			const event = current.events.find(row => row.key === key);
+			if (!event || current.review(event).fingerprint !== fingerprint) {
+				throw new ValidationError("The event changed. Review the edit again.");
+			}
+		}
+		return applyTemplateSave(controller.config, request);
+	});
 	// A default can need the maintenance channels, which were checked without it.
 	void offered.ready.then(() => { if (Object.keys(offered.defaults()).length) { relay.noticesChanged(); } });
 }

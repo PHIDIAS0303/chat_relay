@@ -1,7 +1,7 @@
-import {expect} from "vitest";
+import {expect, vi} from "vitest";
 import {PluginTemplateSourcesRequest} from "../lib/notices.js";
 import {PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
-import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
+import {PLUGIN_TEMPLATES, pluginSchema, storedTemplates} from "../lib/pluginTemplates.js";
 import {TemplateSaveRequest} from "../lib/templateSave.js";
 import {CHAT} from "./controllerFixtures.js";
 import {demoPlugin} from "./demoPlugin.js";
@@ -131,4 +131,48 @@ it("never replays a lost save response and reports how to read the result", asyn
 	await expect(run(...EDIT, "--apply", review)).rejects.toThrow(/Check events list/);
 	expect(send.mock.calls.filter(([r]) => r instanceof TemplateSaveRequest)).toHaveLength(1);
 	expect(await run("events", "list")).toMatchObject({events: [{delivery: "Chat"}]});
+});
+
+it("reviews the template itself even when its rendered timestamp changes", async ({start, terminal}) => {
+	const {others} = demoPlugin({...FOUND, template: "{datetime} Found {what}"});
+	const {run} = terminal(await start({}, {others}));
+	const list = () => run<{events: {sample: string}[]}>("events", "list");
+	const before = await list();
+	const {review} = await run(...EDIT);
+	vi.setSystemTime(Date.now() + 1_000);
+	expect((await list()).events[0].sample).not.toBe(before.events[0].sample);
+	expect(await run(...EDIT, "--apply", review)).toMatchObject({applied: true});
+	expect(await list()).toMatchObject({events: [{override: {text: "Delivery of {what}"}}]});
+});
+
+it.for([
+	{args: ["--route", "regular"], field: "template"},
+	{args: ["--route", "regular", "--reset"], field: "template"},
+	{args: ["--body", "Report {what}"], field: "route"},
+])("rejects a simultaneous edit to this event's $field with $args", async (
+	{args, field}, {terminal, start},
+) => {
+	const cluster = await start({}, {others: demoPlugin(FOUND).others});
+	const {run, send} = terminal(cluster);
+	const edit = ["events", "set", "demo.found", ...args];
+	const {review} = await run(...edit);
+	const handle = send.getMockImplementation()!;
+	const config = cluster.controller.config;
+	const draft = JSON.stringify({"demo.found": {override: "Changed {what}", schema: pluginSchema(FOUND.example)}});
+	const route = {"demo.found": {enabled: true, maintenance: false}};
+	send.mockImplementation(async request => {
+		if (request instanceof TemplateSaveRequest) {
+			if (field === "template") {
+				config.set(PLUGIN_TEMPLATES, draft);
+			} else {
+				config.set(PLUGIN_NOTIFICATIONS, route);
+			}
+		}
+		return handle(request);
+	});
+	await expect(run(...edit, "--apply", review)).rejects.toThrow(/review/i);
+	const changed = field === "template";
+	expect(await run("events", "list")).toMatchObject({events: [{
+		override: changed ? {text: "Changed {what}"} : null, delivery: changed ? "Off" : "Chat",
+	}]});
 });

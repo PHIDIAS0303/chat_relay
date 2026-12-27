@@ -10,8 +10,8 @@ import {
 	keyOf, valuesOf, withEdit, type Edit, type Owner, type Value,
 } from "../../lib/settings.js";
 import {
-	affectedFields, controllerUpdate, mergeNotices, rebaseEdits, reviewedChannels, reviewedSettings, reviewScopes,
-	verifyReviewed,
+	affectedFields, controllerUpdate, mergeNotices, rebaseDraft, rebaseEdits, reviewedChannels, reviewedSettings,
+	reviewScopes, verifyReviewed,
 } from "../../lib/settingsSave.js";
 
 type Config = Record<string, unknown>;
@@ -24,7 +24,7 @@ const SOLAR = "100000000000000001";
 
 const changed = (...names: string[]) => `Changed since your review: ${names.join(", ")}.`;
 const refusal = (...names: string[]) => `${changed(...names)} Your edits are kept. Review them again.`;
-const PLUGINS_CHANGED = "Plugin notifications changed: a.one. Reload the dashboard and review again.";
+const PLUGINS_CHANGED = "Plugin notifications changed: a.one. Review the changes again.";
 
 const stored: Config = {
 	[SEPARATE_MAINTENANCE]: true, [DEFAULT_SERVER]: SOLAR,
@@ -237,6 +237,42 @@ describe("rebaseEdits", () => {
 		expect(draft({[TO_GAME]: false}, {[TO_GAME]: false})).toEqual({});
 		expect(verifying(review({[TO_GAME]: false}), latest({[TO_GAME]: false})))
 			.toThrow("Changed since your review: Discord to Factorio. Nothing is left to save.");
+	});
+});
+
+describe("a fresh review after a refusal", () => {
+	const wording = (override: string) => ({schema: "", override});
+	const on = {enabled: true, maintenance: false};
+	const off = {enabled: false, maintenance: false};
+
+	it("keeps just our template edits and removals over the other admin's templates", () => {
+		const base = latest({[PLUGIN_TEMPLATES]: JSON.stringify({
+			"a.one": wording("Before"), "a.remove": wording("Remove"),
+		})});
+		const key = keyOf(null, PLUGIN_TEMPLATES);
+		const value = JSON.stringify({"a.one": wording("Mine")});
+		const edits = new Map([[key, {owner: null, field: PLUGIN_TEMPLATES, value}]]);
+		const newer = JSON.stringify({
+			"a.one": wording("Theirs"), "a.remove": wording("Remove"), "b.two": wording("Added"),
+		});
+		const saved = latest({[PLUGIN_TEMPLATES]: newer});
+		const revised = rebaseDraft({base, edits}, reviewedSettings({base, edits, saved: base}), saved);
+		const next = reviewedSettings({...revised, saved});
+		expect(next.savedOf(null, PLUGIN_TEMPLATES)).toBe(newer);
+		expect(JSON.parse(String(next.get(null, PLUGIN_TEMPLATES)))).toEqual({
+			"a.one": wording("Mine"), "b.two": wording("Added"),
+		});
+	});
+
+	it("drops an event already saved the same way, without turning another admin's event off", () => {
+		const base = latest({[PLUGIN_NOTIFICATIONS]: {"a.one": on}});
+		const key = keyOf(null, PLUGIN_NOTIFICATIONS);
+		const value = JSON.stringify({"a.one": off});
+		const edits = new Map([[key, {owner: null, field: PLUGIN_NOTIFICATIONS, value}]]);
+		const saved = latest({[PLUGIN_NOTIFICATIONS]: {"a.one": off, "b.two": on}});
+		const revised = rebaseDraft({base, edits}, reviewedSettings({base, edits, saved: base}), saved);
+		expect(revised.edits.size).toBe(0);
+		expect(revised.base.get(key)).toBe(saved.get(key));
 	});
 });
 

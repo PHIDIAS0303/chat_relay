@@ -1,12 +1,13 @@
 import {ValidationError, type ControllerConfig, type ControllerConfigFields} from "@clusterio/lib";
-import {TemplateSaveRequest} from "./templateSave.js";
+import {ControllerSettingsSaveRequest, InstanceSettingsSaveRequest, type ReviewedRoute} from "./settingsMessages.js";
 import {PLUGIN_TEMPLATES, pluginTemplates} from "./pluginTemplates.js";
 import {TEMPLATES} from "./templates.js";
 import {NOTICES} from "../index.js";
 import {parseChannelSetting} from "./channels.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS, type Choices} from "./pluginSettings.js";
 import {
-	CONTROLLER_FIELDS, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN, fieldsOf, isChannelField, messageSetting,
+	CONTROLLER_FIELDS, INSTANCE_FIELDS, PING_COORDINATES, PING_MAPS, TEMPLATE, TOKEN,
+	fieldsOf, isChannelField, messageSetting,
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_ROW_NAME, DEFAULT_SERVER, INSTANCE_CHANNEL, INSTANCE_MAINTENANCE,
 	NOTICE_FIELDS, SEPARATE_MAINTENANCE, TO_DISCORD, TO_GAME, keyOf, reviewLabel, valuesOf, withEdit,
 	type Edit, type Owner, type Value,
@@ -17,11 +18,42 @@ const templateFields = [TEMPLATE, ...Object.values(TEMPLATES).map(t => t.field),
 // Two admins may change different plugin events at the same time, so these are merged by event.
 const mergedFields: readonly string[] = [PLUGIN_NOTIFICATIONS, PLUGIN_TEMPLATES];
 
-/** The controller write with what was reviewed for it. Null for a token alone: nobody can read one to compare. */
-export function templateRequest(fields: TemplateSaveRequest["fields"], saved: ReviewedSettings["savedOf"]) {
+/** A token alone still uses the write-only Clusterio request. Nobody can read a token to compare. */
+export function controllerSettingsRequest(
+	fields: ControllerSettingsSaveRequest["fields"], saved: ReviewedSettings["savedOf"],
+	channels: readonly Setting[] = [],
+) {
 	const relied = affectedFields(null, field => Object.hasOwn(fields, field));
 	if (!relied.length) { return null; }
-	return new TemplateSaveRequest(fields, Object.fromEntries(relied.map(field => [field, saved(null, field)])));
+	const expected = Object.fromEntries(relied.map(field => [field, saved(null, field)]));
+	const routes = new Map<number, ReviewedRoute>();
+	for (const {owner, field} of channels) {
+		if (owner === null) {
+			expected[field] = saved(null, field);
+		} else {
+			const route = routes.get(owner) ?? {instanceId: owner, expected: {}};
+			route.expected[field] = saved(owner, field);
+			routes.set(owner, route);
+		}
+	}
+	const request = new ControllerSettingsSaveRequest(fields, expected);
+	if (routes.size) { request.routes = [...routes.values()]; }
+	return request;
+}
+
+export function instanceSettingsRequest(
+	owner: number, fields: Record<string, string>, saved: ReviewedSettings["savedOf"],
+) {
+	return new InstanceSettingsSaveRequest(owner, fields, Object.fromEntries(
+		Object.keys(fields).map(field => [field, saved(owner, field)]),
+	));
+}
+
+/** Report the values Clusterio actually stored. valuesOf deliberately excludes the bot token. */
+export function storedSettings(owner: Owner, fields: object, config: unknown): Record<string, Value> {
+	const values = new Map(valuesOf(owner, config));
+	return Object.fromEntries(fieldsOf(owner).filter(field => Object.hasOwn(fields, field))
+		.map(field => [field, values.get(keyOf(owner, field)) ?? null]));
 }
 
 const REVIEW_AGAIN = "Your edits are kept. Review them again.";
@@ -35,7 +67,7 @@ function refuse(settings: readonly Setting[], nameOf: (owner: Owner) => string, 
 }
 
 /** Throws when a setting that the review relied on is no longer what was reviewed. */
-export function verifyExpected({fields, expected}: TemplateSaveRequest, latest: ReadonlyMap<string, Value>) {
+export function verifyExpected({fields, expected}: ControllerSettingsSaveRequest, latest: ReadonlyMap<string, Value>) {
 	// A dashboard through 2.2.1 never sends this request. Only a tab of a development build after it can leave out
 	// what was reviewed, and another review cannot help it. See docs/compatibility.md.
 	if (Object.keys(fields).some(field => field !== TOKEN && !Object.hasOwn(expected, field))) {
@@ -44,6 +76,19 @@ export function verifyExpected({fields, expected}: TemplateSaveRequest, latest: 
 	const changed = Object.keys(expected)
 		.filter(field => !mergedFields.includes(field) && expected[field] !== latest.get(keyOf(null, field)));
 	if (changed.length) { refuse(changed.map(field => ({owner: null, field})), () => DEFAULT_ROW_NAME); }
+}
+
+/** A route is checked both when editing it directly and when confirming where an alert will go. */
+export function verifyRoute(
+	{instanceId, expected}: ReviewedRoute, name: string, config: unknown, fields: Record<string, string> = {},
+) {
+	if (Object.keys(expected).some(field => !INSTANCE_FIELDS.includes(field))
+		|| Object.keys(fields).some(field => !Object.hasOwn(expected, field))) {
+		throw new ValidationError("Expected a reviewed Chat Relay channel for each instance setting.");
+	}
+	const latest = new Map(valuesOf(instanceId, config));
+	const changed = Object.keys(expected).filter(field => expected[field] !== latest.get(keyOf(instanceId, field)));
+	if (changed.length) { refuse(changed.map(field => ({owner: instanceId, field})), () => name); }
 }
 
 /** What cannot be used of a value that an admin sent is a refusal, and not a failure of the controller. */
@@ -55,15 +100,15 @@ function readSent<T>(read: (value: unknown) => T, value: unknown): T {
 	}
 }
 
-function mergeTemplates(base: unknown, draft: unknown, latest: unknown) {
+function mergeTemplates(base: unknown, draft: unknown, latest: unknown, mode: "save" | "review") {
 	// First, so that damaged stored data is our failure and not blamed on the admin who read the same.
 	const current = pluginTemplates(latest);
 	const before = readSent(pluginTemplates, base);
 	const next = readSent(pluginTemplates, draft);
 	for (const key of new Set([...Object.keys(before), ...Object.keys(next)])) {
 		if (JSON.stringify(before[key]) === JSON.stringify(next[key])) { continue; }
-		if (JSON.stringify(before[key]) !== JSON.stringify(current[key])) {
-			throw new ValidationError(`The template for ${key} changed. Reload the dashboard and review again.`);
+		if (mode === "save" && JSON.stringify(before[key]) !== JSON.stringify(current[key])) {
+			throw new ValidationError(`The template for ${key} changed. Review the changes again.`);
 		}
 		if (next[key]) { current[key] = next[key]; } else { delete current[key]; }
 	}
@@ -71,7 +116,7 @@ function mergeTemplates(base: unknown, draft: unknown, latest: unknown) {
 }
 
 /** Same staging rules and control access as Clusterio's controller settings, limited to this dashboard. */
-export function applyTemplateSave(config: ControllerConfig, request: TemplateSaveRequest) {
+export function applyControllerSettings(config: ControllerConfig, request: ControllerSettingsSaveRequest) {
 	const fields = {...request.fields};
 	if (Object.keys(fields).some(name => !CONTROLLER_FIELDS.includes(name) && name !== TOKEN)) {
 		throw new ValidationError("Unexpected setting");
@@ -86,7 +131,7 @@ export function applyTemplateSave(config: ControllerConfig, request: TemplateSav
 	}
 	if (PLUGIN_TEMPLATES in fields) {
 		fields[PLUGIN_TEMPLATES] = mergeTemplates(
-			before(PLUGIN_TEMPLATES), fields[PLUGIN_TEMPLATES], current(PLUGIN_TEMPLATES),
+			before(PLUGIN_TEMPLATES), fields[PLUGIN_TEMPLATES], current(PLUGIN_TEMPLATES), "save",
 		);
 	}
 	for (const [name, value] of Object.entries(fields)) {
@@ -109,7 +154,7 @@ export function applyTemplateSave(config: ControllerConfig, request: TemplateSav
 	} finally {
 		config.revertStaging();
 	}
-	return fields[PLUGIN_TEMPLATES] as string || null;
+	return storedSettings(null, fields, config.toRemote("control"));
 }
 
 // A button selects a complete state even when only one underlying setting changes.
@@ -170,6 +215,8 @@ export interface ReviewState {
 	readonly base: ReadonlyMap<string, Value>;
 }
 
+export type SettingsDraft = Pick<ReviewState, "base" | "edits">;
+
 export interface ReviewedSettings {
 	readonly edits: ReadonlyMap<string, Edit>;
 	/** Whether a setting of the controller has an edit. */
@@ -218,6 +265,38 @@ export function rebaseEdits(
 	}, edits);
 }
 
+/** Move just the edited events onto the current settings. A new review must not undo unrelated edits. */
+export function rebaseDraft(
+	draft: SettingsDraft, reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>,
+): SettingsDraft {
+	const base = new Map(draft.base);
+	const pending = reviewed.pending.filter(({owner, field}) => latest.has(keyOf(owner, field)));
+	for (const {owner, field} of pending) {
+		const key = keyOf(owner, field);
+		base.set(key, latest.get(key) ?? null);
+	}
+	let edits = rebaseEdits(draft.edits, {...reviewed, pending}, latest);
+	for (const field of mergedFields) {
+		const key = keyOf(null, field);
+		const edit = edits.get(key);
+		const current = latest.get(key);
+		if (!edit || !reviewed.changed(field) || current === undefined) { continue; }
+		const before = reviewed.savedOf(null, field);
+		if (before === current) { continue; }
+		try {
+			const value = field === PLUGIN_NOTIFICATIONS
+				? JSON.stringify(choices({...choices(current), ...changedChoices(before, edit.value)}))
+				: mergeTemplates(before, edit.value, current, "review") || null;
+			edits = withEdit(edits, current, {...edit, value});
+			base.set(key, current);
+		} catch {
+			// Damaged storage or an over-capacity merge cannot be accepted as the basis of a new write.
+			// Keep this draft and its original comparison together until the error is resolved.
+		}
+	}
+	return {base, edits};
+}
+
 /** Throws with the names of the `settings` that are no longer what was reviewed. */
 export function verifyReviewed(
 	reviewed: ReviewedSettings, settings: readonly Setting[], latest: ReadonlyMap<string, Value>,
@@ -240,7 +319,7 @@ export function mergeNotices(base: Value, latest: unknown, patch: Choices): stri
 	const both = Object.keys(patch).filter(key => key in concurrent);
 	if (both.length) {
 		throw new ValidationError(
-			`Plugin notifications changed: ${both.join(", ")}. Reload the dashboard and review again.`,
+			`Plugin notifications changed: ${both.join(", ")}. Review the changes again.`,
 		);
 	}
 	return JSON.stringify(readSent(choices, {...current, ...patch}));

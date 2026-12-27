@@ -2,7 +2,7 @@ import {expect, vi} from "vitest";
 import {PluginTemplateSourcesRequest} from "../lib/notices.js";
 import {PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {PLUGIN_TEMPLATES, pluginSchema, storedTemplates} from "../lib/pluginTemplates.js";
-import {TemplateSaveRequest} from "../lib/templateSave.js";
+import {ControllerSettingsSaveRequest} from "../lib/settingsMessages.js";
 import {CHAT} from "./controllerFixtures.js";
 import {demoPlugin} from "./demoPlugin.js";
 import {it, read} from "./remoteCtl.js";
@@ -36,11 +36,11 @@ it("discovers the event, previews and saves one edit, and renders it after a res
 		applied: false, review: expect.any(String),
 		after: {delivery: "Chat", override: {mode: "body", text: "Delivery of {what}"}},
 	});
-	expect(send.mock.calls.some(([r]) => r instanceof TemplateSaveRequest)).toBe(false);
+	expect(send.mock.calls.some(([r]) => r instanceof ControllerSettingsSaveRequest)).toBe(false);
 	expect(await run("events", "list")).toEqual(events);
 	expect(discord.messages).toEqual([]);
 	expect(await run(...EDIT, "--apply", preview.review)).toMatchObject({applied: true});
-	expect(send.mock.calls.filter(([r]) => r instanceof TemplateSaveRequest)).toHaveLength(1);
+	expect(send.mock.calls.filter(([r]) => r instanceof ControllerSettingsSaveRequest)).toHaveLength(1);
 	expect(discord.messages).toEqual([]);
 
 	const restored = await cluster.restart();
@@ -94,7 +94,7 @@ it("denies a read-only save and rejects invalid edits before sending a write", a
 		["--route", "maintenance"], ["--route", "nonsense"], ["--full", "{what}".repeat(34)]]) {
 		await expect(run("events", "set", "demo.found", ...args)).rejects.toThrow();
 	}
-	expect(send.mock.calls.some(([r]) => r instanceof TemplateSaveRequest)).toBe(false);
+	expect(send.mock.calls.some(([r]) => r instanceof ControllerSettingsSaveRequest)).toBe(false);
 	await expect(run(...EDIT, "--apply", (await run(...EDIT)).review)).rejects.toThrow("Permission denied");
 	expect(await run("events", "list")).toMatchObject({events: [{delivery: "Off", override: null}]});
 });
@@ -125,11 +125,11 @@ it("never replays a lost save response and reports how to read the result", asyn
 	const handle = send.getMockImplementation()!;
 	send.mockImplementation(async request => {
 		const reply = await handle(request);
-		if (request instanceof TemplateSaveRequest) { throw new Error("private transport details"); }
+		if (request instanceof ControllerSettingsSaveRequest) { throw new Error("private transport details"); }
 		return reply;
 	});
 	await expect(run(...EDIT, "--apply", review)).rejects.toThrow(/Check events list/);
-	expect(send.mock.calls.filter(([r]) => r instanceof TemplateSaveRequest)).toHaveLength(1);
+	expect(send.mock.calls.filter(([r]) => r instanceof ControllerSettingsSaveRequest)).toHaveLength(1);
 	expect(await run("events", "list")).toMatchObject({events: [{delivery: "Chat"}]});
 });
 
@@ -161,7 +161,7 @@ it.for([
 	const draft = JSON.stringify({"demo.found": {override: "Changed {what}", schema: pluginSchema(FOUND.example)}});
 	const route = {"demo.found": {enabled: true, maintenance: false}};
 	send.mockImplementation(async request => {
-		if (request instanceof TemplateSaveRequest) {
+		if (request instanceof ControllerSettingsSaveRequest) {
 			if (field === "template") {
 				config.set(PLUGIN_TEMPLATES, draft);
 			} else {

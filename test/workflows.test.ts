@@ -5,7 +5,7 @@ import {PluginTemplatesRequest} from "../lib/notices.js";
 import {PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {PLUGIN_TEMPLATES, pluginSchema, storedTemplates} from "../lib/pluginTemplates.js";
 import {keyOf, valuesOf, type Owner} from "../lib/settings.js";
-import {templateRequest} from "../lib/settingsSave.js";
+import {controllerSettingsRequest} from "../lib/settingsSave.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
 import type {startController} from "./controller.js";
 import {CHAT, it} from "./controllerFixtures.js";
@@ -34,7 +34,7 @@ function templatesTab({controller, call}: Awaited<ReturnType<typeof startControl
 		async save(text: string, turnOn = false) {
 			const {events: [event]} = await call(new PluginTemplatesRequest());
 			const row = {schema: pluginSchema(event.fields), override: encodeOverride(text, true)};
-			await call(templateRequest({
+			await call(controllerSettingsRequest({
 				[PLUGIN_TEMPLATES]: text && JSON.stringify({[event.key]: row}),
 				...turnOn && {[PLUGIN_NOTIFICATIONS]: {[event.key]: {enabled: true, maintenance: false}}},
 			}, saved)!);

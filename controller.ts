@@ -33,9 +33,11 @@ import {
 	SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "./lib/settings.js";
 import {mapTemplates, TEMPLATES} from "./lib/templates.js";
-import {TemplateSaveRequest} from "./lib/templateSave.js";
+import {
+	ControllerSettingsSaveRequest, InstanceSettingsSaveRequest, type ReviewedRoute,
+} from "./lib/settingsMessages.js";
 import {eventSettings} from "./lib/eventReview.js";
-import {applyTemplateSave} from "./lib/settingsSave.js";
+import {applyControllerSettings, storedSettings, verifyRoute} from "./lib/settingsSave.js";
 import {TokenBuckets} from "./lib/buckets.js";
 import {CommandBook} from "./lib/commandBook.js";
 import {CommandDesk} from "./lib/commandDesk.js";
@@ -584,7 +586,13 @@ export default async function(context: ControllerPluginContext) {
 	controller.handle(PluginNoticesRequest, () => offered());
 	controller.handle(PluginTemplatesRequest, () => offered.offers());
 	controller.handle(PluginTemplateSourcesRequest, () => offered.offers(true));
-	controller.handle(TemplateSaveRequest, async (request: TemplateSaveRequest) => {
+	function reviewedInstance(route: ReviewedRoute, fields?: Record<string, string>) {
+		const instance = controller.instances.getForRequest(route.instanceId);
+		const {config} = instance;
+		verifyRoute(route, oneLine(config.get("instance.name")), config.toRemote("control"), fields);
+		return instance;
+	}
+	controller.handle(ControllerSettingsSaveRequest, async (request: ControllerSettingsSaveRequest) => {
 		if (request.eventReview) {
 			const {key, fingerprint} = request.eventReview;
 			const sources = await offered.offers(true);
@@ -595,7 +603,29 @@ export default async function(context: ControllerPluginContext) {
 				throw new ValidationError("The event changed. Review the edit again.");
 			}
 		}
-		return applyTemplateSave(controller.config, request);
+		for (const route of request.routes ?? []) { reviewedInstance(route); }
+		return applyControllerSettings(controller.config, request);
+	});
+	controller.handle(InstanceSettingsSaveRequest, async (request: InstanceSettingsSaveRequest) => {
+		// Match Clusterio's instance config write, with no await between comparison and commit.
+		const instance = reviewedInstance(request, request.fields);
+		const {config} = instance;
+		try {
+			for (const [field, value] of Object.entries(request.fields)) {
+				config.stage(field as keyof lib.InstanceConfigFields, value, "control");
+			}
+			const staged = config.staging;
+			controller.instances.checkInheritance(
+				config, staged.get("instance.is_template"), staged.get("instance.template_id"),
+			);
+			config.commitStaging();
+			for (const field of Object.keys(request.fields)) { controller.instances.overrideField(instance, field); }
+		} finally {
+			config.revertStaging();
+		}
+		const stored = storedSettings(request.instanceId, request.fields, config.toRemote("control"));
+		await controller.instanceConfigUpdated(instance);
+		return stored;
 	});
 	// A default can need the maintenance channels, which were checked without it.
 	void offered.ready.then(() => { if (Object.keys(offered.defaults()).length) { relay.noticesChanged(); } });

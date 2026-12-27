@@ -4,6 +4,7 @@ import {Readable} from "node:stream";
 import {Routes} from "discord.js";
 import {expect, vi} from "vitest";
 import {BotStatus} from "../lib/botStatus.js";
+import {registration} from "../discord/commands.js";
 import {DiscordBot} from "../discord/bot.js";
 import {DISCORD_COMMANDS, type DiscordCommand} from "../lib/discordCommands.js";
 import {SaveDiscordCommandRequest} from "../lib/commandMessages.js";
@@ -20,7 +21,7 @@ const definition: DiscordCommand = {
 	parameters: [{name: "recipient", type: "player", description: "Player name"}], roles: [ROLE], people: [PERSON],
 };
 const route = Routes.applicationGuildCommands("42", GUILD);
-const stored = {id: "7", name: "reward", description: definition.description, type: 1};
+const stored = {id: "7", type: 1, ...registration("reward", definition, new Map())};
 
 it("lists only usable channels, ordinary roles and matching people with the dashboard permissions", async (
 	{start, discord, terminal},
@@ -112,6 +113,10 @@ it("requires explicit replacement of exactly the reviewed Discord conflict", asy
 	const changed = await run<{replace: string}>(...apply, "--replace", result.replace);
 	expect(changed).toMatchObject({applied: false, taken: "Changed on Discord"});
 	expect(discord.routes("POST")).toEqual([]);
+	discord.answer("GET", route, []);
+	await expect(run(...apply, "--replace", changed.replace)).rejects.toThrow(/changed|review/i);
+	expect(discord.routes("POST")).toEqual([]);
+	discord.answer("GET", route, [{...stored, description: "Changed on Discord"}]);
 	discord.answer("POST", route, stored);
 	expect(await run(...apply, "--replace", changed.replace)).toMatchObject({applied: true});
 	expect(discord.routes("POST")).toEqual([route]);
@@ -247,31 +252,44 @@ it("respects an immediate disable during Discord lookup, even with an approved r
 	expect(discord.routes("DELETE")).toEqual([]);
 });
 
-it.for(["move", "edit"])("does not overwrite another tool during recovery from a concurrent %s", async (
-	operation, {start, terminal, discord, directory},
-) => {
-	const cluster = await start({[DISCORD_COMMANDS]: {reward: definition}});
-	const {run} = terminal(cluster, ADMIN);
-	const file = join(directory, "changed.json");
-	const guild = operation === "move" ? OTHER : GUILD;
-	await writeFile(file, JSON.stringify({...definition, guild, description: "Updated reward"}));
-	const save = ["commands", "save", "reward", file];
-	const target = Routes.applicationGuildCommands("42", guild);
-	const external = {...stored, description: "Another tool", id: "999"};
-	discord.answerOnce("GET", target, operation === "move" ? [] : [stored]);
-	discord.answer("GET", target, [external]);
-	const off = {...definition, enabled: false};
-	discord.answerOnce("POST", target, () => {
-		cluster.controller.config.set(DISCORD_COMMANDS, {reward: off});
-		return {...stored, description: "Updated reward"};
-	});
-	discord.answer("POST", target, stored);
-	discord.answer("DELETE", Routes.applicationGuildCommand("42", guild, external.id), new Reply(204));
-	await expect(run(...save, "--apply", (await run(...save)).review)).rejects.toThrow(/changed/i);
-	expect(await run("commands", "get", "reward")).toEqual(off);
-	expect(discord.routes("DELETE")).toEqual([]);
-	expect(discord.routes("POST")).toEqual([target]);
-});
+it.for(["move", "edit"].flatMap(operation => [false, true].map(changed => ({operation, changed}))))(
+	"restores only its own registration after a stale $operation (replaced $changed)", async (
+		{operation, changed}, {start, terminal, discord, directory},
+	) => {
+		const cluster = await start({[DISCORD_COMMANDS]: {reward: definition}});
+		const {run} = terminal(cluster, ADMIN);
+		const file = join(directory, "changed.json");
+		const guild = operation === "move" ? OTHER : GUILD;
+		const published = {...stored, description: "Updated reward"};
+		await writeFile(file, JSON.stringify({...definition, guild, description: published.description}));
+		const save = ["commands", "save", "reward", file];
+		const target = Routes.applicationGuildCommands("42", guild);
+		discord.answerOnce("GET", target, operation === "move" ? [] : [stored]);
+		const live = changed ? {...published, description: "Another tool", id: "999"} : published;
+		discord.answer("GET", target, [live]);
+		const off = {...definition, enabled: false};
+		discord.answerOnce("POST", target, () => {
+			cluster.controller.config.set(DISCORD_COMMANDS, {reward: off});
+			return published;
+		});
+		discord.answer("POST", target, stored);
+		const remove = Routes.applicationGuildCommand("42", guild, live.id);
+		discord.answer("DELETE", remove, new Reply(204));
+		await expect(run(...save, "--apply", (await run(...save)).review)).rejects.toThrow(/changed/i);
+		expect(await run("commands", "get", "reward")).toEqual(off);
+		if (changed) {
+			expect(discord.routes("DELETE")).toEqual([]);
+			expect(discord.routes("POST")).toEqual([target]);
+		} else if (operation === "move") {
+			expect(discord.routes("DELETE")).toEqual([remove]);
+			expect(discord.routes("POST")).toEqual([target]);
+		} else {
+			expect(discord.routes("DELETE")).toEqual([]);
+			expect(discord.routes("POST")).toEqual([target, target]);
+			expect(discord.requests.at(-1)?.body).toMatchObject({description: definition.description});
+		}
+	},
+);
 
 it("keeps saved commands readable but prevents reviews during a bot change", async ({start, terminal, discord}) => {
 	const {run} = terminal(await start({[DISCORD_COMMANDS]: {reward: definition}}), ADMIN);
@@ -280,3 +298,30 @@ it("keeps saved commands readable but prevents reviews during a bot change", asy
 	await expect(run("commands", "delete", "reward")).rejects.toThrow(/connect/i);
 	expect(discord.routes("DELETE")).toEqual([]);
 });
+
+it.for([{options: []}, {default_member_permissions: null}])(
+	"keeps a same-named registration with different options or permissions (%j)", async (
+		diff, {start, terminal, discord, directory},
+	) => {
+		const {run} = terminal(await start({[DISCORD_COMMANDS]: {reward: definition}}), ADMIN);
+		const external = {...stored, ...diff};
+		discord.answer("GET", route, [external]);
+		discord.answer("DELETE", Routes.applicationGuildCommand("42", GUILD, stored.id), new Reply(204));
+		const remove = ["commands", "delete", "reward"];
+		const file = join(directory, "reward.json");
+		await writeFile(file, JSON.stringify({...definition, description: "New reward"}));
+		const save = ["commands", "save", "reward", file];
+		discord.answer("POST", route, stored);
+		const apply = [...save, "--apply", (await run(...save)).review];
+		const conflict = await run<{replace: string}>(...apply);
+		expect(conflict).toMatchObject({applied: false, taken: stored.description, replace: expect.any(String)});
+		discord.answer("GET", route, [{...external, id: "9"}]);
+		const changed = await run<{replace: string}>(...apply, "--replace", conflict.replace);
+		expect(changed.replace).not.toEqual(conflict.replace);
+		expect(discord.routes("POST")).toEqual([]);
+		expect(await run(...remove, "--apply", (await run(...remove)).review)).toMatchObject({
+			applied: true, note: expect.stringContaining("/reward"),
+		});
+		expect(discord.routes("DELETE")).toEqual([]);
+	},
+);

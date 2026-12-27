@@ -10,7 +10,6 @@ import {
 import {escapeMarkup} from "../lib/markup.js";
 import {isDiscordId, type ChannelId} from "../lib/channels.js";
 import {stackOf} from "../lib/diagnostics.js";
-import type {CommandRemoval} from "../lib/discordCommands.js";
 import type {PeopleResult} from "../lib/lookupMessages.js";
 import {
 	ChannelInspector, channelFailure, checkChannel, hasMessageContentIntent, listServers,
@@ -19,7 +18,8 @@ import {
 import {checkInvite, type InviteCheck} from "./invites.js";
 import {applicationEmojis, type EmojiSession} from "./emojis.js";
 import {
-	answerInteraction, listCommands, syncCommands, type CommandHandler, type CommandRest, type Registration,
+	answerInteraction, checkRegistration, listCommands, syncCommands, type CommandHandler, type CommandRest,
+	type Registration,
 } from "./commands.js";
 
 // The plugin's connection to Discord, and the only place that holds one.
@@ -476,18 +476,29 @@ export class DiscordBot {
 	}
 
 	/** The names and descriptions of the bot's commands on a Discord server. Null while it is not connected. */
-	async listCommands(guild: string, signal: AbortSignal): Promise<ReadonlyMap<string, string> | null> {
+	private async registered(guild: string, signal: AbortSignal) {
 		const discord = this.rest;
 		if (!discord || !this.botUserId || this.closed || this.current.state !== "connected") { return null; }
 		const live = AbortSignal.any([signal, this.commandLifetime.signal]);
 		const commands = await listCommands(discord, this.botUserId, guild, live);
 		live.throwIfAborted();
-		return new Map(commands.map(({name, description}) => [name, description]));
+		return commands;
+	}
+
+	async listCommands(guild: string, signal: AbortSignal): Promise<ReadonlyMap<string, string> | null> {
+		const commands = await this.registered(guild, signal);
+		return commands && new Map(commands.map(({name, description}) => [name, description]));
+	}
+
+	async inspectCommand(guild: string, name: string, expected: Registration | undefined, signal: AbortSignal) {
+		const commands = await this.registered(guild, signal);
+		return commands && checkRegistration(commands, name, expected);
 	}
 
 	/** Put commands on a Discord server, and take removed ones off it. False while the bot is not connected. */
 	async updateCommands(
-		guild: string, wanted: readonly Registration[], removed: readonly CommandRemoval[], signal: AbortSignal,
+		guild: string, wanted: readonly Registration[], removed: readonly (string | Registration)[],
+		signal: AbortSignal,
 	): Promise<boolean> {
 		const discord = this.rest;
 		if (!discord || !this.botUserId || this.closed || this.current.state !== "connected") { return false; }

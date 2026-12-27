@@ -1,10 +1,11 @@
+import {hash} from "node:crypto";
 import {
 	ApplicationCommandOptionType, ApplicationCommandType, MessageFlags, PermissionFlagsBits, RESTJSONErrorCodes, Routes,
 	type ChatInputCommandInteraction, type Interaction,
 } from "discord.js";
 import {ALL_SERVERS, type CommandUse, type Suggestion, type SuggestionRequest} from "../lib/commandDesk.js";
 import {
-	SERVER, type CommandParameter, type CommandRemoval, type CommandUser, type DiscordCommand,
+	SERVER, type CommandParameter, type CommandUser, type DiscordCommand,
 } from "../lib/discordCommands.js";
 
 const OPTION_TYPES = {
@@ -36,6 +37,43 @@ export function registration(name: string, command: DiscordCommand, serverNames:
 }
 export type Registration = ReturnType<typeof registration>;
 
+/** Discord fills optional fields and can return object keys in any order. */
+interface Published {
+	name: string;
+	description: string;
+	default_member_permissions?: string | null;
+	options?: readonly {
+		type: number; name: string; description: string; required?: boolean; autocomplete?: boolean;
+		min_length?: number; max_length?: number; min_value?: number; max_value?: number;
+		choices?: readonly {name: string; value: number | string}[];
+	}[];
+}
+
+function definition(command: Published) {
+	return JSON.stringify([
+		command.name, command.description.trim(), command.default_member_permissions,
+		(command.options ?? []).map(option => [
+			option.type, option.name, option.description.trim(), option.required ?? false, option.autocomplete ?? false,
+			option.min_length, option.max_length, option.min_value, option.max_value,
+			(option.choices ?? []).map(choice => [choice.name, choice.value]),
+		]),
+	]);
+}
+
+type Registered = Published & {id: string; version?: string; type: ApplicationCommandType};
+
+/** A replacement approval is specific to this registration, including its Discord-assigned identity. */
+export function checkRegistration(commands: Registered[], name: string, expected?: Registration) {
+	const actual = commands.find(command => command.name === name);
+	if (!actual) { return {}; }
+	const value = definition(actual);
+	return {entry: {
+		taken: actual.description,
+		matches: expected !== undefined && value === definition(expected),
+		identity: hash("sha256", JSON.stringify([actual.id, actual.version, value])),
+	}};
+}
+
 /** The part of the REST client that is used here. discord.js's own fits. */
 export interface CommandRest {
 	get(route: `/${string}`, options: {signal: AbortSignal}): Promise<unknown>;
@@ -45,9 +83,7 @@ export interface CommandRest {
 
 /** What people can type there after a slash. The menus of people and messages have names of their own. */
 export async function listCommands(rest: CommandRest, application: string, guild: string, signal: AbortSignal) {
-	const all = await rest.get(Routes.applicationGuildCommands(application, guild), {signal}) as {
-		id: string, name: string, description: string, type: ApplicationCommandType,
-	}[];
+	const all = await rest.get(Routes.applicationGuildCommands(application, guild), {signal}) as Registered[];
 	return all.filter(({type}) => type === ApplicationCommandType.ChatInput);
 }
 
@@ -57,7 +93,7 @@ export async function listCommands(rest: CommandRest, application: string, guild
  */
 export async function syncCommands(
 	rest: CommandRest, application: string, guild: string,
-	wanted: readonly Registration[], removed: readonly CommandRemoval[], signal: AbortSignal,
+	wanted: readonly Registration[], removed: readonly (string | Registration)[], signal: AbortSignal,
 ): Promise<void> {
 	const route = Routes.applicationGuildCommands(application, guild);
 	for (const body of wanted) {
@@ -65,12 +101,13 @@ export async function syncCommands(
 		await rest.post(route, {body, signal});
 	}
 	if (!removed.length) { return; }
-	for (const {id, name, description} of await listCommands(rest, application, guild, signal)) {
+	for (const current of await listCommands(rest, application, guild, signal)) {
+		const {id, name} = current;
 		// Somebody can have added it again by the time a late list arrives.
 		signal.throwIfAborted();
 		const match = removed.find(row => (typeof row === "string" ? row : row.name) === name);
 		if (match !== undefined) {
-			if (typeof match !== "string" && match.description.trim() !== description.trim()) {
+			if (typeof match !== "string" && definition(match) !== definition(current)) {
 				throw new Error("A different command now has this name");
 			}
 			await rest.delete(Routes.applicationGuildCommand(application, guild, id), {signal});

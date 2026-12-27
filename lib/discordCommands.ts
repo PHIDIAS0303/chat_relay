@@ -6,7 +6,7 @@ import {isDiscordId} from "./channels.js";
 // gets the values after the command, in the order of the parameters. None can hold a space, a quote or a new line.
 
 /** A reviewed removal also checks what Discord currently advertises under that name. */
-export type CommandRemoval = string | {name: string; description: string};
+export type CommandRemoval = string | {name: string; command: DiscordCommand};
 
 export const MAX_COMMANDS = 50;
 export const MAX_PARAMETERS = 10;

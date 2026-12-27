@@ -107,20 +107,30 @@ export default async function(context: ControllerPluginContext) {
 		return !instance || instance.status === "deleted" || instance.config.get("instance.is_template") ? undefined
 			: {name: instance.config.get("instance.name"), running: instance.status === "running"};
 	};
+	const serverNames = () => {
+		const names = new Map<number, string>();
+		for (const {id} of controller.instances.values()) {
+			const server = commandServer(id);
+			if (server) { names.set(id, server.name); }
+		}
+		return names;
+	};
 	const book = new CommandBook({
 		read: () => controller.config.get(DISCORD_COMMANDS),
 		write: commands => { controller.config.set(DISCORD_COMMANDS, commands); },
 		serverExists: id => commandServer(id) !== undefined,
 		session: () => bot.commandSession,
 		existing: (guild, signal) => bot.listCommands(guild, signal),
+		inspect: (guild, name, expected, signal) => bot.inspectCommand(
+			guild, name, expected && registration(name, expected, serverNames()), signal,
+		),
 		publish: (guild, wanted, removed, signal) => {
-			const names = new Map<number, string>();
-			for (const {id} of controller.instances.values()) {
-				const server = commandServer(id);
-				if (server) { names.set(id, server.name); }
-			}
+			const names = serverNames();
 			const commands = Object.entries(wanted).map(([name, command]) => registration(name, command, names));
-			return bot.updateCommands(guild, commands, removed, signal);
+			const targets = removed.map(row => (
+				typeof row === "string" ? row : registration(row.name, row.command, names)
+			));
+			return bot.updateCommands(guild, commands, targets, signal);
 		},
 		logger,
 	});

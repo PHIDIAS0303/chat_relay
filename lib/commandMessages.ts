@@ -4,7 +4,9 @@ import {CommandName, CommandSchema, type DiscordCommand} from "./discordCommands
 import {MANAGE_COMMANDS_PERMISSION} from "./permissions.js";
 
 const Saved = Type.Union([CommandSchema, Type.Null()]);
-const Replacement = Type.Object({session: Type.String(), taken: Type.String()});
+const Replacement = Type.Object({
+	session: Type.String(), taken: Type.String(), identity: Type.Optional(Type.String({maxLength: 64})),
+});
 const Replace = Type.Union([Type.Literal(false), Replacement]);
 export type Replace = Static<typeof Replace>;
 const SaveOutcomeSchema = Type.Union([
@@ -13,7 +15,7 @@ const SaveOutcomeSchema = Type.Union([
 	/** The note is for the admin, when Discord could not follow. */
 	Type.Object({saved: Type.Literal(true), note: Type.Union([Type.String(), Type.Null()])}),
 	/** The description of a command with this name that the bot already has there, and that is not ours. */
-	Type.Object({saved: Type.Literal(false), taken: Type.String(), session: Type.String()}),
+	Type.Object({saved: Type.Literal(false), ...Replacement.properties}),
 ]);
 export type SaveOutcome = Static<typeof SaveOutcomeSchema>;
 

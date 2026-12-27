@@ -41,8 +41,9 @@ function replacement({replace, apply}: Options): Replace {
 	if (apply && typeof replace === "string" && replace.length <= 4096) {
 		try {
 			const data = JSON.parse(Buffer.from(replace, "base64url").toString("utf8"));
-			if (data?.review === apply && typeof data.session === "string" && typeof data.taken === "string") {
-				return {session: data.session, taken: data.taken};
+			if (data?.review === apply && typeof data.session === "string" && typeof data.taken === "string"
+				&& typeof data.identity === "string" && /^[a-f0-9]{64}$/.test(data.identity)) {
+				return {session: data.session, taken: data.taken, identity: data.identity};
 			}
 		} catch { /* A copied value may be incomplete. */ }
 	}
@@ -71,11 +72,11 @@ async function edit(ctl: Ctl, args: Options, after: DiscordCommand | null) {
 		if (result.note) { process.exitCode = 1; }
 	} else if ("taken" in result) {
 		const {taken} = result;
-		const details = {review: apply, session: result.session, taken};
+		const details = {review: apply, session: result.session, taken, identity: result.identity};
 		const conflict = Buffer.from(JSON.stringify(details)).toString("base64url");
 		show(ctl, {
 			applied: false, name, taken, replace: conflict,
-			problem: "Name in use on Discord. Check the description before repeating with --replace.",
+			problem: "Check the existing Discord command and permissions before repeating with --replace.",
 		});
 		process.exitCode = 1;
 	} else {

@@ -11,7 +11,8 @@ const list = value => [value].flat().map(code).join(", ");
 export function cliPage(commands) {
 	const lines = [header, "# Chat Relay CLI", "",
 		"See [examples and Docker seeding](seeding.md) for setup, exit codes and sample commands.",
-		"Command help comes from [ctl.ts](../ctl.ts).", ""];
+		"See [remote administration](remote-administration.md) to manage events, emojis and Discord commands.",
+		"Command help comes from [ctl.ts](../ctl.ts) and [lib/ctl](../lib/ctl).", ""];
 	function visit(parent) {
 		return {
 			command(definition, description, build) {

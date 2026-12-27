@@ -16,7 +16,7 @@ import {
 } from "./lib/transfer.js";
 
 export const commands = new lib.CommandTree({
-	name: "chat-relay", alias: ["chat_relay"], description: "Chat Relay settings",
+	name: "chat-relay", alias: ["chat_relay"], description: "Chat Relay settings, events, emojis and Discord commands",
 });
 const icons = new lib.CommandTree({name: "icons", description: "Discord app and server emojis"});
 commands.add(icons);

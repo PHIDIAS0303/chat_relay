@@ -2,9 +2,10 @@
 # Chat Relay CLI
 
 See [examples and Docker seeding](seeding.md) for setup, exit codes and sample commands.
-Command help comes from [ctl.ts](../ctl.ts).
+See [remote administration](remote-administration.md) to manage events, emojis and Discord commands.
+Command help comes from [ctl.ts](../ctl.ts) and [lib/ctl](../lib/ctl).
 
-## Chat Relay settings
+## Chat Relay settings, events, emojis and Discord commands
 
 `clusterioctl chat-relay`
 
@@ -14,7 +15,82 @@ Aliases — `chat_relay`
 
 `clusterioctl chat-relay icons`
 
-Discord application icons
+Discord app and server emojis
+
+## icons packs
+
+`clusterioctl chat-relay icons packs`
+
+List mod packs with a usable artwork catalog
+
+## icons list
+
+`clusterioctl chat-relay icons list`
+
+List available artwork, registered emojis, shared links and slot usage
+
+- `--pack <number>` — Mod pack ID from icons packs
+- `[--server <string>]` — Discord server ID, omit for the bot application
+
+## icons add
+
+`clusterioctl chat-relay icons add <selection..>`
+
+Preview a batch of catalog icons for this destination
+
+- `selection` — One or more category:id selectors
+- `--pack <number>` — Mod pack ID from icons packs
+- `[--server <string>]` — Discord server ID, omit for the bot application
+- `--application <string>` — Expected application ID
+
+## icons apply
+
+`clusterioctl chat-relay icons apply <review>`
+
+Start only the most recently reviewed upload for this account
+
+- `review` — Five-minute review ID from icons add
+
+## icons job
+
+`clusterioctl chat-relay icons job`
+
+Check the last upload for this account or stop that job between uploads
+
+- `[--cancel <string>]` — Exact job ID to stop
+
+## icons external
+
+`clusterioctl chat-relay icons external`
+
+List editable Discord emojis outside the registry
+
+- `[--server <string>]` — Discord server ID, omit for the bot application
+
+## icons rename
+
+`clusterioctl chat-relay icons rename <id> <name>`
+
+Preview a rename of an editable external Discord emoji
+
+- `id` — Exact Discord emoji ID
+- `[--server <string>]` — Discord server ID, omit for the bot application
+- `--application <string>` — Expected application ID
+- `[--apply <string>]` — Apply the change using the review from the preview
+- `name` — New Discord emoji name
+
+## icons remove
+
+`clusterioctl chat-relay icons remove <id>`
+
+Preview permanent Discord deletion and the impact on linked objects
+
+- `id` — Exact Discord emoji ID
+- `[--server <string>]` — Discord server ID, omit for the bot application
+- `--application <string>` — Expected application ID
+- `[--apply <string>]` — Apply the change using the review from the preview
+- `[--pack <number>]` — Mod pack ID from icons packs
+- `[--external]` — Delete an external emoji instead of a linked emoji
 
 ## icons doctor
 
@@ -35,6 +111,108 @@ Preview readable names for verified app emojis in one mod pack
 - `--pack <number>` — Mod pack ID
 - `[--restore]` — Revert previously migrated names to their original names
 - `[--apply]` — Apply the changes on Discord
+
+## events
+
+`clusterioctl chat-relay events`
+
+Plugin event templates and delivery
+
+## events list
+
+`clusterioctl chat-relay events list`
+
+List installed plugin events, fields, defaults, saved templates and delivery
+
+## events set
+
+`clusterioctl chat-relay events set <event>`
+
+Preview one plugin event edit, then apply the reviewed change
+
+- `event` — Event key from events list, in plugin.event form
+- `[--body <string>]` — Message body inside the shared layout
+- `[--full <string>]` — Full message without the shared layout
+- `[--reset]` — Restore this event’s default template
+- `[--route <string>]` — off, regular, maintenance or both
+- `[--apply <string>]` — Apply the change using the review from the preview
+
+## discord
+
+`clusterioctl chat-relay discord`
+
+Find Discord destinations and grants
+
+## discord servers
+
+`clusterioctl chat-relay discord servers`
+
+List Discord servers the bot has joined
+
+## discord channels
+
+`clusterioctl chat-relay discord channels <server>`
+
+List usable channels and threads on a Discord server
+
+- `server` — Discord server ID
+
+## discord roles
+
+`clusterioctl chat-relay discord roles <server>`
+
+List roles available for command grants
+
+- `server` — Discord server ID
+
+## discord people
+
+`clusterioctl chat-relay discord people <server> <query>`
+
+Find people for command grants
+
+- `server` — Discord server ID
+- `query` — Username prefix or Discord user ID
+
+## commands
+
+`clusterioctl chat-relay commands`
+
+Saved Discord commands
+
+## commands list
+
+`clusterioctl chat-relay commands list`
+
+List all saved Discord command definitions
+
+## commands get
+
+`clusterioctl chat-relay commands get <name>`
+
+Read one definition in the format accepted by save
+
+- `name` — Command name without /
+
+## commands save
+
+`clusterioctl chat-relay commands save <name> <file>`
+
+Preview creating or updating a command without running it
+
+- `name` — Command name without /
+- `file` — One JSON command definition or - for stdin
+- `[--apply <string>]` — Apply the change using the review from the preview
+- `[--replace <string>]` — Conflict value for a reviewed Discord replacement
+
+## commands delete
+
+`clusterioctl chat-relay commands delete <name>`
+
+Preview deleting one definition and its Discord command
+
+- `name` — Command name without /
+- `[--apply <string>]` — Apply the change using the review from the preview
 
 ## export
 

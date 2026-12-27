@@ -196,6 +196,8 @@ The config pages show only `Load Plugin` for the plugin.
 
 When you edit a setting, a bar appears at the bottom of the screen. Settings and Templates share it. **Revert** discards all pending edits on both tabs. If a problem on the other tab blocks **Apply**, the bar links to it. **Apply** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
 
+Use [remote administration](docs/remote-administration.md) to find Discord destinations, edit plugin events, manage emojis and save Discord commands with `clusterioctl`. Preview a change before applying it.
+
 See the [CLI reference](docs/cli.md) and [Docker seeding examples](docs/seeding.md) to configure, export and import the same settings from the command line.
 
 A channel or invite that Discord refuses is marked red and cannot be saved.

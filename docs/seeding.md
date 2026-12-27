@@ -2,6 +2,8 @@
 
 Install the plugin on the controller and the machine running `clusterioctl`. Use the normal plugin list and an authenticated ctl config. Run `clusterioctl chat-relay --help` to check registration. See the [CLI reference](cli.md) for commands and arguments.
 
+For Discord lookups, plugin events, emojis and saved commands, see [remote administration](remote-administration.md). These edits preview by default. Use `--dry-run` to preview the `set` and `import` commands below.
+
 Use the [settings table](../README.md) without the `chat_relay.` prefix. Hyphens and underscores both work. Use `on` or `off` for booleans and `clear` to reset a text field. Channel IDs stay strings. Clearing an instance channel restores inheritance. Setting it to `off` disables the instance.
 
 ```sh

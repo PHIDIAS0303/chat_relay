@@ -59,6 +59,14 @@ It requires an explicit live run. The screenshot comparison can run offline.
 Keep the Discord account session in the browser. Automated tests need no
 personal login or live Discord channel.
 
+## Research Complete
+
+![Discord Web shows the mining drill and its blue productivity badge below the Research Complete title](images/discord-research.jpg)
+
+This Mining productivity example uses a 260 × 260 PNG from Asset Library 0.10.0.
+Check that the whole yellow plus sign is visible at the lower right. Other technologies
+can have different dimensions. Compare the card with the dashboard preview at normal zoom.
+
 ## Inline icons
 
 ![Ada asks for a processing unit on Nauvis with two inline icons in Discord Web](images/discord-inline.jpg)

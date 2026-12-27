@@ -68,7 +68,8 @@ Avoid concurrent edits, including upload previews under the same control account
 
 ### Compare a Discord Web screenshot
 
-Open the printed message link in the existing
+The bot reads the posted message and attachment through the Discord API. To check
+how Discord renders the card, take a separate screenshot. Open the printed message link in the existing
 [Discord Web session](discord-visual-review.md#compare-a-change-in-discord-web).
 Check the run marker, **Research Complete** title and complete sample text. Wait for `research.png`
 to load. A blurry 32-pixel placeholder can appear first. Crop to this message alone, including

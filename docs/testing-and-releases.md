@@ -147,6 +147,64 @@ Research uses `getNativeIcon` on the same snapshot and verifies its PNG against 
 returned with that image. Keep the inventory digest for the capped icon. Check the snapshot
 again after downloading either image and discard results if the mod pack changed.
 
+### Two-tab settings tests
+
+With Chromium installed, run `pnpm run test:concurrency`. The same tests run in the Windows
+browser job and in `pnpm run verify`. The regular tests never use the development stack or a
+Discord account. For a separately authorized local run, see [the localhost check](local.md#two-tab-check-on-localhost).
+
+Each case loads the built plugin into an installed Clusterio controller on a temporary loopback port.
+The controller has its own database, temporary administrator and synthetic instance records.
+Two Chromium pages use separate control connections. The test reads the controller state
+independently of the pages. Closing the test removes the temporary cluster.
+
+In the early conflict, A saves while B has the review open. B must detect the change without
+submitting a write. In the late conflict, B confirms first. Playwright holds its outgoing save
+after the last read, waits for A to save and then releases B's original request. The controller
+must reject that request. The next review must show A's value beside B's draft. Only another
+confirmation may replace it. The suite also checks partial saves, identical edits, cancellation,
+unrelated edits saved to disk and a third edit racing with cleanup of the temporary prefix.
+
+#### Reuse in another plugin
+
+The [controller fixture](../scripts/concurrency/controller.mjs) and [tab helper](../scripts/concurrency/tabs.mjs)
+contain no Chat Relay selectors, requests or expected conflicts. Use them from a development checkout
+with the same versions of `@clusterio/controller` and `@clusterio/lib`, or copy those two test files
+into the other plugin's tests. The fixture also uses `undici` to block outbound fetches. Supply fake
+data and isolate any other external clients the plugin uses. Both helpers stay outside the published
+package. No change to Clusterio is required.
+
+1. Build the plugin. Call `loadTestPlugins({example: process.cwd()})` once per Playwright worker.
+   Use the plugin's registered name and absolute checkout path. Supply all required plugins together.
+2. Call `withController(plugins, {settings, instances}, run)` per case with synthetic configuration.
+   The callback gets the running controller, origin and temporary login. Keep these in memory.
+3. Supply an adapter with `path`, `async ready(page)` and `classify(frame)`.
+   Return a short label for each write and `undefined` for reads. Throw to block unexpected requests.
+   Use labels that don't contain field values or credentials.
+4. Exercise both pages. Check the stored value during the pause and after the response, check the next
+   review, then confirm what the retry wrote. If unrelated fields should merge, assert that both survived.
+
+For example, the plugin supplies its own review, save and storage helpers. The classifier
+returns `"save"` for the request that needs to wait.
+
+```js
+await withTwoTabs(browser, cluster, adapter, async (a, b) => {
+    await openBothReviews(a.page, b.page);
+    await b.interleave("save", () => confirm(b.page), async () => {
+        await saveAndWait(a.page);
+        expect(await readStored(cluster.controller)).toBe(first);
+    });
+    await expectConflict(b.page);
+    expect(b.writes).toEqual([{label: "save", result: "responseError"}]);
+    expect(await readStored(cluster.controller)).toBe(first);
+});
+```
+
+The label must match the classifier. The helper keeps subsequent frames in order and correlates
+responses by request ID. A missing request fails the test. If A fails, B's held request stays
+unsent. See the [settings adapter](../scripts/concurrency/settings.mjs) and
+[browser cases](../visual/concurrency.spec.js) for complete examples.
+
 ### Full game tests
 
 Run `pnpm run test:game` with Linux x86-64 containers. This integration test for

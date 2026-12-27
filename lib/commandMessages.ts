@@ -33,7 +33,7 @@ export class DiscordCommandsRequest {
 }
 
 const CommandReview = Type.Object({
-	session: Type.String(), applicationId: Type.Union([Type.String(), Type.Null()]),
+	session: Type.Union([Type.String(), Type.Null()]), applicationId: Type.Union([Type.String(), Type.Null()]),
 	stored: Saved, count: Type.Integer({minimum: 0}),
 });
 

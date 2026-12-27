@@ -631,6 +631,32 @@ describe("DiscordBot.updateCommands", () => {
 	const route = Routes.applicationGuildCommands("42", "100000000000000001");
 	const command = {name: "online", description: "Who is online", default_member_permissions: "0", options: []};
 
+	it("retires the command session as soon as a new connection is requested", async ({bot, discord}) => {
+		await bot.connect("token-1");
+		const session = bot.commandSession;
+		bot.markConnecting();
+		discord.answer("GET", route, []);
+		discord.answer("POST", route, {id: "7"});
+		const {signal} = new AbortController();
+		expect(bot.commandSession).not.toBe(session);
+		expect(await bot.listCommands("100000000000000001", signal)).toBeNull();
+		expect(await bot.updateCommands("100000000000000001", [command], [], signal)).toBe(false);
+		expect(discord.routes("POST")).toEqual([]);
+	});
+
+	it("stops a pending deletion when the bot changes during the inventory check", async ({bot, discord}) => {
+		const guild = "100000000000000001";
+		await bot.connect("token-1");
+		discord.answer("GET", route, () => {
+			bot.markConnecting();
+			return [{id: "7", name: "old", description: "old", type: 1}];
+		});
+		discord.answer("DELETE", Routes.applicationGuildCommand("42", guild, "7"), new Reply(204));
+		const {signal} = new AbortController();
+		await expect(bot.updateCommands(guild, [], ["old"], signal)).rejects.toThrow();
+		expect(discord.routes("DELETE")).toEqual([]);
+	});
+
 	it("puts them on the Discord server as the bot itself", async ({bot, discord}) => {
 		discord.answer("POST", route, {id: "7"});
 		await bot.connect("token-1");

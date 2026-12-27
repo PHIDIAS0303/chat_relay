@@ -53,6 +53,7 @@ async function edit(ctl: Ctl, args: Options, after: DiscordCommand | null) {
 	const {name, apply} = args;
 	const replace = replacement(args);
 	const {session, applicationId, stored: before, count} = await ctl.send(new DiscordCommandReviewRequest(name));
+	if (session === null) { throw new CommandError("The bot is connecting. Wait and review again."); }
 	if (!before && !after) { throw new CommandError("Command not found"); }
 	if (!before && count >= MAX_COMMANDS) {
 		throw new CommandError(`Expected up to ${MAX_COMMANDS} commands.`);
@@ -78,7 +79,7 @@ async function edit(ctl: Ctl, args: Options, after: DiscordCommand | null) {
 		});
 		process.exitCode = 1;
 	} else {
-		throw new CommandError("The saved command changed. Preview it again without --apply.");
+		throw new CommandError("The command changed. Check Discord and preview the saved command again.");
 	}
 }
 

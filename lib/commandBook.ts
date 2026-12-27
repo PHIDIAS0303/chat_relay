@@ -98,6 +98,8 @@ export class CommandBook {
 			this.checkSession(session);
 			const taken = await this.taken(next.guild, name, current);
 			this.checkSession(session);
+			const checked = this.get(name) ?? null;
+			if (!same(checked, expected)) { return {saved: false, stored: checked}; }
 			if (taken !== null && (!replace || replace.taken !== taken)) {
 				return {saved: false, taken, session};
 			}
@@ -106,7 +108,7 @@ export class CommandBook {
 			this.checkSession(session);
 			const stored = this.get(name) ?? null;
 			if (!same(stored, expected)) {
-				await this.showStored(next.guild, name);
+				await this.showStored(name, next, reviewedSession);
 				return {saved: false, stored};
 			}
 			this.store(user, name, next);
@@ -149,11 +151,17 @@ export class CommandBook {
 	}
 
 	/** Somebody was faster while Discord took this change. Bring Discord back to what is stored. */
-	private async showStored(guild: string, name: string) {
+	private async showStored(name: string, published: DiscordCommand, session?: string) {
+		const {guild, description} = published;
+		// Never undo a newer registration made by another tool. A future save can repair a failed sync.
+		if (session) {
+			const live = await this.ask(signal => this.keep.existing(guild, signal)).catch(() => null);
+			if (this.keep.session() !== session || live?.get(name)?.trim() !== description.trim()) { return; }
+		}
 		const stored = this.get(name);
 		const here = stored?.guild === guild;
-		// A failure is in the log. The next save that Discord hears about repairs it.
-		await this.publish(guild, here ? {[name]: stored} : {}, here ? [] : [name]).catch(() => {});
+		const removal = session ? {name, description} : name;
+		await this.publish(guild, here ? {[name]: stored} : {}, here ? [] : [removal]).catch(() => {});
 	}
 
 	/** What is left there does nothing: the bot does not answer to it any more. */

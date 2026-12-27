@@ -60,7 +60,10 @@ export async function syncCommands(
 	wanted: readonly Registration[], removed: readonly CommandRemoval[], signal: AbortSignal,
 ): Promise<void> {
 	const route = Routes.applicationGuildCommands(application, guild);
-	for (const body of wanted) { await rest.post(route, {body, signal}); }
+	for (const body of wanted) {
+		signal.throwIfAborted();
+		await rest.post(route, {body, signal});
+	}
 	if (!removed.length) { return; }
 	for (const {id, name, description} of await listCommands(rest, application, guild, signal)) {
 		// Somebody can have added it again by the time a late list arrives.

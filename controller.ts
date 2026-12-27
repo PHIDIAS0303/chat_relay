@@ -135,8 +135,9 @@ export default async function(context: ControllerPluginContext) {
 	controller.handle(DiscordCommandsRequest, async () => book.all());
 	controller.handle(DiscordCommandReviewRequest, async ({name}: DiscordCommandReviewRequest) => {
 		const commands = new Map(Object.entries(book.all()));
+		const status = bot.status;
 		return {
-			session: bot.commandSession, applicationId: bot.status.userId,
+			session: status.state === "connecting" ? null : bot.commandSession, applicationId: status.userId,
 			stored: commands.get(name) ?? null, count: commands.size,
 		};
 	});

@@ -130,7 +130,12 @@ test("the existing all-bind stack and image controller both require the actual r
 });
 
 test("reject missing or ambiguous registrations and distinguish controller-only changes", async t => {
-	assert.equal(registeredPath([["chat_relay", "plugins/chat_relay"]]), embedded);
+	for (const path of [embedded, `${shared}/chat_relay`]) {
+		assert.equal(registeredPath([["chat_relay", path]]), path);
+	}
+	for (const path of ["plugins/chat_relay", "external_plugins/chat_relay", "./external_plugins/chat_relay"]) {
+		assert.throws(() => registeredPath([["chat_relay", path]]));
+	}
 	for (const list of [[], [["chat_relay", embedded], ["chat_relay", embedded]], [["chat_relay", "/tmp"]]]) {
 		assert.throws(() => registeredPath(list));
 	}

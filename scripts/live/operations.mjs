@@ -30,6 +30,7 @@ function baseline(report, saved, discord) {
 	const byKey = ([a], [b]) => a.localeCompare(b);
 	return {
 		used: report.used,
+		registry: discord.registry,
 		links: digest(report.rows.map(r => [r.selector, r.emojiId, r.emojiName, r.removal?.fingerprint]).sort(byKey)),
 		saved: digest(Object.entries(saved).sort(byKey)),
 		commands: discord.commands, emojis: discord.emojis,
@@ -63,6 +64,7 @@ export function preflight({ctl, probe}, selection) {
 	const remote = probe("inventory", target);
 	if (!target.researchOnly) {
 		available(report, target);
+		check(remote.registry, "Check missing or renamed emojis across the server registry before testing.");
 		check(!Object.hasOwn(saved, target.name) && !remote.command, "Discord command name is already in use");
 		savePreview(ctl, target);
 	}
@@ -83,6 +85,8 @@ export function restored({ctl, probe}, {target, before}) {
 	const report = read(ctl, target);
 	checkPack(report, target);
 	const current = baseline(report, commands(ctl), probe("inventory", target));
+	// Prior receipts did not include a registry fingerprint.
+	if (!Object.hasOwn(before, "registry")) { delete current.registry; }
 	check(same(before, current), "Discord or saved inventory changed. Compare with the original before retrying.");
 }
 
@@ -151,7 +155,10 @@ function linkedEmoji({ctl, probe}, {target: t, before, emoji}) {
 	const {emojis} = probe("inventory", t);
 	const row = report.rows.find(r => r.selector === item(t));
 	const entry = emojis.find(([key]) => key === row?.emojiId);
-	if (emoji && !emojis.some(([key]) => key === emoji.id) && !row?.emojiId) { return null; }
+	if (emoji && !emojis.some(([key]) => key === emoji.id) && !row?.emojiId) {
+		check(row?.state === "new", "Check the server registry after deletion. The test link is still present.");
+		return null;
+	}
 	check(entry?.[2] && id(row.emojiId) && !before.emojis.some(([key]) => key === row.emojiId)
 		&& row.state === "unchanged" && !row.conflict && row.removal?.entries === 1 && row.removal.packs === 1
 		&& row.removal.fingerprint && report.rows.filter(r => r.emojiId === row.emojiId).length === 1,
@@ -173,7 +180,9 @@ async function addEmoji(io, state, record) {
 		&& plan.applicationId === t.bot && plan.packId === t.pack && plan.revision === t.revision
 		&& plan.creates === 1 && plan.remaining > 0 && plan.expires > Date.now()
 		&& same(plan.rows, [{category: "item", id: t.item, action: "create"}]), "Unexpected upload preview");
-	check(same(io.probe("inventory", t).emojis, state.before.emojis), "Discord emojis changed before upload");
+	const remote = io.probe("inventory", t);
+	check(same(remote.emojis, state.before.emojis) && remote.registry === state.before.registry,
+		"Discord inventory or registry changed before upload");
 	record({phase: "emoji", job: plan.review});
 	const {job} = io.ctl(["icons", "apply", plan.review]);
 	check(job?.id === plan.review, "Different upload job");

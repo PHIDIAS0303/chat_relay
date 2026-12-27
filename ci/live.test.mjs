@@ -6,7 +6,9 @@ import {join} from "node:path";
 import {test} from "node:test";
 import {PermissionFlagsBits as bits} from "discord.js";
 import {PNG} from "pngjs";
-import {canPostCard, checkChannel, checkImage, findSample} from "../scripts/live/probe.mjs";
+import {
+	canPostCard, checkChannel, checkImage, checkRoute, findSample, guardedSend, registryFingerprint,
+} from "../scripts/live/probe.mjs";
 import {options, run} from "../scripts/live/run.mjs";
 import {findArtwork, verifyScreenshot} from "../scripts/live/visual.mjs";
 
@@ -42,7 +44,7 @@ async function setup(t) {
 		rows: [{selector: "item:battery", state: "new", imageGroup: 2, addable: true}],
 	};
 	const db = {existing: {run: "private definition"}};
-	const discord = {emojis: [existing], commands: []};
+	const discord = {emojis: [existing], commands: [], registry: "1".repeat(64)};
 	const plan = {
 		review: jobId, applied: false, applicationId: bot, serverId: guild, serverName: destination.name,
 		packId: 42, revision: report.revision, remaining: 49, creates: 1, expires: Date.now() + 300000,
@@ -150,6 +152,7 @@ test("the research-only mode checks the destination and posts without command or
 	const s = await setup(t);
 	s.report.remaining = 0;
 	s.report.server.canCreate = false;
+	s.discord.registry = null; // Stale links matter only for an upload.
 	const target = args.slice(0, 3);
 	assert.throws(() => options(["--live-research", ...args], {}));
 	assert.throws(() => options(["--live-research", ...target], {CI: "true"}));
@@ -206,17 +209,24 @@ test("missing image permissions block both live modes before any write", async t
 	}
 });
 
-test("permissions revoked just before the post leave no unfindable message to recover", async t => {
-	const s = await setup(t);
-	const original = s.io.probe;
-	s.io.probe = action => {
-		assert.notEqual(action, "sample");
-		return action === "send" ? {canPost: false} : original(action);
-	};
-	await assert.rejects(s.start(options(["--live-research", ...args.slice(0, 3)], {})), /Attach Files/);
-	await s.start(recover);
-	assert.deepEqual(s.writes, []);
-	assert(!(await readdir(s.directory)).includes(`${guild}.json`));
+test("revoked image permissions leave no unfindable post or temporary resources in either mode", async t => {
+	for (const mode of [live, options(["--live-research", ...args.slice(0, 3)], {})]) {
+		const s = await setup(t);
+		const original = s.io.probe;
+		s.io.probe = action => {
+			assert.notEqual(action, "sample");
+			return action === "send" ? {canPost: false} : original(action);
+		};
+		await assert.rejects(s.start(mode), /Attach Files/);
+		const prior = [...s.writes];
+		await s.start(recover);
+		assert.deepEqual(s.writes, prior);
+		if (mode.researchOnly) { assert.deepEqual(s.writes, []); }
+		assert(!s.writes.includes("send"));
+		assert.deepEqual(s.discord.emojis, [existing]);
+		assert.deepEqual(s.discord.commands, []);
+		assert(!(await readdir(s.directory)).includes(`${guild}.json`));
+	}
 });
 
 test("the Discord download can exceed the old byte cap and must match the exact native dimensions", () => {
@@ -307,6 +317,56 @@ test("realistic round trip leaves exactly the original inventory and one verifie
 	assert.equal(s.writes.length, 5);
 });
 
+test("unverified server emojis in any pack block uploads, even when the selected pack looks new", () => {
+	const icon = {emojiId: existing[0], name: "old", digest: art};
+	const registry = {icons: [icon], bindings: [{packId: 41, digest: art}]};
+	const remote = {id: icon.emojiId, name: icon.name};
+	const before = registryFingerprint(registry, [remote]);
+	assert.match(before, /^[0-9a-f]{64}$/);
+	assert.equal(registryFingerprint(registry, []), null);
+	assert.equal(registryFingerprint(registry, [{...remote, name: "renamed"}]), null);
+	assert.equal(registryFingerprint(registry, [{...remote, available: false}]), null);
+	registry.bindings.push({packId: 42, digest: art});
+	assert.notEqual(registryFingerprint(registry, [remote]), before);
+});
+
+test("stale links in another pack block a test before the command and again before upload", async t => {
+	const s = await setup(t);
+	s.discord.registry = null;
+	await assert.rejects(s.start(), /registry/);
+	assert.deepEqual(s.writes, []);
+	const second = await setup(t);
+	const ctl = second.io.ctl;
+	second.io.ctl = (argv, input) => {
+		const result = ctl(argv, input);
+		if (argv[1] === "add") { second.discord.registry = "2".repeat(64); }
+		return result;
+	};
+	await assert.rejects(second.start(), /inventory|registry/);
+	assert(!second.writes.includes("icons apply"));
+});
+
+test("a Discord delete without the registry update cannot count as successful recovery", async t => {
+	const s = await setup(t);
+	const ctl = s.io.ctl;
+	s.io.ctl = (argv, input) => {
+		const result = ctl(argv, input);
+		if (argv[1] === "remove" && argv.includes("--apply")) {
+			s.discord.registry = null;
+			s.report.rows[0].state = "missing";
+			throw new Error("registry write failed");
+		}
+		return result;
+	};
+	await assert.rejects(s.start(), /registry write failed/);
+	await assert.rejects(s.start(recover), /inventory|registry/);
+	assert.equal(JSON.parse(await readFile(s.active, "utf8")).phase, "emoji");
+	s.discord.registry = "1".repeat(64);
+	s.report.rows[0].state = "new";
+	await s.start(recover);
+	assert.equal(s.writes.filter(op => op === "icons remove").length, 1);
+});
+
 test("refuse a collision, no slots, shared art, a wrong guild or a changed review", async t => {
 	for (const alter of [
 		s => { s.discord.command = {...registration}; },
@@ -376,6 +436,42 @@ test("stop on an extra link, recover only when the original identity and impact 
 	s.discord.emojis[1][1] = "battery";
 	await s.start(recover);
 	assert.deepEqual(s.writes.slice(-2), ["icons apply", "icons remove"]);
+});
+
+test("CRE maintenance requires a matching default server or a usable regular channel on CRE", async () => {
+	const target = {guild, channel};
+	const route = {maintenance: channel, chat: null, server: guild};
+	await checkRoute(route, target);
+	await checkRoute({chat: channel, maintenance: null}, target);
+	await assert.rejects(checkRoute({...route, server: bot}, target));
+	await assert.rejects(checkRoute({...route, both: true}, target));
+	const separate = {chat: slash, maintenance: channel};
+	const allowed = {verdict: "ok", place: {guildId: guild}};
+	await checkRoute(separate, target, id => { assert.equal(id, slash); return allowed; });
+	await assert.rejects(checkRoute(separate, target, () => ({...allowed, place: {guildId: bot}})));
+	await assert.rejects(checkRoute(separate, target, () => ({...allowed, verdict: "refused"})));
+});
+
+test("only a refusal before submitting the request can skip the marker lookup", async () => {
+	const changed = await guardedSend(() => checkRoute(null, {guild, channel}));
+	assert.deepEqual(changed, {skipped: true});
+	const ctl = {send: async () => { throw new Error("lost response"); }};
+	await assert.rejects(guardedSend(send => send(ctl, {})), /lost response/);
+	assert.deepEqual(await guardedSend(send => send({send: request => request}, {ok: true})), {ok: true});
+});
+
+test("a changed route before dispatch leaves no message to find during recovery", async t => {
+	const s = await setup(t);
+	const original = s.io.probe;
+	s.io.probe = action => {
+		assert.notEqual(action, "sample");
+		return action === "send" ? {skipped: true} : original(action);
+	};
+	await assert.rejects(s.start(), /before dispatch/);
+	await s.start(recover);
+	assert(!s.writes.includes("send"));
+	assert.deepEqual(s.discord.emojis, [existing]);
+	assert.deepEqual(s.discord.commands, []);
 });
 
 test("a lost send response is resolved by reading the exact marker without a repost", async t => {

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {lstatSync, readdirSync, readFileSync, realpathSync} from "node:fs";
-import {join, posix} from "node:path";
+import {join} from "node:path";
 
 // Compare the shipped runtime, including server-only changes that keep the same version and web bundle.
 // Dependencies and npm's local installation metadata are specific to each service.
@@ -26,7 +26,8 @@ export function buildHash(root) {
 export function registeredPath(list) {
 	const entries = list.filter(([name]) => name === "chat_relay");
 	assert.equal(entries.length, 1, "Expected a single Chat Relay registration");
-	const path = posix.resolve("/clusterio", entries[0][1]);
+	// Clusterio looks up relative registrations as package names.
+	const path = entries[0][1];
 	assert(["/clusterio/plugins/chat_relay", "/clusterio/external_plugins/chat_relay"].includes(path),
 		"Unknown Chat Relay registration");
 	return path;

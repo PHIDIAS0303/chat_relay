@@ -98,10 +98,11 @@ export async function run(opts, io, directory) {
 			if (!state.target.researchOnly) { await exercise(io, state, record); }
 			// Record intent before posting. Recovery looks up this exact marker and never sends again.
 			record({phase: "post"});
-			if (io.probe("send", state.target)?.canPost === false) {
-				// The controller refused before issuing the send. No message could need recovery.
+			const result = io.probe("send", state.target);
+			if (result.skipped || result.canPost === false) {
 				record({phase: "complete", skipped: true});
-				throw new Error(CARD_ACCESS);
+				throw new Error(result.skipped ? "Research check failed before dispatch. Check the route and pack."
+					: CARD_ACCESS);
 			}
 			await checkPost(io, state, record);
 		}

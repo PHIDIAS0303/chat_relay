@@ -61,7 +61,9 @@ Avoid concurrent edits, including upload previews under the same control account
 1. Register one randomly named admin-only slash command. Check its saved definition and
    Discord registration, then remove it. The test never invokes the command.
 2. Upload one new server emoji. Check its uploader, Discord ID, job and single pack link,
-   then remove it. Both steps compare saved data and Discord inventory with the originals.
+   then remove it. The check stops if existing server emojis are missing or renamed,
+   even in another pack. It compares the whole server registry and Discord inventory
+   with the originals after cleanup.
 3. Send one marked Research Complete sample using the dashboard's test request. Leave it
    in the channel. The bot checks the author, marker, main embed image and its actual
    dimensions, then downloads the PNG and compares its SHA-256 with the pack artwork.
@@ -96,6 +98,8 @@ pnpm run test:discord --recover $channelLink
 The harness keeps one pending record per server under `~/.chat-relay/live/`. A new live run
 refuses to overwrite it. Check for an active operator and inspect the channel first.
 Recovery checks the recorded identity and impact again before cleaning up a test entry.
+The check verifies the regular channel too when research goes to maintenance. If it stops
+before submitting the post, recovery checks the inventories without looking for a message.
 It never creates a new entry or posts another message. If the post was in progress, it
 looks for the exact marker among the last 50 messages. Completed receipts include the
 message link and verified PNG when available. Keep these files and the screenshot private.

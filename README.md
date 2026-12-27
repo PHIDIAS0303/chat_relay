@@ -263,7 +263,9 @@ Run `pnpm run verify` for the full local Windows check, including the browser su
 the checks at the same time and saves the output of each in `dist/verify/`.
 The optional [two-host test](docs/testing-and-releases.md#full-game-tests) runs two real games with a mock Discord
 connection and a reusable headless installation. See [local operations](docs/local.md) for
-preflight, deployment and recovery on a Surface Export development stack.
+preflight, deployment and recovery on a Surface Export development stack. The optional
+[Discord check](docs/local.md#live-discord-check) exercises a temporary server emoji and
+admin command, verifies cleanup and checks a Research Complete sample in the test channel.
 
 ### Dashboard regression tests
 

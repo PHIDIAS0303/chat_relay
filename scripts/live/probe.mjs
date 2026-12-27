@@ -1,0 +1,148 @@
+// Piped into the controller as the clusterio user. Only this process sees credentials,
+// channel history and signed media URLs. Never forward a Discord or Clusterio error.
+import assert from "node:assert/strict";
+import {hash} from "node:crypto";
+import {readFile} from "node:fs/promises";
+import {createRequire} from "node:module";
+
+export function checkChannel(target, guild, channel) {
+	assert(guild.id === target.guild && guild.name === "Chat Relay E2E"
+		&& channel.guild_id === guild.id && channel.id === target.channel
+		&& channel.type === 0 && channel.name === "visual-review", "Wrong CRE destination");
+}
+
+export function findSample(messages, {channel, bot, run}) {
+	const matches = messages.filter(m => m.author?.id === bot && m.channel_id === channel
+		&& m.content?.endsWith(`CRE-${run} -test`));
+	assert(matches.length < 2, "More than one sample");
+	const sample = matches[0];
+	if (!sample) { return null; }
+	assert(sample.content.includes("Mining productivity at level 6") && /^\d{17,20}$/.test(sample.id));
+	const card = sample.embeds.find(embed => embed.title === "Research Complete");
+	const image = card?.thumbnail;
+	assert(image?.url && image.width === 128 && image.height === 128);
+	const url = new URL(image.url);
+	const parts = url.pathname.split("/");
+	assert(url.origin === "https://cdn.discordapp.com" && !url.username && !url.password
+		&& parts.length === 5 && parts[1] === "attachments" && parts[2] === channel
+		&& /^\d{17,20}$/.test(parts[3]) && parts[4] === "research.png");
+	return {id: sample.id, url};
+}
+
+export function checkImage(bytes, expected, root) {
+	assert(bytes.length <= 131072 && bytes.length >= 33 && bytes.readBigUInt64BE() === 0x89504e470d0a1a0an);
+	assert(bytes.toString("latin1", 12, 16) === "IHDR"
+		&& bytes.readUInt32BE(16) === 128 && bytes.readUInt32BE(20) === 128);
+	const {PNG} = createRequire(root ? `${root}/package.json` : import.meta.url)("pngjs");
+	const {data} = PNG.sync.read(bytes);
+	assert(data.some((value, i) => i % 4 === 3 && value > 0), "Research artwork is transparent");
+	const digest = hash("sha256", bytes);
+	if (expected) { assert(digest === expected, "Discord artwork differs from the catalog"); }
+	return digest;
+}
+
+async function research(target, root, send, verify) {
+	// Use the same control request and the same saved routing checks as the dashboard.
+	const {initialize, Ctl} = await import("@clusterio/ctl");
+	const lib = await import("@clusterio/lib");
+	const {ctlConfig: config} = await initialize([
+		"--config", "/clusterio/tokens/config-control.json", "--log-level", "error", "chat-relay", "icons", "packs",
+	], undefined, true);
+	const version = JSON.parse(await readFile("./node_modules/@clusterio/ctl/package.json", "utf8")).version;
+	class Connector extends lib.WebSocketClientConnector {
+		register() {
+			this.sendHandshake(new lib.MessageRegisterControl(
+				new lib.RegisterControlData(config.get("ctl.controller_token"), version),
+			));
+		}
+	}
+	const conn = new Connector(config.get("ctl.controller_url"), config.get("ctl.max_reconnect_delay"));
+	const ctl = new Ctl(conn, config);
+	const load = name => import(`${root}/dist/node/lib/${name}.js`);
+	const {LayeredTestRequest} = await load("notices");
+	const {sampleRoute} = await load("samples");
+	const {ImageExportRequest} = await load("iconMessages");
+	const {INSTANCE_CHANNEL, INSTANCE_MAINTENANCE} = await load("settings");
+	await conn.connect();
+	try {
+		const controller = await ctl.send(new lib.ControllerConfigGetRequest());
+		const game = await ctl.send(new lib.InstanceConfigGetRequest(target.instance));
+		const pack = controller["controller.default_mod_pack_id"];
+		assert(pack === target.pack && (game["factorio.mod_pack_id"] ?? pack) === pack);
+		const route = sampleRoute("RESEARCH", field => controller[field], {
+			id: target.instance, name: game["instance.name"], running: true,
+			channel: game[INSTANCE_CHANNEL], maintenance: game[INSTANCE_MAINTENANCE],
+		});
+		assert(route && !route.both && (route.maintenance ?? route.chat) === target.channel);
+		const {researchIcon} = await ctl.send(new ImageExportRequest());
+		const artwork = checkImage(Buffer.from(researchIcon, "base64"), target.artwork, root);
+		if (send) {
+			await verify();
+			await ctl.send(new LayeredTestRequest(
+				"RESEARCH", target.instance, route.chat, route.maintenance, target.guild,
+				`[{instance_name}] {content} · CRE-${target.run}`,
+			));
+		}
+		return {artwork};
+	} finally {
+		await ctl.shutdown();
+	}
+}
+
+async function probe(action, root, target) {
+	assert(["/clusterio/plugins/chat_relay", "/clusterio/external_plugins/chat_relay"].includes(root));
+	const {REST, Routes} = createRequire(`${root}/package.json`)("discord.js");
+	const config = JSON.parse(await readFile("/clusterio/data/config-controller.json", "utf8"));
+	const rest = new REST({retries: 0, timeout: 12000}).setToken(config["chat_relay.discord_bot_token"]);
+	const {guild, channel, bot, name} = target;
+	const verify = async () => {
+		assert((await rest.get(Routes.user("@me"))).id === bot);
+		checkChannel(target, await rest.get(Routes.guild(guild)), await rest.get(Routes.channel(channel)));
+	};
+	await verify();
+	const history = limit => rest.get(Routes.channelMessages(channel), {query: new URLSearchParams({limit})});
+	if (action === "check" || action === "send") {
+		await history("1");
+		return research(target, root, action === "send", verify);
+	}
+	if (action === "sample") {
+		const message = findSample(await history("50"), target);
+		if (!message) { return {pending: true}; }
+		const image = await fetch(message.url, {redirect: "error", signal: AbortSignal.timeout(10000)});
+		const length = Number(image.headers.get("content-length"));
+		assert(image.ok && length > 0 && length <= 131072);
+		const bytes = Buffer.from(await image.arrayBuffer());
+		assert(bytes.length === length);
+		return {message: message.id, artwork: checkImage(bytes, target.artwork, root), png: bytes.toString("base64")};
+	}
+	assert(action === "inventory");
+	const commands = await rest.get(Routes.applicationGuildCommands(bot, guild));
+	const emojis = await rest.get(Routes.guildEmojis(guild));
+	const test = commands.filter(c => c.name === name);
+	assert(test.length <= 1);
+	const current = test[0];
+	const stamp = parts => hash("sha256", JSON.stringify(parts));
+	return {
+		commands: commands.map(c => [c.id, stamp([c.name, c.version])]).sort(),
+		command: current && {
+			id: current.id, version: current.version,
+			matches: current.type === 1 && current.guild_id === guild && current.application_id === bot
+				&& current.default_member_permissions === "0" && !current.options?.length
+				&& current.description === target.description,
+		},
+		emojis: emojis.map(e => [e.id, stamp([e.name, e.animated, e.managed, e.roles]), e.user?.id === bot]).sort(),
+	};
+}
+
+if (import.meta.main) {
+	const [action, root, data] = process.argv.slice(2);
+	const timer = setTimeout(() => process.exit(1), 60000);
+	try {
+		const result = await probe(action, root, JSON.parse(data));
+		process.stdout.write(JSON.stringify(result));
+	} catch {
+		process.exitCode = 1;
+	} finally {
+		clearTimeout(timer);
+	}
+}

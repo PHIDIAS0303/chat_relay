@@ -41,6 +41,10 @@ Use an isolated Discord server and channel for development, such as
 CI checks the payloads and the dashboard with test doubles. Only Discord
 Web shows how the client renders those payloads.
 
+For Research Complete, the [local Discord check](local.md#live-discord-check) tests an
+existing route, verifies the uploaded PNG and compares it with a cropped message screenshot.
+It requires an explicit live run. The screenshot comparison can run offline.
+
 1. Use a test instance routed to the review channel. Verify the destination
    before sending. Use the same bot, mod pack catalog, settings and test input
    for both builds. For a map comparison, keep the save and coordinates fixed.

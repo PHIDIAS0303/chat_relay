@@ -219,8 +219,7 @@ export interface ReviewState {
 
 export type SettingsDraft = Pick<ReviewState, "base" | "edits">;
 
-export interface ReviewedSettings {
-	readonly edits: ReadonlyMap<string, Edit>;
+export interface ReviewedSettings extends SettingsDraft {
 	/** Whether a setting of the controller has an edit. */
 	changed: (field: string) => boolean;
 	/** The settings that must still hold what was reviewed. */
@@ -249,7 +248,7 @@ export function reviewedSettings({saved, edits, base}: ReviewState): ReviewedSet
 		const edit = edits.get(keyOf(owner, field));
 		return edit ? edit.value : savedOf(owner, field);
 	};
-	return {edits, changed, pending, savedOf, get};
+	return {base, edits, changed, pending, savedOf, get};
 }
 
 /**
@@ -269,7 +268,7 @@ export function rebaseEdits(
 
 /** Move just the edited events onto the current settings. A new review must not undo unrelated edits. */
 export function rebaseDraft(
-	draft: SettingsDraft, reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>,
+	reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>, draft: SettingsDraft = reviewed,
 ): SettingsDraft {
 	const base = new Map(draft.base);
 	const pending = reviewed.pending.filter(({owner, field}) => latest.has(keyOf(owner, field)));
@@ -289,7 +288,9 @@ export function rebaseDraft(
 			const value = field === PLUGIN_NOTIFICATIONS
 				? JSON.stringify(choices({...choices(current), ...changedChoices(before, edit.value)}))
 				: mergeTemplates(before, edit.value, current, "review") || null;
-			edits = withEdit(edits, current, {...edit, value});
+			// Compare canonical wording, but keep the stored text as the basis for the next save.
+			const stored = field === PLUGIN_TEMPLATES ? messageSetting(field, current)?.effective || null : current;
+			edits = withEdit(edits, stored, {...edit, value});
 			base.set(key, current);
 		} catch {
 			// Damaged storage or an over-capacity merge cannot be accepted as the basis of a new write.
@@ -304,10 +305,10 @@ export function verifyReviewed(
 	reviewed: ReviewedSettings, settings: readonly Setting[], latest: ReadonlyMap<string, Value>,
 	nameOf: (owner: Owner) => string,
 ) {
-	const {edits, savedOf} = reviewed;
+	const {savedOf} = reviewed;
 	const changed = settings.filter(({owner, field}) => latest.get(keyOf(owner, field)) !== savedOf(owner, field));
 	if (!changed.length) { return; }
-	const left = rebaseEdits(edits, reviewed, latest).size;
+	const left = rebaseDraft(reviewed, latest).edits.size;
 	refuse(changed, nameOf, left ? "Your edits are kept. Review them again." : "Nothing is left to save.");
 }
 

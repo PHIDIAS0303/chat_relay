@@ -118,7 +118,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	/** The next review starts from these values, so a refused draft can be saved after another look. */
 	function rebase(latest: ReadonlyMap<string, Value>) {
 		setSaved(before => new Map([...before ?? [], ...latest]));
-		setDraft(before => rebaseDraft(before, reviewed, latest));
+		setDraft(before => rebaseDraft(reviewed, latest, before));
 	}
 
 	/** Read each configuration in the review once. */

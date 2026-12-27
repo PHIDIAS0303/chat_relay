@@ -256,12 +256,33 @@ describe("a fresh review after a refusal", () => {
 			"a.one": wording("Theirs"), "a.remove": wording("Remove"), "b.two": wording("Added"),
 		});
 		const saved = latest({[PLUGIN_TEMPLATES]: newer});
-		const revised = rebaseDraft({base, edits}, reviewedSettings({base, edits, saved: base}), saved);
+		const revised = rebaseDraft(reviewedSettings({base, edits, saved: base}), saved);
 		const next = reviewedSettings({...revised, saved});
 		expect(next.savedOf(null, PLUGIN_TEMPLATES)).toBe(newer);
 		expect(JSON.parse(String(next.get(null, PLUGIN_TEMPLATES)))).toEqual({
 			"a.one": wording("Mine"), "b.two": wording("Added"),
 		});
+	});
+
+	const mine = {"a.one": wording("Mine")};
+	it.each([
+		["spacing", JSON.stringify(mine), JSON.stringify(mine, null, 2)],
+		["key order", JSON.stringify(mine), JSON.stringify({"a.one": {override: "Mine", schema: ""}})],
+		["empty object", null, "{}"],
+	])("drops an equivalent template edit when stored JSON differs by %s", (_, value, current) => {
+		const base = latest({[PLUGIN_TEMPLATES]: JSON.stringify({"a.one": wording("Before")})});
+		const key = keyOf(null, PLUGIN_TEMPLATES);
+		const edits = new Map([[key, {owner: null, field: PLUGIN_TEMPLATES, value}]]);
+		const saved = latest({[PLUGIN_TEMPLATES]: current});
+		const revised = rebaseDraft(reviewedSettings({base, edits, saved: base}), saved);
+		expect(revised.edits.size).toBe(0);
+		expect(revised.base.get(key)).toBe(current);
+	});
+
+	it("counts merged event edits when another admin already saved the same prefix and event", () => {
+		const fields = {[GAME_PREFIX]: "[Same]", [PLUGIN_NOTIFICATIONS]: JSON.stringify({"a.one": on})};
+		expect(verifying(review(fields), latest(fields)))
+			.toThrow("Changed since your review: In-game prefix. Nothing is left to save.");
 	});
 
 	it("drops an event already saved the same way, without turning another admin's event off", () => {
@@ -270,7 +291,7 @@ describe("a fresh review after a refusal", () => {
 		const value = JSON.stringify({"a.one": off});
 		const edits = new Map([[key, {owner: null, field: PLUGIN_NOTIFICATIONS, value}]]);
 		const saved = latest({[PLUGIN_NOTIFICATIONS]: {"a.one": off, "b.two": on}});
-		const revised = rebaseDraft({base, edits}, reviewedSettings({base, edits, saved: base}), saved);
+		const revised = rebaseDraft(reviewedSettings({base, edits, saved: base}), saved);
 		expect(revised.edits.size).toBe(0);
 		expect(revised.base.get(key)).toBe(saved.get(key));
 	});

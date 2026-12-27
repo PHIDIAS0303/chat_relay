@@ -126,11 +126,14 @@ function useLeave(leave: LeaveCommands, active: boolean, data: Data, editor: Edi
 	return close;
 }
 
-function useSelection({commands}: Data) {
+function useSelection({commands}: Data, draft: Editor["edit"]) {
 	const [selected, setSelected] = useState("");
 	const names = Object.keys(commands ?? {}).sort((a, b) => a.localeCompare(b));
-	const name = names.includes(selected) ? selected : names[0] ?? "";
-	return {name, names, current: commands?.[name], setSelected};
+	const fallback = names.includes(selected) ? selected : names[0] ?? "";
+	// The saved list may lose this command while its draft is still open.
+	const name = draft?.isNew ? "" : draft?.name ?? fallback;
+	const current = names.includes(name) ? commands?.[name] : undefined;
+	return {name, names, current, setSelected};
 }
 
 export function CommandsTab({servers, leave, active}: {
@@ -138,13 +141,13 @@ export function CommandsTab({servers, leave, active}: {
 }) {
 	const data = useCommands(active);
 	const {commands, loadingError, load, saving, question} = data;
-	const {name, names, current, setSelected} = useSelection(data);
 	const [running, setRunning] = useState(false);
 	useEffect(() => { if (!active) { setRunning(false); } }, [active]);
 	const editor = useCommandDraft(data);
 	const {edit} = editor;
 	const access = useAccess(data, editor, active);
 	const dialog = access.edit;
+	const {name, names, current, setSelected} = useSelection(data, edit ?? dialog);
 	const maySave = Boolean(useAccount().hasPermission("core.instance.send_rcon"));
 	const disabled = !maySave || saving;
 	const guilds = useGuilds();
@@ -180,7 +183,7 @@ export function CommandsTab({servers, leave, active}: {
 		{notice?.note && <Typography.Text type="warning" role="status">{notice.note}</Typography.Text>}
 		{notice?.problem && <Typography.Text type="danger" role="alert">{notice.problem}</Typography.Text>}
 		<div className="cr-template-grid">
-			<CommandPicker names={names} current={edit?.isNew ? "" : name} commands={commands} disabled={disabled}
+			<CommandPicker names={names} current={name} commands={commands} disabled={disabled}
 				onPick={async next => { if (await close()) { setSelected(next); } }}
 				onAdd={async button => {
 					if (!await close()) { return; }
@@ -204,7 +207,7 @@ export function CommandsTab({servers, leave, active}: {
 					}}>
 					{audience}
 				</Summary>}
-				{!shown && <section className="cr-panel">No commands yet.</section>}
+				{!shown && !dialog && <section className="cr-panel">No commands yet.</section>}
 			</div>
 		</div>
 		{current && !edit && <RunDialog key={name} open={running} name={name} command={current}

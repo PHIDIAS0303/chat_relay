@@ -24,7 +24,7 @@ const SOLAR = "100000000000000001";
 
 const changed = (...names: string[]) => `Changed since your review: ${names.join(", ")}.`;
 const refusal = (...names: string[]) => `${changed(...names)} Your edits are kept. Review them again.`;
-const PLUGINS_CHANGED = "Plugin notifications changed: a.one. Review the changes again.";
+const PLUGINS_CHANGED = "Plugin notifications changed: a.one. Review any remaining edits.";
 
 const stored: Config = {
 	[SEPARATE_MAINTENANCE]: true, [DEFAULT_SERVER]: SOLAR,

@@ -478,7 +478,7 @@ test("plugin notices reject stale edits to the same event before any writes", as
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 	await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(4);
 	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Review the changes again");
+	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Review any remaining edits");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	await page.getByRole("button", {name: "Revert"}).click();
 	await expect(routeButton(page, "Surface export finished", "Regular")).toHaveAttribute("aria-pressed", "false");

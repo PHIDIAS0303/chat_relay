@@ -51,7 +51,7 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
-if (outage === "late-maintenance-conflict") {
+if (outage === "late-maintenance-conflict" || outage === "late-both-conflict") {
 	instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: maintenance.id});
 }
 if (outage === "provider-route-spaces-default") {
@@ -623,14 +623,16 @@ function saveController(request) {
 
 function saveInstance(request) {
 	const id = request.instanceId;
-	if (outage === "late-route-conflict") {
+	if (outage === "late-route-conflict" || (outage === "late-both-conflict" && id === 1)) {
 		instanceOverrides.set(2, {[fields.INSTANCE_CHANNEL]: maintenance.id});
 	}
-	if (outage === "late-maintenance-conflict") {
+	if (outage === "late-maintenance-conflict" || (outage === "late-both-conflict" && id === 1)) {
 		instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: second.id});
 	}
+	if (outage === "late-same-conflict") { instanceOverrides.delete(2); }
 	verifyRoute(request, instances.get(id).name, instanceConfig(id), request.fields);
 	instanceOverrides.set(id, {...instanceOverrides.get(id), ...request.fields});
+	(window.savedInstances ??= []).push(id);
 	window.instanceWrites = request.fields;
 	return storedSettings(id, request.fields, instanceOverrides.get(id));
 }

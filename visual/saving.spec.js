@@ -32,6 +32,42 @@ for (const [change, picker, review, field] of [
 	});
 }
 
+test("a late refusal refreshes all remaining rows and leaves completed changes out of the review", async ({page}) => {
+	await openDashboard(page, "late-both-conflict");
+	const apply = page.getByRole("button", {name: "Apply"});
+	const confirm = page.getByRole("button", {name: "Confirm save"});
+	const dialog = page.getByRole("dialog");
+	await page.getByLabel("In-game prefix", {exact: true}).fill("[Mine]");
+	await clearPicker(page, "Maintenance channel for Dev One");
+	await clearPicker(page, "Discord channel for Dev Two");
+	await apply.click();
+	await confirm.click();
+	await expect(dialog).toBeHidden();
+	expect(await page.evaluate(() => window.controllerWrites)).toEqual({"chat_relay.in_game_prefix": "[Mine]"});
+	expect(await page.evaluate(() => window.savedInstances)).toBeUndefined();
+
+	await apply.click();
+	await expect(dialog).not.toContainText("In-game prefix");
+	await expect(dialog.getByRole("row", {name: "Dev One Maintenance channel Solar / #outpost Inherit"})).toBeVisible();
+	await expect(dialog.getByRole("row", {name: "Dev Two Chat channel Solar / #operations Inherit"})).toBeVisible();
+	await confirm.click();
+	await expect(apply).toHaveCount(0);
+	expect(await page.evaluate(() => window.savedInstances)).toEqual([1, 2]);
+});
+
+test("when another admin already cleared the same override no retry is required", async ({page}) => {
+	await openDashboard(page, "late-same-conflict");
+	const apply = page.getByRole("button", {name: "Apply"});
+	await clearPicker(page, "Discord channel for Dev Two");
+	await apply.click();
+	await page.getByRole("button", {name: "Confirm save"}).click();
+	await expect(apply).toHaveCount(0);
+	expect(await page.evaluate(() => window.instanceWrites)).toBeUndefined();
+	expect(await page.evaluate(() => window.saveError)).toBe(
+		"Changed since your review: Dev Two · Chat channel. Review any remaining edits.",
+	);
+});
+
 test("a save that would replace another admin's change is refused, reviewed again and then stored", async ({page}) => {
 	await openDashboard(page, "settings-conflict");
 	const prefix = page.getByLabel("In-game prefix", {exact: true});

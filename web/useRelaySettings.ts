@@ -137,7 +137,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		// taken out of the edits afterwards, and nothing that was typed in the meantime.
 		const stored = new Map<string, Value>();
 		const done = new Map<string, Edit>();
-		let refresh: readonly Owner[] = [];
+		let refresh: Iterable<Owner> | undefined;
 
 		try {
 			const refused = await Promise.all([...edits.values()].map(isRefused));
@@ -163,6 +163,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 			setSaved(before => new Map([...before ?? [], ...latest]));
 			// The controller can still refuse its settings, so they go before any per-instance writes.
 			const ordered = [...writes].sort(([a], [b]) => Number(b === null) - Number(a === null));
+			const remaining = new Set(writes.keys());
 			for (const [owner, fields] of ordered) {
 				let result: Record<string, Value> = {};
 				if (owner === null) {
@@ -175,10 +176,12 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 						await control.send(new lib.ControllerConfigSetRequest(update));
 					}
 				} else {
-					refresh = [owner];
+					// A concurrent change can affect later rows too. Never re-open a completed row.
+					refresh = remaining;
 					result = await control.send(instanceSettingsRequest(owner, fields, savedOf));
 				}
-				refresh = [];
+				remaining.delete(owner);
+				refresh = undefined;
 
 				for (const field of Object.keys(fields)) {
 					const key = keyOf(owner, field);
@@ -193,8 +196,8 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		} catch (err) {
 			// Another admin may have saved between readAgain and the controller's comparison.
 			// Refresh the refused review, never replay the write or discard a newer draft.
-			if (refresh.length) {
-				try { rebase(await readAgain(refresh)); } catch {
+			if (refresh) {
+				try { rebase(await readAgain([...refresh])); } catch {
 					notifyErrorHandler("Could not refresh the review")(new Error("Refresh before reviewing again."));
 				}
 			}

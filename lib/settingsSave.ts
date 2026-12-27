@@ -56,7 +56,7 @@ export function storedSettings(owner: Owner, fields: object, config: unknown): R
 		.map(field => [field, values.get(keyOf(owner, field)) ?? null]));
 }
 
-const REVIEW_AGAIN = "Your edits are kept. Review them again.";
+const REVIEW_AGAIN = "Review any remaining edits.";
 
 /** Refuse a save because of these settings, as the page names them. Never include a value. */
 function refuse(settings: readonly Setting[], nameOf: (owner: Owner) => string, next = REVIEW_AGAIN): never {
@@ -108,7 +108,7 @@ function mergeTemplates(base: unknown, draft: unknown, latest: unknown, mode: "s
 	for (const key of new Set([...Object.keys(before), ...Object.keys(next)])) {
 		if (JSON.stringify(before[key]) === JSON.stringify(next[key])) { continue; }
 		if (mode === "save" && JSON.stringify(before[key]) !== JSON.stringify(current[key])) {
-			throw new ValidationError(`The template for ${key} changed. Review the changes again.`);
+			throw new ValidationError(`The template for ${key} changed. ${REVIEW_AGAIN}`);
 		}
 		if (next[key]) { current[key] = next[key]; } else { delete current[key]; }
 	}
@@ -128,6 +128,8 @@ export function applyControllerSettings(config: ControllerConfig, request: Contr
 	if (PLUGIN_NOTIFICATIONS in fields) {
 		const patch = readSent(choices, fields[PLUGIN_NOTIFICATIONS]);
 		mergeNotices(before(PLUGIN_NOTIFICATIONS), current(PLUGIN_NOTIFICATIONS), patch);
+		// JSON text is a patch too. Staging the original string would replace every other event.
+		fields[PLUGIN_NOTIFICATIONS] = patch;
 	}
 	if (PLUGIN_TEMPLATES in fields) {
 		fields[PLUGIN_TEMPLATES] = mergeTemplates(
@@ -306,7 +308,7 @@ export function verifyReviewed(
 	const changed = settings.filter(({owner, field}) => latest.get(keyOf(owner, field)) !== savedOf(owner, field));
 	if (!changed.length) { return; }
 	const left = rebaseEdits(edits, reviewed, latest).size;
-	refuse(changed, nameOf, left ? REVIEW_AGAIN : "Nothing is left to save.");
+	refuse(changed, nameOf, left ? "Your edits are kept. Review them again." : "Nothing is left to save.");
 }
 
 /**
@@ -319,7 +321,7 @@ export function mergeNotices(base: Value, latest: unknown, patch: Choices): stri
 	const both = Object.keys(patch).filter(key => key in concurrent);
 	if (both.length) {
 		throw new ValidationError(
-			`Plugin notifications changed: ${both.join(", ")}. Review the changes again.`,
+			`Plugin notifications changed: ${both.join(", ")}. ${REVIEW_AGAIN}`,
 		);
 	}
 	return JSON.stringify(readSent(choices, {...current, ...patch}));

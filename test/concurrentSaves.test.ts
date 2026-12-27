@@ -49,7 +49,7 @@ describe("When two admins have the page open", () => {
 		await first({[field]: theirs});
 		const [kept, alert] = [stored(field), stored(AUTOSAVES)];
 		await expect(second({[field]: ours, [AUTOSAVES]: String(!alert)})).rejects.toThrow(
-			`Changed since your review: ${name}. Your edits are kept. Review them again.`,
+			`Changed since your review: ${name}. Review any remaining edits.`,
 		);
 		expect(stored(field)).toBe(kept);
 		expect(stored(AUTOSAVES)).toBe(alert);
@@ -64,6 +64,13 @@ describe("When two admins have the page open", () => {
 		expect(await third({[PLUGIN_NOTIFICATIONS]: {"b.two": on}})).toEqual({
 			[PLUGIN_NOTIFICATIONS]: JSON.stringify({"a.one": on, "b.two": on}),
 		});
+		expect(stored(PLUGIN_NOTIFICATIONS)).toEqual({"a.one": on, "b.two": on});
+	});
+
+	test("a plugin event patch sent as JSON still preserves other events", async ({cluster: {openPage, stored}}) => {
+		const [first, second] = [openPage(), openPage()];
+		await first({[PLUGIN_NOTIFICATIONS]: {"a.one": on}});
+		await second({[PLUGIN_NOTIFICATIONS]: JSON.stringify({"b.two": on})});
 		expect(stored(PLUGIN_NOTIFICATIONS)).toEqual({"a.one": on, "b.two": on});
 	});
 

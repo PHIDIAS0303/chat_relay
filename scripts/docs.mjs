@@ -69,7 +69,8 @@ function jobSteps(steps = []) {
 		}
 		if (step.uses?.startsWith("actions/upload-artifact@")) {
 			const days = step.with?.["retention-days"];
-			summary.push(`Upload ${code(step.with?.name ?? "artifact")}${days ? ` (${days} days)` : ""}`);
+			const retention = days ? ` (${days} ${Number(days) === 1 ? "day" : "days"})` : "";
+			summary.push(`Upload ${code(step.with?.name ?? "artifact")}${retention}`);
 		}
 	}
 	return summary.join("<br>").replaceAll("\n", " ").replaceAll(/(?<!\\)\|/g, "\\|") || "—";

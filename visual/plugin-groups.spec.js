@@ -84,6 +84,7 @@ test("template search reveals matches and the selected event stays open with its
 });
 
 test("keyboard selection in a plugin search keeps focus on the matching template", async ({page}) => {
+	await page.setViewportSize({width: 1280, height: 720});
 	await openDashboard(page, "provider-defaults");
 	await openTemplates(page);
 	const picker = page.getByRole("complementary");
@@ -96,6 +97,7 @@ test("keyboard selection in a plugin search keeps focus on the matching template
 	await page.keyboard.press("Enter");
 	await expect(event).toHaveAttribute("aria-current", "true");
 	await expect(event).toBeFocused();
+	await expect(event).toBeInViewport({ratio: 1});
 	await page.keyboard.press("Tab");
 	await expect(picker.getByRole("button", {name: "Joined", exact: true})).toBeFocused();
 });

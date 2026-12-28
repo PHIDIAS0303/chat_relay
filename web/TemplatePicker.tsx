@@ -1,4 +1,4 @@
-import {useEffect, useState} from "react";
+import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {
 	CloudServerOutlined, DatabaseOutlined, ExperimentOutlined, ExportOutlined, LogoutOutlined,
 	MessageOutlined, MinusCircleOutlined, ReconciliationOutlined, ReloadOutlined, RocketOutlined,
@@ -77,6 +77,7 @@ export function TemplatePicker({items, current, choose}: {
 	items: EditorItem[], current: EditorItem, choose: (key: string) => void,
 }) {
 	const [query, setQuery] = useState("");
+	const sidebar = useRef<HTMLElement>(null);
 	const search = query.toLowerCase().trim().replace(/[{}]/g, "");
 	const matches = items.filter(item => [
 		item.label, item.group, ...item.fields, item.custom ? "custom" : "",
@@ -84,12 +85,18 @@ export function TemplatePicker({items, current, choose}: {
 	// Navigation can finish after the click. Until it does, the search is
 	// keeping the focused result visible inside its group.
 	useEffect(() => setQuery(""), [current.id]);
+	// Restoring the full list can push the keyboard selection below the viewport.
+	useLayoutEffect(() => {
+		if (!query) {
+			sidebar.current?.querySelector("[aria-current]:focus-visible")?.scrollIntoView({block: "nearest"});
+		}
+	}, [query]);
 	const pick = (key: string) => {
 		if (key === current.id) { setQuery(""); }
 		choose(key);
 	};
 	return <>
-		<aside className="cr-panel cr-template-picker">
+		<aside className="cr-panel cr-template-picker" ref={sidebar}>
 			<Input type="search" allowClear placeholder="Search templates" aria-label="Search templates"
 				prefix={<SearchOutlined />} value={query} onChange={e => setQuery(e.target.value)}
 				onPressEnter={() => { if (matches.length === 1) { pick(matches[0].id); } }} />

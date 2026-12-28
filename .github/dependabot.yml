@@ -10,10 +10,8 @@ updates:
       development:
         dependency-type: development
         update-types: [minor, patch]
-    # The Clusterio web UI provides these packages to the dashboard, and its catalog pins
-    # the majors used here. A newer major breaks the workspace build or the dashboard.
-    # Remove an entry once the supported Clusterio release moves to that major.
     ignore:
+      # Match the dashboard packages provided by the supported Clusterio web UI.
       - dependency-name: react
         update-types: ["version-update:semver-major"]
       - dependency-name: react-dom
@@ -23,6 +21,12 @@ updates:
       - dependency-name: antd
         update-types: ["version-update:semver-major"]
       - dependency-name: "@ant-design/icons"
+        update-types: ["version-update:semver-major"]
+      # Keep the types aligned with the Node version used by CI.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Our offline tests share a dispatcher between Node fetch and discord.js.
+      - dependency-name: undici
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions

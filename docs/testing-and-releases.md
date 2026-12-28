@@ -65,6 +65,11 @@ Major updates to React, its types, Ant Design and its icons are ignored because 
 provides those packages. Remove the matching `ignore` entry once the supported Clusterio release
 adopts the new major.
 
+Keep `@types/node` on the Node 24 line until the supported runtime changes. Review new Undici
+majors manually. Before upgrading, verify that [the offline Discord tests](#requests-to-discord)
+intercept requests from both Node’s `fetch` and the Discord REST client. Dependabot can still
+propose minor and patch updates for both packages.
+
 On the first update PR, check that the workspace build, unit tests and Windows browser tests run.
 For pnpm updates, review the lockfile diff and confirm the package job passes its frozen install.
 If a grouped update fails, use the failing check to isolate the incompatible package before merging.

@@ -8,6 +8,7 @@ import {clearOnDelete, useDiscordSearch, useLookup} from "./SelectById.js";
 
 export interface ChannelIssue {
 	status: "warning" | "error";
+	label?: string;
 	text: string;
 }
 
@@ -61,10 +62,12 @@ function useChannelChoices(row: RowChannel, chat?: RowChannel) {
 	return {options, shown, searchProps, unavailable, loading: row.loading || list?.state === "asking"};
 }
 
-function channelPlaceholder(row: RowChannel, issue?: ChannelIssue) {
+function channelPlaceholder(row: RowChannel, hiddenOverride: boolean, issue?: ChannelIssue) {
 	if (row.inherited && row.place) { return channelLabel(row.place.channelName, row.place.kind); }
-	if (row.channel && issue && !row.place) { return "Unavailable"; }
-	return row.server === OFF_CHOICE ? "Off" : "Select channel";
+	if (!hiddenOverride && row.server === OFF_CHOICE) { return "Off"; }
+	const unavailable = hiddenOverride || (row.channel && issue && !row.place);
+	const text = issue?.label ?? (unavailable ? "Unavailable channel" : "Select channel");
+	return <span className="cr-channel-state">{text}</span>;
 }
 
 interface ChannelSelectProps {
@@ -81,10 +84,10 @@ interface ChannelSelectProps {
 export function ChannelSelect({name, disabled, row, issue, chat, override, onChange}: ChannelSelectProps) {
 	const {options, shown, searchProps, unavailable, loading} = useChannelChoices(row, chat);
 	const label = `${chat ? "Maintenance" : "Discord"} channel for ${name}`;
-	const hiddenOverride = override && !shown && !loading;
+	const hiddenOverride = Boolean(override && !shown && !loading);
 	const value = hiddenOverride ? "unavailable" : shown;
 	const editable = override && !disabled;
-	const placeholder = hiddenOverride ? "Unavailable override" : channelPlaceholder(row, issue);
+	const placeholder = channelPlaceholder(row, hiddenOverride, issue);
 
 	const select = <Select
 		aria-label={label}

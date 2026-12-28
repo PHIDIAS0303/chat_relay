@@ -1,6 +1,6 @@
-import {BellOutlined, EditOutlined} from "@ant-design/icons";
-import {Button, Switch, Typography} from "antd";
-import type {ReactNode} from "react";
+import {BellOutlined, EditOutlined, InfoCircleOutlined} from "@ant-design/icons";
+import {Button, Switch, Tooltip, Typography} from "antd";
+import {type ReactNode, useEffect, useState} from "react";
 import {NOTICES, type PluginTemplateNotice} from "../index.js";
 import {
 	choices, disabled, initialChoices, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, sameChoice, usedPlaces, type Choices,
@@ -39,6 +39,32 @@ function update(value: Choice, saved: Choice, [regular, maintenance]: Pair, sepa
 	if (!regular && !maintenance && !saved.enabled) { return saved; }
 	if (!separate || !(regular || maintenance)) { return {...value, enabled: regular}; }
 	return {enabled: true, maintenance, both: regular && maintenance};
+}
+
+function ChannelAccessHint({separate}: {separate: boolean}) {
+	const [open, setOpen] = useState(false);
+	// Hover can open the hint while the keyboard is still in another field.
+	useEffect(() => {
+		if (!open) { return; }
+		const dismiss = (event: KeyboardEvent) => {
+			if (event.key === "Escape") { setOpen(false); }
+		};
+		document.addEventListener("keydown", dismiss);
+		return () => document.removeEventListener("keydown", dismiss);
+	}, [open]);
+	const hint = separate
+		? "Use Regular for public chat. For staff alerts, restrict the channel in Discord and " +
+			"select Maintenance only. Choose Both to post in each channel."
+		: "Enabled notifications go to the regular channel. Set who can read it in Discord.";
+	return <Tooltip trigger={["hover", "focus"]} title={hint} open={open} onOpenChange={setOpen}>
+		<button type="button" className="cr-info" aria-label="About Discord channel access"
+			onClick={event => {
+				event.currentTarget.focus();
+				setOpen(true);
+			}}>
+			<InfoCircleOutlined />
+		</button>
+	</Tooltip>;
 }
 
 export function Notifications({settings, separate, canWriteController, events, rows, openTemplates}: Props) {
@@ -132,14 +158,22 @@ export function Notifications({settings, separate, canWriteController, events, r
 
 	return <section className="cr-panel cr-notices" data-single={!separate}>
 		<div className="cr-notice-heading">
-			<h3><BellOutlined />Notifications</h3>
-			<div>{heading(0)}{separate && <><span>Both</span>{heading(1)}</>}</div>
+			<div>
+				<h3><BellOutlined />Notifications</h3>
+				<div className="cr-muted">
+					Message wording and previews are in{" "}
+					<Button type="link" size="small" className="cr-inline-link"
+						onClick={() => openTemplates("")}>Templates</Button>.
+				</div>
+			</div>
+			<div>
+				<div className="cr-channel-title">
+					{separate ? "Discord text channels" : "Discord text channel"}
+					<ChannelAccessHint separate={separate} />
+				</div>
+				<div className="cr-channel-labels">{heading(0)}{separate && <><span>Both</span>{heading(1)}</>}</div>
+			</div>
 		</div>
-		<p className="cr-muted">
-			Message wording and previews are in{" "}
-			<Button type="link" size="small" className="cr-inline-link"
-				onClick={() => openTemplates("")}>Templates</Button>.
-		</p>
 		<div>{builtIns.map(notice)}</div>
 		{full && events.some(({key}) => !usesPlace(key)) && <Typography.Paragraph type="warning" role="alert">
 			{MAX_PLUGIN_NOTICES} saved plugin notifications. Turn off a regular-only event or remove

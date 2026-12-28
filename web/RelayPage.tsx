@@ -397,20 +397,24 @@ function ChatDirection({settings, disabled}: {settings: RelaySettings, disabled:
 	const game = settings.get(null, TO_DISCORD) !== false;
 	const discord = settings.get(null, TO_GAME) !== false;
 	function status() {
-		if (game && discord) { return "Player chat goes both ways."; }
-		if (game) { return "Only game chat and /shout go to Discord."; }
-		if (discord) { return "Only Discord messages go to the game."; }
-		return "Player chat is off. Enabled notifications still go to Discord.";
+		if (game && discord) { return "Two-way chat"; }
+		if (game) { return "Factorio to Discord"; }
+		if (discord) { return "Discord to Factorio"; }
+		return "Chat off";
 	}
 
+	const reminder = game || discord ? undefined : "cr-chat-reminder";
 	return <div className="cr-chat-direction">
-		<h3><MessageOutlined />Player chat</h3>
+		<div className="cr-chat-summary">
+			<h3><MessageOutlined />Player chat</h3>
+			<span role="status" aria-describedby={reminder} className="cr-muted">{status()}</span>
+		</div>
 		<DirectionButtons name="Player chat direction" sources disabled={disabled} values={[[game, discord]]}
-			left={{label: "Game", id: TO_DISCORD, hint: "Send game chat and /shout to Discord"}}
-			right={{label: "Discord", id: TO_GAME, hint: "Send Discord messages to the game"}}
+			left={{label: "Factorio", id: TO_DISCORD, hint: "Send Factorio chat and /shout to Discord"}}
+			right={{label: "Discord", id: TO_GAME, hint: "Send Discord messages to Factorio"}}
 			onChange={([fromGame, fromDiscord]) => settings.setMany(null, {
 				[TO_DISCORD]: fromGame, [TO_GAME]: fromDiscord,
 			})} />
-		<span role="status" className={game || discord ? "cr-chat-sr" : "cr-muted"}>{status()}</span>
+		{reminder && <span id={reminder} className="cr-muted">Enabled notifications still go to Discord.</span>}
 	</div>;
 }

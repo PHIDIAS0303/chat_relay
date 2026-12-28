@@ -319,7 +319,8 @@ for (const width of [1040, 390]) {
 		await expect(tab.locator(".ir-sprite img").first()).toBeVisible();
 		await expect(tab.getByText("Chat preview")).toHaveCount(0);
 		await expect(tab.getByRole("progressbar", {name: "App emoji slots in use"})).toBeVisible();
-		await expect(tab.locator(".ir-stats")).toContainText("3 of 2,000 slots used");
+		await expect(tab.locator(".ir-stats")).toContainText("2 of 2,000 slots used");
+		await expect(tab.locator(".ir-stats")).toContainText("+1 pending → 3");
 		await tab.getByRole("searchbox").blur();
 		await expect(tab.getByRole("combobox", {name: "Instance"})).toHaveCount(0);
 		await page.mouse.move(0, 0);

@@ -369,7 +369,8 @@ for (const width of [1040, 390]) {
 		await expect(tab.getByLabel("Item quality")).toHaveCount(0);
 		await tab.getByRole("checkbox", {name: "Iron plate", exact: true}).check();
 		await expect(syncAction(tab)).toHaveText("Add 1 server emoji");
-		await expect(tab.locator(".ir-stats")).toContainText("19 of 50 slots used");
+		await expect(tab.locator(".ir-stats")).toContainText("18 of 50 slots used");
+		await expect(tab.locator(".ir-stats")).toContainText("+1 pending → 19");
 		await chooseDestination(page, "FactoBot");
 		await expect(tab.getByRole("progressbar", {name: "App emoji slots in use"})).toBeVisible();
 		expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();

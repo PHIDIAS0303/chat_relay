@@ -168,6 +168,7 @@ function GridActions({props, model, change, apply, reasonId}: {
 	props: GridProps; model: ReturnType<typeof useGrid>; change(keys: Set<string>): void; apply(): void;
 }) {
 	const {data, selected, visible} = model;
+	const {feedback, progress} = props;
 	const blocked = props.busy || props.tokenDraft || !props.active;
 	function batch(kind: Action, label: string) {
 		const next = new Set(selected);
@@ -187,7 +188,18 @@ function GridActions({props, model, change, apply, reasonId}: {
 			{label}
 		</button>;
 	}
+	if (feedback.upload) { return feedback.upload; }
+	if (progress.total > 0) {
+		return <div className="ir-bar">
+			<span role="status">Removed {progress.completed} of {progress.total}</span>
+			<progress aria-label="Removal progress" value={progress.completed} max={progress.total} />
+			<button disabled={progress.stopping} onClick={progress.stop}>
+				{progress.stopping ? "Stopping…" : "Stop after current emoji"}
+			</button>
+		</div>;
+	}
 	if (props.loading) { return <small role="status">Loading emojis for {props.name}…</small>; }
+	if (props.busy) { return <small role="status">Preparing changes…</small>; }
 	if (!props.sync && !props.remove) { return <small>Read only</small>; }
 	return <div className="eg-actions">
 		{props.sync && batch("add", "Add all")}
@@ -201,6 +213,7 @@ function GridActions({props, model, change, apply, reasonId}: {
 
 export function EmojiGrid(props: GridProps) {
 	const model = useGrid(props);
+	const {feedback, progress} = props;
 	const {tabs, counts, current, select, links, hits, selected, choose, data, tray, slots, pitch, columns} = model;
 	const [error, setError] = useState("");
 	const reasonId = useId();
@@ -208,6 +221,7 @@ export function EmojiGrid(props: GridProps) {
 	if (props.loading && error) { setError(""); }
 	function change(next: Set<string>) {
 		setError("");
+		feedback.clear();
 		choose(next);
 	}
 	function toggle(key: string) {
@@ -246,24 +260,15 @@ export function EmojiGrid(props: GridProps) {
 			<div className="eg-key">{["On Discord", "Available", "Adding", "Removing"].map(label => (
 				<span key={label}><i data-state={label} />{label}</span>
 			))}</div>
-			<div className="eg-summary" role="status">
+			{feedback.result || (!feedback.upload && !progress.total && <div className="eg-summary" role="status">
 				{data.picked.length > 0 && <>
 					<strong>{data.picked.length} selected</strong>
 					<span>{data.adding} to add<span className="eg-removing">{data.remove.length} to remove</span></span>
 				</>}
-			</div>
+			</div>)}
 			<GridActions props={props} model={model} change={change} apply={apply}
 				reasonId={reason ? reasonId : undefined} />
 			{reason && <div id={reasonId} role="alert">{reason}</div>}
-		</div>
-		<div className="eg-warning" role="status">
-			{data.remove.length > 0 && <>Apply permanently deletes {data.remove.length}
-				{data.remove.length === 1 ? " emoji" : " emojis"} from {props.name} across all packs.
-				Older messages may lose the image.</>}
-			{props.progress.total > 0 && <button disabled={props.progress.stopping}
-				onClick={props.progress.stop}>
-				Stop after current emoji ({props.progress.completed}/{props.progress.total})
-			</button>}
 		</div>
 	</div>;
 }

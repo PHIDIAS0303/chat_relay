@@ -64,12 +64,13 @@ test("list slot preview does not combine separate add and remove actions", async
 	const meter = tab.getByRole("progressbar");
 	const used = Number(await meter.getAttribute("value"));
 	await tab.getByRole("checkbox", {name: "Iron plate"}).check();
-	await expect(meter).toHaveAttribute("value", String(used + 1));
+	await expect(tab.locator(".ir-stats")).toContainText(`+1 pending → ${used + 1}`);
+	await expect(meter).toHaveAttribute("value", String(used));
 	await tab.getByRole("checkbox", {name: "Copper plate"}).check();
 	await expect(tab.locator(".ir-selection").first()).toContainText("1 slot freed");
 	await expect(tab.locator(".ir-selection").first()).toContainText("2 slots needed");
 	await expect(meter).toHaveAttribute("value", String(used));
-	await expect(tab.locator(".ir-stats")).not.toContainText("Preview");
+	await expect(tab.locator(".ir-stats")).not.toContainText("pending");
 });
 
 test("changed and unused entries can free the slot of their old emoji", async ({page}) => {
@@ -238,6 +239,7 @@ test("a delayed app removal refreshes the inventory while Settings is open", asy
 	await tab.getByRole("button", {name: "Remove from Discord for Iron plate"}).click();
 	await page.getByRole("dialog").getByRole("button", {name: "Remove emoji"}).click();
 	await page.waitForFunction(() => Boolean(window.finishAppRemove));
+	await expect(tab.locator(".ir-stats")).toContainText("−1 pending → 3");
 	await page.goBack();
 	await expect(page.getByRole("tab", {name: "Settings"})).toHaveAttribute("aria-selected", "true");
 	await page.evaluate(() => window.finishAppRemove());

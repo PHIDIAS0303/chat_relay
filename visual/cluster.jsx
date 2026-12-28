@@ -645,6 +645,7 @@ function saveInstance(request) {
 }
 
 export const ControlContext = createContext({
+	pluginInfos: new Map(window.pluginInfos ?? [["asset_library", {enabled: true}]]),
 	connector: {on: window.addEventListener.bind(window), off: window.removeEventListener.bind(window)},
 	async sendTo(address, request) {
 		window.sentToGame = {...address, command: request.command};

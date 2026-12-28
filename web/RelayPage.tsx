@@ -44,10 +44,6 @@ export type Tab = "settings" | "templates" | "emojis" | "commands";
 /** The tabs that are saved together. The others save each change by itself. */
 const SHARED_DRAFT: ReadonlySet<Tab> = new Set<Tab>(["settings", "templates"]);
 
-const commandsTab = (allowed: boolean, children: React.ReactNode) => (
-	allowed ? [{key: "commands", label: "Commands", children}] : []
-);
-
 function SettingsHeader({tab, bot, showBot, mayWrite}: {
 	tab: Tab, bot: BotRowProps, showBot: boolean, mayWrite: boolean,
 }) {
@@ -133,11 +129,20 @@ function useRelayPermissions() {
 function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, botName?: string | null) {
 	const [params, navigate] = useSearchParams();
 	const account = useAccount();
+	const {pluginInfos} = useContext(ControlContext);
 	const active = params.get("tab");
-	const commands = Boolean(canRead && account.hasPermission(MANAGE_COMMANDS_PERMISSION));
-	const open = (canRead && (active === "templates" || active === "emojis")) || (commands && active === "commands");
-	const tab: Tab = open ? active : "settings";
-	const servers = Boolean(canEdit && account.hasPermission(MANAGE_ICONS_PERMISSION)
+	// Graphics was the library's original name. Catalogs can be empty while the plugin is enabled.
+	const hasLibrary = ["asset_library", "graphics"].some(name => pluginInfos.get(name)?.enabled);
+	const tabs: {key: Tab; label: string}[] = [{key: "settings", label: "Settings"}];
+	if (canRead) {
+		tabs.push({key: "templates", label: "Templates"});
+		if (hasLibrary) { tabs.push({key: "emojis", label: "Emojis"}); }
+		if (account.hasPermission(MANAGE_COMMANDS_PERMISSION)) {
+			tabs.push({key: "commands", label: "Commands"});
+		}
+	}
+	const tab = tabs.find(item => item.key === active)?.key ?? "settings";
+	const servers = Boolean(canEdit && hasLibrary && account.hasPermission(MANAGE_ICONS_PERMISSION)
 		&& account.hasPermission(SERVER_EMOJI_PERMISSION) && account.hasPermission("core.mod_pack.list"));
 	const requested = params.get("server");
 	const serverId = servers && requested && isDiscordId(requested) ? requested : undefined;
@@ -164,7 +169,7 @@ function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, 
 		navigate(next);
 	};
 	return {
-		tab, nav, setTab, commands, event: params.get("event") ?? "",
+		tab, tabs, nav, setTab, event: params.get("event") ?? "",
 		// A link hides the panel it was in. Continue at the top of the other one.
 		openTab: (to: Tab, event?: string) => {
 			setTab(to, event);
@@ -211,7 +216,7 @@ export default function RelayPage() {
 		canReadController, canWriteController, canWriteInstances,
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
-	const {tab, setTab, openTab, nav, destination, commands, event} = useTabNavigation(lookups,
+	const {tab, tabs, setTab, openTab, nav, destination, event} = useTabNavigation(lookups,
 		canChooseServer, canReadController, bot?.name);
 	const {images, refreshImages} = useImageExport(canReadController);
 	const typedToken = text(null, TOKEN);
@@ -314,6 +319,12 @@ export default function RelayPage() {
 			<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
 		</HasRelayDraft.Provider>
 	</LookupContext.Provider>;
+	const commands = <LookupContext.Provider value={lookups}>
+		<CommandsTab leave={leaveCommands} active={tab === "commands"}
+			servers={[...instances.values()].filter(instance => !instance.isTemplate)
+				.map(({id, name, status}) => ({id, name, running: status === "running"}))} />
+	</LookupContext.Provider>;
+	const panels = {settings: dashboard, templates: editor, emojis, commands};
 	return <PageLayout nav={nav}>
 		{editing
 			? <SettingsHeader tab={tab} mayWrite={mayWrite} showBot={showBot} bot={botProps} />
@@ -325,16 +336,7 @@ export default function RelayPage() {
 		</Paragraph>}
 		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={async next => {
 			if (!leaveCommands.current || await leaveCommands.current()) { setTab(next); }
-		}} items={[
-			{key: "settings", label: "Settings", children: dashboard},
-			{key: "templates", label: "Templates", children: editor},
-			{key: "emojis", label: "Emojis", children: emojis},
-			...commandsTab(commands, <LookupContext.Provider value={lookups}>
-				<CommandsTab leave={leaveCommands} active={tab === "commands"}
-					servers={[...instances.values()].filter(instance => !instance.isTemplate)
-						.map(({id, name, status}) => ({id, name, running: status === "running"}))} />
-			</LookupContext.Provider>),
-		]} /> : dashboard)}
+		}} items={tabs.map(item => ({...item, children: panels[item.key]}))} /> : dashboard)}
 		{editing && review}
 	</PageLayout>;
 }

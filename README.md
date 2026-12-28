@@ -40,8 +40,8 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
   If the icon is unverified or the line would exceed Discord’s message limit, the name appears
   alone. Entity, virtual signal and fluid links also use [verified base icons](docs/item-icons.md#chat-links).
   Map previews can accompany these links.
-  Open **Chat Relay → Emojis** or run [icons doctor](docs/cli.md#icons-doctor)
-  to check catalog artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
+  Check catalog artwork and Discord capacity with [icons doctor](docs/cli.md#icons-doctor)
+  or, when Asset Library is enabled, **Chat Relay → Emojis**. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
   adds emojis to the Discord app or a selected server. Switching tabs keeps
   the job running. Return to **Emojis** to check progress or stop before the next upload.
   The optional [Asset Library](docs/item-icons.md#optional-clusterio-asset-library), a Clusterio plugin,
@@ -179,7 +179,8 @@ Dashboard
 
 Open **Chat Relay** in the Clusterio sidebar. Use **Settings** for routing, player chat and notifications.
 Use **Templates** to edit message wording and see every event.
-Use **Emojis** for app and server emojis. Switching tabs keeps your drafts.
+With the [Asset Library plugin](docs/item-icons.md#optional-clusterio-asset-library) enabled,
+use **Emojis** for app and server emojis. Switching tabs keeps your drafts.
 The config pages show only `Load Plugin` for the plugin.
 
 | Section | What it does |

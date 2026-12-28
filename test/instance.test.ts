@@ -67,6 +67,28 @@ it("still relays a ping if the optional world stamp exceeds the wire limit", asy
 	expect(sendTo.mock.calls[0][1]).toMatchObject({kind: "CHAT", atlasWorld: undefined});
 });
 
+it.for(["CHAT", "SHOUT"])("relays %s when Atlas throws and reads the world again on the next ping", async action => {
+	const {instance, output, sendTo} = await setup();
+	const world = vi.fn().mockImplementationOnce(() => { throw new Error("Atlas unavailable"); })
+		.mockReturnValue("recovered");
+	Object.defineProperty(instance, Symbol.for("clusterio_atlas.worldId"), {get: world});
+
+	await output({type: "action", action, message: "Ada: here [gps=1,2,nauvis]"});
+	await output({type: "action", action, message: "Ada: hello"});
+	expect(world).toHaveBeenCalledOnce();
+	await output({type: "action", action, message: "Ada: [gps=3,4]"});
+
+	const events = sendTo.mock.calls.map(([, event]) => event);
+	expect(events).toHaveLength(3);
+	expect(events[0]).toMatchObject({
+		kind: "CHAT", actor: {name: "Ada"}, atlasWorld: undefined,
+		message: expect.stringContaining("here \\[gps=1,2,nauvis\\]"),
+	});
+	expect(matches(ChatEvent.jsonSchema, events[0])).toBe(true);
+	expect(events[1].message).toContain("hello");
+	expect(events[2].atlasWorld).toBe("recovered");
+});
+
 it("stamps queued pings with the game world at enqueue time", async () => {
 	const {instance, connector, sendTo, output, connection} = await setup();
 	connector.connected = false;

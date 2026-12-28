@@ -163,6 +163,37 @@ test("an empty server list explains how to invite the bot until Refresh finds a 
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
+test("a replacement bot never inherits the empty list from a status outage", async ({page}) => {
+	await openDashboard(page, "new-bot");
+	const hint = page.getByRole("status").filter({hasText: "Invite bot"});
+	const server = page.getByRole("combobox", {name: "Discord server for Default"});
+	await page.evaluate(() => window.replyServers({listed: true, servers: []}));
+	await expect(hint).toBeVisible();
+	await page.evaluate(() => { window.statusUnavailable = true; });
+	await page.clock.fastForward(61_000);
+	await expect(page.getByText("Couldn’t check bot status.")).toBeVisible();
+	await expect(server).toBeDisabled();
+	await page.evaluate(() => window.replyServers({listed: true, servers: []}));
+	await expect(server).toBeEnabled();
+	await expect(hint).toHaveCount(0);
+
+	await page.evaluate(() => {
+		window.statusUnavailable = false;
+		window.replacedBot = true;
+	});
+	await page.clock.fastForward(61_000);
+	await expect(page.getByText("ReplacementBot", {exact: true})).toBeVisible();
+	await expect(hint).toHaveCount(0);
+	await expect(server).toBeDisabled();
+	await page.evaluate(() => window.replyServers({listed: true, servers: [
+		{id: "400000000000000001", name: "Factory", icon: null},
+	]}));
+	await expect(server).toBeEnabled();
+	await server.press("ArrowDown");
+	await expect(page.locator(".ant-select-dropdown:visible").getByText("Factory")).toBeVisible();
+	await expect(hint).toHaveCount(0);
+});
+
 test("an unavailable server list does not suggest inviting the bot", async ({page}) => {
 	await openDashboard(page, "new-bot");
 	const loading = page.locator(".cr-routing .ant-select-loading");

@@ -503,8 +503,8 @@ function iconResponse(request) {
 
 function readStatus() {
 	statusChecks += 1;
-	if (outage === "missing-status") { throw new Error("No status"); }
-	if (outage === "changed-bot" && statusChecks > 1) {
+	if (outage === "missing-status" || window.statusUnavailable) { throw new Error("No status"); }
+	if ((outage === "changed-bot" && statusChecks > 1) || window.replacedBot) {
 		return new BotStatus("connected", "ReplacementBot", true, replacement);
 	}
 	if (outage === "rotation" && statusChecks === 2) {

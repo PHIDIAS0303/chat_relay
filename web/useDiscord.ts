@@ -103,6 +103,18 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 		}),
 	}), [control]);
 
+	// Pickers may refill the cache even when status checks fail. Invalidate before
+	// showing a different bot, including recovery from an unknown (null) bot.
+	const lastConnection = useRef<string | null | undefined>(undefined);
+	const reportBot = useCallback((bot: BotStatus | null, failed = false) => {
+		const connection = connectionOf(bot);
+		if (lastConnection.current !== undefined && lastConnection.current !== connection) {
+			clearLookups(lookups);
+		}
+		lastConnection.current = connection;
+		setStatus({bot, answered: true, failed});
+	}, [lookups]);
+
 	// A refresh, token change or unmount supersedes any outstanding status request.
 	const checkStatus = useCallback(async () => {
 		if (!canAskBot) { return; }
@@ -110,36 +122,26 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 		const request = latest.current;
 		try {
 			const bot = await control.send(new BotStatusRequest());
-			if (request === latest.current) { setStatus({bot, answered: true, failed: false}); }
+			if (request === latest.current) { reportBot(bot); }
 		} catch {
-			if (request === latest.current) { setStatus({bot: null, answered: true, failed: true}); }
+			if (request === latest.current) { reportBot(null, true); }
 		}
-	}, [control, canAskBot]);
+	}, [control, canAskBot, reportBot]);
 
 	useEffect(() => {
 		if (canAskBot) {
 			void checkStatus();
 		} else {
-			setStatus({bot: null, answered: true, failed: false});
+			reportBot(null);
 		}
 		return () => { latest.current += 1; };
-	}, [canAskBot, checkStatus]);
+	}, [canAskBot, checkStatus, reportBot]);
 
 	useEffect(() => {
 		if (status.bot?.state !== "connecting") { return undefined; }
 		const timer = window.setTimeout(checkStatus, 1000);
 		return () => window.clearTimeout(timer);
 	}, [status.bot, checkStatus]);
-
-	// What a channel lookup says depends on which bot asks, and whether one is connected.
-	const connection = connectionOf(status.bot);
-	const lastConnection = useRef(connection);
-	useEffect(() => {
-		if (lastConnection.current !== null && lastConnection.current !== connection) {
-			clearLookups(lookups);
-		}
-		lastConnection.current = connection;
-	}, [lookups, connection]);
 
 	useChannelHealth(lookups, canAskBot ? visibleChannels(rows) : null, checkStatus);
 
@@ -154,7 +156,7 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 	const tokenStored = () => {
 		latest.current += 1;
 		if (canAskBot) {
-			setStatus({bot: new BotStatus("connecting", null, null), answered: true, failed: false});
+			reportBot(new BotStatus("connecting", null, null));
 		}
 	};
 

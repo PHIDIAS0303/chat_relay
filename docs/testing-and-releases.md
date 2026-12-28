@@ -221,6 +221,11 @@ A powered lab finishes a technology and a silo launches a rocket on the patched 
 event templates. Joins, deaths and achievements need a connected player, so unit tests cover those.
 It also loads a small plugin from `ci/game/provider`, written only from the plugin guide.
 
+Both game tests build with a unique temporary image tag. Each run removes its own tag on
+success or failure, including when a cache or client check fails. A cleanup error fails the
+check. Press Ctrl+C once to let the current Docker command finish and the harness clean up.
+The Factorio volumes, other image tags and Docker build cache stay available for reuse.
+
 On first use the [cache helper](../ci/game/test.mjs) downloads its pinned headless Factorio version from factorio.com into a named
 Docker volume. Repeated runs on the same Docker engine reuse that installation read-only. To use an
 existing volume, set `CHAT_RELAY_GAME_CACHE` to its name. The test expects

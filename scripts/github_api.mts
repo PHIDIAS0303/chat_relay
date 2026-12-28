@@ -139,7 +139,7 @@ export interface Commit {
 	commit: {
 		message: string,
 	},
-	author: null | {} | {
+	author: null | Record<string, never> | {
 		name?: null | string,
 		login: string,
 		type: string,

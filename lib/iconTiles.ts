@@ -72,10 +72,11 @@ export function readTile(ref: IconRef, base?: PNG | string, badge?: PNG | string
 	return {ref, digest: pixelDigest(image), image};
 }
 
-/** The operator sees the same composite as the upload, at the dashboard's 32px display size. */
-export function thumbnail(image: PNG) {
-	const small = new PNG({width: 32, height: 32, fill: true});
-	composite(small, image, 32);
+/** The operator sees the same composite as the upload, at the requested preview size. */
+export function thumbnail(image: PNG, size = 32) {
+	if (image.width === size) { return PNG.sync.write(image).toString("base64"); }
+	const small = new PNG({width: size, height: size, fill: true});
+	composite(small, image, size);
 	return PNG.sync.write(small).toString("base64");
 }
 

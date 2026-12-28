@@ -1,8 +1,8 @@
 import {MessageTemplate} from "../lib/messages.js";
 import {fieldKey, fitsEvent, pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
 import {exampleMessage, sampleInstance, sampleValues} from "../lib/samples.js";
-import {decodeOverride} from "../lib/templateMode.js";
-import {eventVariables, type TemplateKind} from "../lib/templates.js";
+import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
+import {editableBody, eventVariables, type TemplateKind} from "../lib/templates.js";
 import type {PluginTemplateNotice} from "../index.js";
 import {DiscordLine} from "./DiscordLine.js";
 import type {PreviewProps} from "./TestDialog.js";
@@ -18,16 +18,20 @@ function sampleFormat(event: SampleEvent, props: Samples, shared: boolean) {
 	const example = (name: string) => variables.find(item => item.name === name)?.example;
 	const options = {hostName: "Example host", instance: {...sampleInstance, shared: example}};
 	if (typeof event === "string") {
-		return MessageTemplate.forEvent(event, template, shared ? null : templates[event], {
+		const format = MessageTemplate.forEvent(event, template, shared ? null : templates[event], {
 			...options, values: sampleValues(event),
 		});
+		return {format};
 	}
 	const override = pluginOverrides?.[event.key];
-	const valid = override && fitsEvent(override, pluginSchema(event.fields))
+	const valid = !shared && override && fitsEvent(override, pluginSchema(event.fields))
 		&& !validatePluginTemplate(decodeOverride(override.override).text, event.fields);
-	return MessageTemplate.forPlugin(template, valid ? override.override : null, {
-		...options, values: pluginValues(event.fields),
-	});
+	const context = {...options, values: pluginValues(event.fields)};
+	const format = MessageTemplate.forPlugin(template, valid ? override.override : null, context);
+	// A controller's sample has a fixed timestamp. Rebuild both copies with the same clock when the source is known.
+	const source = event.template && event.template !== "{content}"
+		? MessageTemplate.forPlugin("{content}", event.template, context) : undefined;
+	return {format, source, inherited: !valid};
 }
 
 export function sampleValue(event: SampleEvent, key: string) {
@@ -42,10 +46,12 @@ export function sampleValue(event: SampleEvent, key: string) {
 /** Settings and Templates share the same drafts and sample data, without provider calls. */
 export function previewLine(event: SampleEvent, props: Samples, shared = false, key?: string) {
 	const now = Math.floor(Date.now() / 1000);
-	const format = sampleFormat(event, props, shared);
-	const render = (model: MessageTemplate) => (typeof event === "string"
-		? exampleMessage(event, undefined, model, now, props.pingMode)
-		: model.render("Nauvis Hub", event.sample, now));
+	const {format, source, inherited} = sampleFormat(event, props, shared);
+	const render = (model: MessageTemplate, original = source) => {
+		if (typeof event === "string") { return exampleMessage(event, undefined, model, now, props.pingMode); }
+		const content = original?.render("Nauvis Hub", "", now) ?? event.sample;
+		return model.renderPlugin("Nauvis Hub", content, now);
+	};
 	const text = render(format);
 	if (!key) { return {text}; }
 
@@ -53,7 +59,14 @@ export function previewLine(event: SampleEvent, props: Samples, shared = false, 
 	let marker = "\uE000";
 	while (text.includes(marker)) { marker += "\uE001"; }
 	const field = typeof event === "string" ? key : fieldKey(key, pluginValues(event.fields));
-	let tagged = render(format.markPreview(field, marker));
+	let tagged = render(format.markPreview(field, marker), inherited ? source?.markPreview(field, marker) : source);
+	// Mark substitutions in inherited wording without ever changing a saved template.
+	if (typeof event === "string" && !shared && !props.templates[event] && (key !== "content" || event === "CHAT")) {
+		const override = encodeOverride(editableBody(event, props.template), true);
+		const body = sampleFormat(event, {...props, templates: {...props.templates, [event]: override}}, false).format;
+		const marked = render(body.markPreview(field, marker));
+		if (marked.replaceAll(marker, "") === text) { tagged = marked; }
+	}
 	// The default sentence already includes values such as the player and achievement.
 	// Only look inside the generated sentence, never in an admin's literal wording.
 	if (!tagged.includes(marker) && typeof event === "string" && key !== "content") {

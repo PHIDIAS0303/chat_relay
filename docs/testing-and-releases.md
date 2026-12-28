@@ -56,6 +56,45 @@ On the first update PR, check that the workspace build, unit tests and Windows b
 For pnpm updates, review the lockfile diff and confirm the package job passes its frozen install.
 If a grouped update fails, use the failing check to isolate the incompatible package before merging.
 
+### Requests to Discord
+
+Use `discordTest` from `test/discord/fakeDiscord.ts` for a fresh `FakeDiscord`. The tests run the real discord.js
+REST client. A fake gateway handles events and an Undici `MockAgent` intercepts HTTP requests. Plan each answer
+before sending the request. Missing answers and validation failures fail the test even if Chat Relay catches the
+error.
+
+`test/noNetwork.ts` blocks requests through the default Undici dispatcher, including `fetch` and the Discord REST
+client. This guard does not cover other network transports. Use a version of `undici` that installs the dispatcher
+for both Node’s built-in `fetch` and `@discordjs/rest`. The tests check that the REST client sees the same mock
+during a test and the same guard after cleanup. Probes use a loopback address in case interception fails.
+
+Requests to `FakeDiscord` are checked against [api.json](../test/discord/api.json), a pinned excerpt of
+[Discord's API description](https://github.com/discord/discord-api-spec). Add new operations to
+`scripts/discord_api.mts` and run `node scripts/discord_api.mts` to regenerate it. Change `COMMIT` there to
+update the source. `test/discord/apiCheck.ts` records where Discord's documentation differs from the preview
+schema, including message length and command permissions. The excerpt checks the request shape. Real permissions,
+upload limits and Discord's rendering still need separate checks.
+
+### Controller tests
+
+Import `it` from `test/controllerFixtures.ts` and name what the test needs. Each test gets a fresh one, which is cleaned
+up also after a failure.
+
+- `start` starts the controller plugin on a cluster in memory. `restart()` saves its settings to disk as Clusterio does
+  and starts again with what is on disk.
+- `discord` is the `FakeDiscord` that the controller connects to. `discord.messages` has what it shows.
+- `bot` replaces the bot's own methods, for tests of what the controller asks of it.
+- `clock` stands still until the test moves it with `vi.advanceTimersByTimeAsync`.
+- `directory` is an empty folder. `start` uses it and the clock.
+
+`demoPlugin()` in `test/demoPlugin.ts` is another plugin that offers one event. `settled()` in `test/settled.ts` yields
+to the event loop for pending test messages. Await the specific result when timing matters.
+
+Use `it.for` instead of `it.each`, which does not pass fixtures. Give a case that is `null` as `[null]`, because Vitest
+otherwise shows it as `undefined` in the name.
+
+`test/workflows.test.ts` follows an admin through several features in one test.
+
 ### Asset Library contract
 
 `pnpm test` opens [synthetic icons](../test/fixtures/chat-relay-v1.json) with the
@@ -69,7 +108,7 @@ names, with its frozen install and plugin build. From Chat Relay, point `GRAPHIC
 and run the following commands in PowerShell.
 
 ```powershell
-$env:GRAPHICS_CHECKOUT = (Resolve-Path ../clusterio-graphics).Path
+$env:GRAPHICS_CHECKOUT = (Resolve-Path ../clusterio-asset-library).Path
 pnpm run test:graphics
 Remove-Item Env:GRAPHICS_CHECKOUT
 ```
@@ -77,7 +116,8 @@ Remove-Item Env:GRAPHICS_CHECKOUT
 This builds Chat Relay, runs the catalog contract and compares both fixture files
 with a fresh export. Both controller plugins load in Clusterio and read synthetic art from a
 running asset service, where only the Factorio process is simulated. The test checks batch
-enumeration, iron plate and Nauvis previews, independence from unrelated export files, changed
+enumeration, iron plate and Nauvis previews, native research artwork with an overhanging badge,
+independence from unrelated export files, changed
 settings, a service outage and pack removal over a virtual control link.
 
 The Asset Library owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
@@ -102,6 +142,68 @@ requested categories. The digest includes the image dimensions and ignores RGB v
 under fully transparent pixels. Preserve this identity across updates so that
 existing application emojis can be reused. File integrity and publication
 fingerprints remain separate checks.
+
+Research uses `getNativeIcon` on the same snapshot and verifies its PNG against the digest
+returned with that image. Keep the inventory digest for the capped icon. Check the snapshot
+again after downloading either image and discard results if the mod pack changed.
+
+### Two-tab settings tests
+
+With Chromium installed, run `pnpm run test:concurrency`. The same tests run in the Windows
+browser job and in `pnpm run verify`. The regular tests never use the development stack or a
+Discord account. For a separately authorized local run, see [the localhost check](local.md#two-tab-check-on-localhost).
+
+Each case loads the built plugin into an installed Clusterio controller on a temporary loopback port.
+The controller has its own database, temporary administrator and synthetic instance records.
+Two Chromium pages use separate control connections. The test reads the controller state
+independently of the pages. Closing the test removes the temporary cluster.
+
+In the early conflict, A saves while B has the review open. B must detect the change without
+submitting a write. In the late conflict, B confirms first. Playwright holds its outgoing save
+after the last read, waits for A to save and then releases B's original request. The controller
+must reject that request. The next review must show A's value beside B's draft. Only another
+confirmation may replace it. The suite also checks partial saves, identical edits, cancellation,
+unrelated edits saved to disk and a third edit racing with cleanup of the temporary prefix.
+
+#### Reuse in another plugin
+
+The [controller fixture](../scripts/concurrency/controller.mjs) and [tab helper](../scripts/concurrency/tabs.mjs)
+contain no Chat Relay selectors, requests or expected conflicts. Use them from a development checkout
+with the same versions of `@clusterio/controller` and `@clusterio/lib`, or copy those two test files
+into the other plugin's tests. The fixture also uses `undici` to block outbound fetches. Supply fake
+data and isolate any other external clients the plugin uses. Both helpers stay outside the published
+package. No change to Clusterio is required.
+
+1. Build the plugin. Call `loadTestPlugins({example: process.cwd()})` once per Playwright worker.
+   Use the plugin's registered name and absolute checkout path. Supply all required plugins together.
+2. Call `withController(plugins, {settings, instances}, run)` per case with synthetic configuration.
+   The callback gets the running controller, origin and temporary login. Keep these in memory.
+3. Supply an adapter with `path`, `async ready(page)` and `classify(frame)`.
+   Return a short label for each write and `undefined` for reads. Throw to block unexpected requests.
+   Use labels that don't contain field values or credentials.
+4. Exercise both pages. Check the stored value during the pause and after the response, check the next
+   review, then confirm what the retry wrote. If unrelated fields should merge, assert that both survived.
+
+For example, the plugin supplies its own review, save and storage helpers. The classifier
+returns `"save"` for the request that needs to wait.
+
+```js
+await withTwoTabs(browser, cluster, adapter, async (a, b) => {
+    await openBothReviews(a.page, b.page);
+    await b.interleave("save", () => confirm(b.page), async () => {
+        await saveAndWait(a.page);
+        expect(await readStored(cluster.controller)).toBe(first);
+    });
+    await expectConflict(b.page);
+    expect(b.writes).toEqual([{label: "save", result: "responseError"}]);
+    expect(await readStored(cluster.controller)).toBe(first);
+});
+```
+
+The label must match the classifier. The helper keeps subsequent frames in order and correlates
+responses by request ID. A missing request fails the test. If A fails, B's held request stays
+unsent. See the [settings adapter](../scripts/concurrency/settings.mjs) and
+[browser cases](../visual/concurrency.spec.js) for complete examples.
 
 ### Full game tests
 
@@ -207,7 +309,7 @@ It passes when all three hold.
 
 - The `game` job succeeds. A skipped job is not a pass.
 - Its `pnpm run test:game` step logs
-  `Verified two-host routing, gateway recovery and autosave filename`.
+  `Verified two-host routing, hostile messages, gateway recovery and autosave filename`.
 - The run's commit is the one you will tag. The workflow always tests the tip of `main`, so run it
   before merging anything else.
 

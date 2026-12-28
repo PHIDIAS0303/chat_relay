@@ -1,18 +1,23 @@
 import {Link as RouterLink} from "react-router-dom";
 import {createContext, useEffect, useState} from "react";
-import {ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest} from "./config.js";
+import {
+	ControllerConfigGetRequest, ControllerConfigSetRequest, InstanceConfigGetRequest,
+} from "./config.js";
 import {
 	ExternalEmojisRequest, RenameEmojiRequest, RemoveAppIconRequest, RemoveEmojiRequest,
 	RemoveServerIconRequest, PlanIconSyncRequest,
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
-	PluginNoticesRequest, PluginTemplatesRequest, TestNotificationRequest,
+	PluginNoticesRequest, PluginTemplatesRequest, PluginTemplateSourcesRequest, TestNotificationRequest,
 	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import {AtlasShareRequest} from "../lib/pings";
-import {TemplateSaveRequest} from "../lib/templateSave";
+import {ControllerSettingsSaveRequest, InstanceSettingsSaveRequest} from "../lib/settingsMessages";
+import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages";
+import {FindPeopleRequest, ListRolesRequest} from "../lib/lookupMessages";
 import * as fields from "../lib/settings";
+import {storedSettings, verifyExpected, verifyRoute} from "../lib/settingsSave";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
 const server = {id: "100000000000000001", name: "Solar", icon: null};
@@ -31,7 +36,9 @@ const lunarChat = {id: "200000000000000002", name: "lunar-chat", category: null}
 const lunarOps = {id: "200000000000000003", name: "lunar-ops", category: null};
 const remoteChannels = [lunarChat, lunarOps];
 const instanceOverrides = new Map([[2, {[fields.INSTANCE_CHANNEL]: second.id}]]);
-const instances = new Map([[1, {id: 1, name: "Dev One"}], [2, {id: 2, name: "Dev Two"}]]);
+const instances = new Map([
+	[1, {id: 1, name: "Dev One", status: "running"}], [2, {id: 2, name: "Dev Two", status: "stopped"}],
+]);
 const config = {
 	[fields.DEFAULT_CHANNEL]: chat.id,
 	[fields.TEMPLATE]: DEFAULT_TEMPLATE,
@@ -44,6 +51,9 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "late-maintenance-conflict" || outage === "late-both-conflict") {
+	instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: maintenance.id});
+}
 if (outage === "provider-route-spaces-default") {
 	for (const id of instances.keys()) {
 		instanceOverrides.set(id, {...instanceOverrides.get(id), [fields.INSTANCE_MAINTENANCE]: "   "});
@@ -62,6 +72,11 @@ if (outage === "provider-conflict") {
 }
 if (outage === "same-name") { remote.name = server.name; }
 if (outage === "no-instances") { instances.clear(); }
+if (outage === "new-bot") {
+	delete config[fields.DEFAULT_CHANNEL];
+	delete config[fields.DEFAULT_MAINTENANCE];
+	instanceOverrides.clear();
+}
 if (outage === "partial") { config["chat_relay.show_research_icons"] = false; }
 if (outage === "badged") { config["chat_relay.show_quality_badges"] = false; }
 if (outage === "invalid-template") { config["chat_relay.player_chat_template"] = "{user}"; }
@@ -79,6 +94,16 @@ export const useModPacks = () => [new Map([[pack.id, pack]])];
 const tile = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 function imageExport() {
 	if (outage === "artwork") { throw new Error("Older controller"); }
+	if (outage === "native") {
+		const canvas = document.createElement("canvas");
+		canvas.width = 260;
+		canvas.height = 260;
+		const ctx = canvas.getContext("2d");
+		ctx.fillStyle = "#59b8ec";
+		ctx.fillRect(0, 0, 260, 260);
+		return {pack: "Space", achievements: 20, research: 303, achievementIcon: tile,
+			researchIcon: canvas.toDataURL().split(",")[1]};
+	}
 	if (outage === "exported" || outage === "item-only") {
 		const ironPlateIcon = fixture.icons.find(icon => icon.name === "iron-plate").png;
 		if (outage === "item-only") { return {pack: "Space", achievements: 0, research: 0, ironPlateIcon}; }
@@ -123,8 +148,12 @@ const guardEvents = [
 	initial: {enabled: true, maintenance: separate, ...outage === "provider-defaults-full-single" && {both: true}},
 }));
 function previewResponse(request) {
+	const command = commandResponse(request);
+	if (command !== undefined) { return command; }
 	if (request instanceof AtlasShareRequest) { return outage !== "no-atlas"; }
-	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest) {
+	if (request instanceof PluginNoticesRequest || request instanceof PluginTemplatesRequest
+		|| request instanceof PluginTemplateSourcesRequest) {
+		if (window.pluginEventsOffline) { throw new Error("Controller unavailable"); }
 		const events = outage?.startsWith("provider") ? [{
 			key: "surface_export.export_finished", owner: "surface_export", label: "Surface export finished",
 			fields: {}, description: "Announce completed exports.",
@@ -132,7 +161,23 @@ function previewResponse(request) {
 		}, ...outage === "provider-variables" ? [{
 			key: "statistics.session_ended", owner: "statistics", label: "Session ended", description: "",
 			fields: {player: "Ada", built: "1,250", score: "1,200"}, sample: "Ada built 1,250 (score 1,200)",
+			template: "{player} built {built} (score {score})",
 		}] : [], ...outage?.startsWith("provider-defaults") ? guardEvents : []] : [];
+		if (outage === "platform-arrival") {
+			events.push({
+				key: "surface_export.platform_transfer_complete", owner: "surface_export",
+				label: "Platform Transfer Complete", description: "", sample: "`Odyssey` arrived at Gleba",
+				fields: {ship_name: "Odyssey", destination_instance: "Gleba", source_instance: "Nauvis"},
+				template: "`{ship_name}` arrived at {destination_instance}",
+			});
+		}
+		if (outage === "plugin-clock") {
+			events.push({
+				key: "statistics.arrived", owner: "statistics", label: "Arrival", description: "",
+				fields: {ship: "Odyssey"}, sample: "Odyssey reached Nauvis Hub at 08:05:03",
+				template: "{ship} reached {instance_name} at {utctime:T}",
+			});
+		}
 		if (request instanceof PluginNoticesRequest) { return events; }
 		const variables = outage?.startsWith("provider-defaults")
 			? [{name: "exp_server_list.display_name", example: "display name"}] : [];
@@ -150,6 +195,7 @@ const synced = new Map();
 const saved = new Map();
 const key = request => `${request.serverId || "app"}/${request.packId}`;
 function freeSlots(request) {
+	if (window.fullServer && request.serverId) { return 0; }
 	const external = otherEmojis.get(request.serverId ?? "app")?.length ?? 2;
 	return (request.serverId ? 34 : 2000) - external - saved.get(key(request)).size;
 }
@@ -175,6 +221,10 @@ const heldShared = {
 };
 
 function emojiFor(rows, id, state) {
+	if (id === "surfexp-gateway-1") {
+		return {emojiId: "500000000000000009", emojiName: "gateway_1",
+			removal: {entries: 1, packs: 1, fingerprint: "d".repeat(64)}};
+	}
 	if (outage === "old-shared-artwork" && heldShared[id]) {
 		const [emojiId, emojiName] = heldShared[id];
 		return {emojiId, emojiName, removal: {entries: 2, packs: 1, fingerprint: "c".repeat(64)}};
@@ -194,13 +244,42 @@ function emojiFor(rows, id, state) {
 function aliasFixture(rows, scope) {
 	if (outage === "partial-alias") {
 		rows.push(["placed-pump", "Placed pump", "new", false, undefined, "entity"]);
-		rows.push(["placed-plate", "Placed plate", synced.get(scope).has("placed-plate") ? "unchanged" : "new",
+		const pending = window.placedPlateChanged ? "changed" : "new";
+		rows.push(["placed-plate", "Placed plate", synced.get(scope).has("placed-plate") ? "unchanged" : pending,
 			false, undefined, "entity"]);
 	}
 	if (outage === "aliases" && synced.get(scope).has("iron-plate")) {
 		rows.push(["plate-copy", "Plate copy", "unchanged"]);
 	}
 }
+
+const numberedParameters = Array.from({length: 10}, (_, i) => `parameter-${i}`);
+function parameterRows() {
+	const rows = [];
+	for (const [i, id] of numberedParameters.entries()) {
+		for (const kind of ["item", "fluid", "entity"]) {
+			rows.push([id, `Parameter ${i}`, "new", false, undefined, kind]);
+		}
+	}
+	for (const kind of ["item", "fuel", "fluid", "signal"]) {
+		rows.push([`signal-${kind}-parameter`, `Signal ${kind} parameter`, "new", false, undefined, "virtual-signal"]);
+	}
+	rows.push(["signal-explosion", "Explosion", "new", false, undefined, "virtual-signal"],
+		["parameter-10", "Parameter 10"], ["parameter-reader", "Parameter reader", "new", false, undefined, "entity"],
+		["crude-oil", "Crude oil"]);
+	return rows;
+}
+
+function initialIcons() {
+	if (window.gridFixture) { return ["iron-plate", "processing-unit"]; }
+	if (outage === "parameters") { return numberedParameters; }
+	const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
+		"badged", "lost-app-remove", "no-app-remove", "slow-app-remove", "remove-revoked"];
+	return populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
+}
+
+/** More rows than fit on the screen. A mod pack has thousands. */
+const samples = outage === "many-emojis" ? 2500 : 120 * Number(graphics);
 
 function iconReport(request) {
 	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
@@ -224,6 +303,7 @@ function iconReport(request) {
 	if (outage === "categories") {
 		rows.push(["small-biter", "Small biter"], ["signal-A", "Signal A"], ["crude-oil", "Crude oil"]);
 	}
+	if (outage === "parameters") { rows.push(...parameterRows()); }
 	if (outage === "mixed-icons") {
 		rows.push(["copper-plate", "Copper plate", "changed"], ["wire", "Wire", "missing"],
 			["belt", "Belt", "unchanged"], ["broken", "Broken", "unavailable"],
@@ -232,27 +312,31 @@ function iconReport(request) {
 	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
 	const scope = key(request);
 	if (!synced.has(scope)) {
-		const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
-			"badged", "lost-app-remove", "no-app-remove", "slow-app-remove"];
-		const initial = populated.includes(outage) ? ["iron-plate", "processing-unit"] : [];
+		const initial = initialIcons();
 		synced.set(scope, new Set(initial));
 		saved.set(scope, new Set(initial));
 	}
-	if (graphics) {
-		for (let n = 0; n < 120; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
-	}
+	for (let n = 0; n < samples; n++) { rows.push([`sample-${n}`, `Sample ${n}`]); }
 	for (const row of rows) { if (synced.get(scope).has(row[0])) { row[2] = "unchanged"; } }
 	aliasFixture(rows, scope);
 	if (outage === "shared-art") {
 		rows.push(["steam-engine", "Steam engine"], ["burner-generator", "Burner generator", "changed"]);
 	}
-	if (outage === "old-artwork") { rows.push(...oldArtwork()); }
+	if (outage === "old-artwork") {
+		rows.push(...oldArtwork(),
+			["surfexp-gateway-1", "Surfexp gateway 1", "unused", false, undefined, "space-location"]);
+	}
 	if (outage === "old-shared-artwork") {
 		rows.push(["copper-plate", "Copper plate", "changed"], ["copper-cable", "Copper cable", "unchanged"],
 			["wire", "Wire", "changed"], ["lamp", "Lamp"]);
 	}
 	return {
 		applicationId: inventoryBot, packName: packName(request.packId),
+		layout: window.gridFixture && {packId: request.packId, revision: window.gridRevision ?? revision, groups: [
+			{id: "intermediate-products", label: "Materials", png: fixture.icons[0].png,
+				rows: [["item:iron-plate"], ["item:processing-unit"]]},
+			{id: "space", label: "Space", png: fixture.icons[0].png, rows: [["space-location:nauvis"]]},
+		]},
 		packId: request.packId, revision, checkedAt: Date.UTC(2026, 11, 9, 8, 5), steps: [],
 		qualities: [{id: "legendary", label: "Legendary"}],
 		usable: rows.length, unique: rows.length, server: guild, remaining: freeSlots(request),
@@ -295,10 +379,14 @@ function otherResponse(request) {
 		window.externalReads = (window.externalReads ?? 0) + 1;
 		const scope = request.serverId ?? "app";
 		if (!otherEmojis.has(scope)) {
-			const name = ({"cross-category": "steel_chest", categories: "nauvis"})[outage] ?? "waving";
+			const name = ({"cross-category": "steel_chest", categories: "nauvis",
+				parameters: "signal_fuel_parameter"})[outage] ?? "waving";
 			otherEmojis.set(scope, [
 				{id: "300000000000000001", name},
 				{id: "300000000000000002", name: "wink"},
+				...Array.from({length: outage === "many-emojis" ? 250 : 0}, (_, n) => (
+					{id: String(310000000000000000n + BigInt(n)), name: `other_${n}`}
+				)),
 			]);
 		}
 		return {applicationId: server.id, serverId: request.serverId, canRename: outage !== "cannot-rename",
@@ -324,7 +412,7 @@ function otherResponse(request) {
 		saved.get(key(request)).delete(id);
 		synced.get(key(request)).delete(id);
 		if (outage === "lost-app-remove") { throw new Error("Reply lost"); }
-		if (outage === "slow-app-remove") {
+		if (outage === "slow-app-remove" || window.holdRemoval) {
 			return new Promise(resolve => { window.finishAppRemove = resolve; });
 		}
 		return Promise.resolve();
@@ -374,6 +462,12 @@ function iconResponse(request) {
 		return sources;
 	}
 	if (request instanceof IconThumbnailsRequest) {
+		if (window.gridFixture) {
+			(window.thumbnails ??= []).push(request);
+			return request.selection.map(({id}) => (
+				window.missingGridThumbnails && id === "iron-plate" ? null : fixture.icons[0].png
+			));
+		}
 		if (!graphics) { return request.selection.map(() => null); }
 		(window.thumbnails ??= []).push(request);
 		if (outage === "expired-graphics" && window.thumbnails.length === 1) { throw new Error("Export changed"); }
@@ -382,6 +476,13 @@ function iconResponse(request) {
 		));
 	}
 	if (request instanceof PackIconDoctorRequest) {
+		if (window.inventoryOffline) {
+			const report = iconReport(request);
+			return {...report, counts: null, used: null, remaining: null,
+				rows: report.rows.map(({category, id, label, imageGroup}) => ({
+					category, id, label, imageGroup, state: "unknown", conflict: false,
+				}))};
+		}
 		if (window.holdInventory) {
 			return new Promise(resolve => { window.releaseInventory = () => resolve(iconReport(request)); });
 		}
@@ -402,8 +503,8 @@ function iconResponse(request) {
 
 function readStatus() {
 	statusChecks += 1;
-	if (outage === "missing-status") { throw new Error("No status"); }
-	if (outage === "changed-bot" && statusChecks > 1) {
+	if (outage === "missing-status" || window.statusUnavailable) { throw new Error("No status"); }
+	if ((outage === "changed-bot" && statusChecks > 1) || window.replacedBot) {
 		return new BotStatus("connected", "ReplacementBot", true, replacement);
 	}
 	if (outage === "rotation" && statusChecks === 2) {
@@ -416,15 +517,154 @@ function listedServer() {
 	return outage === "changed-server" && statusChecks > 1 ? {...server, name: "Solar Two"} : server;
 }
 
+const moderators = {id: "300000000000000001", name: "Moderators"};
+const commands = {kick: {
+	enabled: false, allServers: false,
+	description: "Remove a player", run: "/kick", servers: [1], guild: server.id,
+	parameters: [{name: "player", type: "player", description: "Who to remove"}],
+	roles: [moderators.id], people: [],
+}, online: {
+	enabled: true, allServers: false,
+	description: "Show who is online", run: "/players online", servers: [1, 2], guild: server.id, parameters: [],
+	roles: [moderators.id], people: [],
+}, speed: {
+	enabled: true, allServers: false,
+	description: "Change the game speed", run: "/set-speed", servers: [1], guild: server.id,
+	parameters: [{name: "speed", type: "number", description: ""}],
+	// Both are gone from Discord.
+	roles: ["399999999999999999"], people: ["499999999999999999"],
+}};
+if (outage === "commands-empty") {
+	for (const name of Object.keys(commands)) { delete commands[name]; }
+}
+// Another admin writes to storage without updating the dashboard's last read.
+window.changeCommand = (name, patch) => {
+	if (patch === null) { delete commands[name]; } else { commands[name] = {...commands[name], ...patch}; }
+};
+if (outage === "commands-missing") { commands.speed.guild = "199999999999999999"; }
+const commandCount = Number(outage?.match(/^commands-(\d+)$/)?.[1]);
+for (let index = 3; index < commandCount; index++) { commands[`test${index}`] = commands.online; }
+const commandAccess = permission => (
+	(outage?.startsWith("commands") || permission !== "chat_relay.commands.manage")
+		&& !(outage === "commands-reader" && permission === "core.instance.send_rcon")
+);
+function commandResponse(request) {
+	if (request instanceof ListServersRequest && outage === "commands-one") {
+		return {listed: true, servers: [remote]};
+	}
+	if (request instanceof DiscordCommandsRequest) { return {...commands}; }
+	if (request instanceof FindPeopleRequest) {
+		window.peopleAsked = [...window.peopleAsked ?? [], request.text];
+		if (outage === "commands-offline" || outage === "commands-missing") {
+			return {listed: false, people: []};
+		}
+		const all = [
+			{id: "400000000000000001", username: "ada_l", avatar: "a1b2"},
+			{id: "400000000000000002", username: "adam", avatar: null},
+		];
+		return {listed: true, people: all.filter(({id, username}) => (
+			id === request.text || username.startsWith(request.text.toLowerCase())
+		))};
+	}
+	if (request instanceof ListRolesRequest) {
+		if (outage === "commands-offline" || outage === "commands-missing") {
+			return {listed: false, roles: []};
+		}
+		return {listed: true, roles: [moderators, {id: "300000000000000002", name: "Helpers"}]};
+	}
+	if (request instanceof SaveDiscordCommandRequest) {
+		window.commandSave = request;
+		if (outage === "commands-refused" && commands.online.description === "Show who is online") {
+			commands.online = {...commands.online, description: "Changed by Bo"};
+		}
+		if (window.failCommand) {
+			window.failCommand = false;
+			throw new Error("Discord did not answer in time");
+		}
+		const stored = Object.hasOwn(commands, request.name) ? commands[request.name] : null;
+		if (JSON.stringify(stored) !== JSON.stringify(request.expected)) {
+			return {saved: false, stored};
+		}
+		if (outage === "commands-taken" && !request.replace) {
+			return {saved: false, taken: "Status of the shop", session: "bot"};
+		}
+		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
+		// The Discord server that no longer has the command was not told.
+		const offline = outage === "commands-offline" && request.command?.guild !== stored?.guild;
+		return {saved: true, note: offline ? "Saved. Discord could not be told." : null};
+	}
+	return undefined;
+}
+
+// Clusterio stores a switch as a boolean and patches the plugin events.
+function store(written) {
+	for (const [field, value] of Object.entries(written)) {
+		config[field] = typeof value === "object" ? {...config[field], ...value}
+			: {true: true, false: false}[value] ?? (value || null);
+	}
+}
+
+function instanceConfig(id) {
+	if (outage === "move" && id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
+	return instanceOverrides.get(id) ?? {};
+}
+
+function saveController(request) {
+	if (outage === "late-prefix-conflict") { config[fields.GAME_PREFIX] = "[Theirs]"; }
+	for (const route of request.routes ?? []) {
+		verifyRoute(route, instances.get(route.instanceId).name, instanceConfig(route.instanceId));
+	}
+	verifyExpected(request, new Map(fields.valuesOf(null, config)));
+	window.controllerWrites = request.fields;
+	store(request.fields);
+	const pluginField = "chat_relay.plugin_templates";
+	if (outage === "provider-delayed-merge" && !window.finishTemplateSave) {
+		const merged = JSON.stringify({
+			...JSON.parse(request.fields[pluginField]),
+			"another_plugin.ready": {schema: "", override: "Another admin's wording"},
+		});
+		return new Promise(resolve => {
+			window.finishTemplateSave = () => {
+				config[pluginField] = merged;
+				resolve(storedSettings(null, request.fields, config));
+			};
+		});
+	}
+	return storedSettings(null, request.fields, config);
+}
+
+function saveInstance(request) {
+	const id = request.instanceId;
+	if (outage === "late-route-conflict" || (outage === "late-both-conflict" && id === 1)) {
+		instanceOverrides.set(2, {[fields.INSTANCE_CHANNEL]: maintenance.id});
+	}
+	if (outage === "late-maintenance-conflict" || (outage === "late-both-conflict" && id === 1)) {
+		instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: second.id});
+	}
+	if (outage === "late-same-conflict") { instanceOverrides.delete(2); }
+	verifyRoute(request, instances.get(id).name, instanceConfig(id), request.fields);
+	instanceOverrides.set(id, {...instanceOverrides.get(id), ...request.fields});
+	(window.savedInstances ??= []).push(id);
+	window.instanceWrites = request.fields;
+	return storedSettings(id, request.fields, instanceOverrides.get(id));
+}
+
 export const ControlContext = createContext({
+	pluginInfos: new Map(window.pluginInfos ?? [["asset_library", {enabled: true}]]),
+	connector: {on: window.addEventListener.bind(window), off: window.removeEventListener.bind(window)},
+	async sendTo(address, request) {
+		window.sentToGame = {...address, command: request.command};
+		if (outage === "commands-refused") { throw new Error("Session closed"); }
+		if (outage === "commands-late") {
+			return new Promise(resolve => { window.gameReply = resolve; });
+		}
+		return "Online players (1):\n  Ada (online)\n";
+	},
 	async send(request) {
 		const response = previewResponse(request);
 		if (response !== undefined) { return response; }
 		if (request instanceof ControllerConfigGetRequest) { return config; }
-		if (request instanceof InstanceConfigGetRequest) {
-			if (outage === "move" && request.id === 1) { return {[fields.INSTANCE_MAINTENANCE]: maintenance.id}; }
-			return instanceOverrides.get(request.id) ?? {};
-		}
+		if (request instanceof InstanceConfigGetRequest) { return instanceConfig(request.id); }
 		if (request instanceof BotStatusRequest) { return readStatus(); }
 		if (request instanceof ControllerConfigSetRequest && outage === "rotation" && pendingStatus) {
 			// Deliver the obsolete health check after saving, before the next connecting poll.
@@ -432,28 +672,12 @@ export const ControlContext = createContext({
 			bot = new BotStatus("connected", "ReplacementBot", true, "100000000000000005");
 			return undefined;
 		}
-		if (request instanceof TemplateSaveRequest) {
-			window.controllerWrites = request.fields;
-			Object.assign(config, request.fields);
-			const pluginField = "chat_relay.plugin_templates";
-			if (outage === "provider-delayed-merge" && !window.finishTemplateSave) {
-				const merged = JSON.stringify({
-					...JSON.parse(request.fields[pluginField]),
-					"another_plugin.ready": {schema: "", override: "Another admin's wording"},
-				});
-				return new Promise(resolve => {
-					window.finishTemplateSave = () => {
-						config[pluginField] = merged;
-						resolve(merged);
-					};
-				});
-			}
-			return request.fields[pluginField] || null;
-		}
+		if (request instanceof ControllerSettingsSaveRequest) { return saveController(request); }
 		if (request instanceof ControllerConfigSetRequest) {
 			window.controllerWrites = request.fields;
 			return undefined;
 		}
+		if (request instanceof InstanceSettingsSaveRequest) { return saveInstance(request); }
 		if (request instanceof TestNotificationRequest) {
 			window.testNotice = request;
 			return undefined;
@@ -465,6 +689,9 @@ export const ControlContext = createContext({
 			return new InviteCheckResult("ok", null, [], null, null, null, null);
 		}
 		if (request instanceof ListServersRequest) {
+			if (outage === "new-bot" && !window.joinedServer) {
+				return new Promise(resolve => { window.replyServers = resolve; });
+			}
 			if (failServers) {
 				failServers = false;
 				throw new Error("Server lookup interrupted");
@@ -491,7 +718,8 @@ export function useAccount() {
 		return () => window.removeEventListener("remove-access", change);
 	}, []);
 	return {
-		hasPermission: permission => !(outage === "reader" && permission === "chat_relay.icons.manage")
+		hasPermission: permission => commandAccess(permission)
+			&& !(outage === "reader" && permission === "chat_relay.icons.manage")
 			&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
 			&& (canRemove || permission !== "chat_relay.emojis.remove")
 			&& ((canRemove && outage !== "no-app-remove") || permission !== "chat_relay.icons.remove")
@@ -507,6 +735,13 @@ export function useAccount() {
 export function useInstances() {
 	const [current, setCurrent] = useState(instances);
 	useEffect(() => {
+		if (outage === "commands-late") {
+			window.moveGame = () => setCurrent(new Map(instances)
+				.set(1, {...instances.get(1), status: "stopped"})
+				.set(2, {...instances.get(2), status: "running"}));
+		}
+	}, []);
+	useEffect(() => {
 		if (outage?.startsWith("provider-route-")) {
 			const reroute = () => {
 				if (outage.endsWith("-default")) { config[fields.DEFAULT_MAINTENANCE] = second.id; }
@@ -515,6 +750,14 @@ export function useInstances() {
 			};
 			window.addEventListener("other-admin", reroute);
 			return () => window.removeEventListener("other-admin", reroute);
+		}
+		if (outage === "settings-conflict") {
+			const edit = () => {
+				config[fields.GAME_PREFIX] = "[Theirs]";
+				instanceOverrides.set(2, {[fields.INSTANCE_CHANNEL]: maintenance.id});
+			};
+			window.addEventListener("other-admin", edit);
+			return () => window.removeEventListener("other-admin", edit);
 		}
 		const conflict = {
 			"provider-mode-conflict": fields.SEPARATE_MAINTENANCE,
@@ -534,7 +777,8 @@ export function useInstances() {
 					config[NOTICES.RESEARCH.bothField] = true;
 				}
 				config["chat_relay.plugin_notifications"] = {};
-				setCurrent(new Map(instances).set(3, {id: 3, name: "Dev Three"}));
+				instances.set(3, {id: 3, name: "Dev Three"});
+				setCurrent(new Map(instances));
 			};
 			window.addEventListener("other-admin", optOut);
 			return () => window.removeEventListener("other-admin", optOut);

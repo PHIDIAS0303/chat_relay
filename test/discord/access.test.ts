@@ -1,11 +1,13 @@
-import {OverwriteType, PermissionFlagsBits} from "discord.js";
-import {describe, expect, it} from "vitest";
+import {OverwriteType, PermissionFlagsBits, Routes} from "discord.js";
+import {describe, expect} from "vitest";
 
 import {
 	ChannelInspector, channelFailure, checkChannel, describeAccess, hasMessageContentIntent, listServers,
-	usableChannels, type ChannelProbe, type GuildPermissions, type ListedChannel, type Overwrite, type RestReader,
+	usableChannels, type GuildPermissions, type ListedChannel, type Overwrite,
 } from "../../discord/access.js";
+import {DISCORD_JS} from "../../discord/bot.js";
 import {parseChannelSetting, type ChannelId} from "../../lib/channels.js";
+import {discordTest, refusal} from "./fakeDiscord.js";
 
 const {SendMessages, SendMessagesInThreads, ViewChannel} = PermissionFlagsBits;
 
@@ -19,6 +21,8 @@ function channelId(text: string): ChannelId {
 
 const A = channelId("123456789012345678");
 const B = channelId("223456789012345678");
+const GUILD = "323456789012345678";
+const BOT = "423456789012345678";
 
 const overwrite = (
 	id: string,
@@ -26,62 +30,52 @@ const overwrite = (
 	{allow = 0n, deny = 0n}: {allow?: bigint, deny?: bigint},
 ): Overwrite => ({id, type, allow: String(allow), deny: String(deny)});
 
-/** A server `g` owned by `owner`, where @everyone has the given permissions. */
+/** A server that somebody else owns, where @everyone has the given permissions. */
 const guild = (everyone: bigint): GuildPermissions & {name: string} => ({
-	id: "g",
+	id: GUILD,
 	name: "Guild",
-	owner_id: "owner",
-	roles: [{id: "g", permissions: String(everyone)}],
+	owner_id: "523456789012345678",
+	roles: [{id: GUILD, permissions: String(everyone)}],
 });
 
 /** Where `textChannel()` is, as the inspector reports it. The fake server has no icon. */
-const PLACE = {channelName: "chat", kind: "text", guildId: "g", guildName: "Guild", guildIcon: null};
+const PLACE = {channelName: "chat", kind: "text", guildId: GUILD, guildName: "Guild", guildIcon: null};
 
-/** A Discord that knows the given channels, one server, and the bot as a member without roles. */
-class FakeDiscord implements RestReader {
-	readonly calls: string[] = [];
+const UNKNOWN = refusal(404, 10003, "Unknown Channel");
 
-	constructor(
-		private readonly channels: Record<string, unknown>,
-		private readonly everyone: bigint = ViewChannel | SendMessages,
-	) {}
-
-	async get(route: `/${string}`): Promise<unknown> {
-		this.calls.push(route);
-
-		if (route === "/guilds/g") { return guild(this.everyone); }
-		if (route === "/guilds/g/members/bot") { return {roles: []}; }
-
-		const channel = this.channels[route.replace("/channels/", "")];
-		if (channel instanceof Error) { throw channel; }
-		if (!channel) { throw Object.assign(new Error("Unknown Channel"), {code: 10003}); }
-
-		return channel;
-	}
-}
+const it = discordTest
+	.extend("rest", () => DISCORD_JS.rest("token"))
+	/** Looks into a Discord that knows the given channels, one server, and the bot as a member without roles. */
+	.extend("open", ({discord, rest}) => (
+		channels: Partial<Record<ChannelId, object>>, everyone: bigint = ViewChannel | SendMessages,
+	) => {
+		discord.answer("GET", Routes.guild(GUILD), guild(everyone));
+		discord.answer("GET", Routes.guildMember(GUILD, BOT), {roles: []});
+		for (const id of [A, B]) { discord.answer("GET", Routes.channel(id), channels[id] ?? UNKNOWN); }
+		return new ChannelInspector(rest, BOT);
+	});
 
 const textChannel = (extra: Record<string, unknown> = {}) => (
-	{type: 0, name: "chat", guild_id: "g", permission_overwrites: [], ...extra}
+	{type: 0, name: "chat", guild_id: GUILD, permission_overwrites: [], ...extra}
 );
-const thread = (parent: string) => ({type: 11, name: "thread", guild_id: "g", parent_id: parent});
+const thread = (parent: string) => ({type: 11, name: "thread", guild_id: GUILD, parent_id: parent});
 
-it("checks embeds and attachments independently without blocking regular chat", async () => {
+it("checks embeds and attachments independently without blocking regular chat", async ({open}) => {
 	const permissions = ViewChannel | SendMessages | PermissionFlagsBits.EmbedLinks | PermissionFlagsBits.AttachFiles;
 	const deny = (flag: bigint) => textChannel({
-		permission_overwrites: [overwrite("g", OverwriteType.Role, {deny: flag})],
+		permission_overwrites: [overwrite(GUILD, OverwriteType.Role, {deny: flag})],
 	});
-	const discord = new FakeDiscord({
+	const inspector = open({
 		[A]: deny(PermissionFlagsBits.AttachFiles), [B]: deny(PermissionFlagsBits.EmbedLinks),
 	}, permissions);
-	const inspector = new ChannelInspector(discord, "bot");
 	expect(await inspector.inspect(A)).toMatchObject({canEmbed: true, canAttach: false, problems: []});
 	expect(await inspector.inspect(B)).toMatchObject({canEmbed: false, canAttach: true, problems: []});
 });
 
 describe("usableChannels", () => {
-	const member = {userId: "bot", roleIds: []};
-	const hidden = [overwrite("g", OverwriteType.Role, {deny: ViewChannel})];
-	const silent = [overwrite("g", OverwriteType.Role, {deny: SendMessages})];
+	const member = {userId: BOT, roleIds: []};
+	const hidden = [overwrite(GUILD, OverwriteType.Role, {deny: ViewChannel})];
+	const silent = [overwrite(GUILD, OverwriteType.Role, {deny: SendMessages})];
 	const listed: ListedChannel[] = [
 		{id: "c2", type: 4, name: "Games", position: 2},
 		{id: "c1", type: 4, name: "Info", position: 1},
@@ -109,66 +103,51 @@ describe("usableChannels", () => {
 		expect(usableChannels(listed, guild(ViewChannel), member)).toEqual([]);
 	});
 
-	it("lists active writable threads by parent, including forum posts, without exposing hidden threads", async () => {
-		const discord: RestReader = {
-			get: async route => {
-				if (route === "/guilds/g") { return guild(ViewChannel | SendMessagesInThreads); }
-				if (route === "/guilds/g/members/bot") { return {roles: []}; }
-				if (route === "/guilds/g/channels") { return listed; }
-				if (route === "/guilds/g/threads/active") {
-					const item = {id: "t", type: 11, name: "Build", parent_id: "2", guild_id: "g"};
-					return {threads: [
-						item, {...item, id: "u", parent_id: "5"}, {...item, id: "v", thread_metadata: {archived: true}},
-						{...item, id: "w", type: 12}, {...item, id: "x", guild_id: "different"},
-					]};
-				}
-				throw new Error("Unexpected request");
-			},
-		};
-		expect(await new ChannelInspector(discord, "bot").usableChannels("g")).toEqual([
+	it("lists active writable threads by parent, including forum posts, without exposing hidden threads", async (
+		{discord, open},
+	) => {
+		const inspector = open({}, ViewChannel | SendMessagesInThreads);
+		const item = {id: "t", type: 11, name: "Build", parent_id: "2", guild_id: GUILD};
+		discord.answer("GET", Routes.guildChannels(GUILD), listed);
+		discord.answer("GET", Routes.guildActiveThreads(GUILD), {threads: [
+			item, {...item, id: "u", parent_id: "5"}, {...item, id: "v", thread_metadata: {archived: true}},
+			{...item, id: "w", type: 12}, {...item, id: "x", guild_id: "different"},
+		]});
+		expect(await inspector.usableChannels(GUILD)).toEqual([
 			{id: "t", kind: "thread", name: "Build", category: "Threads in #forum"},
 		]);
 	});
 
-	it("is read by the inspector from the server's channel list", async () => {
-		const discord: RestReader = {
-			get: async (route) => {
-				if (route === "/guilds/g") { return guild(ViewChannel | SendMessages); }
-				if (route === "/guilds/g/members/bot") { return {roles: []}; }
-				if (route === "/guilds/g/channels") { return listed; }
-				throw new Error(`unexpected ${route}`);
-			},
-		};
+	it("is read by the inspector from the server's channel list", async ({discord, open}) => {
+		const inspector = open({});
+		discord.answer("GET", Routes.guildChannels(GUILD), listed);
+		// The ordinary channels are listed also when Discord does not list the threads.
+		discord.answer("GET", Routes.guildActiveThreads(GUILD), refusal(403, 50001, "Missing Access"));
 
-		const channels = await new ChannelInspector(discord, "bot").usableChannels("g");
+		const channels = await inspector.usableChannels(GUILD);
 		expect(channels.map(channel => channel.name)).toEqual(["lobby", "news", "factorio", "Voice", "Stage"]);
 	});
 });
 
 describe("listServers", () => {
-	it("lists the bot's servers by name, with their icons", async () => {
-		const discord: RestReader = {
-			get: async () => [{id: "2", name: "Zeta", icon: "abc"}, {id: "1", name: "Alpha"}],
-		};
+	it("lists the bot's servers by name, with their icons", async ({discord, rest}) => {
+		discord.answer("GET", Routes.userGuilds(), [{id: "2", name: "Zeta", icon: "abc"}, {id: "1", name: "Alpha"}]);
 
-		expect(await listServers(discord)).toEqual([
+		expect(await listServers(rest)).toEqual([
 			{id: "1", name: "Alpha", icon: null},
 			{id: "2", name: "Zeta", icon: "abc"},
 		]);
 	});
 
-	it("asks for the next page after the last server of a full one", async () => {
-		const asked: string[] = [];
+	it("asks for the next page after the last server of a full one", async ({discord, rest}) => {
 		const full = Array.from({length: 200}, (_, index) => ({id: String(index + 1), name: `S${index + 1}`}));
-		const discord: RestReader = {
-			get: async (route, options) => {
-				asked.push(`${route}?${options?.query}`);
-				return asked.length === 1 ? full : [{id: "900", name: "Last"}];
-			},
-		};
+		discord.answerOnce("GET", Routes.userGuilds(), full);
+		discord.answerOnce("GET", Routes.userGuilds(), [{id: "900", name: "Last"}]);
 
-		expect(await listServers(discord)).toHaveLength(201);
-		expect(asked).toEqual(["/users/@me/guilds?limit=200", "/users/@me/guilds?limit=200&after=200"]);
+		expect(await listServers(rest)).toHaveLength(201);
+		expect(discord.requests.map(({route, query}) => `${route}?${query}`)).toEqual([
+			"/users/@me/guilds?limit=200", "/users/@me/guilds?limit=200&after=200",
+		]);
 	});
 });
 
@@ -199,56 +178,48 @@ describe("channelFailure", () => {
 });
 
 describe("hasMessageContentIntent", () => {
-	it("reads the intent from the application flags", async () => {
-		const answering = (flags: number): RestReader => ({get: async () => ({flags})});
-
-		expect(await hasMessageContentIntent(answering(1 << 18))).toBe(true);
-		expect(await hasMessageContentIntent(answering(1 << 19))).toBe(true);
-		expect(await hasMessageContentIntent(answering(1 << 15))).toBe(false);
+	it("reads the intent from the application flags", async ({discord, rest}) => {
+		for (const [flag, granted] of [[18, true], [19, true], [15, false]] as const) {
+			discord.addBot(1 << flag);
+			expect(await hasMessageContentIntent(rest)).toBe(granted);
+		}
 	});
 
-	it("is null when Discord does not say", async () => {
-		const silent: RestReader = {get: async () => ({})};
-		const failing: RestReader = {get: async () => { throw new Error("x"); }};
-
-		expect(await hasMessageContentIntent(silent)).toBeNull();
-		expect(await hasMessageContentIntent(failing)).toBeNull();
+	it("is null when Discord does not say", async ({discord, rest}) => {
+		for (const answer of [{}, new Error("x")]) {
+			discord.answer("GET", "/applications/@me", answer);
+			expect(await hasMessageContentIntent(rest)).toBeNull();
+		}
 	});
 });
 
 describe("checkChannel", () => {
-	/** A connected bot over a fake Discord. */
-	const probeOf = (channels: Record<string, unknown>, everyone?: bigint): ChannelProbe => (
-		{inspector: new ChannelInspector(new FakeDiscord(channels, everyone), "bot")}
-	);
-	const failing = (fields: Record<string, unknown>) => Object.assign(new Error("Discord said no"), fields);
-
-	it("names a channel the bot can read and send in", async () => {
-		expect(await checkChannel(` ${A} `, probeOf({[A]: textChannel()}))).toEqual(
+	it("names a channel the bot can read and send in", async ({open}) => {
+		expect(await checkChannel(` ${A} `, {inspector: open({[A]: textChannel()})})).toEqual(
 			{verdict: "ok", brief: null, label: "#chat in Guild", problems: [], place: PLACE},
 		);
 	});
 
-	it.each([[2, "voice"], [5, "announcement"], [13, "stage"]])(
-		"keeps channel type %i when looking up a pasted ID", async (type, kind) => {
-			const result = await checkChannel(A, probeOf({[A]: textChannel({type})}));
+	it.for([[2, "voice"], [5, "announcement"], [13, "stage"]])(
+		"keeps channel type %i when looking up a pasted ID", async ([type, kind], {open}) => {
+			const result = await checkChannel(A, {inspector: open({[A]: textChannel({type})})});
 			expect(result.place?.kind).toBe(kind);
 		},
 	);
 
-	it("uses the overwrites of the parent channel for a thread", async () => {
+	it("uses the overwrites of the parent channel for a thread", async ({open}) => {
 		const parent = textChannel({
-			permission_overwrites: [overwrite("g", OverwriteType.Role, {allow: SendMessagesInThreads})],
+			permission_overwrites: [overwrite(GUILD, OverwriteType.Role, {allow: SendMessagesInThreads})],
 		});
 
-		expect((await checkChannel(A, probeOf({[A]: thread(B), [B]: parent}))).verdict).toBe("ok");
+		expect((await checkChannel(A, {inspector: open({[A]: thread(B), [B]: parent})})).verdict).toBe("ok");
 	});
 
-	it.each([
+	it.for([
 		["does not exist", {}, undefined, null, "doesn't exist", "it does not exist"],
 		[
-			"the bot is not in the server of", {[A]: failing({code: 50001})}, undefined, null, "no access",
-			"the bot cannot see it: it is not in that server, or lacks View Channel there",
+			"the bot is not in the server of", {[A]: refusal(403, 50001, "Missing Access")}, undefined, null,
+			"no access", "the bot cannot see it: it is not in that server, or lacks View Channel there",
 		],
 		[
 			"the bot may not view", {[A]: textChannel()}, SendMessages, "#chat in Guild", "no access",
@@ -267,40 +238,38 @@ describe("checkChannel", () => {
 			"it is a direct message, not a channel in a server",
 		],
 		[
-			"holds no messages", {[A]: {type: 4, name: "category", guild_id: "g"}}, undefined, "#category in Guild",
+			"holds no messages", {[A]: {type: 4, name: "category", guild_id: GUILD}}, undefined, "#category in Guild",
 			"not a text channel", "it is not a kind of channel that holds messages",
 		],
 		[
-			"Discord does not take as an ID", {[A]: failing({code: 50035, status: 400})}, undefined, null, "invalid",
+			"Discord does not take as an ID", {[A]: refusal(400, 50035, "Discord said no")}, undefined, null, "invalid",
 			"Discord does not know it as a channel (Discord said no)",
 		],
-	] as const)("refuses a channel that %s", async (_what, channels, everyone, label, brief, problem) => {
-		const check = await checkChannel(A, probeOf(channels, everyone));
+	] as const)("refuses a channel that %s", async ([, channels, everyone, label, brief, problem], {open}) => {
+		const check = await checkChannel(A, {inspector: open(channels, everyone)});
 
 		expect(check).toMatchObject({verdict: "refused", brief, label, problems: [problem]});
 	});
 
-	it.each([
+	it.for([
 		["", "no channel ID is entered"],
 		["off", '"off" relays nothing, so there is no channel to check'],
 		["general", "the value is not a Discord channel ID"],
-	])("refuses %j without asking Discord", async (raw, problem) => {
-		const discord = new FakeDiscord({});
-
-		expect(await checkChannel(raw, {inspector: new ChannelInspector(discord, "bot")})).toEqual(
+	])("refuses %j without asking Discord", async ([raw, problem], {discord, open}) => {
+		expect(await checkChannel(raw, {inspector: open({})})).toEqual(
 			{verdict: "refused", brief: "invalid", label: null, problems: [problem], place: null},
 		);
-		expect(discord.calls).toEqual([]);
+		expect(discord.requests).toEqual([]);
 	});
 
-	it.each([
+	it.for([
 		["the bot is not connected", null, "the bot is not connected to Discord"],
 		[
-			"Discord does not answer", probeOf({[A]: new Error("fetch failed")}),
+			"Discord does not answer", {[A]: new Error("fetch failed")},
 			"Discord could not be asked about it (fetch failed)",
 		],
-	])("leaves a channel unchecked, not refused, when %s", async (_when, probe, problem) => {
-		expect(await checkChannel(A, probe)).toEqual(
+	] as const)("leaves a channel unchecked, not refused, when %s", async ([, channels, problem], {open}) => {
+		expect(await checkChannel(A, channels && {inspector: open(channels)})).toEqual(
 			{verdict: "unchecked", brief: null, label: null, problems: [problem], place: null},
 		);
 	});

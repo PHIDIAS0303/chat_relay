@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import {readFile, realpath} from "node:fs/promises";
+import {mkdtemp, readFile, realpath, rm, writeFile} from "node:fs/promises";
 import {createRequire} from "node:module";
 import {join} from "node:path";
 import {test} from "node:test";
 import {pathToFileURL} from "node:url";
-import {ControllerHooks} from "@clusterio/controller";
+import {CtlHooks, initialize, runCommand} from "@clusterio/ctl";
+import {Controller, ControllerHooks, InstanceManager, InstanceRecord} from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 
 const library = "@solarcloud7/clusterio-asset-library";
@@ -27,12 +28,14 @@ function setupController(t, infos, relay) {
 	const server = new lib.Link(b);
 	control.validateSent = true;
 	server.validateSent = true;
+	server.handle(lib.ControllerConfigGetRequest, async () => config.toRemote("control"));
 	const problems = [];
 	const record = message => problems.push(message);
 	const logger = {verbose() {}, info() {}, warn: record, error: record, child() { return this; }};
 	const hooks = new ControllerHooks(logger);
 	t.after(() => hooks.shutdown.invoke());
-	const instance = {id: 1, status: "running", config: new lib.InstanceConfig("controller")};
+	const instance = new InstanceRecord(new lib.InstanceConfig("controller"), "running");
+	instance.config.set("instance.id", 1);
 	instance.config.set("instance.name", "Synthetic");
 	const [game, inbound] = lib.VirtualConnector.makePair(new lib.Address(lib.Address.instance, instance.id),
 		new lib.Address(lib.Address.controller, 0));
@@ -40,11 +43,58 @@ function setupController(t, infos, relay) {
 	player.validateSent = true;
 	const events = new lib.Link(inbound);
 	const controller = {
-		config, hooks, instances: new Map([[instance.id, instance]]), modPacks: new Map([[pack.id, pack]]),
+		config, hooks, modPacks: new Map([[pack.id, pack]]),
+		instanceConfigUpdated: Controller.prototype.instanceConfigUpdated,
 		wsServer: {hostConnections: new Map()},
 		handle: (type, handler) => (type.src === "instance" ? events : server).handle(type, handler),
 	};
+	const records = new lib.SubscribableDatastore();
+	records.set(instance);
+	controller.instances = new InstanceManager(records, controller);
 	return {controller, logger, control, player, problems};
+}
+
+// Use the installed message schemas, link and instance manager. Two tabs reviewed the same empty override.
+async function checkSettings(entry, control) {
+	const {InstanceSettingsSaveRequest, ControllerSettingsSaveRequest} =
+		await import(new URL("./lib/settingsMessages.js", entry));
+	const field = "chat_relay.channel_id";
+	const change = (expected, next) => control.send(new InstanceSettingsSaveRequest(1, {[field]: next},
+		{[field]: expected}));
+	assert.deepEqual(await change(null, channel), {[field]: channel});
+	await assert.rejects(change(null, "off"), /Changed since your review: Synthetic/);
+	const prefix = "chat_relay.in_game_prefix";
+	const save = new ControllerSettingsSaveRequest({[prefix]: "[Test]"}, {[prefix]: "[discord]"});
+	save.routes = [{instanceId: 1, expected: {[field]: null}}];
+	await assert.rejects(control.send(save), /Changed since your review: Synthetic/);
+	assert.deepEqual(await change(channel, ""), {[field]: null});
+	assert.deepEqual(await control.send(save), {[prefix]: "[Test]"});
+}
+
+// Use the installed entry point, Clusterio's parser and a real link in both consumer installations.
+async function checkTerminal(t, root, plugin, logger, control) {
+	const directory = await mkdtemp("database/terminal-");
+	t.after(() => rm(directory, {recursive: true, force: true}));
+	const config = join(directory, "ctl.json");
+	await writeFile(config, JSON.stringify({"ctl.controller_url": "http://controller.test/"}));
+	const hooks = new CtlHooks(logger);
+	const entry = await import(pathToFileURL(join(root, plugin.ctlEntrypoint)));
+	await entry.default({hooks, plugin, logger});
+	const print = t.mock.method(console, "log", () => {});
+	async function run(...command) {
+		const flags = ["--config", config, "--output", "json", "chat-relay", ...command];
+		const {args, rootCommands, ctlConfig} = await initialize(flags, hooks, true);
+		print.mock.resetCalls();
+		await runCommand(args, rootCommands, {config: ctlConfig, send: message => control.send(message)});
+		assert.equal(print.mock.callCount(), 1);
+		return JSON.parse(print.mock.calls[0].arguments[0]);
+	}
+	assert.deepEqual(await run("icons", "packs"), []);
+	assert.deepEqual(await run("commands", "list"), {});
+	await assert.rejects(run("commands", "get", "/online"), /Command not found/);
+	assert.deepEqual((await run("events", "list")).events, []);
+	await assert.rejects(run("discord", "servers"), /lookup unavailable/);
+	print.mock.restore();
 }
 
 test(`packed Chat Relay starts and sends text without exports (Asset Library ${mode})`, async t => {
@@ -70,6 +120,7 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 		type: "controller", installed: infos, load: infos, logger, context: {controller},
 	});
 	assert.ok(loaded.has(infos[0]));
+	await checkTerminal(t, root, infos[0], logger, control);
 
 	// Open the dashboard twice to cover both first load and subsequent requests.
 	for (let i = 0; i < 2; i++) {
@@ -140,6 +191,7 @@ test(`packed Chat Relay starts and sends text without exports (Asset Library ${m
 	await sample();
 	assert.equal(send.mock.calls.at(-1).arguments[1],
 		"2.0.60 34197 Whitelist Only Synthetic **INSTANCE Synthetic STARTED** -test");
+	await checkSettings(entry, control);
 	assert.deepEqual(problems, ["[Chat Relay] Discord bot token not configured."]);
 });
 

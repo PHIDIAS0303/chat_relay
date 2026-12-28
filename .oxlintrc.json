@@ -1,4 +1,5 @@
-// Clusterio's own lint rules, as of 2.1.2, with what it applies to the TypeScript of its plugins.
+// Clusterio's own lint rules, as of 2.1.2, with what it applies to the TypeScript of its plugins. Unlike Clusterio,
+// this repository refuses an explicit `any`.
 {
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
 	"plugins": [
@@ -369,7 +370,7 @@
 	"overrides": [
 		{
 			"files": [
-				"**/*.{ts,tsx}"
+				"**/*.{ts,tsx,mts}"
 			],
 			"plugins": [
 				"typescript"
@@ -379,7 +380,7 @@
 				"typescript/ban-ts-comment": "error",
 				"typescript/no-duplicate-enum-values": "error",
 				"typescript/no-empty-object-type": "error",
-				"typescript/no-explicit-any": "off",
+				"typescript/no-explicit-any": "error",
 				"typescript/no-extra-non-null-assertion": "error",
 				"typescript/no-misused-new": "error",
 				"typescript/no-namespace": "error",

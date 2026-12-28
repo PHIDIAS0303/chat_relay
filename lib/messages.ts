@@ -3,11 +3,16 @@ import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
 import {BASE_FIELDS, BASE_VARIABLES, type InstanceDetails} from "./baseVariables.js";
 import type {EventValues} from "./chatMessages.js";
 import {requiredText} from "./notices.js";
-import {EVENT_PLACEHOLDERS, eventVariables, requiredVariables, TEMPLATES, type TemplateKind} from "./templates.js";
+import {
+	EVENT_PLACEHOLDERS, eventVariables, namesSource, requiredVariables, TEMPLATES, type TemplateKind,
+} from "./templates.js";
 import {ownVariables, pluginText, type PluginValue} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
-import {TIMESTAMP_STYLES, discordTimestamp, escapeMarkup, type TimestampStyle} from "./markup.js";
+import {
+	TIMESTAMP_STYLES, discordTimestamp, escapeLineStart, escapeMarkup, escapeServerName, type TimestampStyle,
+} from "./markup.js";
+import {oneLine} from "./oneLine.js";
 
 /* The text of what is sent to Discord: chat lines through the template, and notices. */
 
@@ -94,23 +99,48 @@ export function validateTemplateOverride(raw: unknown, kind?: TemplateKind) {
 // Action lines already start with a bold player, status or autosave label.
 // Keep code spans and escaped player text intact when the template bolds the entire line.
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
-/** Discord shows a backslash inside a code span, so nothing is escaped there. A backtick would end it. */
-function inCode(template: string, at: number) {
+/**
+ * Discord shows a backslash inside a code span, so nothing is escaped there. A backtick would end it. The message can
+ * hold one, so from a span with `{content}` on, nobody knows where code ends and values are escaped all the same.
+ */
+function inCode(template: string, at: number, stripInnerCode = false) {
 	const unescaped = (text: string) => text.replace(/\\[^]/g, "");
-	return unescaped(template.slice(0, at)).split("`").length % 2 === 0 && unescaped(template.slice(at)).includes("`");
+	const before = unescaped(template.slice(0, at)).split("`");
+	const after = unescaped(template.slice(at)).split("`");
+	const spans = [...before.filter((_text, index) => index % 2), after[0]];
+	return before.length % 2 === 0 && after.length > 1
+		&& (stripInnerCode || !spans.some(text => text.includes("{content}")));
 }
+// An admin chose these names, so they can have custom Discord emojis.
+const SERVER_NAMES = new Set(["instance_name", "host_name", "from_instance", "to_instance"]);
 type Variables = Readonly<Record<string, string | PluginValue>>;
 
+// Only link syntax written literally by the admin is trusted. Split it with a temporary separator that plugin
+// definitions and values cannot supply. Check all other links after substitution and bold unwrapping.
+const keepAdminLinks = (text: string) => text.replace(/:\/\/|www(?=\.)|\.gg|\/invite|\]\(/gi,
+	part => `${part.slice(0, -1)}\0${part.slice(-1)}`);
+
+const withoutLinks = (text: string) => text.replace(
+	/(\\.|`[^`]*`)|(?<=:\/)(?=\/)|(?<=www)(?=\.)|(?=\.gg)|(?=\/invite)|(?<=\])(?=\()/gi,
+	(_match, kept?: string) => kept ?? "\\",
+).replaceAll("\0", "");
+
 /** An event of another plugin, ready to be worded. `values` are named `plugin.x`. */
+
 export interface EventMessage {
 	readonly template: string;
 	readonly override?: string;
 	readonly values: Readonly<Record<string, PluginValue>>;
 }
 
-function variableText(value: string | PluginValue, code: boolean) {
-	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, ""); }
-	if (typeof value === "string") { return escapeMarkup(value); }
+function variableText(value: string | PluginValue, code: boolean, name = "") {
+	if (name === "filename" && typeof value === "string") {
+		const filename = value.replace(/[`\r\n]/g, "") || " ";
+		return code ? filename : `\`${filename}\``;
+	}
+	// A blank would join the backticks around it, and the code would end somewhere else.
+	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, "") || " "; }
+	if (typeof value === "string") { return SERVER_NAMES.has(name) ? escapeServerName(value) : escapeMarkup(value); }
 	const label = pluginText(value.label);
 	return value.icon ? `${value.icon} ${label}` : label;
 }
@@ -170,11 +200,25 @@ export class MessageTemplate {
 		const {text, wrapped, problem} = validateTemplateOverride(override, kind);
 		const variables = eventVariables(kind, options.values);
 		const missing = TEMPLATES[kind].placeholders.some(name => (
-			text.includes(`{${name}}`) && !Object.hasOwn(variables, name)
+			text.includes(`{${name}}`) && name !== "status" && !Object.hasOwn(variables, name)
 		));
 		if (!text || problem || missing) { return MessageTemplate.parse(shared, options); }
-		return new MessageTemplate(text, false, options.hostName, "", options.instance, undefined, variables,
-			wrapped ? validateTemplate(shared).effective : undefined);
+		const layout = wrapped ? validateTemplate(shared).effective : undefined;
+		let body = text;
+		// A layout can stop naming the source after someone has edited the default status wording.
+		if ((kind === "HOST" || kind === "INSTANCE") && !namesSource(kind, layout)
+			&& !namesSource(kind, text) && !text.includes("{content}")) {
+			const source = kind === "HOST" ? "{host_name}" : "{instance_name}";
+			const label = new RegExp(String.raw`(?<![\p{L}\p{N}_])${kind} \{status\}`, "u");
+			body = text.replace(label, `${kind} ${source} {status}`);
+		}
+		// A player's name has inline code in the death sentence. {cause} alone remains plain text.
+		if (kind === "DEATH" && options.values?.killedByPlayer && variables.cause) {
+			body = text.replace(/\{death_action\}/g, (word, at) => (
+				inCode(text, at) ? word : "was killed by `{cause}`"
+			));
+		}
+		return new MessageTemplate(body, false, options.hostName, "", options.instance, undefined, variables, layout);
 	}
 
 	static forPlugin(
@@ -196,7 +240,17 @@ export class MessageTemplate {
 	) {
 		const options = {...context, values};
 		const content = MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds);
-		return MessageTemplate.forPlugin(shared, override ?? null, options).render(instanceName, content, seconds);
+		const wording = MessageTemplate.forPlugin(shared, override ?? null, options);
+		return wording.renderPlugin(instanceName, content, seconds);
+	}
+
+	/** Apply the admin's wording to a plugin's sentence, with the same code and link handling in the preview. */
+	renderPlugin(instanceName: string, content: string, seconds: number) {
+		const apply = (text: string, body: string, fields?: Variables) => this.interpolate(
+			keepAdminLinks(text), instanceName, body, seconds, fields, this.hostName, this.instance, true,
+		);
+		const body = apply(this.text, content, this.variables);
+		return withoutLinks(this.layout ? apply(this.layout, body, {}) : body);
 	}
 
 	/** Annotate only actual substitutions in a preview copy, after validation and before interpolation. */
@@ -218,7 +272,8 @@ export class MessageTemplate {
 		const sender = this.playerChat && CHAT_PREFIX.exec(line);
 		if (!sender) { return this.render(instanceName, line, seconds); }
 		const {text, wrapped} = decodeOverride(this.playerChat);
-		const content = text.includes("{user}") ? line.slice(sender[0].length) : line;
+		// The host sees the whole line. What stood before the mark can be gone now, such as a map ping that is off.
+		const content = text.includes("{user}") ? escapeLineStart(line.slice(sender[0].length)) : line;
 		const body = this.interpolate(text, instanceName, content, seconds, {user: sender[1]});
 		return wrapped ? this.render(instanceName, body, seconds) : body;
 	}
@@ -232,8 +287,8 @@ export class MessageTemplate {
 	}
 
 	private compose(name: string, content: string, seconds: number, host = this.hostName,
-		instance: InstanceDetails | null | undefined = this.instance) {
-		const body = this.interpolate(this.text, name, content, seconds, this.variables, host, instance);
+		instance: InstanceDetails | null | undefined = this.instance, values = this.variables) {
+		const body = this.interpolate(this.text, name, content, seconds, values, host, instance);
 		// Treat the result as an opaque value. The layout cannot read event-specific variables.
 		return this.layout ? this.interpolate(this.layout, name, body, seconds, {}, host, instance) : body;
 	}
@@ -242,6 +297,7 @@ export class MessageTemplate {
 		template: string, instanceName: string, content: string, seconds: number,
 		values = this.variables, host = this.hostName,
 		instance: InstanceDetails | null | undefined = this.instance,
+		pluginEvent = false,
 	) {
 		// One pass with a replacer function: a `$&` typed by a player is not a pattern, and a
 		// `{content}` in a chat line or an instance name is not expanded again. Braces around
@@ -249,30 +305,35 @@ export class MessageTemplate {
 		return template.replace(RENDER_PART, (
 			match, name: string, clock: Clock, style: TimestampStyle | undefined, at: number,
 		) => {
-			if (match === "**{content}**") { return boldContent(content); }
-			if (name === "content") { return content; }
+			if (name === "content" || match === "**{content}**") {
+				// An outer code span owns the backticks. Inner ones would turn its contents back into markup.
+				if (pluginEvent && inCode(template, at, true)) { return content.replace(/\\?`/g, "") || " "; }
+				return name === "content" ? content : boldContent(content);
+			}
 			if (name?.startsWith("plugin.") || EVENT_PLACEHOLDERS.has(name)) {
 				if (!values || !Object.hasOwn(values, name)) { return match; }
-				return variableText(values[name], inCode(template, at));
+				return variableText(values[name], inCode(template, at), name);
 			}
 			// A plugin that is gone or has nothing to say leaves a blank.
 			if (name?.includes(".")) {
 				return variableText({label: instance?.shared?.(name) ?? ""}, inCode(template, at));
 			}
 			const base = BASE_VARIABLES.get(name)?.text;
-			if (base) { return base({instanceName, hostName: host, instance}); }
+			if (base) {
+				const text = oneLine(base({instanceName, hostName: host, instance}));
+				return variableText(text, inCode(template, at), name);
+			}
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);
 		});
 	}
 
 	/** Keep the source visible on shared channels even for a content-only template. */
 	private notice(kind: "HOST" | "INSTANCE", name: string, status: string, seconds: number) {
-		const named = [this.text, this.layout].some(layer => (
-			layer?.includes("{instance_name}") || (kind === "HOST" && layer?.includes("{host_name}"))
-		));
-		const source = named ? kind : `${kind} ${name}`;
+		const named = namesSource(kind, this.text) || namesSource(kind, this.layout);
+		const source = named ? kind : `${kind} ${escapeServerName(oneLine(name))}`;
 		return this.compose(name, `**${source} ${status}**`, seconds,
-			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance);
+			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance,
+			this.variables && {...this.variables, status});
 	}
 
 	instanceNotice(

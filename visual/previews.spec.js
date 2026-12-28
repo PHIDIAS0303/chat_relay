@@ -22,6 +22,36 @@ test("Research Complete controls the announcement while artwork follows availabi
 	});
 });
 
+test("Research Complete puts the full image below the title in both previews", async ({page}) => {
+	await openDashboard(page, "native");
+	await openTemplates(page);
+	await editEvent(page, "Research Complete");
+	await previewAll(page);
+	const sample = page.locator(".cr-preview-card .cr-research");
+	const table = page.getByRole("table", {name: "Discord preview"});
+	const reference = table.locator(".cr-achievement img");
+	await expect(reference).toBeVisible();
+	await expect(reference).toHaveJSProperty("width", 54);
+	for (const width of [1366, 390]) {
+		await page.setViewportSize({width, height: 900});
+		for (const card of [sample, table.locator(".cr-research")]) {
+			const title = card.locator("strong");
+			const image = card.getByRole("img", {name: "Mining productivity"});
+			await expect(title).toHaveText("Research Complete");
+			await expect(image).toHaveJSProperty("naturalWidth", 260);
+			const label = await title.boundingBox();
+			const bounds = await image.boundingBox();
+			expect(bounds.y).toBeGreaterThanOrEqual(label.y + label.height);
+			expect(bounds.height).toBeCloseTo(bounds.width, 0);
+			expect(bounds.width).toBeGreaterThan(54);
+			if (width > 400) { expect(bounds.width).toBe(260); }
+			expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+		}
+		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	}
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+});
+
 test("ping display updates the Chat preview and saves only after review", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);
@@ -194,7 +224,7 @@ test("image status links to the Asset Library guide without changing settings", 
 		await guide.hover();
 		await expect(guide).toBeVisible();
 		await expect(guide).toHaveAttribute("href",
-			"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics");
+			"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-asset-library");
 		await expect(guide).toHaveAttribute("target", "_blank");
 		await expect(guide).toHaveAttribute("rel", /noreferrer/);
 		await trigger.focus();

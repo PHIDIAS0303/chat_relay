@@ -2,13 +2,15 @@ import {useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 
 import {ControlContext, useAccount} from "@clusterio/web_ui";
 import {Avatar, Input, Spin} from "antd";
 import {
-	EMOJI_NAME, ExternalEmojisRequest, REMOVE_EMOJI_PERMISSION, RemoveEmojiRequest,
-	RenameEmojiRequest, RESERVED_EMOJI_NAME,
+	ExternalEmojisRequest, REMOVE_EMOJI_PERMISSION, RemoveEmojiRequest,
+	RenameEmojiRequest,
 } from "../index.js";
 
+import {validateName} from "../lib/iconReview.js";
 import type {IconReport, ReportRow} from "../lib/iconReport.js";
-import {categoryNames, nameIndex, normalized} from "./emojiCatalog.js";
+import {categoryNames, filterType, nameIndex, normalized} from "./emojiCatalog.js";
 import {RemovalDialog, removalLabel, SelectionBar, useRemovalQueue} from "./EmojiRemoval.js";
+import {useGrowingList} from "./useGrowingList.js";
 
 interface Entry {id: string; name: string; separateQuota?: boolean}
 
@@ -44,15 +46,6 @@ function OtherSelection({entries, visible, selected, select, blocked, server, co
 	</SelectionBar>;
 }
 
-function validateName(entries: Entry[] | undefined, editing: Entry | undefined, name: string) {
-	if (RESERVED_EMOJI_NAME.test(name)) { return "This name is reserved for Chat Relay icons."; }
-	if (!EMOJI_NAME.test(name)) { return "Use 2–32 letters (A–Z, a–z), digits or underscores."; }
-	const duplicate = entries?.some(entry => (
-		entry.id !== editing?.id && entry.name.toLowerCase() === name.toLowerCase()
-	));
-	return duplicate ? "That name is already taken." : "";
-}
-
 function noResults(query: string, filter: string) {
 	if (query || filter !== "other") { return "No matching emojis."; }
 	return "No editable emojis outside Chat Relay.";
@@ -79,7 +72,7 @@ function filterEntries(entries: Entry[] | undefined, query: string, selected: Se
 		const unrestricted = filter === "other" || filter === "all";
 		const nameMatch = normalized(entry.name).includes(search);
 		return (unrestricted && nameMatch) || rows.some(row => (
-			(unrestricted || row.category === filter) && (nameMatch || normalized(row.label).includes(search))
+			(unrestricted || filterType(row) === filter) && (nameMatch || normalized(row.label).includes(search))
 		));
 	});
 }
@@ -145,6 +138,7 @@ export function OtherEmojis({
 
 	const names = useMemo(() => nameIndex(report?.rows ?? []), [report]);
 	const visible = filterEntries(entries, query, selected, only, filter, names);
+	const {shown: rows, more} = useGrowingList(visible ?? [], query + filter + only);
 	useEffect(() => {
 		onEditing(Boolean(editing || removing || only));
 		return () => onEditing(false);
@@ -217,7 +211,7 @@ export function OtherEmojis({
 		{mayRemove && <OtherSelection only={only} review={review} entries={entries} visible={visible}
 			selected={selected} select={select} blocked={blockEdits} server={Boolean(serverId)} confirm={confirm} />}
 		{visible && <div className="ir-other-list">
-			{visible.map(entry => <div key={entry.id} className="ir-line">
+			{rows.map(entry => <div key={entry.id} className="ir-line">
 				<div className="ir-other-icon">
 					{mayRemove && <input type="checkbox" disabled={blockEdits} aria-label={entry.name}
 						checked={selected.has(entry.id)} onChange={() => {
@@ -253,6 +247,7 @@ export function OtherEmojis({
 						</div>
 					</>}
 			</div>)}
+			{more}
 		</div>}
 		{mayRemove && !disabled && removing && <RemovalDialog entries={removing}
 			name={destination} destinationId={serverId ?? applicationId} server={Boolean(serverId)}

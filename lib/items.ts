@@ -25,6 +25,10 @@ const LINK = new RegExp(
 export function itemLabel(names: ItemAssets["names"], category: IconCategory, id: string) {
 	const value = names.get(`${category}-name.${id}`)
 		?? (category === "item" ? names.get(`entity-name.${id}`) : undefined);
+	return localizedLabel(value, id);
+}
+
+export function localizedLabel(value: string | undefined, id: string) {
 	// Ignore unresolved Factorio substitutions, rich text and code-span delimiters.
 	if (typeof value === "string" && value.trim() && value.length <= 128 && !/[`\r\n[\]<>@]|__/.test(value)) {
 		return value.trim();

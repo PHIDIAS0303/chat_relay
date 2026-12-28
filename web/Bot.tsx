@@ -3,6 +3,8 @@ import {
 } from "@ant-design/icons";
 import {Avatar, Button, Dropdown, Input, Space, Spin, Typography, type MenuProps} from "antd";
 import {ImageStatus} from "./ImageExport.js";
+import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
+import {useLookup} from "./SelectById.js";
 import {botAvatarUrl, botView, cleanTokenInput, type BotStatus, type ImageExport} from "../index.js";
 import {botInviteUrl} from "../lib/invites.js";
 
@@ -35,7 +37,7 @@ function BotWarning({bot, onRecheck}: {bot: BotStatus, onRecheck: () => void}) {
 	}
 	if (bot.inbound === "down") {
 		return <Text type="warning">
-			Discord messages aren’t reaching the game. The bot will reconnect automatically.{" "}
+			Nothing from Discord reaches the game. The bot will reconnect automatically.{" "}
 			<Button type="link" size="small" className="cr-inline-link" onClick={onRecheck}>Check again</Button>
 		</Text>;
 	}
@@ -88,8 +90,21 @@ function TokenField({bot, rotating, token, mayWrite, onToken, onRotate}: BotRowP
 	</>;
 }
 
+function inviteFor(bot: BotStatus | null) {
+	return botInviteUrl(bot?.userId, import.meta.env.VITE_CHAT_RELAY_INVITE_GUILD_ID);
+}
+
+function FirstServerHint() {
+	const list = useLookup(useLookups().servers, ALL_SERVERS);
+	if (list?.state !== "answered" || !list.result.listed || list.result.servers.length) { return null; }
+	return <p className="cr-muted" role="status">
+		Use <strong>Manage bot → Invite bot</strong> to add this bot to a Discord server.
+		Then choose <strong>Refresh</strong>.
+	</p>;
+}
+
 export function BotActions({bot, answered, onRecheck, onRotate, onToken, mayWrite, token, rotating}: BotRowProps) {
-	const invite = botInviteUrl(bot?.userId, import.meta.env.VITE_CHAT_RELAY_INVITE_GUILD_ID);
+	const invite = inviteFor(bot);
 	const items: MenuProps["items"] = [];
 	if (bot) {
 		items.push({key: "refresh", label: "Refresh", icon: <ReloadOutlined />, onClick: onRecheck});
@@ -148,6 +163,7 @@ export function BotRow(props: BotRowProps) {
 			{mayWrite && <Button size="small" onClick={() => onRotate(true)}>Enter token</Button>}
 		</Space>}
 		{view === "field" && <TokenField {...props} />}
+		{view === "bot" && answered && inviteFor(bot) && <FirstServerHint />}
 		{connected && <BotWarning bot={bot} onRecheck={onRecheck} />}
 	</section>;
 }

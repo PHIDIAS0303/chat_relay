@@ -1,5 +1,6 @@
 import type {Achievement, ChatKind, EventValues} from "./chatMessages.js";
-import {escapeMarkup} from "./markup.js";
+import {oneLine} from "./oneLine.js";
+import {escapeMarkup, escapeServerName} from "./markup.js";
 export const formatCount = new Intl.NumberFormat("en-US");
 
 export interface OutboundLine {
@@ -31,10 +32,11 @@ function nameSpan(name: string): string {
 }
 
 /** Used by the live transfer and its preview. Instance names are text, never markup. */
-export function transferLine(player: string, online: number, to: string, from?: string) {
-	const action = from === undefined ? "reconnected" : `moved from ${escapeMarkup(from)}`;
+export function transferLine(actor: string, online: number, to: string, from?: string) {
+	const player = oneLine(actor);
+	const action = from === undefined ? "reconnected" : `moved from ${escapeServerName(from)}`;
 	return {
-		message: `${nameSpan(player)} ${action} to ${escapeMarkup(to)} · ${online} online`,
+		message: `${nameSpan(player)} ${action} to ${escapeServerName(to)} · ${online} online`,
 		values: {player, online, toInstance: to, fromInstance: from},
 	};
 }
@@ -45,7 +47,7 @@ export function deathLine(player: string, cause?: string, killer?: string): Outb
 	const by = killer ? playerName(killer) : entity && `${article} ${entity}`;
 	const message = by ? `was killed by ${killer ? playerCode(killer) : escapeMarkup(by)}.` : "died.";
 	return {
-		kind: "DEATH", values: {player: playerName(player), ...by && {cause: by}},
+		kind: "DEATH", values: {player: playerName(player), ...by && {cause: by}, ...killer && {killedByPlayer: true}},
 		message: `${nameSpan(player)} ${message} 💀`,
 	};
 }
@@ -66,11 +68,15 @@ export function rocketLine(count: number): OutboundLine {
 
 export function researchLine(technology: string, level?: number): OutboundLine {
 	// Prototype names are stable strings. LocalisedString values can be Lua tables.
-	const base = level === undefined ? technology : technology.replace(/-\d+$/, "");
+	const base = level === undefined ? oneLine(technology) : oneLine(technology).replace(/-\d+$/, "");
 	const name = base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase());
 	const number = level === undefined ? "" : formatCount.format(level);
 	return {
-		kind: "RESEARCH", technology, values: {technology: number ? `${name} ${number}` : name},
+		kind: "RESEARCH", technology,
+		values: {
+			research: name + (number ? ` at level ${number}` : ""),
+			technology: number ? `${name} ${number}` : name,
+		},
 		message: `${escapeMarkup(name)}${number && ` at level ${number}`} has been researched`,
 	};
 }
@@ -80,7 +86,7 @@ export function presenceLine(
 ): OutboundLine {
 	return {
 		kind, message: `${nameSpan(player)} ${escapeMarkup(action)} · ${online} online`,
-		values: {player: playerName(player), online},
+		values: {player: playerName(player), online, action},
 	};
 }
 
@@ -129,9 +135,13 @@ export function actionActor(action: string, message: string) {
 }
 
 /** Older server events supply the basename. The newer instance hook includes .zip. See docs/compatibility.md. */
-export function autosaveLine(name: string): string {
+export function autosaveFilename(name: string): string {
 	const base = name.split(/[\\/]/).pop()!.replace(/[`\r\n]/g, "").replace(/\.zip$/i, "");
-	return `💾 \`${base}.zip\``;
+	return `${base}.zip`;
+}
+
+export function autosaveLine(name: string): string {
+	return `Autosave complete · \`${autosaveFilename(name)}\``;
 }
 
 /** What the queue tells its owner, for the log. */

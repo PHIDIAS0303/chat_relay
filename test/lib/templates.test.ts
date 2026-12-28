@@ -7,7 +7,7 @@ import {exportSettings} from "../../lib/transfer.js";
 describe("built-in event templates", () => {
 	it("keeps the registered fields and the order of exported overrides", () => {
 		const fields = Object.keys(plugin.controllerConfigFields!);
-		expect(fields).toHaveLength(58);
+		expect(fields).toHaveLength(59);
 		expect(fields.filter(key => key.includes("template"))).toHaveLength(15);
 		const keys = Object.keys(exportSettings(null, {}));
 		expect(keys).toHaveLength(52);
@@ -30,10 +30,12 @@ describe("built-in event templates", () => {
 		]);
 	});
 
-	it("keeps the shared sender token literal and only escapes the host name", () => {
+	it("keeps the shared sender token literal and escapes the names of the host and the instance", () => {
 		const shared = "{host_name}|{instance_name} {user} {content}";
 		const format = MessageTemplate.parse(shared, {hostName: "Dev_*One*", playerChat: "{user} > {content}"});
-		expect(format.renderChat("Dev_*One*", "unattributed", 0)).toBe("Dev\\_\\*One\\*|Dev_*One* {user} unattributed");
+		expect(format.renderChat("Dev_*One*", "unattributed", 0)).toBe(
+			"Dev\\_\\*One\\*|Dev\\_\\*One\\* {user} unattributed",
+		);
 		expect(format.renderChat("Dev_*One*", "**`Ada`**: hi", 0)).toBe("Ada > hi");
 	});
 });

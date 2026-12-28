@@ -8,6 +8,7 @@ import {
 } from "../index.js";
 import {appNamePlan, applyAppNames} from "./appEmojiNames.js";
 import {isDiscordId} from "./channels.js";
+import {ChangedText, reasonOf} from "./diagnostics.js";
 import type {exportedIconLookup} from "./exportedIcons.js";
 import type {IconPack} from "./iconPack.js";
 import {bindingKey, IconRegistry, validateRef, type IconRef, type Registry} from "./iconRegistry.js";
@@ -28,11 +29,32 @@ interface IconContext {
 	pack(instanceId: number): IconPack | undefined;
 	packById(packId: number): IconPack | undefined;
 	mayManage(operator: string, target: IconTarget, serverId?: string): boolean;
+	/** The controller log. */
+	warn(text: string): void;
 }
 
 type Images = ReturnType<typeof exportedIconLookup>;
 type Catalog = Awaited<ReturnType<Images["catalog"]>>;
 type Revisions = Map<string, string | undefined>;
+
+// Only a current, verified binding in this pack can authorize another object with identical artwork.
+function linkMatching(data: Registry, packId: number, catalog: NonNullable<Catalog>,
+	verified: ReadonlyMap<string, ApplicationEmoji>) {
+	const bound = new Map(data.bindings.filter(row => row.packId === packId)
+		.map(row => [bindingKey(packId, row), row.digest]));
+	const pending = new Set(data.icons.filter(icon => icon.pendingName).map(icon => icon.digest));
+	const sources = new Set<string>();
+	const candidates = [];
+	for (const {ref, digest} of catalog.entries) {
+		if (!digest || !isCatalogIcon(ref) || !verified.has(digest) || pending.has(digest)) { continue; }
+		const current = bound.get(bindingKey(packId, ref));
+		if (current === digest) { sources.add(digest); }
+		if (!current) { candidates.push({packId, ...ref, digest, revision: catalog.revision}); }
+	}
+	for (const binding of candidates) {
+		if (sources.has(binding.digest)) { data.bindings.push(binding); }
+	}
+}
 
 interface VerifiedIcons {
 	generation: symbol;
@@ -124,11 +146,18 @@ export class IconSync {
 	private readonly reviews = new Map<string, Review>();
 	// Undefined is the bot application. A server check never renews another destination's cache.
 	private readonly verified = new Map<string | undefined, VerifiedIcons>();
+	private readonly unread = new ChangedText<string>(text => this.context.warn(text));
 
 	constructor(
 		private readonly context: IconContext,
 		private readonly images: Images,
 	) {}
+
+	/** The operator gets a fixed text over the control link. Its cause goes to the log only. */
+	private refuse(cause: unknown, text: string): never {
+		this.context.warn(`[Chat Relay] ${text} Reason: ${reasonOf(cause)}`);
+		throw new ValidationError(text);
+	}
 
 	/** Synchronous, fail-closed lookup. No inventory or disk reads in the message path. */
 	lookup(instanceId: number, ref: IconRef, serverId?: string) {
@@ -203,6 +232,11 @@ export class IconSync {
 
 	async doctor(target: IconTarget, serverId?: string) {
 		const [report] = await this.scan([target], serverId);
+		// Only pack reports feed the picker. Background scans and upload plans need no tab artwork.
+		if (typeof target !== "number" && report.revision) {
+			const layout = await this.images.layout(this.resolve(target), report.revision);
+			if (layout) { report.layout = layout; }
+		}
 		return report;
 	}
 
@@ -248,9 +282,9 @@ export class IconSync {
 				if (changes.some(e => results.get(e.id) !== e.name)) { throw new Error("Unverified rename"); }
 				await this.publish(session, data, verified);
 				return changes;
-			} catch {
+			} catch (err) {
 				if (changes) { this.verified.delete(undefined); }
-				throw new ValidationError("Could not confirm app emoji names. Preview again before retrying.");
+				return this.refuse(err, "Could not confirm app emoji names. Preview again before retrying.");
 			}
 		});
 	}
@@ -260,7 +294,7 @@ export class IconSync {
 		this.checkSession(session);
 		if (!session) { throw new ValidationError("Disconnected bot"); }
 		const {applicationId} = session;
-		const failed = () => { throw new ValidationError("Could not check external emojis. Refresh and try again."); };
+		const failed = (err: unknown) => this.refuse(err, "Could not check external emojis. Refresh and try again.");
 		const verify = () => { check(); this.checkSession(session); };
 		const {remote, canRename, rename, remove, serverName} = await retryEmojiLimit(
 			() => renameInventory(session, serverId), verify,
@@ -268,7 +302,7 @@ export class IconSync {
 		const {ids, reserved} = await protectedEmojis(this.context.directory, applicationId, serverId).catch(failed);
 		check();
 		this.checkSession(session);
-		if (new Set(remote.map(emoji => emoji.id)).size !== remote.length) { failed(); }
+		if (new Set(remote.map(emoji => emoji.id)).size !== remote.length) { failed(new Error("Duplicate emoji IDs")); }
 		const emojis = remote.filter(entry => (
 			(serverId ? entry.canRename === true : entry.canRename !== false)
 			&& isDiscordId(entry.id) && EMOJI_NAME.test(entry.name) && !ids.has(entry.id) && !reserved(entry.name)
@@ -316,8 +350,8 @@ export class IconSync {
 				const changed = await rename(id, name);
 				if (changed.id !== id || changed.name !== name) { throw new Error("Unexpected rename response"); }
 				return {id, name};
-			} catch {
-				throw new ValidationError("Could not confirm emoji rename. Refresh before trying again.");
+			} catch (err) {
+				return this.refuse(err, "Could not confirm emoji rename. Refresh before trying again.");
 			}
 		});
 	}
@@ -356,7 +390,7 @@ export class IconSync {
 			const registry = new IconRegistry(this.context.directory, applicationId, serverId);
 			const [data, inventory] = await Promise.all([
 				registry.read(), retryEmojiLimit(() => fetchInventory(session, serverId), check),
-			]).catch(() => { throw new ValidationError("Could not verify the emoji. Refresh and try again."); });
+			]).catch(err => this.refuse(err, "Could not verify the emoji. Refresh and try again."));
 			const {remote} = inventory;
 			// The journal identifies the slot. The catalog may already show different artwork for this entry.
 			const key = bindingKey(packId, ref);
@@ -377,15 +411,15 @@ export class IconSync {
 			}
 			try {
 				await remove(id);
-			} catch {
-				throw new ValidationError("Could not confirm emoji removal. Refresh before trying again.");
+			} catch (err) {
+				this.refuse(err, "Could not confirm emoji removal. Refresh before trying again.");
 			}
 			data.icons = data.icons.filter(icon => icon.digest !== digest);
 			data.bindings = data.bindings.filter(binding => binding.digest !== digest);
 			try {
 				await registry.write(data);
-			} catch {
-				throw new ValidationError("Emoji removed. Failed to update the registry. Refresh the list.");
+			} catch (err) {
+				this.refuse(err, "Emoji removed. Failed to update the registry. Refresh the list.");
 			}
 		});
 	}
@@ -401,15 +435,15 @@ export class IconSync {
 			this.checkSession(session);
 			try {
 				await remove(target.id);
-			} catch {
-				throw new ValidationError("Could not confirm emoji removal. Refresh before trying again.");
+			} catch (err) {
+				this.refuse(err, "Could not confirm emoji removal. Refresh before trying again.");
 			}
 		});
 	}
 
-	async thumbnails(target: IconTarget, selection: IconRef[], revision: string) {
+	async thumbnails(target: IconTarget, selection: IconRef[], revision: string, size?: 64) {
 		selection.forEach(validateSelection);
-		const result = await this.images.thumbnails(this.resolve(target), selection, revision);
+		const result = await this.images.thumbnails(this.resolve(target), selection, revision, size);
 		if (revision !== this.images.revision(this.resolve(target))) {
 			throw new ValidationError("Export changed");
 		}
@@ -420,36 +454,69 @@ export class IconSync {
 		if (session !== this.context.session()) { throw new Error("Bot changed during check"); }
 	}
 
-	/** Read the inventory once per pass, even when many instances share a pack. */
-	scan(targets: IconTarget[], serverId?: string) {
+	private async saveLinks(data: Registry, originalCount: number) {
+		const key = `links:${data.applicationId}:${data.serverId ?? "app"}`;
+		try {
+			await new IconRegistry(this.context.directory, data.applicationId, data.serverId).write(data);
+			this.unread.forget(key);
+		} catch (err) {
+			// Keep verified links available, but never publish additions that were not saved.
+			data.bindings.length = originalCount;
+			this.unread.report(key, `[Chat Relay] Cannot save shared emoji links. Retrying. ${reasonOf(err)}`);
+		}
+	}
+
+	private async readCatalogs(targets: IconTarget[]) {
+		const catalogs = [];
+		const seen = new Set<number | undefined>();
+		for (const target of targets) {
+			const pack = this.resolve(target);
+			if (seen.has(pack?.id)) { continue; }
+			seen.add(pack?.id);
+			const catalog = await this.images.catalog(pack);
+			catalogs.push({target, pack, catalog});
+		}
+		return {catalogs, seen};
+	}
+
+	/** Only background reconciliation persists new links. Dashboard and CLI reports stay read-only. */
+	scan(targets: IconTarget[], serverId?: string, mode: "inspect" | "reconcile" = "inspect") {
 		const session = this.context.session();
 		return this.serial.run(async () => {
 			const check = () => this.checkSession(session);
 			check();
-			const inventory = await readInventory(this.context.directory, session, serverId, check);
-			const reports = [];
-			const seen = new Set<number | undefined>();
+			const inventory = await readInventory(this.context.directory, session, serverId, check, this.unread);
+			const {data, remote} = inventory;
+			const verified = data && remote ? compare([], data, remote).verified : undefined;
+			const originalCount = data?.bindings.length ?? 0;
+			const {catalogs, seen} = await this.readCatalogs(targets);
 			const revisions: Revisions = new Map();
-			for (const target of targets) {
-				const pack = this.resolve(target);
-				if (seen.has(pack?.id)) { continue; }
-				seen.add(pack?.id);
-				const catalog = await this.images.catalog(pack);
+			check();
+			for (const {target, pack, catalog} of catalogs) {
 				const current = this.resolve(target);
 				const revision = this.images.revision(current);
 				if (pack?.id !== current?.id || (catalog && catalog.revision !== revision)) {
 					throw new ValidationError("Export changed during check");
 				}
-				const instanceId = typeof target === "number" ? target : undefined;
-				const report = inspectIcons(instanceId, pack, catalog?.entries, inventory, revision);
-				reports.push(report);
+				if (mode === "reconcile" && current && !current.isDeleted && catalog && data && verified) {
+					linkMatching(data, current.id, catalog, verified);
+				}
+			}
+			if (data && data.bindings.length !== originalCount) {
+				await this.saveLinks(data, originalCount);
+				check();
+			}
+			const reports = catalogs.map(({target, pack, catalog}) => {
+				if (catalog && catalog.revision !== this.images.revision(this.resolve(target))) {
+					throw new ValidationError("Export changed during check");
+				}
 				// The management list omits placeholders. Chat still verifies every existing binding.
 				this.approve(pack, inventory.data, catalog, revisions);
-			}
-			check();
-			const {data, remote} = inventory;
-			if (session && data && remote) {
-				await this.publish(session, data, compare([], data, remote).verified, revisions, seen);
+				const instanceId = typeof target === "number" ? target : undefined;
+				return inspectIcons(instanceId, pack, catalog, inventory);
+			});
+			if (session && data && verified) {
+				await this.publish(session, data, verified, revisions, seen);
 			} else {
 				this.verified.delete(serverId);
 			}

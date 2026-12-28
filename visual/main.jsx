@@ -1,11 +1,25 @@
 import {createRoot} from "react-dom/client";
-import {ConfigProvider, theme} from "antd";
-import {BrowserRouter} from "react-router-dom";
+import {ConfigProvider, Menu, theme} from "antd";
+import {BrowserRouter, Link, useNavigate} from "react-router-dom";
 import RelayPage from "../web/RelayPage";
+import {LoggerContext} from "../web/LoggerContext";
 import "../web/style.css";
 
+// SiteLayout wraps a link in a menu item whose own Enter handler also navigates.
+function Sidebar() {
+	const navigate = useNavigate();
+	const key = "/instances";
+	const label = <Link to={key} onClick={event => event.stopPropagation()}>Instances</Link>;
+	return <Menu mode="inline" onClick={() => navigate(key)} items={[{key, label}]} />;
+}
+
 createRoot(document.getElementById("app")).render(
-	<ConfigProvider theme={{algorithm: theme.darkAlgorithm, token: {motion: false, fontFamily: "Arial"}}}>
-		<BrowserRouter><RelayPage /></BrowserRouter>
+	<ConfigProvider theme={{algorithm: theme.darkAlgorithm, token: {
+		motion: location.search.includes("motion=on"), fontFamily: "Arial",
+	}}}>
+		<BrowserRouter>
+			{location.search.includes("commands-sidebar") && <Sidebar />}
+			<LoggerContext.Provider value={console}><RelayPage /></LoggerContext.Provider>
+		</BrowserRouter>
 	</ConfigProvider>,
 );

@@ -1,9 +1,9 @@
 import type {Choices} from "../lib/pluginSettings.js";
+import {SIDE_NAMES, type Side} from "../lib/sides.js";
 import {channelLabel} from "./ChannelLabel.js";
 import type {noticeTargets, Route} from "./useNoticeRoutes.js";
 
 type Targets = ReturnType<typeof noticeTargets>;
-type Side = "regular" | "maintenance";
 
 interface Props {
 	label: string;
@@ -14,10 +14,11 @@ interface Props {
 }
 
 function channel(side: Side, route: Route) {
-	const name = side === "regular" ? "Regular" : "Maintenance";
-	if (route === "missing") { return `No ${side} channel set`; }
-	if (route === "checking") { return `Checking ${side} channel…`; }
-	if (route === "unavailable") { return `Could not verify ${side} channel`; }
+	const name = SIDE_NAMES[side];
+	const words = name.toLowerCase();
+	if (route === "missing") { return `No ${words} channel set`; }
+	if (route === "checking") { return `Checking ${words} channel…`; }
+	if (route === "unavailable") { return `Could not verify ${words} channel`; }
 	return <>{name} <span>{route.guildName} / {channelLabel(route.channelName, route.kind)}</span></>;
 }
 
@@ -56,7 +57,7 @@ function breakdown({choice, separate, targets, host}: Props) {
 	if (!scope.length) { return "No instance routes to preview."; }
 	const maintenance = separate && choice.maintenance;
 	const sides: Side[] = [];
-	if (!maintenance || choice.both) { sides.push("regular"); }
+	if (!maintenance || choice.both) { sides.push("chat"); }
 	if (maintenance) { sides.push("maintenance"); }
 	return groupRoutes(scope, sides).map(([key, {names, target}]) => <div key={key} className="cr-delivery-line">
 		<strong>{names.join(", ")}</strong>

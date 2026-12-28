@@ -5,6 +5,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
 	test: {
 		include: ["test/**/*.test.ts"],
+		setupFiles: ["test/noNetwork.ts"],
 		coverage: {
 			include: ["*.ts", "lib/**/*.ts", "discord/**/*.ts"],
 			reporter: ["text", "html", "json-summary"],

@@ -27,6 +27,27 @@ export function bindPath(source) {
 	return resolve(source.replace(/^\/(?:run\/desktop\/mnt\/host|host_mnt)\/([a-z])\//i, "$1:/")).toLowerCase();
 }
 
+// Only the controller may load a baked-in copy. A missing bind alone proves nothing.
+export function installation(path, mounts, plugins, controller, sharedOnly = false) {
+	const shared = "/clusterio/external_plugins";
+	const image = "/clusterio/plugins/chat_relay";
+	const binds = mounts.filter(m => m.Destination === shared);
+	assert(!mounts.some(m => m.Destination.startsWith(`${shared}/`)), "Nested plugin mount");
+	assert(!mounts.some(m => m.Destination === "/" || m.Destination === "/clusterio"
+		|| m.Destination === "/clusterio/plugin-list.json"), "Unexpected Clusterio mount");
+	if (controller && path === image) {
+		assert(!binds.length && !mounts.some(m => m.Destination === image || image.startsWith(`${m.Destination}/`)
+			|| m.Destination.startsWith(`${image}/`)), "Ambiguous controller installation");
+		assert(!sharedOnly, "The controller uses an image. This operation would update only the hosts." +
+			" Install a matching controller image and host package together.");
+		return "image";
+	}
+	assert.equal(path, `${shared}/chat_relay`, "Unexpected registered Chat Relay path");
+	assert(binds.length === 1 && binds[0].Type === "bind" && bindPath(binds[0].Source) === bindPath(plugins),
+		"Wrong shared plugin mount");
+	return "shared";
+}
+
 export function checkGames(hosts, instances) {
 	const connected = hosts.filter(h => h.connected);
 	assert.equal(connected.length, 2, "Expected two connected hosts");

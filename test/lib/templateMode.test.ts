@@ -1,15 +1,17 @@
 import {describe, expect, it, vi} from "vitest";
 import {LayeredTestRequest, DEFAULT_TEMPLATE} from "../../index.js";
 import {MessageTemplate, validateTemplateOverride} from "../../lib/messages.js";
-import {auditChange, TEMPLATE, wireOf} from "../../lib/settings.js";
-import {applyTemplateSave, templateRequest} from "../../lib/settingsSave.js";
+import {auditChange, keyOf, TEMPLATE, valuesOf, wireOf} from "../../lib/settings.js";
+import {applyControllerSettings, controllerSettingsRequest} from "../../lib/settingsSave.js";
 import {TEMPLATES} from "../../lib/templates.js";
 import {decodeOverride, encodeOverride} from "../../lib/templateMode.js";
 import {exportSettings, parseSeed, parseSettings, seedVersion} from "../../lib/transfer.js";
 import {exampleMessage, sampleValues} from "../../lib/samples.js";
 import {sendTestNotification} from "../../lib/testNotification.js";
+import {ControllerSettingsSaveRequest} from "../../lib/settingsMessages.js";
 import {controllerConfig, operator} from "../controller.js";
-import {TemplateSaveRequest} from "../../lib/templateSave.js";
+import {checkedUser} from "../fakes.js";
+import {chatRoute, testBot} from "./testBot.js";
 
 const field = TEMPLATES.JOIN.field;
 const body = "Welcome **{user}**!";
@@ -67,8 +69,9 @@ describe("Use shared layout", () => {
 		const config = controllerConfig();
 		expect(validateTemplateOverride(value, "JOIN").problem).toBeUndefined();
 		expect(validateTemplateOverride(encodeOverride(`${long}!`, true), "JOIN").problem).toMatch(/200/);
-		const save = templateRequest({[field]: value}, (_, key) => (key === TEMPLATE ? DEFAULT_TEMPLATE : null))!;
-		applyTemplateSave(config, save);
+		const save = controllerSettingsRequest({[field]: value},
+			(_, key) => (key === TEMPLATE ? DEFAULT_TEMPLATE : null))!;
+		applyControllerSettings(config, save);
 		const controller = exportSettings(null, config.toJSON());
 		const version = seedVersion(controller);
 		expect(version).toBe(2);
@@ -93,15 +96,16 @@ describe("Use shared layout", () => {
 	});
 
 	it("requires controller read and write access and rejects stale layout or text before any writes", () => {
-		const request = templateRequest({[field]: wrapped, "chat_relay.detect_transfers": "false"},
-			(_, key) => (key === TEMPLATE ? DEFAULT_TEMPLATE : null))!;
+		const reviewed = new Map(valuesOf(null, controllerConfig().toJSON()));
+		const request = controllerSettingsRequest({[field]: wrapped, "chat_relay.detect_transfers": "false"},
+			(owner, key) => reviewed.get(keyOf(owner, key)) ?? null)!;
 		for (const permission of ["get_config", "update_config"]) {
 			const user = operator("limited", [`core.controller.${permission}`]);
-			expect(() => TemplateSaveRequest.permission(user as never)).toThrow();
+			expect(() => ControllerSettingsSaveRequest.permission(checkedUser(user))).toThrow();
 		}
 		for (const changed of [{[TEMPLATE]: "{content}"}, {[field]: body}]) {
 			const config = controllerConfig(changed);
-			expect(() => applyTemplateSave(config, request)).toThrow(/changed/);
+			expect(() => applyControllerSettings(config, request)).toThrow(/Changed since/);
 			expect(config.get("chat_relay.detect_transfers")).toBe(true);
 		}
 	});
@@ -109,14 +113,11 @@ describe("Use shared layout", () => {
 	it("sends the preview with both layers, refusing invalid layouts before Discord access", async () => {
 		const channel = "123456789012345678";
 		const server = "111111111111111111";
-		const bot = {
-			checkChannel: vi.fn(async () => ({verdict: "ok", place: {guildId: server}})),
-			send: vi.fn(async () => ({sent: 1})),
-		};
+		const bot = testBot(server);
 		const request = new LayeredTestRequest("JOIN", 1, channel, null, server, body, false, true, DEFAULT_TEMPLATE);
-		const send = () => sendTestNotification(bot as never, LayeredTestRequest.fromJSON(
+		const send = () => sendTestNotification(bot, LayeredTestRequest.fromJSON(
 			JSON.parse(JSON.stringify(request)),
-		), "Hub", () => ({chat: channel, maintenance: null}) as never);
+		), "Hub", chatRoute(channel, server), vi.fn());
 		await send();
 		expect(bot.send).toHaveBeenCalledExactlyOnceWith(channel, "[Hub] Welcome **Ada**! -test");
 		request.layout = "missing content";

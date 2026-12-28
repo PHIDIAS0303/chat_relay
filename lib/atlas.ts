@@ -1,4 +1,5 @@
 import {TokenBuckets} from "./buckets.js";
+import {networkCode} from "./diagnostics.js";
 import type {MapPoint} from "./pings.js";
 
 interface Source {
@@ -13,6 +14,32 @@ export type MapLoader = (channelId: string, allowed: () => Promise<boolean>) => 
 const LIMIT = 1024 * 1024;
 // Discord's channel and role lookups can consume almost a second before rendering begins.
 const BUDGET_MS = 2000;
+
+/** The first check that an answer fails. Name the check only: a header can hold anything. */
+function wrongAnswer({status, body, headers: h}: Response, {instanceId, worldId}: Source, channelId: string,
+	shareId: string) {
+	const size = Number(h.get("content-length"));
+	const checks: [boolean, string][] = [
+		[status !== 200, `HTTP ${status}`],
+		[!body, "empty answer"],
+		[h.get("content-type") !== "image/jpeg", "wrong content type"],
+		[h.has("content-encoding"), "encoded answer"],
+		[!(size >= 4 && size <= LIMIT), "invalid length"],
+		[h.get("x-atlas-world") !== worldId, "wrong world"],
+		[h.get("x-atlas-channel") !== channelId, "wrong channel"],
+		[h.get("x-atlas-instance") !== String(instanceId), "wrong instance"],
+		[h.get("x-atlas-share") !== shareId, "wrong share"],
+		[h.get("x-atlas-size") !== "512x512", "wrong image size"],
+	];
+	return checks.find(([failed]) => failed)?.[1];
+}
+
+/** The message of a network failure can hold the address, so only its code is given. */
+function stepFailure(step: string, timedOut: boolean, err: unknown) {
+	if (timedOut) { return `${step} not finished in ${BUDGET_MS} ms`; }
+	const code = networkCode(err);
+	return `${step} failed${code && `, ${code}`}`;
+}
 
 /** Only the operator supplies network destinations and credentials. One explicit share per controller. */
 export class AtlasClient {
@@ -62,24 +89,27 @@ export class AtlasClient {
 			this.busy += 1;
 			const abort = new AbortController();
 			let timer: ReturnType<typeof setTimeout> | undefined;
+			let step = "permission check";
+			let wrong: string | undefined;
 			try {
 				const timeout = new Promise<false>(resolve => {
 					timer = setTimeout(() => { abort.abort(); resolve(false); }, BUDGET_MS);
 				});
-				if (!await Promise.race([allowed(), timeout]) || !current()) { return; }
+				const permitted = await Promise.race([allowed(), timeout]);
+				if (!current()) { return; }
+				if (abort.signal.aborted) { throw Error("Timed out"); }
+				if (!permitted) { return; }
 				const {instanceId, worldId, sentAt, point} = source;
+				step = "request";
 				const response = await fetch(url.href, {
 					method: "POST", redirect: "error", signal: abort.signal,
 					headers: {"Content-Type": "application/json", Authorization: `Bearer ${token}`},
 					body: JSON.stringify({shareId, channelId, instanceId, worldId, sentAt, ...point}),
 				});
-				const h = response.headers;
-				const size = Number(h.get("content-length"));
-				if (response.status !== 200 || !response.body || h.get("content-type") !== "image/jpeg"
-					|| h.has("content-encoding") || !(size >= 4 && size <= LIMIT)
-					|| h.get("x-atlas-world") !== worldId || h.get("x-atlas-channel") !== channelId
-					|| h.get("x-atlas-instance") !== String(instanceId) || h.get("x-atlas-share") !== shareId
-					|| h.get("x-atlas-size") !== "512x512") { throw Error("Unavailable"); }
+				wrong = wrongAnswer(response, source, channelId, shareId);
+				if (wrong || !response.body) { throw Error("Unavailable"); }
+				step = "image download";
+				const size = Number(response.headers.get("content-length"));
 				const image = Buffer.alloc(size);
 				let offset = 0;
 				for await (const bytes of response.body) {
@@ -87,13 +117,15 @@ export class AtlasClient {
 					offset += bytes.length;
 				}
 				if (offset !== size || image.readUInt16BE() !== 0xffd8 || image.readUInt16BE(size - 2) !== 0xffd9) {
+					wrong = "not a complete JPEG";
 					throw Error("Invalid JPEG");
 				}
 				if (current() && !abort.signal.aborted) { return image; }
-			} catch {
+			} catch (err) {
 				if (Date.now() >= this.nextWarning) {
 					this.nextWarning = Date.now() + 60000;
-					this.warn("[Chat Relay] Atlas preview unavailable. Sending coordinates only.");
+					const cause = wrong ?? stepFailure(step, abort.signal.aborted, err);
+					this.warn(`[Chat Relay] Atlas preview unavailable. Sending coordinates only. Reason: ${cause}`);
 				}
 			} finally {
 				clearTimeout(timer);

@@ -22,6 +22,37 @@ Syncing never adopts an emoji by name, overwrites it or deletes it.
 Choose one controller to manage uploads and check that you can share the
 artwork, especially for modded packs.
 
+## Emoji grid
+
+When the selected pack has a menu layout, the picker groups icons in the game's
+subgroup order. Search keeps matching icons in their original slots. Hover or
+focus a category to see its name and match count. Parameters are under Signals.
+Open **List and unlinked emojis** for other Discord emojis and entries without
+a grid position. Without a layout the list opens directly.
+
+Blue means installed and grey means available. Click an icon to mark it green
+for upload or red for deletion. Click again to undo. **Add all** and **Remove all**
+mark eligible search matches throughout the active category. **Remove all** also
+cancels pending additions among those matches. The footer counts selections
+across all categories and explains any capacity limit under **Apply**. **Clear** discards
+the whole selection. **Apply** commits all marked changes across categories,
+including hidden selections, with no additional confirmation.
+
+The meter shows confirmed slot usage in blue. Yellow shows the pending change
+and the projected total. Each Discord emoji counts once. **Clear** removes the
+preview. If uploads alone would exceed the limit, apply removals separately
+first. Changing destinations clears the draft and keeps the same pack’s
+artwork visible while the new inventory loads.
+
+After **Apply**, the toolbar shows progress and a stop button, then reports
+what succeeded. Stopping lets the current operation finish and skips the rest.
+
+Hover or focus an installed icon to inspect its links. Removing it permanently
+deletes its Discord ID and unlinks it across packs. Re-adding creates a new ID.
+Older messages can lose the image. For mixed selections, uploads run first.
+If they fail or stop, removals do not start. Check the refreshed inventory after
+an interruption. Completed operations stay in effect.
+
 ## Check the catalog
 
 A mod pack supplies the artwork, even before you create a game instance.
@@ -35,8 +66,18 @@ Use **On Discord** to see the emojis you can inspect for this pack and the
 destination’s editable unlinked emojis. This count can differ from occupied
 slots. Other packs, unavailable entries and permissions can affect visibility.
 **Available to add** shows eligible images. **All** also includes entries that
-need attention. Combine a view with type, **Shared** and a search by name,
-prototype ID or Discord shortcode. These filters follow you across destinations.
+need attention. Combine the type filter with a search by name, prototype ID or
+Discord shortcode. These filters follow you across destinations. Choose the
+mod pack name to open its Clusterio page.
+
+Choose **Parameters** for the ten numbered blueprint parameters (0–9) and
+the item, fuel, fluid and signal parameter icons. They also appear in **All types**.
+**Virtual signals** keeps ordinary signals such as Explosion. Shared artwork
+still takes one slot, and removal lists the underlying objects.
+
+The list hides unused planets and locations that have left the current catalog.
+Their saved links and Discord slots remain intact. They still count toward the
+impact of removing an emoji they share with another object.
 
 Check the destination, default mod pack, Asset Library source and free slots. For a read-only report
 on one instance’s effective pack and the app inventory, run [icons doctor](cli.md#icons-doctor).
@@ -56,15 +97,25 @@ permission on the destination server to add emojis.
 
 ## Optional Clusterio Asset Library
 
-Artwork is optional. Without the Asset Library and its Clusterio plugin, chat, notifications, pings,
-test messages, settings and unlinked emoji management work normally, and emojis
-already added keep appearing in chat. Icon previews, new icons to add and event
-thumbnails need both, and only show art for the controller’s default mod pack.
+When the Asset Library plugin is missing or disabled, the **Emojis** tab is hidden.
+Chat, notifications, pings, test messages and settings keep working, and emojis
+already added keep appearing in chat. You can still [manage unlinked Discord emojis
+from the CLI](cli.md#icons-external). The tab stays visible while an enabled library
+is preparing a catalog or its service is offline.
+
+Icon previews, new icons and event images need the Asset Library reader and plugin.
+They use artwork from the controller’s default mod pack.
 A Clusterio export alone no longer supplies images.
 
 Package managers install the optional `@solarcloud7/clusterio-asset-library` package
 with Chat Relay. If your Docker image omits optional dependencies, rebuild
 it with optional dependencies enabled and restart the controller.
+
+For **Research Complete**, update the reader, controller plugin and service together.
+The card shows the native technology image below the title. A productivity badge can
+extend past the usual 256 px square. When the native image is unavailable or exceeds
+512 KiB or 2,048 pixels per side, Chat Relay tries the verified smaller catalog image.
+Emoji approvals and achievement thumbnails keep using the catalog.
 
 ### Set up the Asset Library
 
@@ -72,25 +123,25 @@ The images come from a full Factorio client. The Asset Library plugin prepares t
 of its own beside the controller, so your game servers can stay headless.
 
 1. **Get the release.** The plugin is not published on npm. Check out
-   [v0.9.0](https://github.com/solarcloud7/clusterio-graphics/releases/tag/v0.9.0), then run
+   [v0.10.1](https://github.com/solarcloud7/clusterio-asset-library/releases/tag/v0.10.1), then run
    `pnpm install --frozen-lockfile` and
    `pnpm --filter @solarcloud7/clusterio-asset-library-plugin build` in it.
 2. **Install the plugin** on the controller and the machine running `clusterioctl`. Add its
    `packages/plugin` folder to each plugin list as `asset_library`. Hosts do not need it.
    Restart the controller.
 3. **Choose the artwork.** Open **Asset Library** on the dashboard and follow the
-   [plugin guide](https://github.com/solarcloud7/clusterio-graphics/blob/v0.9.0/docs/clusterio.md#setup).
+   [plugin guide](https://github.com/solarcloud7/clusterio-asset-library/blob/v0.10.1/docs/clusterio.md#setup).
    It covers the Factorio account, the folder for Factorio versions and the default mod pack.
 4. **Check the result.** An operator with `asset_library.manage` can run
    `clusterioctl asset-library status <pack-id>` and look for `available: true`. In
    **Chat Relay → Emojis**, choose **Refresh** and check the pack and its inventory.
 
-To keep a service that you run separately, update it to v0.9.0 too and
-[connect the plugin to it](https://github.com/solarcloud7/clusterio-graphics/blob/v0.9.0/docs/clusterio.md#use-a-library-that-runs-elsewhere).
+To keep a service that you run separately, update it to v0.10.1 too and
+[connect the plugin to it](https://github.com/solarcloud7/clusterio-asset-library/blob/v0.10.1/docs/clusterio.md#use-a-library-that-runs-elsewhere).
 
 If you used the `graphics` plugin, update Chat Relay first. This version finds the plugin under both
 names, but Chat Relay 2.2 and earlier only look for `graphics`. Then
-[move to `asset_library`](https://github.com/solarcloud7/clusterio-graphics/blob/v0.9.0/docs/clusterio.md#move-from-the-graphics-plugin).
+[move to `asset_library`](https://github.com/solarcloud7/clusterio-asset-library/blob/v0.10.1/docs/clusterio.md#move-from-the-graphics-plugin).
 Its settings and permissions do not carry over.
 
 If the service stops, chat and notifications continue without new images. An announcement waits up
@@ -123,7 +174,8 @@ The Emojis tab lists registered emojis for the default mod pack once it has a ca
 Without one, or for emojis added only for another pack, delete them in Discord if you
 need their slots.
 
-The dashboard requests 32 px previews of visible entries. Discord uploads use
+The dashboard keeps category icons at their supplied resolution and requests
+64 px previews of visible entries. Discord uploads use
 the original tile up to 128 px.
 For example, a 128 px planet can use its full detail and a 56 px item scales
 to fit. Original game files stay on the service.
@@ -152,27 +204,38 @@ the base artwork. Sharing a name alone never links different images.
 
 ## Sync selected icons
 
-Choose **Add emoji** beside an icon to add just that icon immediately.
+Choose the **+** button beside an icon to add just that icon immediately.
 When Discord confirms the emoji, the row shows its actual name between
 colons, for example `:iron_plate:`. Search by that name or filter by **On Discord**.
 
 New app and server emojis use the Factorio prototype ID. For example,
 `iron-ore` becomes `:iron_ore:`. Chat Relay uses lowercase letters, numbers
 and underscores, shortens long IDs to 32 characters and adds a suffix such
-as `_2` if the name is taken. Identical artwork shares one emoji and keeps
-the first name. Choose **Shared** beside a row to see the entries using its
-artwork. Adding the row links all eligible aliases, even if you searched for
-just one. If the image already exists, **Link emoji** uses no additional slot.
-For a partly linked image, **Link remaining** connects the other objects to that emoji.
-**Available to add** also lists these objects, so you can link several images in one batch.
-When a filter under **All** shows only an unlinked object, it counts as a match but you cannot
-select it for bulk removal. Use **Shared** to check the links.
+as `_2` if the name is taken.
+
+Add an image once. For example, a chest item and its placed entity can share
+one Discord emoji. Chat Relay links eligible objects with identical artwork
+in the same mod pack and destination. Background checks fill in missing links
+for existing emojis and new matching objects without using another slot.
+They first verify the emoji on Discord and an existing match in the pack.
+An object whose artwork changed still needs your approval to update.
+
+Remnants and explosion effects stay out of the picker and automatic linking.
+The grid uses the Asset Library's menu positions for the remaining objects.
+For example, Water appears in **Fluids** even though it shares artwork with
+a splash. Only an image with no remaining position can use a slot from an
+excluded effect. Ordinary virtual signals such as Explosion remain available.
+Existing links still count toward the impact of removing a shared emoji.
 
 The built-in list excludes the prototype IDs `simple-entity-with-force`
 and `simple-entity-with-owner` across all categories from the catalog and new additions. Existing
 bindings still work and count toward the impact shown before removal.
 
-For a batch, check individual rows or use **Select all matching**. Unchecking
+For a batch, click rows or use the checkbox beside **Factorio object** to select
+all eligible matches, including rows beyond the visible list. If you can add emojis
+but cannot remove them, the checkbox skips installed emojis with no update available.
+The bottom bar shows the
+selection count and the slot impact of each available action. Unchecking
 a row only changes the selection. It leaves the emoji on Discord and in chat.
 Deselecting matches preserves selections outside the filter. Choose the **selected** count to see
 the full selection and **Clear selection** lets you start over.
@@ -190,7 +253,7 @@ before syncing again. If the selection exceeds capacity, choose fewer icons.
 
 ## Remove an app icon
 
-Choose the bot’s **App** destination and filter by **On Discord**. Choose **Remove from Discord** beside the emoji name. Check the bot, emoji name and number of affected entries and mod packs, then choose **Remove emoji**. Cancel or press Escape to leave it unchanged.
+Choose the bot’s **App** destination and filter by **On Discord**. Choose the trash button beside the emoji name. Check the bot, emoji name and number of affected entries and mod packs, then choose **Remove emoji**. Cancel or press Escape to leave it unchanged.
 
 This permanently deletes one Discord app emoji and frees one slot. All entries sharing that emoji lose their app binding, even in other packs. Server emojis and source artwork stay intact. Older messages may lose the image. To use the artwork again, choose **Add emoji** for the entries you want. The replacement has a new Discord ID.
 
@@ -206,6 +269,8 @@ applies only to eligible emojis already on Discord.
 
 Choose **Remove 2 app emojis** or **Remove 2 server emojis**, for example.
 Check the destination, names, slots and affected mod packs before confirming.
+Each emoji lists the linked objects in this pack, including matches outside
+your current filters. The total also counts entries in other packs.
 Entries sharing an emoji count as one removal. Deleting it affects every entry
 using it on that destination, including entries outside the filter or pack.
 Older messages may lose the image. Cancel or press Escape to leave Discord unchanged.
@@ -343,8 +408,10 @@ replacement works. Only one controller may write the journal.
    new uploads. A different application starts with separate mappings.
 
 The controller checks icon bindings on Discord connection, after catalog or
-pack changes, and every four minutes while connected. These checks never
-upload, adopt, rename or delete emojis. To turn off automatic reconciliation,
+pack changes, and every four minutes while connected. These checks can save
+new links locally. They never upload, adopt, rename or delete emojis.
+Dashboard inventory views and `icons doctor` are read-only.
+To turn off automatic reconciliation,
 set `CHAT_RELAY_ICON_RECONCILE=false` on the controller and restart it.
 This setting covers both app and server checks. Manual checks and approved
 uploads still work. With automatic checks disabled, icons fall back to text

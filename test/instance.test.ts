@@ -1,13 +1,14 @@
+import {RunCommandRequest} from "../lib/commandMessages.js";
 import {describe, expect, it, vi} from "vitest";
 import {Check as matches} from "@sinclair/typebox/value";
-import type {InstancePluginContext} from "@clusterio/host";
 
 import {ChatEvent, ChatFromDiscordEvent, InviteNoticeEvent} from "../index.js";
 import loadInstance, {inviteNoticeCommand} from "../instance.js";
 import {parseInviteSetting, type InviteCode} from "../lib/invites.js";
+import {instanceContext} from "./fakes.js";
 import {mockLogger} from "./logger.js";
 
-async function setup(modern = true, patched = false) {
+async function setup(modern = true, patched = false, scriptCommands = true) {
 	const sendTo = vi.fn();
 	const connector = {connected: true};
 	const hook = {attach: vi.fn()};
@@ -18,14 +19,18 @@ async function setup(modern = true, patched = false) {
 	const instance = {
 		status: "running", activeModPack: {name: "Playing now"},
 		name: "Dev", sendTo, sendRcon: vi.fn(), server, handle: vi.fn(), playersOnline: new Set(["Ada"]),
-		config: {get: (field: string) => (field === "factorio.enable_save_patching" ? patched : 2)},
+		config: {get: (field: string) => {
+			if (field === "factorio.enable_save_patching") { return patched; }
+			if (field === "factorio.enable_script_commands") { return scriptCommands; }
+			return 2;
+		}},
 		_playerAutosaveSlot: 3, _hadPlayersOnline: false,
 		hooks: {start, output, controllerConnectionEvent: connection, autosaveFinished: modern ? hook : undefined},
 	};
 	const logger = mockLogger();
-	await loadInstance({
+	await loadInstance(instanceContext({
 		instance, plugin: {name: "chat_relay"}, host: {connector}, logger,
-	} as unknown as InstancePluginContext);
+	}));
 	const listener = modern ? hook.attach : server.on;
 	return {
 		instance, connector, sendTo, logger, start: start.attach.mock.calls[0]?.[1],
@@ -75,7 +80,7 @@ it("stamps queued pings with the game world at enqueue time", async () => {
 });
 
 describe("Discord chat printed in Factorio", () => {
-	it("logs delivered chat at verbose and reports repeated RCON failures once", async () => {
+	it("confirms delivery without logging the chat and reports repeated RCON failures once", async () => {
 		const {instance, logger} = await setup();
 		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
 		instance.sendRcon.mockRejectedValue(new Error("offline"));
@@ -86,8 +91,26 @@ describe("Discord chat printed in Factorio", () => {
 
 		instance.sendRcon.mockResolvedValue("");
 		await receive(new ChatFromDiscordEvent("Ada", "back online", ""));
-		expect(logger.verbose).toHaveBeenCalledExactlyOnceWith("[Chat Relay] Ada: back online");
+		expect(logger.verbose).toHaveBeenCalledExactlyOnceWith("[Chat Relay] Sent a Discord message to Factorio.");
 		expect(logger.info).not.toHaveBeenCalled();
+	});
+
+	it("reports a new RCON failure after a line was printed", async () => {
+		const {instance, logger} = await setup();
+		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
+		const send = (line: string) => receive(new ChatFromDiscordEvent("Ada", line));
+		instance.sendRcon.mockRejectedValue(new Error("offline"));
+		await send("lost");
+		expect(logger.error).toHaveBeenCalledTimes(1);
+
+		instance.sendRcon.mockResolvedValueOnce("");
+		await send("printed");
+		expect(logger.error).toHaveBeenCalledTimes(1);
+		await send("lost again");
+		expect(logger.error).toHaveBeenCalledTimes(2);
+		expect(logger.error).toHaveBeenLastCalledWith(expect.stringContaining("Failed to print Discord"));
+		await send("still offline");
+		expect(logger.error).toHaveBeenCalledTimes(2);
 	});
 
 	it.each([
@@ -100,7 +123,7 @@ describe("Discord chat printed in Factorio", () => {
 		const {instance} = await setup();
 		const receive = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
 		await receive(new ChatFromDiscordEvent(name, "𝖍𝖎"));
-		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${expected}: 𝖍𝖎`), false);
+		expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${expected}: 𝖍𝖎`), true);
 	});
 
 	it("keeps the name, prefix and message separate when printing to the game", async () => {
@@ -110,8 +133,8 @@ describe("Discord chat printed in Factorio", () => {
 		await receive(new ChatFromDiscordEvent("［color=red", "] hi", ""));
 		await receive(new ChatFromDiscordEvent("Ada", "[item=iron-plate]", "[Team]"));
 		expect(instance.sendRcon.mock.calls).toEqual([
-			['/sc game.print("[Team] n0t49a1n: hi")', false],
-			['/sc game.print("Discord user: ] hi")', false],
+			['/sc game.print("[Team] n0t49a1n: hi")', true],
+			['/sc game.print("Discord user: ] hi")', true],
 		]);
 	});
 
@@ -124,6 +147,15 @@ describe("Discord chat printed in Factorio", () => {
 		);
 	});
 
+	it("takes game tags out of the player name of an invite", async () => {
+		const {instance} = await setup(true, true);
+		const receive = instance.handle.mock.calls.find(([event]) => event === InviteNoticeEvent)![1];
+		await receive(InviteNoticeEvent.fromJSON({
+			player_name: "Ada[item=iron-plate]", invite: "https://discord.gg/abc", server_name: "Hub",
+		}));
+		expect(instance.sendRcon.mock.calls[0][0]).toContain('{"player":"Ada",');
+	});
+
 	it("sends an invite to a patched save as data", async () => {
 		const {instance} = await setup(true, true);
 		const receive = instance.handle.mock.calls.find(([event]) => event === InviteNoticeEvent)![1];
@@ -134,6 +166,59 @@ describe("Discord chat printed in Factorio", () => {
 			'/relay-tell {"player":"Ada","text":"The \\"Hub\\" • Discord: https://discord.gg/abc"}', true,
 		);
 	});
+
+	it.each([false, true])("treats an RCON error reply as a failed print (patched %s)", async patched => {
+		const {instance, logger} = await setup(true, patched);
+		const chat = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
+		const invite = instance.handle.mock.calls.find(([event]) => event === InviteNoticeEvent)![1];
+		// Clusterio returns a nonempty reply unless the caller requires an empty one.
+		instance.sendRcon.mockImplementation(async (command: string, expectEmpty: boolean) => {
+			const reply = `Error running command: ${command}`;
+			if (expectEmpty) { throw new Error(reply); }
+			return reply;
+		});
+		await chat(new ChatFromDiscordEvent("Ada", "private line"));
+		await invite(new InviteNoticeEvent("Ada", "https://discord.gg/Private123"));
+		expect(logger.verbose).not.toHaveBeenCalled();
+		expect(logger.error).toHaveBeenCalledExactlyOnceWith("[Chat Relay] Failed to print Discord message in game. " +
+			"The RCON command failed.");
+		expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+			"[Chat Relay] Failed to print the Discord invite. The RCON command failed.",
+		);
+	});
+
+	it.each([
+		{patched: false, scripts: false, reason: "script commands"},
+		{patched: false, scripts: true, reason: "RCON"},
+		{patched: true, scripts: false, reason: "RCON"},
+	])("hides rejected commands (patched $patched, scripts $scripts)", async ({patched, scripts, reason}) => {
+		const {instance, logger} = await setup(true, patched, scripts);
+		const chat = instance.handle.mock.calls.find(([event]) => event === ChatFromDiscordEvent)![1];
+		const invite = instance.handle.mock.calls.find(([event]) => event === InviteNoticeEvent)![1];
+		// Clusterio includes the entire command in its error when script commands are disabled.
+		instance.sendRcon.mockImplementation(async (command: string) => {
+			throw new Error(`Rejected command:\nCommand: ${command}`);
+		});
+		await chat(new ChatFromDiscordEvent("Speaker", "private text"));
+		await invite(new InviteNoticeEvent("Recipient", "https://discord.gg/Private123", "Private server"));
+
+		expect(instance.sendRcon.mock.calls[0][0]).toContain("private text");
+		expect(instance.sendRcon.mock.calls[1][0]).toContain("Private123");
+		expect(logger.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason));
+		expect(logger.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(reason));
+		const logs = Object.values(logger).flatMap(({mock}) => mock.calls.flat()).join(" ");
+		expect(logs).not.toMatch(/Speaker|Recipient|private|discord\.gg|Command:|\/relay-|\/sc /i);
+	});
+});
+
+it("runs a command from the controller and returns the reply or the error", async () => {
+	const {instance} = await setup();
+	const run = instance.handle.mock.calls.find(([event]) => event === RunCommandRequest)![1];
+	instance.sendRcon.mockResolvedValueOnce("Online players (0):");
+	expect(await run(new RunCommandRequest("/players online"))).toBe("Online players (0):");
+	expect(instance.sendRcon).toHaveBeenCalledExactlyOnceWith("/players online", false, "chat_relay");
+	instance.sendRcon.mockRejectedValueOnce(new Error("offline"));
+	await expect(run(new RunCommandRequest("/players online"))).rejects.toThrow("offline");
 });
 
 describe("transfer identity", () => {
@@ -218,7 +303,27 @@ describe("patched player events", () => {
 			["KICK", "**`Ada`** was kicked. Reason: spam · 0 online"],
 		]);
 		expect(sendTo.mock.calls.map(([, e]) => e.values)).toEqual([
-			{player: "Ada", online: 1}, {player: "Ada", online: 0}, {player: "Ada", online: 0},
+			{player: "Ada", online: 1, action: "joined the game"}, {player: "Ada", online: 0, action: "was afk"},
+			{player: "Ada", online: 0, action: "was kicked. Reason: spam"},
+		]);
+	});
+
+	it("keeps text from a script in the save on one line", async () => {
+		const {sendTo, playerEvent} = await setup();
+		await playerEvent({kind: "LEAVE", player: "Ada\n# Big", online: 0, reason: "left\n# SERVER CLOSED\u001b[2J"});
+		expect(sendTo.mock.calls.map(([, e]) => e.message))
+			.toEqual(["**`Ada # Big`** left # SERVER CLOSED\\[2J · 0 online"]);
+	});
+
+	it("validates the original event and keeps exact prototype IDs apart from display text", async () => {
+		const {sendTo, playerEvent} = await setup();
+		await playerEvent({kind: "RESE\u0000ARCH", technology: "wrong"});
+		await playerEvent({kind: "RESEARCH", technology: `${"a".repeat(200)} `});
+		await playerEvent({kind: "RESEARCH", technology: "fast  trains"});
+		await playerEvent({kind: "ACHIEVEMENT", player: "Ada", achievement: "first  train"});
+		expect(sendTo.mock.calls.map(([, e]) => e)).toMatchObject([
+			{technology: "fast  trains", values: {technology: "Fast trains"}},
+			{achievement: {id: "first  train", title: "First train"}},
 		]);
 	});
 
@@ -235,7 +340,8 @@ describe("patched player events", () => {
 			["RESEARCH", "Mining productivity at level 6 has been researched"],
 		]);
 		expect(sendTo.mock.calls.map(([, e]) => e.values)).toEqual([
-			{count: 1}, {count: 500}, {technology: "Automation 2"}, {technology: "Mining productivity 6"},
+			{count: 1}, {count: 500}, {technology: "Automation 2", research: "Automation 2"},
+			{technology: "Mining productivity 6", research: "Mining productivity at level 6"},
 		]);
 		const event = ChatEvent.fromJSON(JSON.parse(JSON.stringify(sendTo.mock.calls[3][1])));
 		expect(event.technology).toBe("mining-productivity-4");
@@ -252,7 +358,7 @@ describe("patched player events", () => {
 			"**`Ada`** was killed by a big biter. 💀", "**`Ada`** was killed by `Bob`. 💀", "**`Ada`** died. 💀",
 		]);
 		expect(sendTo.mock.calls.map(([, event]) => event.values)).toEqual([
-			{player: "Ada", cause: "a big biter"}, {player: "Ada", cause: "Bob"}, {player: "Ada"},
+			{player: "Ada", cause: "a big biter"}, {player: "Ada", cause: "Bob", killedByPlayer: true}, {player: "Ada"},
 		]);
 	});
 
@@ -297,7 +403,7 @@ describe("completed autosaves", () => {
 		expect(sendTo).toHaveBeenCalledTimes(1);
 		expect(sendTo.mock.calls[0][1]).toMatchObject({
 			kind: "AUTOSAVE",
-			message: modern ? "💾 `_autosave2.zip`" : "💾 `_autosave_po1.zip`",
+			message: modern ? "Autosave complete · `_autosave2.zip`" : "Autosave complete · `_autosave_po1.zip`",
 		});
 	});
 
@@ -309,7 +415,7 @@ describe("completed autosaves", () => {
 		instance._hadPlayersOnline = true;
 		await finish("_autosave5");
 		expect(sendTo.mock.calls.map(([, line]) => line.message)).toEqual([
-			"💾 `_autosave4.zip`", "💾 `_autosave_po2.zip`",
+			"Autosave complete · `_autosave4.zip`", "Autosave complete · `_autosave_po2.zip`",
 		]);
 	});
 });
@@ -333,7 +439,8 @@ describe("instance queue", () => {
 			await connection(event);
 			await connection("resume");
 			expect(sendTo.mock.calls.map(([, line]) => line)).toEqual([
-				new ChatEvent("Dev", first, "💾 `_autosave4.zip`", "AUTOSAVE"),
+				new ChatEvent("Dev", first, "Autosave complete · `_autosave4.zip`", "AUTOSAVE",
+					undefined, undefined, undefined, {filename: "_autosave4.zip"}),
 				new ChatEvent("Dev", second, "**`Ada`**: hi", "CHAT", undefined, undefined, undefined, undefined,
 					{id: expect.any(String), name: "Ada", delayed: true}),
 			]);

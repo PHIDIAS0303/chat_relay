@@ -61,19 +61,36 @@ export function choices(raw: unknown): Choices {
  * Clusterio can restore a JSON file without invoking the write validator. An entry that cannot be used becomes Off.
  * Leaving it out would let the plugin's default turn on an event that an admin may have turned off.
  */
-export function storedChoices(raw: unknown): Choices {
+export function recoverChoices(raw: unknown) {
+	const kept: Choices = {};
+	const problems: string[] = [];
+	if (raw === "") { return {kept, problems}; }
 	let stored: Record<string, unknown>;
-	try { stored = readObject(raw); } catch { return {}; }
-	const entries: Choices = {};
-	let places = 0;
-	for (const key of Object.keys(stored).filter(isEventKey).sort()) {
-		let entry: Choices = {[key]: disabled};
-		try { entry = choices({[key]: stored[key]}); } catch { /* Off */ }
-		places += usedPlaces(entry);
-		entries[key] = places > MAX_PLUGIN_NOTICES ? disabled : entry[key];
+	try { stored = readObject(raw); } catch {
+		return {kept, problems: ["Dropped all saved choices for plugin events, because they could not be read"]};
 	}
-	return entries;
+	const keys = Object.keys(stored);
+	const named = keys.filter(isEventKey).sort();
+	let places = 0;
+	for (const key of named) {
+		let entry: Choices = {[key]: disabled};
+		try { entry = choices({[key]: stored[key]}); } catch {
+			problems.push(`Turned off the plugin event ${key}, because its saved choice is invalid`);
+		}
+		places += usedPlaces(entry);
+		const fits = places <= MAX_PLUGIN_NOTICES;
+		if (!fits && usedPlaces(entry)) {
+			problems.push(`Turned off the plugin event ${key}, because only ${MAX_PLUGIN_NOTICES} can be on`);
+		}
+		kept[key] = fits ? entry[key] : disabled;
+	}
+	// Any text can be a key, so count the ones that are not an event.
+	const unnamed = keys.length - named.length;
+	if (unnamed) { problems.push(`Dropped saved choices without a valid plugin.event name: ${unnamed}`); }
+	return {kept, problems};
 }
+
+export const storedChoices = (raw: unknown) => recoverChoices(raw).kept;
 
 export function sameChoice(a: Choices[string], b: Choices[string]) {
 	return a.enabled === b.enabled && a.maintenance === b.maintenance && Boolean(a.both) === Boolean(b.both);

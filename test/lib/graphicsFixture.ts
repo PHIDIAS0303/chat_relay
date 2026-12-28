@@ -3,7 +3,8 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {hash} from "node:crypto";
 import {
-	pixelDigestV1, type AssetConnection, type AssetImage, type AssetSnapshot, type IconQuery,
+	AssetLibrary, pixelDigestV1, type AssetConnection, type AssetImage, type AssetService, type AssetSnapshot,
+	type IconQuery,
 } from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
 import {onTestFinished, vi} from "vitest";
@@ -88,9 +89,9 @@ export function publishing(initial: AssetSnapshot = replay(), ids: number[] = [p
 					return () => listeners.delete(listener);
 				},
 				async snapshot() {
-					if (!ids.includes(id)) { throw new Error("Unknown pack"); }
 					const epoch = generation;
-					const reader = await open();
+					// The library has no artwork for another pack, and no error either.
+					const reader = ids.includes(id) ? await open() : replay([]);
 					return {
 						...reader, identity: `${id}/${reader.identity}/${epoch}`,
 						assertCurrent() {
@@ -112,6 +113,11 @@ export function publishing(initial: AssetSnapshot = replay(), ids: number[] = [p
 		},
 	};
 }
+
+/** Connect the plugin to this provider. The library promises its whole service, of which the plugin reads one part. */
+export const connectTo = (provider: AssetConnection) => (
+	vi.spyOn(AssetLibrary, "connect").mockResolvedValue(provider as AssetConnection & AssetService)
+);
 
 const TILES = {
 	item: ["iron-plate", "copper-plate"], achievement: ["getting-on-track"], technology: ["mining-productivity-3"],

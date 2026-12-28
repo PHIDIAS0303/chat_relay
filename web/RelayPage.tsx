@@ -5,18 +5,20 @@ import {Button, Space, Spin, Tabs, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
-	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, PluginTemplatesRequest,
+	CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION, MANAGE_ICONS_PERMISSION, PluginTemplatesRequest,
+	PluginTemplateSourcesRequest,
 	SERVER_EMOJI_PERMISSION,
 } from "../index.js";
 import {DirectionButtons} from "./DirectionButtons.js";
+import {CommandsTab} from "./Commands.js";
 import {Notifications} from "./Notifications.js";
 import {EmojiTab} from "./EmojiTab.js";
 import {HasRelayDraft} from "./IconRegistry.js";
 import {AtlasShareRequest, DEFAULT_PING_MODE, parsePingMode} from "../lib/pings.js";
 import {useImageExport} from "./ImageExport.js";
 import {
-	TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE,
-	TEMPLATE, TOKEN,
+	DEFAULT_ROW_NAME, TO_DISCORD, TO_GAME, GAME_PREFIX, INVITE, keyOf, messageSetting, PING_COORDINATES, PING_MAPS,
+	reviewLabel, SEPARATE_MAINTENANCE, TEMPLATE, TOKEN,
 } from "../lib/settings.js";
 import {mapTemplates, TEMPLATES, templateKind} from "../lib/templates.js";
 import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
@@ -25,7 +27,7 @@ import {useLookup} from "./SelectById.js";
 import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
 import {Channels} from "./Channels.js";
-import {reviewLabel, SettingsReview} from "./SettingsReview.js";
+import {SettingsReview} from "./SettingsReview.js";
 import {useDiscord} from "./useDiscord.js";
 import {InviteField} from "./InviteInput.js";
 import {GamePrefixField} from "./GamePrefixField.js";
@@ -35,9 +37,12 @@ import {useRelaySettings, type RelaySettings} from "./useRelaySettings.js";
 
 const {Paragraph} = Typography;
 
-const DEFAULT_ROW: Row = {key: "default", owner: null, name: "Default"};
+const DEFAULT_ROW: Row = {key: "default", owner: null, name: DEFAULT_ROW_NAME};
 
-export type Tab = "settings" | "templates" | "emojis";
+export type Tab = "settings" | "templates" | "emojis" | "commands";
+
+/** The tabs that are saved together. The others save each change by itself. */
+const SHARED_DRAFT: ReadonlySet<Tab> = new Set<Tab>(["settings", "templates"]);
 
 function SettingsHeader({tab, bot, showBot, mayWrite}: {
 	tab: Tab, bot: BotRowProps, showBot: boolean, mayWrite: boolean,
@@ -72,6 +77,7 @@ function usePluginNotices(read: boolean) {
 	const control = useContext(ControlContext);
 	const [{events, variables}, setOffers] = useState<PluginOffers>({events: [], variables: []});
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
 		if (!read) { return; }
 		let generation = 0;
@@ -79,7 +85,8 @@ function usePluginNotices(read: boolean) {
 			generation += 1;
 			const request = generation;
 			try {
-				const result = await control.send(new PluginTemplatesRequest());
+				const result = await control.send(new PluginTemplateSourcesRequest())
+					.catch(() => control.send(new PluginTemplatesRequest()));
 				if (request === generation) { setOffers(result); setState("ready"); }
 			} catch {
 				if (request === generation) { setState("failed"); }
@@ -87,9 +94,20 @@ function usePluginNotices(read: boolean) {
 		};
 		void refresh();
 		window.addEventListener("focus", refresh);
-		return () => { generation += 1; window.removeEventListener("focus", refresh); };
-	}, [control, read]);
-	return {events, variables, state};
+		control.connector.on("connect", refresh);
+		control.connector.on("resume", refresh);
+		return () => {
+			generation += 1;
+			window.removeEventListener("focus", refresh);
+			control.connector.off("connect", refresh);
+			control.connector.off("resume", refresh);
+		};
+	}, [control, read, attempt]);
+	function retry() {
+		setState("loading");
+		setAttempt(n => n + 1);
+	}
+	return {events, variables, state, retry};
 }
 
 function useRelayPermissions() {
@@ -111,9 +129,20 @@ function useRelayPermissions() {
 function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, botName?: string | null) {
 	const [params, navigate] = useSearchParams();
 	const account = useAccount();
+	const {pluginInfos} = useContext(ControlContext);
 	const active = params.get("tab");
-	const tab: Tab = canRead && (active === "templates" || active === "emojis") ? active : "settings";
-	const servers = Boolean(canEdit && account.hasPermission(MANAGE_ICONS_PERMISSION)
+	// Graphics was the library's original name. Catalogs can be empty while the plugin is enabled.
+	const hasLibrary = ["asset_library", "graphics"].some(name => pluginInfos.get(name)?.enabled);
+	const tabs: {key: Tab; label: string}[] = [{key: "settings", label: "Settings"}];
+	if (canRead) {
+		tabs.push({key: "templates", label: "Templates"});
+		if (hasLibrary) { tabs.push({key: "emojis", label: "Emojis"}); }
+		if (account.hasPermission(MANAGE_COMMANDS_PERMISSION)) {
+			tabs.push({key: "commands", label: "Commands"});
+		}
+	}
+	const tab = tabs.find(item => item.key === active)?.key ?? "settings";
+	const servers = Boolean(canEdit && hasLibrary && account.hasPermission(MANAGE_ICONS_PERMISSION)
 		&& account.hasPermission(SERVER_EMOJI_PERMISSION) && account.hasPermission("core.mod_pack.list"));
 	const requested = params.get("server");
 	const serverId = servers && requested && isDiscordId(requested) ? requested : undefined;
@@ -132,6 +161,7 @@ function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, 
 		settings: [{name: "Chat Relay"}],
 		templates: [home, {name: "Templates"}],
 		emojis: [home, {name: "Emojis", path: path("emojis")}, {name}],
+		commands: [home, {name: "Commands"}],
 	}[tab];
 	const setTab = (to: string, event?: string) => {
 		const next = location(to, serverId);
@@ -139,7 +169,7 @@ function useTabNavigation(lookups: Lookups, canEdit: boolean, canRead: boolean, 
 		navigate(next);
 	};
 	return {
-		tab, nav, setTab, event: params.get("event") ?? "",
+		tab, tabs, nav, setTab, event: params.get("event") ?? "",
 		// A link hides the panel it was in. Continue at the top of the other one.
 		openTab: (to: Tab, event?: string) => {
 			setTab(to, event);
@@ -165,7 +195,7 @@ export default function RelayPage() {
 	} = useRelayPermissions();
 	const [instances] = useInstances();
 	const [rotating, setRotating] = useState(false);
-
+	const leaveCommands = useRef<() => Promise<boolean>>();
 
 	// Templates are never started, so they relay nothing.
 	const relaying = canReadInstances
@@ -175,7 +205,7 @@ export default function RelayPage() {
 		: [];
 	const settings = useRelaySettings(relaying.map(instance => instance.id), canReadController);
 	const {text, set} = settings;
-	const {events, variables, state} = usePluginNotices(canReadController);
+	const {events, variables, state, retry} = usePluginNotices(canReadController);
 
 	const instanceRows: Row[] = relaying.map(instance => ({
 		key: String(instance.id), owner: instance.id, name: instance.name, unread: settings.unread.has(instance.id),
@@ -186,7 +216,7 @@ export default function RelayPage() {
 		canReadController, canWriteController, canWriteInstances,
 	});
 	const {bot, answered, failed, lookups, refresh, tokenStored} = useDiscord(canAskBot, channelRows);
-	const {tab, setTab, openTab, nav, destination, event} = useTabNavigation(lookups,
+	const {tab, tabs, setTab, openTab, nav, destination, event} = useTabNavigation(lookups,
 		canChooseServer, canReadController, bot?.name);
 	const {images, refreshImages} = useImageExport(canReadController);
 	const typedToken = text(null, TOKEN);
@@ -219,7 +249,7 @@ export default function RelayPage() {
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
 	// Settings and Templates share one draft, so they share the bar that saves it.
-	const editing = shown && tab !== "emojis";
+	const editing = shown && SHARED_DRAFT.has(tab);
 	const review = mayWrite && <SettingsReview
 		settings={settings}
 		events={events}
@@ -281,14 +311,21 @@ export default function RelayPage() {
 		</LookupContext.Provider>
 	);
 	const editor = <LookupContext.Provider value={lookups}>
-		<Templates settings={settings} disabled={!canWriteController || settings.saving} preview={preview}
-			bot={bot} state={state} event={event} choose={key => setTab("templates", key)} />
+		<Templates active={tab === "templates"} settings={settings} disabled={!canWriteController || settings.saving}
+			preview={preview}
+			bot={bot} state={state} retry={retry} event={event} choose={key => setTab("templates", key)} />
 	</LookupContext.Provider>;
 	const emojis = <LookupContext.Provider value={lookups}>
 		<HasRelayDraft.Provider value={settings.edits.size > 0}>
 			<EmojiTab botProps={botProps} canAskBot={canAskBot} destination={destination} />
 		</HasRelayDraft.Provider>
 	</LookupContext.Provider>;
+	const commands = <LookupContext.Provider value={lookups}>
+		<CommandsTab leave={leaveCommands} active={tab === "commands"}
+			servers={[...instances.values()].filter(instance => !instance.isTemplate)
+				.map(({id, name, status}) => ({id, name, running: status === "running"}))} />
+	</LookupContext.Provider>;
+	const panels = {settings: dashboard, templates: editor, emojis, commands};
 	return <PageLayout nav={nav}>
 		{editing
 			? <SettingsHeader tab={tab} mayWrite={mayWrite} showBot={showBot} bot={botProps} />
@@ -298,11 +335,9 @@ export default function RelayPage() {
 			Couldn’t read controller settings.{" "}
 			<Button type="link" size="small" className="cr-inline-link" onClick={settings.reload}>Try again</Button>
 		</Paragraph>}
-		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={setTab} items={[
-			{key: "settings", label: "Settings", children: dashboard},
-			{key: "templates", label: "Templates", children: editor},
-			{key: "emojis", label: "Emojis", children: emojis},
-		]} /> : dashboard)}
+		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={async next => {
+			if (!leaveCommands.current || await leaveCommands.current()) { setTab(next); }
+		}} items={tabs.map(item => ({...item, children: panels[item.key]}))} /> : dashboard)}
 		{editing && review}
 	</PageLayout>;
 }
@@ -336,15 +371,17 @@ function useAtlasShare(tab: Tab, shown: boolean, saving: boolean) {
 	return configured;
 }
 
-function Templates({settings, disabled, preview, event, choose, bot, state}: {
+function Templates({active, settings, disabled, preview, event, choose, bot, state, retry}: {
+	active: boolean;
 	settings: RelaySettings, disabled: boolean, preview: PreviewProps, bot: BotRowProps["bot"],
+	retry: () => void,
 	event: string, choose: (key: string) => void, state: ReturnType<typeof usePluginNotices>["state"],
 }) {
 	const {text, set} = settings;
 	const savedPings = settings.savedOf(null, PING_COORDINATES);
 	return <div className="cr-dashboard">
-		<TemplateField
-			event={event} choose={choose} bot={bot} settings={settings} state={state}
+		<TemplateField active={active}
+			event={event} choose={choose} bot={bot} settings={settings} state={state} retry={retry}
 			value={text(null, TEMPLATE) ?? ""}
 			onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}
 			onChange={value => set(null, TEMPLATE, value || null)}

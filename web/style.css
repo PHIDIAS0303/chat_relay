@@ -99,8 +99,17 @@
 .cr-routing td > span:first-child { display: none; }
 .cr-place-select.ant-select { width: 100%; }
 .cr-routing .ant-select-selection-placeholder { color: #969ba6; }
-.cr-channel-control { min-width: 0; display: flex; gap: 4px; align-items: center; }
+.cr-channel-control { min-width: 0; display: flex; gap: 4px; align-items: center; container-type: inline-size; }
 .cr-channel-control .cr-place-select { min-width: 0; flex: 1; }
+/* Let short status messages use two lines inside a narrow picker. Channel names still truncate. */
+.cr-channel-state {
+	display: inline-block;
+	vertical-align: middle;
+	white-space: normal;
+	font-size: clamp(12px, 7.5cqi, 14px);
+	line-height: 1.05;
+	letter-spacing: -0.015em;
+}
 .cr-channel-control .cr-info { font-size: 16px; }
 .cr-channel-control .cr-warning { color: #ffc45b; }
 .cr-channel-control .cr-error { color: #ff7875; }
@@ -253,9 +262,10 @@
 	color: #d5d9e3;
 	font-size: 14px;
 }
-.cr-achievement strong { display: block; font-size: 16px; margin-bottom: 2px; }
-.cr-achievement img { flex-shrink: 0; object-fit: contain; }
-.cr-research { border-color: #59b8ec; gap: 8px; font-weight: 600; padding: 8px 12px; }
+:is(.cr-achievement, .cr-research) strong { display: block; font-size: 16px; margin-bottom: 2px; }
+:is(.cr-achievement, .cr-research) img { flex-shrink: 0; object-fit: contain; }
+.cr-research { border-color: #59b8ec; flex-direction: column; align-items: flex-start; gap: 8px; }
+.cr-research img { display: block; max-width: min(100%, 300px); height: auto; }
 .cr-chat-direction { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px;
 	padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--cr-line); }
 .cr-chat-direction h3 { margin: 0 auto 0 0; }
@@ -358,24 +368,47 @@
 .cr-notices > div { margin-top: 0; }
 .cr-notices > p.cr-muted { margin: 10px 0 2px; }
 .cr-notices > p .ant-btn { font-size: inherit; height: auto; color: var(--cr-blue); }
-.cr-notice { padding: 10px 0; }
+.cr-notice { padding: 2px 0; }
+.cr-notice .cr-pair button:focus-visible { outline-offset: 0; }
 .cr-notice:last-child { padding-bottom: 0; }
 .cr-notice + .cr-notice { border-top: 1px solid #303339; }
 .cr-notice-label { font-weight: 500; color: #e3e8f1; }
 .cr-notice .cr-muted { font-size: 12px; margin-top: 2px; }
-.cr-notices > .cr-provider { margin-top: 10px; overflow-wrap: anywhere; border-top: 1px solid var(--cr-line); }
-.cr-provider h4 { margin: 14px 0 0; color: var(--cr-blue); text-transform: capitalize; }
+.cr-notices > .cr-provider { margin-top: 6px; border-top: 1px solid var(--cr-line); }
+.cr-notices > .cr-provider:has(.cr-plugin-toggle[aria-expanded=false]) + .cr-provider { margin-top: 0; }
+.cr-provider > h4 { margin: 0; color: var(--cr-blue); font-size: 14px; font-weight: 600; }
+.cr-plugin-toggle {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	width: 100%;
+	min-height: 36px;
+	padding: 4px 0;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	text-transform: capitalize;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+.cr-plugin-toggle:hover { background: #24292e; color: var(--cr-blue); }
+.cr-plugin-toggle:focus-visible { outline: 2px solid #b1d5ff; outline-offset: -2px; }
+.cr-plugin-toggle .anticon { font-size: 11px; }
+.cr-plugin-toggle[aria-expanded=true] .anticon { transform: rotate(90deg); }
 @container (max-width: 700px) {
 	.cr-chat-direction, .cr-notices { --buttons: 54%; }
 	.cr-pair button { font-size: 13px; padding: 0 5px; }
 }
 @container (max-width: 590px) {
-	.cr-notice { grid-template-columns: minmax(0, 1fr); row-gap: 7px; padding: 12px 0; }
+	.cr-notice { grid-template-columns: minmax(0, 1fr); row-gap: 4px; padding: 8px 0; }
 	.cr-notice-heading { display: block; }
 	.cr-notice-heading > div { margin-top: 12px; }
 	.cr-notices[data-single=true] .cr-notice-heading > div { display: none; }
 	.cr-chat-direction h3, .cr-chat-direction .cr-pair { width: 100%; }
-	.cr-pair button { min-height: 42px; }
+	.cr-pair button, .cr-plugin-toggle { min-height: 42px; }
 }
 .cr-dialog { display: grid; gap: 12px; margin-top: 16px; overflow-wrap: anywhere; }
 .cr-send-test.ant-btn { max-width: calc(100% - 100px); }

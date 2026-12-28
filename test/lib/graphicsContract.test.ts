@@ -2,14 +2,15 @@ import {mkdtemp, readdir, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Check as matches} from "@sinclair/typebox/value";
-import {AssetLibrary, type AssetSnapshot} from "@solarcloud7/clusterio-asset-library";
+import {AssetLibrary, type AssetSnapshot, type IconQuery} from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import fixture from "../fixtures/chat-relay-v1.json" with {type: "json"};
+import {checkedUser} from "../fakes.js";
 import type {ApplicationEmoji} from "../../discord/index.js";
 import {IconThumbnailsRequest, plugin, THUMBNAIL_BATCH} from "../../index.js";
 import {exportedIconLookup} from "../../lib/exportedIcons.js";
-import {formatDoctor, IconDoctorRequest, IconReportSchema} from "../../lib/iconReport.js";
+import {formatDoctor, IconReportSchema} from "../../lib/iconReport.js";
 import {IconSync} from "../../lib/iconSync.js";
 import {pixelDigest} from "../../lib/iconTiles.js";
 import {
@@ -37,14 +38,68 @@ function harness(reader: AssetSnapshot = replay()) {
 		applicationId: "123456789012345678", generation: Symbol("bot"), create,
 		list: vi.fn(async () => [...remote]),
 	};
-	const images = exportedIconLookup(directory, control.provider);
+	const images = exportedIconLookup(directory, control.provider, vi.fn());
 	let active = pack;
 	const engine = new IconSync({
-		directory, session: () => session, pack: () => active, mayManage: id => id === "operator",
+		directory, session: () => session, pack: () => active, mayManage: id => id === "operator", warn: vi.fn(),
 		packById: id => (id === pack.id ? pack : undefined),
 	}, images);
 	return {...control, engine, images, create, session, reassign() { active = {...pack, id: 43}; }};
 }
+
+it("batches only uncached thumbnails and keeps badges, sizes and generations separate", async () => {
+	const reader = replay();
+	const getIcons = vi.fn((queries: readonly IconQuery[]) => Promise.all(queries.map(reader.getIcon)));
+	const snapshot = {...reader, getIcons};
+	const {images, publish} = harness(snapshot);
+	const revision = (await images.prepare(pack))!;
+	const first = await images.thumbnails(pack, [plate, planet, plate], revision, 64);
+	expect(first[0]).toBe(first[2]);
+	expect(getIcons).toHaveBeenCalledOnce();
+	expect(getIcons.mock.calls[0][0]).toHaveLength(2);
+	expect(await images.thumbnails(pack, [planet, plate], revision, 64)).toEqual([first[1], first[0]]);
+	expect(getIcons).toHaveBeenCalledOnce();
+	const [small] = await images.thumbnails(pack, [plate], revision);
+	expect(decode(small!).width).toBe(32);
+	const [badged] = await images.thumbnails(pack, [variant], revision, 64);
+	expect(badged).toBeTruthy();
+	expect(badged).not.toBe(first[0]);
+	publish(snapshot);
+	await expect(images.thumbnails(pack, [plate], revision, 64)).rejects.toThrow("Export changed");
+	await images.thumbnails(pack, [plate], (await images.prepare(pack))!, 64);
+	expect(getIcons).toHaveBeenCalledTimes(4);
+});
+
+it("keeps good thumbnails and retries failed tiles without caching gaps", async () => {
+	const reader = replay();
+	const getIcons = vi.fn((queries: readonly IconQuery[]) => Promise.all(queries.map(reader.getIcon)));
+	getIcons.mockImplementationOnce(async queries => [undefined, await reader.getIcon(queries[1])]);
+	const snapshot = {...reader, getIcons};
+	const {images} = harness(snapshot);
+	const revision = (await images.prepare(pack))!;
+	const read = () => images.thumbnails(pack, [plate, planet], revision, 64);
+	const first = await read();
+	expect(first[0]).toBeNull();
+	expect(first[1]).toBeTruthy();
+	expect((await read())[0]).toBeTruthy();
+	expect(getIcons.mock.calls[1][0]).toHaveLength(1);
+});
+
+it("retries a failed batch and rejects results revoked during a read", async () => {
+	const reader = replay();
+	const getIcons = vi.fn((queries: readonly IconQuery[]) => Promise.all(queries.map(reader.getIcon)));
+	const snapshot = {...reader, getIcons};
+	const {images, publish} = harness(snapshot);
+	const revision = (await images.prepare(pack))!;
+	const read = () => images.thumbnails(pack, [plate], revision, 64);
+	getIcons.mockRejectedValueOnce(new Error("Offline"));
+	expect(await read()).toEqual([null]);
+	getIcons.mockImplementationOnce(async queries => {
+		publish();
+		return Promise.all(queries.map(reader.getIcon));
+	});
+	await expect(read()).rejects.toThrow("Export changed");
+});
 
 async function checkContract(reader: AssetSnapshot) {
 	const {engine, create, images, open} = harness(reader);
@@ -67,6 +122,9 @@ async function checkContract(reader: AssetSnapshot) {
 	expect(matches(IconThumbnailsRequest.Response.jsonSchema, thumbs)).toBe(true);
 	const previews = thumbs.map(png => decode(png!));
 	expect(previews.map(image => image.width)).toEqual([32, 32]);
+	const grid = await engine.thumbnails({packId: pack.id}, [plate, planet], report.revision!, 64);
+	expect(matches(IconThumbnailsRequest.Response.jsonSchema, grid)).toBe(true);
+	expect(grid.map(png => decode(png!).width)).toEqual([64, 64]);
 	expect(previews.map(image => image.data[31 * 32 * 4])).toEqual([40, 120]);
 	const plan = await engine.plan("operator", 1, selection);
 	expect(plan.revision).toBe(report.revision);
@@ -91,6 +149,96 @@ async function checkContract(reader: AssetSnapshot) {
 }
 
 describe("public Asset Library snapshots", () => {
+	it("borrows an effect slot once, only for artwork without a usable menu position", async () => {
+		const sample = (name: string) => fixture.icons.find(icon => icon.name === name)!;
+		const rail = {...sample("spidertron"), name: "elevated-rail", type: "elevated-straight-rail"};
+		const remnants = {...rail, name: "rail-remnants", type: "rail-remnants"};
+		const railBlast = {...rail, name: "rail-blast", type: "explosion"};
+		const fountain = {...sample("orbit"), name: "fountain", category: "entity", type: "particle-source"};
+		const spray = {...fountain, name: "spray", type: "explosion"};
+		const water = {...sample("shared"), name: "water", type: "fluid", category: "fluid"};
+		const splash = {...water, name: "water-splash", category: "entity", type: "explosion"};
+		const blast = {...sample("nauvis"), name: "blast", category: "entity", type: "explosion"};
+		const chest = sample("iron-plate");
+		const burst = {...chest, name: "chest-explosion", category: "entity", type: "explosion"};
+		const reader = replay([rail, remnants, railBlast, spray, fountain, water, splash, blast, burst, chest]);
+		const group = (id: string, members: typeof fixture.icons) => ({
+			id, icon: {type: "item-group" as const, name: id}, localeKey: id, subgroups: [{id, members}],
+		});
+		const getIconMenu = async () => ({unplaced: [], groups: [
+			group("effects", [remnants, blast, splash, burst, spray, railBlast]),
+			group("items", [chest]), group("fluids", [water]), group("decorations", [fountain]),
+		]});
+		const getIcon = vi.fn((query: IconQuery) => reader.getIcon(
+			query.type === "item-group" ? {type: "item", name: "iron-plate"} : query,
+		));
+		const source = {...reader, getIconMenu, getIcon};
+		const {engine, create, publish} = harness(source);
+		const report = await engine.doctor({packId: pack.id});
+		expect(report.rows.map(row => row.id).sort()).toEqual(["elevated-rail", "fountain", "iron-plate", "water"]);
+		expect(report.layout?.groups.map(g => [g.id, g.rows])).toEqual([
+			["effects", [["entity:elevated-rail"]]],
+			["items", [["item:iron-plate"]]],
+			["fluids", [["fluid:water"]]],
+			["decorations", [["entity:fountain"]]],
+		]);
+		// A group with unavailable artwork cannot take a slot away from a working tab.
+		publish({...source, getIcon: async query => (query.name === "effects" ? undefined : getIcon(query))});
+		const partial = await engine.doctor({packId: pack.id});
+		expect(partial.layout?.groups.map(g => g.id)).toEqual(["items", "fluids", "decorations"]);
+		// An unavailable native tab leaves a fallback, even if it appeared earlier in the menu.
+		publish({...source, getIcon: async query => (query.name === "decorations" ? undefined : getIcon(query))});
+		const fallback = await engine.doctor({packId: pack.id});
+		expect(fallback.layout?.groups[0].rows).toEqual([["entity:elevated-rail", "entity:fountain"]]);
+		expect(create).not.toHaveBeenCalled();
+	});
+
+	it("puts ordered navigation in pack reports only and keeps it separate from the inventory", async () => {
+		const reader = replay();
+		const group = {type: "item-group", name: "custom-tab"} as const;
+		const getIconMenu = vi.fn(async () => ({unplaced: [], groups: [{
+			id: group.name, localeKey: "item-name.iron-plate", icon: group,
+			subgroups: [
+				{id: "planets", members: [{category: "space-location", type: "planet", name: "nauvis"}]},
+				{id: "plates", members: [{category: "item", type: "tool", name: "iron-plate"},
+					{category: "item", type: "item", name: "iron-plate"}]},
+			],
+		}]}));
+		const getIcon = vi.fn((query: Parameters<typeof reader.getIcon>[0]) => reader.getIcon(
+			query.type === "item-group" ? {type: "item", name: "iron-plate"} : query,
+		));
+		const snapshot = {...reader, getIcon, getIconMenu};
+		const {engine, publish, create} = harness(snapshot);
+		const target = {packId: pack.id};
+		const [scan] = await engine.scan([target]);
+		expect(getIconMenu).not.toHaveBeenCalled();
+		const report = await engine.doctor(target);
+		expect(report.layout).toEqual({packId: pack.id, revision: report.revision, groups: [{
+			id: group.name, label: "Iron plate", png: expect.any(String),
+			rows: [["space-location:nauvis"], ["item:iron-plate"]],
+		}]});
+		expect(matches(IconReportSchema, JSON.parse(JSON.stringify(report)))).toBe(true);
+		expect(report.rows).toEqual(scan.rows);
+		expect(getIcon).toHaveBeenCalledWith(group);
+		expect((await engine.doctor(target)).layout).toEqual(report.layout);
+		expect(getIconMenu).toHaveBeenCalledOnce();
+		expect(create).not.toHaveBeenCalled();
+		publish(replay());
+		expect(await engine.doctor(target)).not.toHaveProperty("layout");
+	});
+
+	it("keeps the list on unavailable menus and rejects a pack replacement during navigation reads", async () => {
+		const getIconMenu = vi.fn().mockRejectedValueOnce(new Error("Unavailable"));
+		const snapshot = {...replay(), getIconMenu};
+		const {engine, publish} = harness(snapshot);
+		const target = {packId: pack.id};
+		const report = await engine.doctor(target);
+		expect(report.rows).toHaveLength(8);
+		expect(report).not.toHaveProperty("layout");
+		getIconMenu.mockImplementationOnce(async () => { publish(replay()); return undefined; });
+		await expect(engine.doctor(target)).rejects.toThrow(/changed/i);
+	});
+
 	it("matches every enhanced PNG and visual digest in the generated fixture", async () => {
 		const reader = await (await AssetLibrary.openCatalog(await writeCatalog())).snapshot();
 		const rows = await reader.getInventory([...new Set(fixture.icons.map(row => row.category))]);
@@ -179,7 +327,7 @@ describe("Graphics inventory and operator approval", () => {
 		vi.spyOn(provider, "forPack").mockReturnValueOnce({
 			...scope, onChange() { throw new Error("Provider unavailable"); },
 		});
-		const images = exportedIconLookup(directory, provider);
+		const images = exportedIconLookup(directory, provider, vi.fn());
 		expect(await images.icon(pack, "item", plate.id)).toBeUndefined();
 		expect(images.revision(pack)).toBeUndefined();
 		expect(await images.prepare(pack)).toMatch(/^graphics:/);
@@ -301,7 +449,7 @@ describe("Graphics inventory and operator approval", () => {
 	it("restricts previews to bounded, authorized prototype lookups against one revision", async () => {
 		const {engine, session} = harness();
 		const checkPermission = vi.fn();
-		IconThumbnailsRequest.permission({checkPermission} as Parameters<typeof IconDoctorRequest.permission>[0]);
+		IconThumbnailsRequest.permission(checkedUser({checkPermission}));
 		expect(checkPermission.mock.calls).toEqual([
 			["core.controller.get_config"], ["core.instance.get_config"], ["chat_relay.channel.check"],
 		]);

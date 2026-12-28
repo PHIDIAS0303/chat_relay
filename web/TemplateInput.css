@@ -13,6 +13,9 @@
 	color: #adb8c8;
 	text-transform: capitalize;
 }
+.cr-template-picker .cr-provider > h4 { margin: 0; font-size: 12px; }
+.cr-template-picker .cr-plugin-toggle { min-height: 35px; padding-inline: 10px; }
+.cr-template-picker .cr-provider + .cr-provider { margin-top: 0; }
 
 .cr-template-picker > div > button {
 	width: 100%;
@@ -139,4 +142,37 @@
 	.cr-ping-options .cr-clock .ant-radio-group { grid-column: 1 / -1; grid-template-columns: auto 1fr 1.3fr; }
 	.cr-ping-options .cr-map-toggle { grid-column: 2; grid-row: 1; }
 	.cr-ping-options .cr-clock > small { grid-column: 1 / -1; }
+}
+
+.cr-template-text { position: relative; }
+.cr-template-text textarea.ant-input, .cr-template-mirror {
+	font: 14px/22px Consolas, monospace;
+	letter-spacing: normal;
+	white-space: pre-wrap;
+	overflow-wrap: break-word;
+	padding: 11px 12px;
+}
+.cr-template-text textarea.ant-input {
+	display: block;
+	caret-color: #f4faff;
+	-webkit-text-fill-color: transparent;
+}
+.cr-template-text textarea.ant-input::placeholder { -webkit-text-fill-color: #888; }
+.cr-template-mirror {
+	position: absolute;
+	inset: 1px auto auto 1px;
+	box-sizing: border-box;
+	overflow: hidden;
+	pointer-events: none;
+	color: #eef2f7;
+}
+.cr-template-mirror span, .cr-variable-choice[aria-pressed="true"] code { color: #73e4a6; }
+.cr-variables .ant-btn-default[aria-pressed="true"], .cr-variable-choice[aria-pressed="true"] {
+	color: #87efb4;
+	background: #12382c;
+	border-color: #328760;
+}
+@media (forced-colors: active) {
+	.cr-template-mirror { display: none; }
+	.cr-template-text textarea.ant-input { -webkit-text-fill-color: currentColor; }
 }

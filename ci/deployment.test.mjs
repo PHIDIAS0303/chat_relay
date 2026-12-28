@@ -3,7 +3,8 @@ import {mkdir, mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
-import {bindPath, checkGames, plugin, replace, stopStack} from "../scripts/deployment.mjs";
+import {bindPath, checkGames, installation, plugin, replace, stopStack} from "../scripts/deployment.mjs";
+import {buildHash, registeredPath} from "../scripts/installed.mjs";
 
 async function fixture(t) {
 	const root = await mkdtemp(join(tmpdir(), "chat-relay-"));
@@ -100,6 +101,50 @@ test("an unclean initial stop or a restarting container blocks file swaps", () =
 test("Docker Desktop path aliases identify the same plugin directory", () => {
 	assert.equal(bindPath("/run/desktop/mnt/host/c/repo"), bindPath("C:/repo"));
 	assert.notEqual(bindPath("/host_mnt/c/other"), bindPath("C:/repo"));
+});
+
+const shared = "/clusterio/external_plugins";
+const mount = {Type: "bind", Destination: shared, Source: "/run/desktop/mnt/host/c/stack/plugins"};
+const embedded = "/clusterio/plugins/chat_relay";
+
+test("the existing all-bind stack and image controller both require the actual registered path", () => {
+	const detected = (path, mounts, controller = true) => (
+		installation(path, mounts, "C:/stack/plugins", controller)
+	);
+	for (const controller of [true, false]) {
+		assert.equal(detected(`${shared}/chat_relay`, [mount], controller), "shared");
+	}
+	assert.equal(detected(embedded, [{Destination: "/clusterio/plugins/surface_export"}]), "image");
+	assert.throws(() => installation(embedded, [], "C:/stack/plugins", true, true), /only the hosts/);
+	assert.equal(installation(`${shared}/chat_relay`, [mount], "C:/stack/plugins", true, true), "shared");
+	assert.throws(() => detected(embedded, [], false));
+	assert.throws(() => detected(embedded, [mount]));
+	assert.throws(() => detected(`${shared}/chat_relay`, []));
+	assert.throws(() => detected(`${shared}/other`, [mount]));
+	assert.throws(() => detected(`${shared}/chat_relay`, [{...mount, Source: "C:/other"}]));
+	assert.throws(() => detected(`${shared}/chat_relay`, [{...mount, Type: "volume"}]));
+	assert.throws(() => detected(`${shared}/chat_relay`, [mount, {Destination: `${shared}/extra`}]));
+	for (const Destination of ["/clusterio", "/clusterio/plugins", embedded, `${embedded}/dist`]) {
+		assert.throws(() => detected(embedded, [{Destination}]));
+	}
+});
+
+test("reject missing or ambiguous registrations and distinguish controller-only changes", async t => {
+	for (const path of [embedded, `${shared}/chat_relay`]) {
+		assert.equal(registeredPath([["chat_relay", path]]), path);
+	}
+	for (const path of ["plugins/chat_relay", "external_plugins/chat_relay", "./external_plugins/chat_relay"]) {
+		assert.throws(() => registeredPath([["chat_relay", path]]));
+	}
+	for (const list of [[], [["chat_relay", embedded], ["chat_relay", embedded]], [["chat_relay", "/tmp"]]]) {
+		assert.throws(() => registeredPath(list));
+	}
+	const {live} = await fixture(t);
+	const before = buildHash(live);
+	await writeFile(join(live, "package-lock.json"), "installation metadata");
+	assert.equal(buildHash(live), before);
+	await writeFile(join(live, "dist/node/controller.js"), "new");
+	assert.notEqual(buildHash(live), before);
 });
 
 test("preflight requires one running game per connected host", () => {

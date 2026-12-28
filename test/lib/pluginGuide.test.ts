@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {beforeAll, describe, expect, it} from "vitest";
-import type {InstanceRecord} from "@clusterio/controller";
 import {connect, type ChatRelay, type Send} from "../../contract.js";
+import {instanceRecord, runningInstance} from "../fakes.js";
 import {load} from "../pluginHost.js";
+import {settled} from "../settled.js";
 
 /* Every piece of code in docs/plugin-notifications.md, run as it is written there. */
 
 const session = {player: "Ada", built: 1250, removed: 50};
-const source = {id: 1, status: "running", config: {get: () => false}} as unknown as InstanceRecord;
+const source = runningInstance();
 let blocks: string[];
 let guide: string;
 beforeAll(async () => {
@@ -23,7 +24,6 @@ async function use(start: string, around: string) {
 	if (!code) { throw new Error(`The guide has no example that starts with ${start}`); }
 	return import(/* @vite-ignore */ url(around.replace("CODE", () => code)));
 }
-const settled = () => new Promise(resolve => setImmediate(resolve));
 
 describe("The code in the guide", () => {
 	it("has a TypeScript example that the compiler checks", async () => {
@@ -103,7 +103,7 @@ describe("The code in the guide", () => {
 		const {api} = await use("chatRelay: {", "export const api = {CODE};");
 		const {display_name: read} = (api.chatRelay as ChatRelay<object>).serverVariables!;
 		const server = (config: Record<string, string>) => (
-			{config: {get: (field: string) => config[field]}} as unknown as InstanceRecord
+			instanceRecord({config: {get: field => config[field]}})
 		);
 		expect(read(server({"server_list.display_name": "Main", "instance.name": "a"}))).toBe("Main");
 		expect(read(server({"server_list.display_name": "", "instance.name": "a"}))).toBe("a");

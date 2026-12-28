@@ -1,7 +1,8 @@
 import type {ChannelId} from "./channels.js";
 import {MessageTemplate} from "./messages.js";
 import {transferLine} from "./outbound.js";
-import {channelOn, type RelayConfig, type Route, type Routes, type Side} from "./routes.js";
+import {channelOn, type RelayConfig, type Route, type Routes} from "./routes.js";
+import {SIDES} from "./sides.js";
 import type {Presence} from "./transferBuffer.js";
 
 /** A join or leave with the route it had when it arrived. */
@@ -19,7 +20,6 @@ export interface Delivery {
 	post(channel: ChannelId, source: string, message: string, current: () => boolean): Promise<void>;
 }
 
-const SIDES: readonly Side[] = ["chat", "maintenance"];
 
 function sideOf(event: HeldPresence, channel: ChannelId) {
 	return SIDES.find(side => event.route && channelOn(event.route, side) === channel);

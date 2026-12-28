@@ -231,6 +231,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
       antd:
         specifier: ^5.29.3
         version: 5.29.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -249,6 +252,9 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.1.2
+      undici:
+        specifier: ^7.30.5
+        version: 7.30.5
       vite:
         specifier: ^8.3.4
         version: 8.4.4(@types/node@24.19.5)(yaml@2.9.1)
@@ -260,8 +266,8 @@ importers:
         version: 2.9.1
     optionalDependencies:
       '@solarcloud7/clusterio-asset-library':
-        specifier: 0.9.0
-        version: 0.9.0(@types/node@24.19.5)
+        specifier: 0.10.1
+        version: 0.10.1(@types/node@24.19.5)
 
 packages:
 
@@ -973,8 +979,8 @@ packages:
   '@so-ric/colorspace@1.1.6':
     resolution: {integrity: sha512-/KiKkpHNOBgkFJwu9sh48LkHSMYGyuTcSFK/qMBdnOAlrRJzRSXAOFB5qwzaVQuDl8wAvHVMkaASQDReTahxuw==}
 
-  '@solarcloud7/clusterio-asset-library@0.9.0':
-    resolution: {integrity: sha512-uKewh1Eb1mKIkHY7osT4a1CKMCQDBEaOqqINZUAL0t2cNbxh+46ADQ9CVpegSy7NyD7t9xNgPXzKrzakhROiVQ==}
+  '@solarcloud7/clusterio-asset-library@0.10.1':
+    resolution: {integrity: sha512-mcOQ13CXxsJekXgYP7tG+2lneBPXtyPKbaAQjRCoWWsdGvg62TE3F+HLQofq4ZTxo6bnkLjBl3GBbpQTkqXllg==}
     engines: {node: '>=24'}
 
   '@stylistic/eslint-plugin@6.1.0':
@@ -2821,6 +2827,10 @@ packages:
     resolution: {integrity: sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==}
     engines: {node: '>=18.17'}
 
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
+    engines: {node: '>=20.18.1'}
+
   unified@11.0.5:
     resolution: {integrity: sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==}
 
@@ -3707,7 +3717,7 @@ snapshots:
       color: 5.0.3
       text-hex: 1.0.0
 
-  '@solarcloud7/clusterio-asset-library@0.9.0(@types/node@24.19.5)':
+  '@solarcloud7/clusterio-asset-library@0.10.1(@types/node@24.19.5)':
     dependencies:
       pngjs: 7.0.0
       yauzl: 3.4.0
@@ -5856,6 +5866,8 @@ snapshots:
   undici-types@7.24.6: {}
 
   undici@6.29.2: {}
+
+  undici@7.30.5: {}
 
   unified@11.0.5:
     dependencies:

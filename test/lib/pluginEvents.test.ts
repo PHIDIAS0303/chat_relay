@@ -1,10 +1,14 @@
-import type {ControllerPluginContext} from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 import migrate from "../../migration.js";
 import {plugin as relayPlugin, PluginNoticesRequest} from "../../index.js";
-import {describe, expect, it, vi} from "vitest";
+import {describe, expect, it, onTestFinished, vi} from "vitest";
 import {discoverNotices} from "../../lib/pluginEvents.js";
+import {MessageTemplate} from "../../lib/messages.js";
+import {pluginValues} from "../../lib/pluginTemplates.js";
+import {anyField, controllerContext} from "../fakes.js";
+import {settled} from "../settled.js";
 import {auditChange} from "../../lib/settings.js";
+import {mockLogger} from "../logger.js";
 import {changedChoices, choices, PLUGIN_NOTIFICATIONS} from "../../lib/pluginSettings.js";
 
 const owner = "surface_export";
@@ -29,12 +33,12 @@ function harness(events: unknown[] = [event], enabled = true) {
 	const cleanup = vi.fn();
 	let emit!: (instance: typeof source, name: string, data: unknown, icons?: unknown) => Promise<void>;
 	const subscribe = vi.fn((publish: typeof emit) => { emit = publish; return cleanup; });
-	const waitFor = vi.fn(async () => ({chatRelayV1: {events, subscribe}}));
-	const context = {
+	const waitFor = vi.fn(async (): Promise<{chatRelayV1?: object}> => ({chatRelayV1: {events, subscribe}}));
+	const context = controllerContext({
 		controller: {pluginInfos: [plugin], loadedPlugins, instances, config: {get: () => flags.controller}},
 		plugins: {checkEnabled: () => enabled, waitFor}, logger: {warn},
-	};
-	const discover = () => discoverNotices(context as unknown as ControllerPluginContext, deliver, signal.signal);
+	});
+	const discover = () => discoverNotices(context, deliver, signal.signal);
 	const send = async (data: unknown = event.sample, name = event.name, from = source) => emit(from, name, data);
 	return {
 		discover, send, publish: () => emit, source, instances, flags, loadedPlugins, waitFor,
@@ -43,23 +47,42 @@ function harness(events: unknown[] = [event], enabled = true) {
 }
 
 describe("Controller plugin notifications v1", () => {
+	it("keeps literal Discord syntax as text when an admin edits the inherited message", async () => {
+		const message = "**Guests** <@123456789012345678> {surface} {content}";
+		const sample = {...event.sample, content: "Ada"};
+		const notices = harness([{...event, message, sample}]).discover();
+		const {events: [row]} = await notices.offers(true);
+		expect(row.template).toContain("{surface} {plugin.content}");
+		const edited = MessageTemplate.forPlugin("{content}", `${row.template}!`, {values: pluginValues(row.fields)});
+		expect(edited.render("One", row.sample, 0)).toBe(`${row.sample}!`);
+		expect((await notices.offers()).events[0]).not.toHaveProperty("template");
+	});
+
+	it("offers the original sentence when escaping the legacy default would exceed the limit", async () => {
+		const message = `${"A".repeat(188)} {content}`;
+		const notices = harness([{...event, message, sample: {content: "Ada"}}]).discover();
+		expect((await notices.offers(true)).events[0].template).toBe("{content}");
+	});
+
 	it("round trips the real Clusterio field across a restart, and rejects an invalid route", () => {
 		lib.addPluginConfigFields([relayPlugin as lib.PluginNodeEnvInfo]);
 		const config = new lib.ControllerConfig("controller");
 		expect(config.get(PLUGIN_NOTIFICATIONS)).toEqual({});
 		const value = {[key]: {enabled: true, maintenance: true}};
-		config.set(PLUGIN_NOTIFICATIONS, JSON.stringify(value), "control");
+		anyField(config).set(PLUGIN_NOTIFICATIONS, JSON.stringify(value), "control");
 		const restored = lib.ControllerConfig.fromJSON(config.toJSON(), "controller");
 		expect(restored.get(PLUGIN_NOTIFICATIONS)).toEqual(value);
-		expect(() => restored.set(PLUGIN_NOTIFICATIONS, JSON.stringify({[key]: {channel: "other"}}), "control"))
-			.toThrow();
+		const invalid = JSON.stringify({[key]: {channel: "other"}});
+		expect(() => anyField(restored).set(PLUGIN_NOTIFICATIONS, invalid, "control")).toThrow();
 		expect(restored.get(PLUGIN_NOTIFICATIONS)).toEqual(value);
 		expect(PluginNoticesRequest.permission).toBe("core.controller.get_config");
-		migrate({hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}} as lib.MigrationContext);
+		migrate({
+			hooks: {controllerConfig: lib.ControllerConfig.pluginMigrations}, logger: mockLogger(),
+		} as unknown as lib.MigrationContext);
 		const malformed = lib.ControllerConfig.fromJSON({
 			...config.toJSON(), [PLUGIN_NOTIFICATIONS]: {[key]: {enabled: "false", maintenance: false}},
 		}, "controller");
-		malformed.stage("chat_relay.notify_autosaves", "true", "control");
+		anyField(malformed).stage("chat_relay.notify_autosaves", "true", "control");
 		malformed.commitStaging();
 		expect(malformed.get(PLUGIN_NOTIFICATIONS)).toEqual({[key]: {enabled: false, maintenance: false}});
 		expect(lib.ControllerConfig.fromJSON(config.toJSON(), "controller").get(PLUGIN_NOTIFICATIONS)).toEqual(value);
@@ -70,9 +93,9 @@ describe("Controller plugin notifications v1", () => {
 		const config = new lib.ControllerConfig("controller");
 		const on = {enabled: true, maintenance: false};
 		const full = Object.fromEntries(Array.from({length: 256}, (_, i) => [`former.event_${i}`, on]));
-		config.set(PLUGIN_NOTIFICATIONS, JSON.stringify(full), "control");
+		anyField(config).set(PLUGIN_NOTIFICATIONS, JSON.stringify(full), "control");
 		expect(() => choices({...full, [key]: on})).toThrow("256");
-		const next = {...full, [key]: on};
+		const next: typeof full = {...full, [key]: on};
 		delete next["former.event_0"];
 		const patch = changedChoices(full, next);
 		expect(Object.keys(patch)).toEqual(["former.event_0", key]);
@@ -131,7 +154,7 @@ describe("Controller plugin notifications v1", () => {
 		expect(await absent.discover()()).toEqual([]);
 		expect(absent.waitFor).not.toHaveBeenCalled();
 		const broken = harness();
-		broken.waitFor.mockRejectedValueOnce(new Error("private detail")).mockResolvedValueOnce({} as never);
+		broken.waitFor.mockRejectedValueOnce(new Error("private detail")).mockResolvedValueOnce({});
 		expect(await broken.discover()()).toEqual([]);
 		expect(await broken.discover()()).toEqual([]);
 		broken.subscribe.mockImplementationOnce(() => { throw new Error("private detail"); });
@@ -152,7 +175,7 @@ describe("Controller plugin notifications v1", () => {
 		const list = broken.discover();
 		expect(await list()).toHaveLength(1);
 		broken.signal.abort();
-		await new Promise(resolve => setImmediate(resolve));
+		await settled();
 		expect(broken.warn).toHaveBeenCalledTimes(2);
 		expect(JSON.stringify(broken.warn.mock.calls)).not.toContain("private detail");
 	});
@@ -267,6 +290,61 @@ describe("Controller plugin notifications v1", () => {
 		expect(deliver).toHaveBeenCalledWith(expect.anything(), key,
 			"Surface export finished for \\*\\*@\u200beveryone\\*\\*", expect.any(Function));
 		expect(JSON.stringify(warn.mock.calls)).not.toContain("private detail");
+		expect(warn.mock.calls.filter(([line]) => String(line).includes("some are not posted"))).toHaveLength(1);
+	});
+
+	it("checks a copy of each definition, so that it cannot change after the check", async () => {
+		const label = vi.fn(() => "x".repeat(150)).mockReturnValueOnce(event.label);
+		const changing = Object.defineProperty({...event}, "label", {enumerable: true, get: label});
+		const {discover} = harness([changing]);
+		expect(await discover()()).toMatchObject([{label: event.label}]);
+	});
+
+	it("names a plugin that sends too fast once, and again when it does so after a pause", async () => {
+		vi.useFakeTimers({toFake: ["Date", "performance"]});
+		onTestFinished(() => { vi.useRealTimers(); });
+		// All events of a plugin share one limit.
+		const names = [event.name, "import_finished"];
+		const {discover, send, deliver, warn} = harness(names.map(name => ({...event, name})));
+		await discover()();
+		const burst = async (times: number) => {
+			for (let i = 0; i < times; i++) { await send(event.sample, names[i % 2]); }
+		};
+
+		await burst(5);
+		expect(warn).not.toHaveBeenCalled();
+		await burst(3);
+		expect(deliver).toHaveBeenCalledTimes(5);
+		expect(warn.mock.calls).toEqual([[expect.stringMatching(/surface_export: .*too fast/)]]);
+
+		vi.advanceTimersByTime(5000);
+		await burst(6);
+		expect(deliver).toHaveBeenCalledTimes(10);
+		expect(warn).toHaveBeenCalledTimes(2);
+	});
+
+	it("says why a message was not posted, once per event and reason and without its text", async () => {
+		const names = ["a", "b", "c", "d", "e", "f"];
+		const values = (length: number) => Object.fromEntries(names.map(name => [name, "x".repeat(length)]));
+		const {discover, send, deliver, warn} = harness([{
+			...event, message: names.map(name => `{${name}}`).join(""), sample: values(1),
+		}]);
+		await discover()();
+
+		// Exactly 512 characters.
+		await send({...values(85), a: "x".repeat(87)});
+		expect(deliver).toHaveBeenCalledOnce();
+		expect(warn).not.toHaveBeenCalled();
+
+		await send({...values(85), a: "x".repeat(88)});
+		await send(values(100));
+		expect(warn.mock.calls).toEqual([[expect.stringMatching(/surface_export: export_finished .*512 characters/)]]);
+
+		await send({...values(1), a: "private\ndetail"});
+		expect(warn).toHaveBeenCalledTimes(2);
+		expect(warn).toHaveBeenLastCalledWith(expect.stringMatching(/surface_export: export_finished .*sample/));
+		expect(deliver).toHaveBeenCalledOnce();
+		expect(JSON.stringify(warn.mock.calls)).not.toMatch(/xx|private/);
 	});
 
 	it("audits admin choices without recording provider data", () => {

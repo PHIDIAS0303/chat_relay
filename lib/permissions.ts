@@ -7,6 +7,7 @@ export const REMOVE_APP_ICON_PERMISSION = "chat_relay.icons.remove";
 export const SERVER_EMOJI_PERMISSION = "chat_relay.server_emojis.manage";
 export const RENAME_EMOJI_PERMISSION = "chat_relay.emojis.rename";
 export const REMOVE_EMOJI_PERMISSION = "chat_relay.emojis.remove";
+export const MANAGE_COMMANDS_PERMISSION = "chat_relay.commands.manage";
 
 export function checkPackReader(user: lib.IUser) {
 	user.checkPermission("core.controller.get_config");

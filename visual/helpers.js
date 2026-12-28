@@ -11,7 +11,8 @@ export const previewCount = labels.length + 3; // Chat, transfers and reconnects
 
 export const routingTable = page => page.getByRole("table", {name: "Channel routing"});
 
-export async function openDashboard(page, outage = "") {
+export async function openDashboard(page, outage = "", options = {}) {
+	const {root = new URL("../dist/visual/", import.meta.url), realTime = false} = options;
 	page.on("pageerror", error => { throw error; });
 	// Serve only the built fixture in memory. No controller, Discord or external requests.
 	await page.route("**/*", route => {
@@ -21,10 +22,17 @@ export async function openDashboard(page, outage = "") {
 		if (url.hostname !== "dashboard.test" || !(sample || /^\/(index\.html|assets\/[\w-]+\.(js|css))$/.test(file))) {
 			return route.abort();
 		}
-		return route.fulfill({path: fileURLToPath(new URL(`../dist/visual${file}`, import.meta.url))});
+		return route.fulfill({path: fileURLToPath(new URL(file.slice(1), root))});
 	});
-	await page.clock.install({time: new Date("2026-12-09T08:05:03Z")});
-	await page.goto(`/?outage=${outage}`);
+	// Recorded pointer events and Chromium's compositor must use the same real clock.
+	if (!realTime) { await page.clock.install({time: new Date("2026-12-09T08:05:03Z")}); }
+	const motion = process.env.COMMANDS_MOTION === "on" ? "&motion=on" : "";
+	await page.goto(`/?outage=${outage}${motion}`);
+	if (outage === "new-bot") {
+		await expect(page.getByText("Connected", {exact: true})).toBeVisible();
+		await page.waitForFunction(() => Boolean(window.replyServers));
+		return;
+	}
 	if (outage === "no-instances") {
 		await expect(page.getByRole("row", {name: /Default/}).getByText("#chat", {exact: true})).toBeVisible();
 		return;
@@ -45,7 +53,9 @@ export async function previewAll(page) {
 	await page.getByRole("button", {name: "Preview all events"}).click();
 }
 
-export async function editEvent(page, label) {
+export const pluginToggle = (root, name) => root.getByRole("heading", {name, exact: true}).getByRole("button");
+
+export async function editEvent(page, label, plugin) {
 	const compact = page.getByRole("combobox", {name: "Choose a template"});
 	if (await compact.isVisible()) {
 		const name = await compact.locator("option").evaluateAll((options, title) => (
@@ -53,7 +63,12 @@ export async function editEvent(page, label) {
 		), label);
 		await compact.selectOption(name);
 	} else {
-		await page.getByRole("complementary").getByRole("button", {name: label, exact: true}).click();
+		const picker = page.getByRole("complementary");
+		if (plugin) {
+			const toggle = pluginToggle(picker, plugin);
+			if (await toggle.getAttribute("aria-expanded") === "false") { await toggle.click(); }
+		}
+		await picker.getByRole("button", {name: label, exact: true}).click();
 	}
 	return page.getByLabel(`${label} template`, {exact: true});
 }

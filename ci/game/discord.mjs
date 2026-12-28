@@ -4,7 +4,9 @@ import {DiscordBot} from "/consumer/node_modules/@phidias0303/chat_relay/dist/no
 Object.assign(DiscordBot.prototype, {
 	async connect() {
 		process.on("message", async message => {
-			if (message === "disconnect") {
+			if (message.command) {
+				process.send({answer: await this.commands.use(message.command)});
+			} else if (message === "disconnect") {
 				this.connected = false;
 				this.onGatewayLost();
 			} else if (this.connected) {

@@ -2,11 +2,11 @@ import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controlle
 import {Type, type Static} from "@sinclair/typebox";
 import {Check as matches} from "@sinclair/typebox/value";
 import {decodeOverride} from "./templateMode.js";
-import type {PluginNotice, PluginTemplateNotice, SharedVariable} from "./notices.js";
+import {MAX_TEMPLATE_LENGTH, type PluginNotice, type PluginTemplateNotice, type SharedVariable} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
 import {emojiText, type EmojiLookup} from "./items.js";
 import {
-	fitsEvent, pluginSchema, pluginText as escape, type PluginTemplates, type PluginValue,
+	fitsEvent, pluginSchema, variableName, pluginText as escape, type PluginTemplates, type PluginValue,
 } from "./pluginTemplates.js";
 import type {ChatRelay} from "./pluginApi.js";
 import {initialChoices, INVALID_PLUGIN_NAME, MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
@@ -48,6 +48,7 @@ interface Offer {
 	schema: string;
 	/** The author's choice. It is read for every message, so it is apart from the preview. */
 	initial?: PluginTemplateNotice["initial"];
+	template: string;
 	preview: () => PluginTemplateNotice;
 	message: (data: unknown, override?: string, icons?: Icons) => PluginMessage | undefined;
 }
@@ -71,7 +72,8 @@ function reference(icons: Icons, field: string): PrototypeRef | undefined {
 	return {category, id};
 }
 
-function render(event: Definition, payload: unknown, hints?: Icons, override?: string): PluginMessage | undefined {
+/** Undefined when the payload does not have exactly the fields and types of the sample. */
+function readFields(event: Definition, payload: unknown, hints?: Icons): Custom["fields"] | undefined {
 	if (!payload || typeof payload !== "object" || Array.isArray(payload)
 		|| Object.keys(payload).length !== Object.keys(event.sample).length) { return; }
 	const fields = new Map<string, Field>();
@@ -79,7 +81,7 @@ function render(event: Definition, payload: unknown, hints?: Icons, override?: s
 		if (!Object.hasOwn(payload, key)) { return; }
 		const value = (payload as Record<string, unknown>)[key];
 		if (typeof example === "string"
-			? typeof value !== "string" || value.length > 100 || !plain(value)
+			? typeof value !== "string" || value.length > LIMITS.value || !plain(value)
 			: !Number.isSafeInteger(value)) { return; }
 		let ref: PrototypeRef | undefined;
 		if (hints && typeof example === "string") {
@@ -88,6 +90,11 @@ function render(event: Definition, payload: unknown, hints?: Icons, override?: s
 		}
 		fields.set(key, {label: escape(String(value)), raw: String(value), ref});
 	}
+	return fields;
+}
+
+/** Undefined when the text is over the limit. */
+function render(event: Definition, fields: Custom["fields"], override?: string): PluginMessage | undefined {
 	// Keep positions in escaped text. A literal label or provider-supplied tag cannot claim a slot.
 	const icons: InlineIcon[] = [];
 	let text = "";
@@ -136,9 +143,9 @@ export function withIcons(message: Extract<PluginMessage, {icons: unknown}>, loo
 }
 
 /** The form since 2.2.0, `chatRelayV1`. Plugins with it keep working. */
-function firstForm(owner: string, provider: Provider): Offers {
+function firstForm(owner: string, provider: Provider, report: (problem: string) => void): Offers {
 	return {
-		events: definitions(owner, provider.events),
+		events: definitions(owner, provider.events, report),
 		variables: new Map(),
 		start(emit) {
 			const stop = provider.subscribe(emit);
@@ -177,7 +184,7 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 		}
 	} catch { report("chatRelay could not be read"); }
 	const offer = (name: string, event: PluginEvent): Offer => ({
-		key: `${owner}.${name}`, schema: pluginSchema(event.examples), initial: event.initial,
+		key: `${owner}.${name}`, schema: pluginSchema(event.examples), template: event.template, initial: event.initial,
 		preview: () => ({
 			owner, key: `${owner}.${name}`, label: event.label, description: event.description,
 			sample: event.sample(), fields: event.examples, ...event.initial && {initial: event.initial},
@@ -224,16 +231,18 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 	};
 }
 
-function definitions(owner: string, raw: unknown) {
+function definitions(owner: string, raw: unknown, report: (problem: string) => void) {
 	if (!Array.isArray(raw) || !raw.length || raw.length > 32) { throw new Error("Invalid event count"); }
 	const events = new Map<string, Offer>();
 	for (const input of raw) {
-		if (!matches(definition, input)) { throw new Error("Invalid event definition"); }
-		const event = structuredClone(input);
+		// Copy first, so that it cannot change after the check.
+		const event: unknown = structuredClone(input);
+		if (!matches(definition, event)) { throw new Error("Invalid event definition"); }
 		const {name, label, description, message} = event;
 		const names = new Set(Array.from(message.matchAll(placeholder), match => match[1]));
 		const fields = Object.keys(event.sample);
-		const sample = render(event, event.sample);
+		const sampleFields = readFields(event, event.sample);
+		const sample = sampleFields && render(event, sampleFields);
 		if (!validName(name) || events.has(name) || ![label, description, message].every(plain)
 			|| /[{}]/.test(message.replace(placeholder, "")) || fields.length !== names.size
 			|| fields.some(key => !validName(key) || !names.has(key)) || !sample || typeof sample !== "string") {
@@ -241,8 +250,25 @@ function definitions(owner: string, raw: unknown) {
 		}
 		events.set(name, {
 			key: `${owner}.${name}`, schema: pluginSchema(event.sample),
+			// V1 literals are plain text. Escape the same fragments as render(), keeping placeholders intact.
+			template: message.split(placeholder).map((part, i) => (
+				i % 2 ? `{${variableName(part)}}` : escape(part)
+			)).join(""),
 			preview: () => ({owner, key: `${owner}.${name}`, label, description, sample, fields: event.sample}),
-			message: (data, override, icons) => render(event, data, icons, override),
+			message: (data, override, icons) => {
+				const values = readFields(event, data, icons);
+				if (!values) {
+					report(`${name} was not posted, because its data needs the fields of its sample, each with a ` +
+						`whole number or 1 to ${LIMITS.value} characters of plain text without slashes or links`);
+					return;
+				}
+				const text = render(event, values, override);
+				if (!text) {
+					report(`${name} was not posted, because its own wording is over ${MAX_CONTENT} characters ` +
+						"after Discord formatting is escaped");
+				}
+				return text;
+			},
 		});
 	}
 	return events;
@@ -261,7 +287,10 @@ export function discoverNotices(
 		events: Offer[];
 		variables: Offers["variables"];
 	}>();
-	const limit = new TokenBuckets(LIMITS.burst, LIMITS.perSecond, () => {});
+	const limit = new TokenBuckets(LIMITS.burst, LIMITS.perSecond, owner => {
+		logger.warn(`[Chat Relay] ${owner}: it sends events too fast, so some are not posted. ` +
+			`It can send ${LIMITS.burst} at once, then ${LIMITS.perSecond} per second.`);
+	});
 	const reported = new Set<string>();
 	// A busy event can repeat the same mistake. Its author needs to read it once.
 	const report = (owner: string, problem: string) => {
@@ -291,7 +320,10 @@ export function discoverNotices(
 				: readOffers(owner, offered, problem => report(owner, problem));
 			failure = "chatRelayV1 cannot be used";
 			if (!offers?.events.size && api?.chatRelayV1) {
-				offers = {...firstForm(owner, api.chatRelayV1), ...offers && {variables: offers.variables}};
+				offers = {
+					...firstForm(owner, api.chatRelayV1, problem => report(owner, problem)),
+					...offers && {variables: offers.variables},
+				};
 			}
 			if (!offers || !(offers.events.size || offers.variables.size)) { return; }
 			const {events, variables, start} = offers;
@@ -332,18 +364,22 @@ export function discoverNotices(
 			}, {once: true});
 		} catch { report(owner, failure); }
 	}));
-	const templates = async () => {
+	const templates = async (sources = false) => {
 		await ready;
 		return [...groups.values()].filter(group => group.active())
-			.flatMap(group => group.events.map(event => event.preview()))
+			.flatMap(group => group.events.map(event => {
+				if (!sources) { return event.preview(); }
+				const template = event.template.length <= MAX_TEMPLATE_LENGTH ? event.template : "{content}";
+				return {...event.preview(), template};
+			}))
 			.sort((a, b) => a.key.localeCompare(b.key));
 	};
 	// The response of 2.2.0 is closed, so its rows have only what a dashboard of that version knows.
 	const list = async (): Promise<PluginNotice[]> => (await templates()).map((
 		{fields: _fields, initial: _initial, ...notice},
 	) => notice);
-	const offers = async () => {
-		const events = await templates();
+	const offers = async (sources = false) => {
+		const events = await templates(sources);
 		const variables: SharedVariable[] = [...groups].filter(([, group]) => group.active())
 			.flatMap(([owner, group]) => [...group.variables.keys()].map(name => (
 				{name: `${owner}.${name}`, example: name.replaceAll("_", " ")}

@@ -1,13 +1,12 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {describe, expect, vi} from "vitest";
 import {DiscordBot} from "../discord/index.js";
 import {ChatEvent, type ChatKind} from "../index.js";
 import type {Actor} from "../lib/chatMessages.js";
-import {fromInstance, startController} from "./controller.js";
+import {TEMPLATES} from "../lib/templates.js";
+import {fromInstance} from "./controller.js";
+import {CHAT as chat, GUILD as guild, it as base, OTHER as other} from "./controllerFixtures.js";
 
-const chat = "111111111111111111";
-const other = "222222222222222222";
-const maintenance = "333333333333333333";
-const guild = "444444444444444444";
+const maintenance = "444444444444444444";
 const both = {
 	"chat_relay.separate_maintenance_channel": true,
 	"chat_relay.default_maintenance_channel_id": maintenance,
@@ -16,45 +15,53 @@ const both = {
 };
 const move = "**`Ada`** moved from Instance 1 to Instance 2 · 5 online";
 
-beforeEach(() => vi.useFakeTimers());
-afterEach(() => {
-	vi.useRealTimers();
-	vi.restoreAllMocks();
-});
-
-async function setup(settings = {}, second = chat) {
-	const {prototype} = DiscordBot;
-	vi.spyOn(prototype, "connect").mockResolvedValue(true);
-	vi.spyOn(prototype, "listen").mockResolvedValue(true);
-	const close = vi.spyOn(prototype, "close").mockResolvedValue();
-	vi.spyOn(prototype, "inspector").mockReturnValue(async () => ({
-		label: "chat", problems: [], place: {guildId: guild, guildName: "Test", channelName: "chat", guildIcon: null},
-	}));
-	const send = vi.spyOn(prototype, "send").mockResolvedValue({sent: 1});
-	const cluster = await startController({
-		settings: {"chat_relay.default_channel_id": chat, "chat_relay.message_template": "{content}", ...settings},
-		instances: [
-			{id: 1, settings: {"instance.assigned_host": 7}},
-			{id: 2, settings: {"chat_relay.channel_id": second}},
-		],
-	});
+const it = base.extend("setup", ({start, bot}) => async (settings = {}, second = chat) => {
+	const close = vi.spyOn(DiscordBot.prototype, "close").mockResolvedValue();
+	const {send} = bot;
+	const cluster = await start(settings, {instances: [
+		{id: 1, settings: {"instance.assigned_host": 7}}, {id: 2, settings: {"chat_relay.channel_id": second}},
+	]});
 	let seq = 0;
-	const post = (id: number, kind: ChatKind, options: Partial<Actor> = {}) => {
+	const post = (id: number, kind: ChatKind, options: Partial<Actor> = {}, display?: string) => {
 		seq += 1;
 		const actor = {id: String(seq), name: "Ada", delayed: false, ...options};
 		// Different host clocks deliberately run backwards during a move.
 		const when = id === 1 ? "2026-12-21T01:02:03Z" : "2026-01-01T02:03:04Z";
 		return cluster.call(new ChatEvent("Untrusted name", when, kind, kind, undefined, undefined,
-			undefined, {player: actor.name, online: kind === "JOIN" ? 5 : 0}, actor), fromInstance(id));
+			undefined, {player: display ?? actor.name, online: kind === "JOIN" ? 5 : 0}, actor), fromInstance(id));
 	};
 	const lines = () => send.mock.calls.map(([channel, text]) => [channel, text]);
 	return {...cluster, post, send, close, lines};
-}
+});
 
 describe("detect moves from actor events without using rosters or cross-host time", () => {
-	it.each([
+	it.for(["JOIN", "LEAVE"] as const)("retains {action} for an unmatched buffered %s", async (kind, {setup}) => {
+		const {call, lines} = await setup({[TEMPLATES[kind].field]: "Custom {user} {action}"});
+		const action = kind === "JOIN" ? "joined the game" : "left the game";
+		await call(new ChatEvent("Hub", "2026-12-21T01:02:03Z", "fallback", kind, undefined, undefined, undefined,
+			{player: "Ada", online: 2, action}, {id: "1", name: "Ada", delayed: false}), fromInstance(1));
+		expect(lines()).toEqual([]);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(lines()).toEqual([[chat, `Custom Ada ${action}`]]);
+	});
+
+	it("matches original player names even when two displays look the same", async ({setup}) => {
+		const {post, lines} = await setup();
+		const name = "Ada  Test";
+		await post(1, "LEAVE", {name}, "Ada Test");
+		await post(2, "JOIN", {name: "Ada Test"});
+		expect(lines()).toEqual([]);
+		await post(2, "JOIN", {name}, "Ada Test");
+		expect(lines()).toEqual([[chat, move.replace("Ada", "Ada Test")]]);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(lines()).toEqual([[chat, move.replace("Ada", "Ada Test")], [chat, "JOIN"]]);
+	});
+
+	it.for([
 		[false, undefined, 4999], [false, "switching_servers", 29999], [true, undefined, 1999],
-	] as const)("pairs before the cutoff (arrival first %s, reason %s)", async (reverse, reasonCode, wait) => {
+	] as const)("pairs before the cutoff (arrival first %s, reason %s)", async (
+		[reverse, reasonCode, wait], {setup},
+	) => {
 		const {post, lines} = await setup();
 		const leave = () => post(1, "LEAVE", {reasonCode});
 		const join = () => post(2, "JOIN");
@@ -66,9 +73,9 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, move]]);
 	});
 
-	it.each([
+	it.for([
 		["JOIN", undefined, 2000], ["LEAVE", "reconnect", 5000], ["LEAVE", "switching_servers", 30000],
-	] as const)("expires %s after %s at %i ms", async (kind, reasonCode, wait) => {
+	] as const)("expires %s after %s at %i ms", async ([kind, reasonCode, wait], {setup}) => {
 		const {post, lines} = await setup();
 		await post(1, kind, {reasonCode});
 		await vi.advanceTimersByTimeAsync(wait);
@@ -79,7 +86,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, kind], [chat, next]]);
 	});
 
-	it("keeps a short visit separate and uses the destination snapshot on a quick return", async () => {
+	it("keeps a short visit separate and uses the destination snapshot on a quick return", async ({setup}) => {
 		const {post, lines} = await setup({
 			"chat_relay.template_player_reconnects": "{user} back on {to_instance} · {online}",
 		});
@@ -89,7 +96,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, "JOIN"], [chat, "Ada back on Instance 2 · 5"]]);
 	});
 
-	it("keeps controller order and exact names and ignores replayed IDs before and after pairing", async () => {
+	it("keeps controller order and exact names and ignores replayed IDs before and after pairing", async ({setup}) => {
 		const {post, lines} = await setup({
 			"chat_relay.template_player_transfers": "{from_instance} → {to_instance} ({online}) {utctime:T}",
 		});
@@ -103,7 +110,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, "Instance 1 → Instance 2 (5) 02:03:04"], [chat, "JOIN"]]);
 	});
 
-	it("orders identified follow-ups per player while unrelated traffic can pass", async () => {
+	it("orders identified follow-ups per player while unrelated traffic can pass", async ({setup}) => {
 		const {post, lines, send} = await setup();
 		const gate = Promise.withResolvers<{sent: number}>();
 		send.mockReturnValueOnce(gate.promise);
@@ -116,8 +123,8 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines().at(-1)).toEqual([chat, "CHAT"]);
 	});
 
-	it.each([{delayed: true}, {reasonCode: "banned"}, {reasonCode: "shutdown"}])(
-		"excludes known non-transfer messages %j", async options => {
+	it.for([{delayed: true}, {reasonCode: "banned"}, {reasonCode: "shutdown"}])(
+		"excludes known non-transfer messages %j", async (options, {setup}) => {
 			const {post, lines} = await setup();
 			await post(1, "LEAVE", options);
 			expect(lines()).toEqual([[chat, "LEAVE"]]);
@@ -127,7 +134,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		},
 	);
 
-	it("flushes on disconnect and bypasses pairing for frames replayed on resume", async () => {
+	it("flushes on disconnect and bypasses pairing for frames replayed on resume", async ({setup}) => {
 		const {post, hooks, lines} = await setup({"chat_relay.notify_host_connections": false});
 		await post(1, "LEAVE");
 		await hooks.hostConnectionEvent.invoke({id: 7}, "drop");
@@ -136,17 +143,21 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, "LEAVE"], [chat, "JOIN"]]);
 	});
 
-	it("flushes immediately on disable, then ignores timers", async () => {
+	it("posts a held departure at once when transfer detection is turned off, then holds nothing", async ({setup}) => {
 		const {post, lines, controller} = await setup();
 		await post(1, "LEAVE");
+		expect(lines()).toEqual([]);
 		controller.config.set("chat_relay.detect_transfers", false);
+		// The next join would release the departure too.
+		await vi.advanceTimersByTimeAsync(0);
+		expect(lines()).toEqual([[chat, "LEAVE"]]);
 		await post(2, "JOIN");
 		expect(lines()).toEqual([[chat, "LEAVE"], [chat, "JOIN"]]);
 		await vi.advanceTimersByTimeAsync(30000);
 		expect(lines()).toHaveLength(2);
 	});
 
-	it("combines only at the intersection of authorized destinations", async () => {
+	it("combines only at the intersection of authorized destinations", async ({setup}) => {
 		const {post, lines} = await setup(both, other);
 		await post(1, "LEAVE");
 		await post(2, "JOIN");
@@ -155,7 +166,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines().sort()).toEqual([[chat, "LEAVE"], [other, "JOIN"], [maintenance, move]]);
 	});
 
-	it("rechecks both routes after the first post, before naming the other instance", async () => {
+	it("rechecks both routes after the first post, before naming the other instance", async ({setup}) => {
 		const {post, lines, controller, send} = await setup(both, other);
 		send.mockImplementationOnce(async () => {
 			controller.config.set("chat_relay.notify_player_leaves", false);
@@ -167,7 +178,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines().sort()).toEqual([[chat, "LEAVE"], [other, "JOIN"], [maintenance, "JOIN"]]);
 	});
 
-	it("does not share either name through a maintenance channel on another server", async () => {
+	it("does not share either name through a maintenance channel on another server", async ({setup}) => {
 		const {post, lines, controller, hooks, records} = await setup(both, other);
 		const inspect = vi.fn(async (id: string) => ({
 			label: "chat", problems: [],
@@ -184,7 +195,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, "LEAVE"], [other, "JOIN"]]);
 	});
 
-	it("never reroutes a held event or exposes its source after a route edit", async () => {
+	it("never reroutes a held event or exposes its source after a route edit", async ({setup}) => {
 		const {post, lines, controller} = await setup({}, chat);
 		await post(1, "LEAVE");
 		controller.config.set("chat_relay.default_channel_id", other);
@@ -192,11 +203,11 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, "JOIN"]]);
 	});
 
-	it.each([
+	it.for([
 		["JOIN", "chat_relay.notify_player_joins"],
 		["CHAT", "chat_relay.factorio_to_discord"],
 		["ACHIEVEMENT", "chat_relay.notify_achievements"],
-	] as const)("never sends a delayed %s to a route disabled at receipt", async (kind, field) => {
+	] as const)("never sends a delayed %s to a route disabled at receipt", async ([kind, field], {setup}) => {
 		const {post, lines, controller, send} = await setup({[field]: false});
 		const gate = Promise.withResolvers<{sent: number}>();
 		send.mockReturnValueOnce(gate.promise);
@@ -209,7 +220,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, "LEAVE"]]);
 	});
 
-	it("guards both halves until Discord sends and keeps one-sided alerts ordinary", async () => {
+	it("guards both halves until Discord sends and keeps one-sided alerts ordinary", async ({setup}) => {
 		const {post, lines, controller, send} = await setup();
 		await post(1, "LEAVE");
 		await post(2, "JOIN");
@@ -222,22 +233,37 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, move], [chat, "JOIN"]]);
 	});
 
-	it("sends pending originals before the bot closes and rejects intake after shutdown", async () => {
-		const {post, lines, hooks, send, close} = await setup();
+	it("sends pending originals before the bot closes and rejects intake after shutdown", async ({setup}) => {
+		const {post, lines, stop, send, close} = await setup();
 		await post(1, "LEAVE");
-		await hooks.shutdown.invoke();
+		await stop();
 		await post(2, "JOIN");
 		await vi.advanceTimersByTimeAsync(30000);
 		expect(lines()).toEqual([[chat, "LEAVE"]]);
 		expect(send).toHaveBeenCalledBefore(close);
 	});
 
-	it("bounds the drain and invalidates outstanding callbacks on timeout", async () => {
-		const {post, hooks, send, close} = await setup();
+	it("accepts no new chat while finishing the last departure at shutdown", async ({setup}) => {
+		const {post, lines, stop, send, close} = await setup();
+		const pending = Promise.withResolvers<{sent: number}>();
+		send.mockReturnValueOnce(pending.promise);
+		await post(1, "LEAVE");
+		const stopping = stop();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(close).not.toHaveBeenCalled();
+		await post(2, "CHAT", {name: "Bob"});
+		pending.resolve({sent: 1});
+		await stopping;
+		expect(lines()).toEqual([[chat, "LEAVE"]]);
+		expect(close).toHaveBeenCalledOnce();
+	});
+
+	it("bounds the drain and invalidates outstanding callbacks on timeout", async ({setup}) => {
+		const {post, stop, send, close} = await setup();
 		const gate = Promise.withResolvers<{sent: number}>();
 		send.mockReturnValueOnce(gate.promise);
 		await post(1, "LEAVE");
-		const stopping = hooks.shutdown.invoke();
+		const stopping = stop();
 		await vi.advanceTimersByTimeAsync(3000);
 		await stopping;
 		expect(close).toHaveBeenCalledOnce();
@@ -245,7 +271,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		gate.resolve({sent: 1});
 	});
 
-	it.each([true, false])("lets a player's chat pass a slow earlier message (detection: %s)", async on => {
+	it.for([true, false])("lets a player's chat pass a slow earlier message (detection: %s)", async (on, {setup}) => {
 		const {post, lines, send} = await setup({"chat_relay.detect_transfers": on});
 		send.mockReturnValueOnce(new Promise(() => {}));
 		void post(1, "CHAT");
@@ -257,7 +283,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines().at(-1)).toEqual([chat, "LEAVE"]);
 	});
 
-	it("announces every player of a group that moves together", async () => {
+	it("announces every player of a group that moves together", async ({setup}) => {
 		const {post, lines} = await setup();
 		const names = ["Ada", "Bob", "Cy", "Di"];
 		await Promise.all(names.map(name => post(1, "LEAVE", {name, reasonCode: "switching_servers"})));
@@ -266,7 +292,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual(names.map(name => [chat, move.replace("Ada", name)]));
 	});
 
-	it.each([true, false])("says once why a maintenance channel gets no joins (detection: %s)", async on => {
+	it.for([true, false])("says once why a maintenance channel gets no joins (detection: %s)", async (on, {setup}) => {
 		const warned = (logger: {warn: unknown}) => vi.mocked(logger.warn as (text: string) => void).mock.calls
 			.filter(([text]) => text.includes("Skipping maintenance notices for Instance 1"));
 		const unset = await setup({...both, "chat_relay.default_maintenance_channel_id": null,
@@ -291,7 +317,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(warned(wrong.logger)).toHaveLength(1);
 	});
 
-	it("posts a held departure before the crash or lost host that released it", async () => {
+	it("posts a held departure before the crash or lost host that released it", async ({setup}) => {
 		const {post, lines, hooks, records} = await setup({
 			"chat_relay.notify_instance_status": true, "chat_relay.notify_host_connections": true,
 		});
@@ -302,7 +328,9 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines().map(([, text]) => text)).toEqual(["LEAVE", expect.stringContaining("STOPPED")]);
 	});
 
-	it.each([["no", null], ["the regular", chat]])("keeps that order with %s maintenance channel", async (_, id) => {
+	it.for([["no", null], ["the regular", chat]])("keeps that order with %s maintenance channel", async (
+		[_, id], {setup},
+	) => {
 		const {post, lines, hooks, records} = await setup({
 			...both, "chat_relay.default_maintenance_channel_id": id,
 			"chat_relay.notify_instance_status": true, "chat_relay.maintenance_instance_status": false,
@@ -314,9 +342,9 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines().map(([, text]) => text)).toEqual(["LEAVE", expect.stringContaining("STOPPED")]);
 	});
 
-	it.each([
+	it.for([
 		["chat_relay.default_maintenance_channel_id", maintenance], ["chat_relay.maintenance_player_joins", false],
-	] as const)("does not warn when %s was fixed while a join was held", async (field, value) => {
+	] as const)("does not warn when %s was fixed while a join was held", async ([field, value], {setup}) => {
 		const {post, controller, logger, lines} = await setup({
 			...both, "chat_relay.default_maintenance_channel_id": null,
 		});
@@ -327,7 +355,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(vi.mocked(logger.warn).mock.calls.flat().join()).not.toContain("Skipping maintenance notices");
 	});
 
-	it("logs why a player's event could not be posted", async () => {
+	it("logs why a player's event could not be posted", async ({setup}) => {
 		const {post, send, logger} = await setup();
 		send.mockRejectedValueOnce(new Error("very specific"));
 		await post(1, "LEAVE");
@@ -335,7 +363,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(vi.mocked(logger.warn).mock.calls.flat().join()).toContain("very specific");
 	});
 
-	it("does not hold up one channel for a stuck send in another", async () => {
+	it("does not hold up one channel for a stuck send in another", async ({setup}) => {
 		const {post, lines, send} = await setup({}, other);
 		send.mockReturnValueOnce(new Promise(() => {}));
 		await post(1, "LEAVE");
@@ -344,16 +372,16 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual([[chat, "LEAVE"], [other, "JOIN"]]);
 	});
 
-	it.each([
+	it.for([
 		["LEAVE", {delayed: true}], ["LEAVE", {delayed: true, name: "Bob"}], ["LEAVE", {reasonCode: "banned"}],
-	] as const)("keeps a burst in order: chat, then %s %j", async (kind, options) => {
+	] as const)("keeps a burst in order: chat, then %s %j", async ([kind, options], {setup}) => {
 		const {post, lines} = await setup();
 		// The controller handles every frame of a burst before anything that waits.
 		await Promise.all([post(1, "CHAT", {delayed: "delayed" in options}), post(1, kind, options)]);
 		expect(lines()).toEqual([[chat, "CHAT"], [chat, kind]]);
 	});
 
-	it("keeps a chat before the crash that follows it, and a departure before its lost host", async () => {
+	it("keeps a chat before the crash that follows it, and a departure before its lost host", async ({setup}) => {
 		const {post, lines, hooks, records} = await setup({
 			"chat_relay.notify_instance_status": true, "chat_relay.notify_host_connections": true,
 		});

@@ -2,10 +2,12 @@ import type {InstanceRecord} from "@clusterio/controller";
 import {BASE_VARIABLES, isBaseVariable} from "./baseVariables.js";
 import {MessageTemplate, WHOLE_PLACEHOLDER, type EventMessage} from "./messages.js";
 import {MAX_TEMPLATE_LENGTH} from "./notices.js";
+import {oneLine} from "./oneLine.js";
 import {formatCount} from "./outbound.js";
 import type {ChatRelay, EventDefaults, EventDefinition, Send} from "./pluginApi.js";
 import {pluginValues} from "./pluginTemplates.js";
 import {validName, type Choices} from "./pluginSettings.js";
+import type {Target} from "./sides.js";
 
 /* Checks what another plugin offers as `chatRelay`. Its shape is in pluginApi.ts. */
 
@@ -60,8 +62,8 @@ function display(value: unknown): string | null {
 	if (typeof value === "number" && !Number.isFinite(value)) { return null; }
 	if (typeof value !== "number" && typeof value !== "string") { return null; }
 	const raw = typeof value === "number" ? formatCount.format(value) : cut(value, MAX_READ);
-	// Drop invisible characters, except the one that joins emojis.
-	const visible = raw.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "");
+	// Keep emoji joins and their text / emoji presentation selectors.
+	const visible = raw.replace(/\s+/g, " ").replace(/(?![\u200d\ufe0e\ufe0f])[\p{Cc}\p{Cf}\p{DI}\u2800]/gu, "");
 	const text = visible.replace(STYLE_TAG, "").trim();
 	if (LINK_OR_PATH.test(text)) { return null; }
 	if (text.length <= LIMITS.value) { return text; }
@@ -86,11 +88,43 @@ export function readVariables(
 	}));
 }
 
+/**
+ * What could imitate a line of somebody else. An admin's own wording may still have it. After a release this can
+ * allow more, but not less. A link made of several values is caught in the finished text (lib/messages.ts).
+ */
+const NOT_IN_A_TEMPLATE: readonly (readonly [what: string, pattern: RegExp])[] = [
+	["a line break", /[\r\n\p{Zl}\p{Zp}]/u],
+	// Values are filled in later, so half of a link or a mention is enough.
+	["a link", /\/\/|\]\(|www\.|discord\.gg|discord(?:app)?\.com\/invite/i],
+	["a mention", /<(?:[@#:/]|a:|id:)|@(?:everyone|here)\b/],
+	// A value is escaped, but a backslash before it would undo that.
+	["a variable after < or a backslash", /<(?:a|id?)?\{|\\\{/],
+	["a control character", /\p{Cc}/u],
+	// They make it unclear where code ends, and a value in code is not escaped.
+	["doubled backticks", /``/],
+	["a backtick without a partner", /\\`|^(?:[^`]*`[^`]*`)*[^`]*`[^`]*$/],
+	// Emojis and some scripts need the ones that are left out here, but never many in a row.
+	["a hidden character", /(?![\u200c-\u200f\ufe0e\ufe0f])[\p{Cf}\p{DI}\u2800]/u],
+	["a row of joining characters", /[\u200c-\u200f\ufe0e\ufe0f]{3}/u],
+];
+/** The flags of England, Scotland and Wales are a black flag, five hidden letters and a hidden end. */
+const REGION_FLAG = new RegExp(["gbeng", "gbsct", "gbwls"].map(region => (
+	`\u{1f3f4}${region.replace(/./g, letter => String.fromCodePoint(0xe0000 + letter.charCodeAt(0)))}\u{e007f}`
+)).join("|"), "gu");
+
 /** The names a template uses beside the base variables. */
 function templateNames(template: unknown) {
 	if (typeof template !== "string" || !template.trim()) { throw new DefinitionError("needs a template"); }
 	if (template.length > LIMITS.template) {
 		throw new DefinitionError(`has a template over ${LIMITS.template} characters`);
+	}
+	const checked = template.replace(REGION_FLAG, "\u{1f3f4}");
+	// An admin's bold wording around the text takes its own stars out, also two with only a blank value between.
+	const plainText = checked.replace(/(`[^`]*`)|\*/g, (_star, code?: string) => code ?? "");
+	for (const [what, pattern] of NOT_IN_A_TEMPLATE) {
+		if (pattern.test(checked) || pattern.test(plainText)) {
+			throw new DefinitionError(`has ${what} in its template`);
+		}
 	}
 	const words = [...template.matchAll(/\{([^{}]*)\}/g)];
 	if (words.length > LIMITS.variables) {
@@ -99,7 +133,7 @@ function templateNames(template: unknown) {
 	return words.flatMap(([word, name]) => {
 		if (WHOLE_PLACEHOLDER.exec(word)?.[2] || (name !== "content" && BASE_VARIABLES.has(name))) { return []; }
 		if (isBaseVariable(name) || !validName(name)) {
-			throw new DefinitionError(`uses ${word} in its template, which cannot be a variable`);
+			throw new DefinitionError(`uses ${oneLine(word)} in its template, which cannot be a variable`);
 		}
 		return [name];
 	});
@@ -115,17 +149,17 @@ function field(name: string) {
 
 function readers(raw: unknown = {}, names: string[]): PluginEvent["variables"] {
 	if (!isRecord(raw)) { throw new DefinitionError("needs an object of variables"); }
-	const own = Object.keys(raw);
-	for (const name of own) {
+	const own = Object.entries(raw);
+	for (const [name, read] of own) {
 		if (!validName(name)) {
 			throw new DefinitionError("has a variable name that is reserved or not lower_snake_case");
 		}
 		if (isBaseVariable(name)) {
 			throw new DefinitionError(`cannot reuse {${name}}, which every template already has`);
 		}
-		if (typeof raw[name] !== "function") { throw new DefinitionError(`needs a function for {${name}}`); }
+		if (typeof read !== "function") { throw new DefinitionError(`needs a function for {${name}}`); }
 	}
-	const variables = {...Object.fromEntries(names.map(name => [name, field(name)])), ...raw};
+	const variables = Object.fromEntries([...names.map(name => [name, field(name)] as const), ...own]);
 	if (Object.keys(variables).length > LIMITS.variables) {
 		throw new DefinitionError(`has more than ${LIMITS.variables} variables`);
 	}
@@ -140,9 +174,10 @@ function wording(raw: unknown, fallback: string, option: string, limit: number) 
 	return raw;
 }
 
-const CHANNELS: Record<NonNullable<EventDefaults["channel"]>, Omit<Choices[string], "enabled">> = {
+// The public interface writes the same words out. This does not compile when the two differ.
+const CHANNELS: Record<Target, Omit<Choices[string], "enabled">> = {
 	chat: {maintenance: false}, maintenance: {maintenance: true}, both: {maintenance: true, both: true},
-};
+} satisfies Record<NonNullable<EventDefaults["channel"]>, object>;
 
 function defaultChoice(raw: unknown): Choices[string] | undefined {
 	if (raw === undefined) { return; }
@@ -152,33 +187,34 @@ function defaultChoice(raw: unknown): Choices[string] | undefined {
 	if (typeof channel !== "string" || !Object.hasOwn(CHANNELS, channel)) {
 		throw new DefinitionError("needs defaults.channel to be chat, maintenance or both");
 	}
-	const choice = {enabled, ...CHANNELS[channel as keyof typeof CHANNELS]};
+	const choice = {enabled, ...CHANNELS[channel as Target]};
 	return choice.enabled || choice.maintenance ? choice : undefined;
 }
 
 function define(name: string, definition: unknown, report: (problem: string) => void): PluginEvent {
 	if (!isRecord(definition)) { throw new DefinitionError("must be an object"); }
-	// Reading an option that is not in the public interface is a type error.
-	const raw = definition as Partial<Record<keyof EventDefinition<unknown>, unknown>>;
-	if (typeof raw.subscribe !== "function") { throw new DefinitionError("needs a subscribe function"); }
-	const variables = readers(raw.variables, templateNames(raw.template));
+	// Read each option once, so that it cannot change after the check. An unknown option here is a type error.
+	const {subscribe, template, variables: calculated, label, description, example} =
+		definition as Partial<Record<keyof EventDefinition<unknown>, unknown>>;
+	if (typeof subscribe !== "function") { throw new DefinitionError("needs a subscribe function"); }
+	const variables = readers(calculated, templateNames(template));
 	const words = name.replaceAll("_", " ");
 	let initial: Choices[string] | undefined;
 	// A later version may add a channel. The event still works here, and starts off.
-	try { initial = defaultChoice(raw.defaults); } catch (err) {
+	try { initial = defaultChoice(definition.defaults); } catch (err) {
 		report(`starts off because it ${err instanceof DefinitionError ? err.message : "has unreadable defaults"}`);
 	}
 	const event = {
 		// Keep `this` for a definition that is an object with methods.
-		subscribe: (send: Send<unknown>) => (definition as unknown as PluginEvent).subscribe(send),
-		template: raw.template as string, variables,
-		label: wording(raw.label, words[0].toUpperCase() + words.slice(1), "label", LIMITS.label),
-		description: wording(raw.description, "", "description", LIMITS.description),
+		subscribe: (send: Send<unknown>) => subscribe.call(definition, send) as unknown,
+		template: template as string, variables,
+		label: wording(label, words[0].toUpperCase() + words.slice(1), "label", LIMITS.label),
+		description: wording(description, "", "description", LIMITS.description),
 		initial,
 	};
-	const examples = raw.example === undefined
+	const examples = example === undefined
 		? Object.fromEntries(Object.keys(variables).map(key => [key, key.replaceAll("_", " ")]))
-		: readVariables(event, raw.example, key => {
+		: readVariables(event, example, key => {
 			throw new DefinitionError(`cannot work out {${key}} from its example`);
 		});
 	// One row over the limit would make Clusterio refuse them all. A date can be longer on another day, so the

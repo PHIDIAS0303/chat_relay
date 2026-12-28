@@ -8,13 +8,14 @@ import {
 	RENAME_EMOJI_PERMISSION, REMOVE_SERVER_ICON_PERMISSION, RemoveServerIconRequest,
 	type BotStatus, type IconJob, type ServerEntry,
 } from "../index.js";
+import {layoutFor} from "./emojiLayout.js";
 import type {View} from "./emojiCatalog.js";
 import {ICON_CAPACITY, type IconReport, type ReportRow} from "../lib/iconReport.js";
 import {planProblem, removalTarget, UNVERIFIED_SELECTION} from "../lib/iconReview.js";
 import {ServerLabel} from "./ServerSelect.js";
 import {useRemovalQueue} from "./EmojiRemoval.js";
 import type {OtherEmojiProps} from "./OtherEmojis.js";
-import {IconRegistry, SwitchingInventory} from "./IconRegistry.js";
+import {IconRegistry, PackLink, SwitchingInventory} from "./IconRegistry.js";
 import {imageGuide} from "./ImageExport.js";
 import type {BotRowProps} from "./Bot.js";
 
@@ -31,6 +32,14 @@ function summary(job: IconJob, destination: Destination) {
 	return `${name} · ${reason} after ${job.created} upload${suffix}. Try again to reuse completed uploads.`;
 }
 
+// A recovered upload receipt only confirms the first half of a mixed batch.
+function skippedRemovals(job: IconJob) {
+	const result = `Added ${job.created}. No removals were started.`;
+	if (job.state === "cancelled") { return `Stopped. ${result}`; }
+	if (job.state === "failed") { return `Upload failed. ${result}`; }
+	return result;
+}
+
 interface Destination {
 	servers: boolean;
 	guilds: ServerEntry[];
@@ -43,9 +52,12 @@ interface Destination {
 interface ArtworkSource {
 	id?: number;
 	serverId?: string;
-	switching?: Pick<IconReport, "packId" | "packName" | "usable" | "unique">;
+	switching?: IconReport;
+	uploadId?: string;
 	keep?: {revision: string | null; keys: Set<string>};
 }
+
+type InventoryResult = string | IconJob | {added: number; removed: number};
 
 function retainedSelection(source: ArtworkSource, report: IconReport | null) {
 	if (!report || !source.keep || source.id !== report.packId || source.keep.revision !== report.revision) {
@@ -70,23 +82,22 @@ function useIconReport(mayManage: boolean, destination: Destination) {
 	const [source, refresh] = useState<ArtworkSource>({serverId});
 	const [report, setReport] = useState<IconReport | null>();
 	const [job, setJob] = useState<IconJob>();
-	const [result, setResult] = useState<string | IconJob>("");
-	const tracking = useRef<string | undefined>(undefined);
+	const [result, setResult] = useState<InventoryResult>("");
+	const tracking = useRef<{id: string; mixed?: boolean} | undefined>(undefined);
 
 	// Discard a stale selection before the next destination can receive an action.
 	if (source.serverId !== serverId) {
 		const previous = report ?? source.switching;
 		setReport(undefined);
 		setResult("");
-		refresh({id: previous?.packId ?? source.id, serverId, switching: previous && {
-			packId: previous.packId, packName: previous.packName, usable: previous.usable, unique: previous.unique,
-		}});
+		refresh({id: previous?.packId ?? source.id, serverId, switching: previous});
 	}
 
-	function reload(id = report?.packId ?? source.id, keep?: ArtworkSource["keep"]) {
+	function reload(id = report?.packId ?? source.id, keep?: ArtworkSource["keep"], uploadId?: string) {
 		setReport(undefined);
 		setResult("");
-		refresh({id, serverId, keep});
+		const switching = report && report.packId === id && layoutFor(report) ? report : undefined;
+		refresh({id, serverId, keep, switching, uploadId});
 	}
 
 	useEffect(() => {
@@ -97,7 +108,7 @@ function useIconReport(mayManage: boolean, destination: Destination) {
 				const latest = mayManage && (await control.send(new IconJobRequest())).job;
 				if (!active) { return; }
 				if (latest && (latest.state === "running" || latest.state === "stopping")) {
-					tracking.current = latest.id;
+					if (tracking.current?.id !== latest.id) { tracking.current = {id: latest.id}; }
 					setJob(latest);
 					if (source.id !== latest.packId) {
 						refresh({serverId: source.serverId, id: latest.packId});
@@ -107,7 +118,9 @@ function useIconReport(mayManage: boolean, destination: Destination) {
 					return;
 				}
 				setJob(undefined);
-				if (latest && latest.id === tracking.current) { setResult(latest); }
+				if (latest && latest.id === tracking.current?.id) {
+					setResult(tracking.current.mixed ? skippedRemovals(latest) : latest);
+				}
 				tracking.current = undefined;
 				const available = await control.send(new IconPacksRequest());
 				if (!active) { return; }
@@ -142,10 +155,13 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	const control = useContext(ControlContext);
 	const {packs, source, report, job, result, setResult, reload, tracking} = useIconReport(mayManage, destination);
 	const [starting, setStarting] = useState(false);
+	const [upload, setUpload] = useState<IconJob>();
 
 	async function cancel() {
-		if (!job) { return; }
-		try { await control.send(new IconJobRequest(job.id)); } catch {
+		const current = upload ?? job;
+		if (!current) { return; }
+		mixed.current = false;
+		try { await control.send(new IconJobRequest(current.id)); } catch {
 			setResult("Couldn’t confirm cancellation. Check progress before trying again.");
 		}
 	}
@@ -161,15 +177,19 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 	const permission = serverId ? REMOVE_SERVER_ICON_PERMISSION : REMOVE_APP_ICON_PERMISSION;
 	const removeAccess = useAccount().hasPermission(permission);
 	const canRemove = Boolean(verified && mayManage && report?.counts && removeAccess && visible && !tokenDraft);
+	const mixed = useRef(false);
+	useLayoutEffect(() => () => { mixed.current = false; }, [canRemove, canUpload, report, destination.name]);
 	const {run, progress} = useRemovalQueue(canRemove, report);
+	const [addedBeforeRemoval, setAddedBeforeRemoval] = useState(0);
 	// Once confirmed, a removal still needs to refresh its own report while the tab is hidden.
 	const deleting = useRef<IconReport | null>(null);
 	useLayoutEffect(() => () => { deleting.current = null; }, [report]);
-	async function remove(rows: ReportRow[], keep: Set<string>) {
+	async function remove(rows: ReportRow[], keep: Set<string>, added?: number) {
 		const app = report?.applicationId;
 		if (!canRemove || !report || !app || typeof packId !== "number" || starting || deleting.current
 			|| !rows.length || rows.some(row => !report.rows.includes(row))) { return; }
 		deleting.current = report;
+		setAddedBeforeRemoval(added ?? 0);
 		setStarting(true);
 		setResult("");
 		const outcome = await run(rows, async row => {
@@ -187,45 +207,88 @@ function useInventory(mayManage: boolean, destination: Destination, botProps: Bo
 			const {count, failed} = outcome;
 			const status = rows.length === 1 ? `Removed :${rows[0].emojiName}: from ${destination.name}.`
 				: `Removed ${count} of ${rows.length} emojis from ${destination.name}.`;
+			const prefix = added ? `Added ${added} · ` : "";
 			if (failed) {
-				setResult(`Couldn’t confirm removal. ${count} confirmed. Check the refreshed list.`);
+				setResult(`${prefix}Couldn’t confirm removal. ${count} confirmed. Check the refreshed list.`);
+			} else if (count < rows.length) {
+				setResult(added === undefined ? `Stopped. ${status}`
+					: `${prefix}Stopped. Removed ${count} of ${rows.length}.`);
 			} else {
-				setResult(count === rows.length ? status : `Stopped. ${status}`);
+				setResult(added === undefined ? status : {added, removed: count});
 			}
 		}
 	}
 
-	async function sync(rows: ReportRow[], keep?: Set<string>) {
+	// Only a positively completed upload for this exact plan may start the destructive part.
+	async function finishUpload(initial: IconJob, planId: string) {
+		let current: IconJob | undefined = initial;
+		while (mixed.current && current?.id === planId && current.serverId === serverId && current.packId === packId) {
+			if (current.state === "complete") { return current; }
+			if (current.state !== "running") { break; }
+			setUpload(current);
+			await new Promise(resolve => window.setTimeout(resolve, 800));
+			if (!mixed.current) { break; }
+			current = (await control.send(new IconJobRequest())).job;
+		}
+		return false;
+	}
+
+	async function sync(rows: ReportRow[], keep?: Set<string>, after?: ReportRow[]) {
 		if (!canUpload || !report || typeof packId !== "number" || starting || tokenDraft || !visible) { return; }
 		setStarting(true);
 		setResult("");
 		pending.current = true;
+		mixed.current = Boolean(after?.length && canRemove);
 		try {
 			const plan = await control.send(new PlanIconSyncRequest({packId},
 				rows.map(({category, id}) => ({category, id})), serverId));
-			if (!pending.current) { return; }
+			if (!pending.current || (after?.length && !mixed.current)) { return; }
 			const problem = planProblem(plan, report, rows, serverId, Date.now());
 			if (problem) { return problem; }
-			tracking.current = plan.id;
+			tracking.current = {id: plan.id, mixed: mixed.current};
 			const retained = keep && {revision: report.revision, keys: keep};
 			try {
-				await control.send(new ApplyIconSyncRequest(plan.id));
-				reload(packId, retained);
+				const initial = await control.send(new ApplyIconSyncRequest(plan.id));
+				if (after?.length) {
+					const complete = await finishUpload(initial, plan.id);
+					setUpload(undefined);
+					if (complete && mixed.current && pending.current) {
+						tracking.current = undefined;
+						await remove(after, new Set(), complete.created);
+						return;
+					}
+					reload(packId, retained);
+					setResult("Upload stopped or changed. No removals were started.");
+					return;
+				}
+				reload(packId, retained, plan.id);
 			} catch {
 				// Read the job and inventory again. A lost reply may still mean the add succeeded.
 				reload(packId, retained);
-				setResult("Couldn’t confirm the upload. Check progress before trying again.");
+				setResult(after?.length ? "Couldn’t confirm the upload. No removals were started."
+					: "Couldn’t confirm the upload. Check progress before trying again.");
 			}
 		} catch {
 			return UNVERIFIED_SELECTION;
 		} finally {
+			setUpload(undefined);
+			mixed.current = false;
 			setStarting(false);
 			pending.current = false;
 		}
 	}
 
+	async function applyGrid(add: ReportRow[], removing: ReportRow[]) {
+		if (removing.length && !canRemove) { return UNVERIFIED_SELECTION; }
+		if (add.length) { return sync(add, undefined, removing); }
+		await remove(removing, new Set(), 0);
+		return undefined;
+	}
+
 	return {
-		packs, source, report, job, result, verified, sync: canUpload ? sync : undefined,
+		packs, source, report, job: upload ?? job, mixing: Boolean(upload), result, verified,
+		addedBeforeRemoval,
+		sync: canUpload ? sync : undefined, applyGrid,
 		remove: canRemove ? remove : undefined, progress, cancel, reload, starting, setResult,
 	};
 }
@@ -248,7 +311,7 @@ function DestinationHeading({bot, destination, applying}: {
 }) {
 	const {guilds, serverId, servers, choose} = destination;
 	const app = <span className="ir-destination">
-		<Avatar size={28} src={botAvatarUrl(bot)} icon={<RobotOutlined />} alt="" />
+		<Avatar size={34} src={botAvatarUrl(bot)} icon={<RobotOutlined />} alt="" />
 		<span>{bot?.name || "Discord app"}</span><small>App</small>
 	</span>;
 	const names = new Map<string, number>();
@@ -270,20 +333,68 @@ function DestinationHeading({bot, destination, applying}: {
 	</h3>;
 }
 
-function jobResult(result: string | IconJob, destination: Destination) {
+function jobResult(result: InventoryResult, destination: Destination) {
 	if (!result) { return null; }
-	return <p role="status">{typeof result === "string" ? result : summary(result, destination)}</p>;
+	if (typeof result === "string") { return <p role="status">{result}</p>; }
+	if ("removed" in result) {
+		const added = result.added ? `Added ${result.added} · ` : "";
+		return <p role="status" data-confirmed>{added}Removed {result.removed}</p>;
+	}
+	return <p role="status" data-confirmed={result.state === "complete"}>{summary(result, destination)}</p>;
 }
 
-function Capacity({report}: {report: IconReport}) {
+function Capacity({inventory, delta}: {inventory: ReturnType<typeof useInventory>; delta: number}) {
+	const {source, job, progress, addedBeforeRemoval} = inventory;
+	// A running upload can reuse its own starting inventory, never another destination's.
+	const ownJob = job && job.id === source.uploadId && job.packId === source.id && job.serverId === source.serverId;
+	const report = ownJob ? source.switching : inventory.report;
+	if (!report) { return <div className="ir-stats" role="status">Checking slots…</div>; }
 	const limit = report.server?.capacity ?? ICON_CAPACITY;
 	const free = report.remaining;
-	const used = report.used ?? (free === null ? null : limit - free);
-	return <div className="ir-stats">
-		<div><strong>{free?.toLocaleString() ?? "Unknown"}</strong> of {limit.toLocaleString()} slots free</div>
-		<progress max={Math.max(1, limit)} value={used ?? undefined} aria-label="Emoji slots in use" />
-		<small>{used?.toLocaleString() ?? "Unknown"} {report.server ? "server" : "app"} emoji slots in use</small>
+	const initial = report.used ?? (free === null ? null : limit - free);
+	// A direct list action can run independently of the current selection.
+	const activeJob = ownJob || inventory.mixing ? job : undefined;
+	const confirmed = progress.total ? addedBeforeRemoval - progress.completed : activeJob?.created ?? 0;
+	let planned = ownJob ? job.total : delta;
+	if (progress.total) {
+		// Stop lets the one request already in flight finish.
+		const removals = progress.stopping ? Math.min(progress.completed + 1, progress.total) : progress.total;
+		planned = addedBeforeRemoval - removals;
+	}
+	const used = initial === null ? null : Math.max(0, initial + confirmed);
+	const projected = Math.max(0, (initial ?? 0) + planned);
+	return <SlotMeter used={used} limit={limit} projected={projected} server={Boolean(report.server)} />;
+}
+
+function SlotMeter({used, limit, projected, server}: {
+	used: number | null; limit: number; projected: number; server: boolean;
+}) {
+	const remaining = used === null ? 0 : projected - used;
+	const over = projected - limit;
+	const change = `${remaining > 0 ? "+" : "−"}${Math.abs(remaining).toLocaleString()}`;
+	// Overlay the part being freed for a removal, or extend the confirmed bar for an addition.
+	const start = Math.min(limit, used ?? 0, projected);
+	const end = Math.min(limit, Math.max(used ?? 0, projected));
+	const segment = remaining !== 0 && end > start && {
+		left: `clamp(${start ? 2 : 0}px, ${100 * start / limit}%, 100% - 2px)`,
+		width: `${100 * (end - start) / limit}%`,
+	};
+	return <div className="ir-stats" aria-live="polite" aria-atomic="true">
+		<div><strong>{used?.toLocaleString() ?? "Unknown"}</strong> of {limit.toLocaleString()} slots used</div>
+		{remaining !== 0 && <small>{change} pending {over > 0
+			? `· ${over.toLocaleString()} over` : `→ ${projected.toLocaleString()}`}</small>}
+		{remaining === 0 && used !== null && over > 0 && <small>{over.toLocaleString()} over</small>}
+		<div className="ir-track">
+			<progress max={Math.max(1, limit)} value={used ?? undefined}
+				aria-label={server ? "Server emoji slots in use" : "App emoji slots in use"} />
+			{segment && <span className="ir-pending" aria-hidden style={segment} />}
+		</div>
 	</div>;
+}
+
+function pendingGrid({report, source, job, mixing}: ReturnType<typeof useInventory>) {
+	const previous = report === undefined ? source.switching : job && !mixing && report;
+	return previous && layoutFor(previous) ? previous : undefined;
 }
 
 function Inventory({mayManage, destination, botProps}: {
@@ -292,8 +403,12 @@ function Inventory({mayManage, destination, botProps}: {
 	const {bot, answered, onRecheck} = botProps;
 	const tokenDraft = botProps.token !== null;
 	const inventory = useInventory(mayManage, destination, botProps);
-	const {packs, source, report, job, result, reload, starting, verified} = inventory;
+	const {packs, source, report, job, reload, starting, verified} = inventory;
 	const [renaming, setRenaming] = useState(false);
+	const [delta, setDelta] = useState(0);
+	// Only reuse the artwork during a refresh. Permissions and capacity require the new report.
+	const pending = pendingGrid(inventory);
+	const artwork = report ?? pending;
 	// A tab change can unmount the external list before Discord replies. Only refresh its original inventory.
 	const activeSource = useRef(source);
 	useLayoutEffect(() => { activeSource.current = source; }, [source]);
@@ -309,19 +424,20 @@ function Inventory({mayManage, destination, botProps}: {
 			inventory.setResult(notice);
 		},
 	} : undefined;
-	return <section className="cr-panel">
-		<div className="cr-between">
-			<div className="ir-heading">
+	return <section className="cr-panel ir-panel">
+		<div className="cr-between ir-header">
+			<div className="ir-heading" title={destination.serverId ? "Shared with everyone in this Discord server."
+				: "Available to this bot across Discord servers."}>
 				<DestinationHeading bot={bot} destination={destination} applying={applying} />
-				<span className="cr-muted">{destination.serverId ? "Shared with everyone in this Discord server."
-					: "Available to this bot across Discord servers."}</span>
 			</div>
-			{report && <Capacity report={report} />}
+			{artwork && <PackLink report={artwork} />}
+			{artwork && <Capacity inventory={inventory} delta={delta} />}
 			<div className="ir-line ir-controls">
-				<Button disabled={applying || report === undefined} icon={<ReloadOutlined />} onClick={() => {
-					onRecheck();
-					reload();
-				}}>Refresh</Button>
+				<Button title="Refresh" aria-label="Refresh" disabled={applying || report === undefined}
+					icon={<ReloadOutlined />} onClick={() => {
+						onRecheck();
+						reload();
+					}} />
 			</div>
 		</div>
 		<div className="ir-bar ir-source">
@@ -335,8 +451,7 @@ function Inventory({mayManage, destination, botProps}: {
 		{mayManage && answered && !verified && report && <p role="alert">
 			Couldn’t verify the destination. Refresh to check the connected bot and server.
 		</p>}
-		{jobResult(result, destination)}
-		<InventoryContent
+		<InventoryContent pending={pending} onSlotChange={setDelta}
 			inventory={inventory} tokenDraft={tokenDraft} destination={destination} other={other} renaming={renaming} />
 	</section>;
 }
@@ -351,48 +466,69 @@ function useEmojiView(report: IconReport | null | undefined, other?: OtherEmojiP
 	return [view ?? "all", setView] as const;
 }
 
-function InventoryContent({inventory, tokenDraft, destination, other, renaming}: {
+function InventoryError({packs, source}: ReturnType<typeof useInventory>) {
+	if (packs?.length === 0) {
+		return <p role="status">
+			No artwork available. Chat, notifications and emojis already added keep working.
+			To add icons, <a target="_blank" rel="noopener noreferrer" href={imageGuide}>set up a catalog</a>.
+		</p>;
+	}
+	return <p role="alert">{source.serverId ? "Couldn’t read server emojis. Check access and refresh."
+		: "Couldn’t read the registry. Check permissions and refresh."}</p>;
+}
+
+function UploadProgress({job, destination, cancel}: {
+	job: IconJob; destination: Destination; cancel(): void;
+}) {
+	const progress = useRef<HTMLSpanElement>(null);
+	useEffect(() => { progress.current?.focus(); }, [job.id]);
+	return <div className="ir-bar">
+		<span role="status" ref={progress} tabIndex={-1}>
+			{jobName(job, destination)} · Adding emojis
+			{" · "}{job.created} of {job.total} uploaded</span>
+		<progress value={job.created} max={Math.max(1, job.total)} aria-label="Upload progress" />
+		<button disabled={job.state === "stopping"} onClick={cancel}>
+			{job.state === "stopping" ? "Stopping…" : "Stop after current icon"}
+		</button>
+	</div>;
+}
+
+function InventoryContent({inventory, tokenDraft, destination, other, renaming, pending, onSlotChange}: {
+	pending?: IconReport; onSlotChange(delta: number): void;
 	destination: Destination; other?: OtherEmojiProps; renaming: boolean;
 	inventory: ReturnType<typeof useInventory>; tokenDraft: boolean;
 }) {
-	const {packs, source, report, job, sync, starting, cancel} = inventory;
+	const {source, report, job, sync, starting} = inventory;
+	// Keep the confirmed selection visible and locked while its upload is running.
+	const externalJob = job && !inventory.mixing;
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
-	const [shared, setShared] = useState(false);
 	const [view, setView] = useEmojiView(report, other);
-	const progress = useRef<HTMLSpanElement>(null);
-	useEffect(() => { progress.current?.focus(); }, [job?.id]);
+	const registry = pending || (report !== undefined && !externalJob);
+	const result = jobResult(inventory.result, destination);
+	const upload = job && <UploadProgress job={job} destination={destination} cancel={inventory.cancel} />;
 	return <>
-		{job && <div className="ir-bar">
-			<span role="status" ref={progress} tabIndex={-1}>
-				{jobName(job, destination)} · Adding emojis
-				{" · "}{job.created} of {job.total} uploaded</span>
-			<progress value={job.created} max={Math.max(1, job.total)} aria-label="Upload progress" />
-			<button disabled={job.state === "stopping"} onClick={cancel}>
-				{job.state === "stopping" ? "Stopping…" : "Stop after current icon"}
-			</button>
-		</div>}
-		{!job && report === undefined && (source.switching
+		{!registry && <>{result}{upload}</>}
+		{!job && report === undefined && !pending && (source.switching
 			? <SwitchingInventory pack={source.switching} name={destination.name}
 				filter={filter} query={query} other={other} />
 			: <Spin />)}
-		{report === null && (packs?.length === 0
-			? <p role="status">
-				No artwork available. Chat, notifications and emojis already added keep working.
-				To add icons, <a target="_blank" rel="noopener noreferrer" href={imageGuide}>set up a catalog</a>.
-			</p>
-			: <p role="alert">{source.serverId ? "Couldn’t read server emojis. Check access and refresh."
-				: "Couldn’t read the registry. Check permissions and refresh."}</p>)}
+		{report === null && <InventoryError {...inventory} />}
 		{report?.server && !report.server.canCreate
 			&& <p role="alert">The bot needs Create Expressions on {report.server.name} to add emojis.</p>}
 		{sync && tokenDraft && <p role="status">
 			Save or discard the bot token change in Settings before editing emojis.
 		</p>}
-		{report !== undefined && !job && <IconRegistry report={report}
-			sync={sync} remove={inventory.remove} progress={inventory.progress}
-			name={destination.name} other={other} busy={starting || renaming} tokenDraft={tokenDraft}
-			keep={retainedSelection(source, report)}
-			shared={shared} setShared={setShared} view={view} setView={setView}
+		{registry && <IconRegistry report={pending ?? report ?? null}
+			feedback={{result, upload, clear: () => inventory.setResult("")}}
+			active={destination.active} loading={Boolean(pending)} onSlotChange={onSlotChange}
+			applyGrid={inventory.applyGrid}
+			sync={externalJob ? undefined : sync} remove={externalJob ? undefined : inventory.remove}
+			progress={inventory.progress}
+			name={destination.name} other={other} busy={starting || renaming || Boolean(pending)}
+			tokenDraft={tokenDraft}
+			keep={retainedSelection(source, report ?? null)}
+			view={view} setView={setView}
 			query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
 	</>;
 }

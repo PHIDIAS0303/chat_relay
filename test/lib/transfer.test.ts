@@ -120,8 +120,11 @@ describe("Chat Relay settings transfer", () => {
 		expect(writes.get(2)![INSTANCE_CHANNEL]).toBe("off");
 	});
 
-	it.each(["{instance_name}", "{content}".padEnd(MAX_TEMPLATE_LENGTH + 1, "!")])(
-		"rejects invalid writes and exports a usable fallback for older configs", value => {
+	it.each([
+		["without {content}", "{instance_name}"],
+		["that is too long", "{content}".padEnd(MAX_TEMPLATE_LENGTH + 1, "!")],
+	])(
+		"refuses to save a message template %s, and exports the default for a config that has it", (_, value) => {
 			expect(() => wireOf({owner: null, field: TEMPLATE, value})).toThrow();
 			expect(() => parseSettings(null, {message_template: value}, true)).toThrow();
 			const config: Record<string, unknown> = {};
@@ -171,12 +174,17 @@ describe("Chat Relay settings transfer", () => {
 	});
 
 	it.each([
-		{version: 3}, {version: 1, unknown: true}, {version: 1, controller: {discord_bot_token: "no"}},
-		{version: 1, controller: {default_channel_id: Number(id)}},
-		{version: 1, controller: {message_template: "oops"}}, {version: 1, controller: {notify_autosaves: "false"}},
-		{version: 1, instances: [{name: "missing", settings: {}}]},
-		{version: 1, instances: [{id: 2, settings: {}}, {name: "Dev One", settings: {}}]},
-	])("rejects invalid input before writing", seed => {
+		["of a later version", {version: 3}],
+		["with an unknown part", {version: 1, unknown: true}],
+		["that holds the bot token", {version: 1, controller: {discord_bot_token: "no"}}],
+		["with a channel ID as a number", {version: 1, controller: {default_channel_id: Number(id)}}],
+		["with a template without {content}", {version: 1, controller: {message_template: "oops"}}],
+		["with a switch as text", {version: 1, controller: {notify_autosaves: "false"}}],
+		["for a server that does not exist", {version: 1, instances: [{name: "missing", settings: {}}]}],
+		["that names a server twice", {
+			version: 1, instances: [{id: 2, settings: {}}, {name: "Dev One", settings: {}}],
+		}],
+	])("refuses an import %s", (_problem, seed) => {
 		expect(() => parseSeed(seed, instances)).toThrow();
 	});
 

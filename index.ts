@@ -10,17 +10,24 @@ import {
 } from "./lib/iconMessages.js";
 import {IconDoctorRequest} from "./lib/iconReport.js";
 import {
-	CheckChannelRequest, CheckInviteRequest, ListChannelsRequest, ListServersRequest,
+	CheckChannelRequest, CheckInviteRequest, FindPeopleRequest, ListChannelsRequest, ListRolesRequest,
+	ListServersRequest,
 } from "./lib/lookupMessages.js";
 import {pluginTemplates} from "./lib/pluginTemplates.js";
 import {transferFields} from "./lib/templates.js";
-import {TemplateSaveRequest} from "./lib/templateSave.js";
+import {ControllerSettingsSaveRequest, InstanceSettingsSaveRequest} from "./lib/settingsMessages.js";
 import {
-	noticeFields, LayeredTestRequest, PluginTemplatesRequest, PluginNoticesRequest, TestNotificationRequest,
+	noticeFields, LayeredTestRequest, PluginTemplatesRequest,
+	PluginTemplateSourcesRequest, PluginNoticesRequest, TestNotificationRequest,
 	type NoticeFields,
 } from "./lib/notices.js";
 import {
-	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, REMOVE_APP_ICON_PERMISSION, REMOVE_EMOJI_PERMISSION,
+	DiscordCommandReviewRequest, DiscordCommandsRequest, RunCommandRequest, SaveDiscordCommandRequest,
+} from "./lib/commandMessages.js";
+import {DISCORD_COMMANDS, type Commands} from "./lib/discordCommands.js";
+import {
+	CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION, MANAGE_ICONS_PERMISSION, REMOVE_APP_ICON_PERMISSION,
+	REMOVE_EMOJI_PERMISSION,
 	REMOVE_SERVER_ICON_PERMISSION, RENAME_EMOJI_PERMISSION, SERVER_EMOJI_PERMISSION,
 } from "./lib/permissions.js";
 import {AtlasShareRequest, DEFAULT_PING_MODE, PING_MODES, type PingMode} from "./lib/pings.js";
@@ -52,11 +59,13 @@ export {
 } from "./lib/lookupMessages.js";
 export {
 	MAINTENANCE_FIELDS, MAX_TEMPLATE_LENGTH, NOTICE_KINDS, NOTICES, PluginNoticesRequest, TestNotificationRequest,
-	mapNotices, LayeredTestRequest, PluginTemplatesRequest, type PluginTemplateNotice, type SharedVariable,
+	mapNotices, LayeredTestRequest, PluginTemplatesRequest,
+	PluginTemplateSourcesRequest, type PluginTemplateNotice, type SharedVariable,
 	type NoticeKind, type PluginNotice, type TestKind,
 } from "./lib/notices.js";
 export {
-	CHECK_CHANNEL_PERMISSION, MANAGE_ICONS_PERMISSION, REMOVE_APP_ICON_PERMISSION, REMOVE_EMOJI_PERMISSION,
+	CHECK_CHANNEL_PERMISSION, MANAGE_COMMANDS_PERMISSION, MANAGE_ICONS_PERMISSION, REMOVE_APP_ICON_PERMISSION,
+	REMOVE_EMOJI_PERMISSION,
 	REMOVE_SERVER_ICON_PERMISSION, RENAME_EMOJI_PERMISSION, SERVER_EMOJI_PERMISSION,
 	checkEmojiRemove, checkEmojiRename, checkIconManager, checkIconPlanner,
 } from "./lib/permissions.js";
@@ -64,6 +73,7 @@ export {
 declare module "@clusterio/lib" {
 	interface ControllerConfigFields extends NoticeFields {
 		[PLUGIN_NOTIFICATIONS]: Choices;
+		[DISCORD_COMMANDS]: Commands;
 		"chat_relay.discord_bot_token": string | null;
 		"chat_relay.default_channel_id": string | null;
 		"chat_relay.default_server_id": string | null;
@@ -96,6 +106,7 @@ declare module "@clusterio/lib" {
 		"chat_relay.emojis.rename": never;
 		"chat_relay.emojis.remove": never;
 		"chat_relay.icons.remove": never;
+		"chat_relay.commands.manage": never;
 	}
 }
 
@@ -122,6 +133,12 @@ export const plugin: lib.PluginDeclaration = {
 			description: "Enabled and maintenance switches by plugin and event name.",
 			type: "object", initialValue: {}, hidden: true,
 			validator: value => { choices(value); },
+		},
+		[DISCORD_COMMANDS]: {
+			title: "Discord commands",
+			description: "Commands that people in Discord can run in a game. Saved on the Chat Relay page.",
+			// Only the controller writes it, after SaveDiscordCommandRequest has checked who asks.
+			type: "object", initialValue: {}, hidden: true, readonly: ["controller"],
 		},
 		"chat_relay.discord_bot_token": {
 			title: "Discord Bot Token",
@@ -252,7 +269,9 @@ export const plugin: lib.PluginDeclaration = {
 		},
 	},
 	messages: [
-		PluginNoticesRequest, PluginTemplatesRequest, TemplateSaveRequest, LayeredTestRequest,
+		PluginNoticesRequest, PluginTemplatesRequest,
+		PluginTemplateSourcesRequest, ControllerSettingsSaveRequest, InstanceSettingsSaveRequest, LayeredTestRequest,
+		DiscordCommandsRequest, DiscordCommandReviewRequest, SaveDiscordCommandRequest, RunCommandRequest,
 		IconDoctorRequest,
 		IconPacksRequest,
 		ExternalEmojisRequest,
@@ -276,10 +295,19 @@ export const plugin: lib.PluginDeclaration = {
 		CheckInviteRequest,
 		InviteNoticeEvent,
 		ListChannelsRequest,
+		FindPeopleRequest,
+		ListRolesRequest,
 		ListServersRequest,
 		TestNotificationRequest,
 	],
 	permissions: [
+		{
+			name: MANAGE_COMMANDS_PERMISSION,
+			title: "Manage Discord commands",
+			description: "Choose which commands people in Discord can run in a game. Saving also needs Send RCON. " +
+				"Shows the roles and members of the Discord servers that the bot is on.",
+			grantByDefault: false,
+		},
 		{
 			name: REMOVE_SERVER_ICON_PERMISSION,
 			title: "Remove registered server emojis",

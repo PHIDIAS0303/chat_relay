@@ -3,7 +3,8 @@ import {
 } from "discord.js";
 import {EMOJI_NAME} from "../index.js";
 import {isDiscordId} from "../lib/channels.js";
-import {effectivePermissions} from "./access.js";
+import {networkCode} from "../lib/diagnostics.js";
+import {effectivePermissions, refusalCodes} from "./access.js";
 import type {RestClient} from "./bot.js";
 
 interface EmojiClient extends RestClient {
@@ -56,7 +57,8 @@ export class EmojiRateLimit extends Error {
 
 function requestFailure(error: unknown, message: string): never {
 	if (error instanceof RateLimitError) { throw new EmojiRateLimit(error.retryAfter); }
-	throw new Error(message);
+	const reason = refusalCodes(error) || networkCode(error);
+	throw new Error(reason ? `${message} (${reason})` : message);
 }
 
 function emoji(value: unknown): ApplicationEmoji {

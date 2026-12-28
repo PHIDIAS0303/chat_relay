@@ -2,16 +2,16 @@ import {describe, expect, it} from "vitest";
 import type * as current from "../lib/pluginApi.js";
 import {pluginSchema} from "../lib/pluginTemplates.js";
 import type * as released from "./compat/plugin-api.js";
-// @ts-expect-error A plugin of another author has no types.
 import currentForm from "./compat/chatRelay.mjs";
-// @ts-expect-error A plugin of another author has no types.
 import firstForm from "./compat/chatRelayV1.mjs";
+import {runningInstance} from "./fakes.js";
 import {load} from "./pluginHost.js";
+import {settled} from "./settled.js";
 
 /* What other people's plugins rely on. If a test here fails, change the relay and not the test. */
 
 type Instance = Parameters<current.Send<unknown>>[0];
-const source = {id: 1, status: "running", config: {get: () => false}} as unknown as Instance;
+const source = runningInstance();
 
 const identity = {
 	owner: "demo", key: "demo.session_ended", label: "Session ended", description: "Announce a finished session.",
@@ -22,7 +22,7 @@ async function run(start: () => {finish: (instance: Instance, player: string) =>
 	const host = await load(() => plugin, overrides, new Map([[1, source]]));
 	for (const player of ["Ada", "Bob_*"]) {
 		plugin.finish(source, player);
-		await new Promise(resolve => setImmediate(resolve));
+		await settled();
 	}
 	return host;
 }

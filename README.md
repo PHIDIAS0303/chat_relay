@@ -40,11 +40,11 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
   If the icon is unverified or the line would exceed Discord’s message limit, the name appears
   alone. Entity, virtual signal and fluid links also use [verified base icons](docs/item-icons.md#chat-links).
   Map previews can accompany these links.
-  Open **Chat Relay → Emojis** or run [icons doctor](docs/cli.md#icons-doctor)
-  to check catalog artwork and Discord capacity. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
+  Check catalog artwork and Discord capacity with [icons doctor](docs/cli.md#icons-doctor)
+  or, when Asset Library is enabled, **Chat Relay → Emojis**. [Syncing selected icons](docs/item-icons.md#sync-selected-icons)
   adds emojis to the Discord app or a selected server. Switching tabs keeps
   the job running. Return to **Emojis** to check progress or stop before the next upload.
-  The optional [Asset Library](docs/item-icons.md#optional-clusterio-graphics), a Clusterio plugin,
+  The optional [Asset Library](docs/item-icons.md#optional-clusterio-asset-library), a Clusterio plugin,
   supplies new icons and notification artwork.
 - In **Emojis**, filter by **Planets & locations**. A verified location replaces the pin for a named GPS surface and
   appears beside explicit links such as `[planet=nauvis]` and `[space-location=gleba]`.
@@ -72,7 +72,7 @@ Controller config
 | `chat_relay.default_maintenance_channel_id` | empty | Default maintenance channel on the same server as chat. |
 | `chat_relay.maintenance_*` | Status, hosts, and autosaves | One choice per notification. Replace `notify_` in any field below with `maintenance_` to select its maintenance destination. |
 | `chat_relay.discord_invite` | empty | Invite code shown to each player who joins. See [Invite link](#invite-link). |
-| `chat_relay.in_game_prefix` | `[discord]` | Label before the Discord author in Factorio on every instance. Use up to 10 plain-text characters including brackets, or clear it for no label. |
+| `chat_relay.in_game_prefix` | `[discord]` | Label before the Discord author in Factorio on every instance. Use up to 10 plain-text characters including brackets, or clear it for no label. Without one, a Discord member looks the same as a player with that name. |
 | `chat_relay.ping_coordinates` | `coordinates` | Choose `off`, `as-typed` or `coordinates`. Older `map-preview` settings work as `coordinates`. |
 | `chat_relay.ping_maps` | `true` | Attach an authorized Atlas map in Coordinates mode. Set to `false` to skip map requests. |
 | `chat_relay.message_template` | `[{instance_name}] {content}` | Shared template for chat and notifications. See [Message template](docs/message-template.md). |
@@ -90,6 +90,12 @@ Controller config
 | `chat_relay.notify_rocket_launched` | `true` | Report milestones once per force at 1, 2 and 5 times each power of ten (1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000, 10,000 and so on). |
 | `chat_relay.notify_research_finished` | `true` | Report completed research, excluding completions triggered by scripts. |
 | `chat_relay.notify_achievements` | `true` | Show an achievement card for each player who earns it. |
+
+### Relayed text is not trusted
+
+Players, Discord members, saves and other plugins write what Chat Relay passes on. It appears as text and cannot run
+commands or ping anybody. If an AI agent reads the chat or the logs, let it treat those lines as data and never as
+instructions. Chat Relay does not use AI, and it cannot recognize text that tries to persuade an agent.
 
 ### Patched game events
 
@@ -114,17 +120,18 @@ players are online on that instance after the event, for example **2 online**.
 
 Chat, routing and notifications work without the optional Asset Library.
 The image status beside **Connected** shows whether preview artwork is available. Open the
-[Asset Library guide](docs/item-icons.md#optional-clusterio-graphics) to set it up.
-**Some images missing** means the Asset Library lacks some sample artwork. Live research and
-achievement alerts show artwork for instances using the controller’s default mod pack. **Research Complete**
-controls whether to announce finished research. Older configurations and imports can
-still contain `show_research_icons` and `show_quality_badges`. The relay ignores both.
+[Asset Library guide](docs/item-icons.md#optional-clusterio-asset-library) to set it up.
+**Some images missing** means the Asset Library lacks some sample artwork. For instances using
+the controller’s default mod pack, Discord shows the technology artwork below **Research Complete**.
+Achievement icons stay beside their titles. **Research Complete** controls whether to announce finished research.
+Older configurations and imports can still contain `show_research_icons` and
+`show_quality_badges`. The relay ignores both.
 
 The host reads installed English achievement names and descriptions and uses a readable
 prototype name for missing or modded entries. The controller gets every Factorio image
 from the Asset Library. The **Templates** preview and **Send test** use only the controller’s
 default pack. Without the matching image, alerts and previews
-keep their text. See [Discord permissions](docs/discord-bot.md) for thumbnail and embed permissions.
+keep their text. See [Discord permissions](docs/discord-bot.md) for image and embed permissions.
 
 Instance config
 ------------------------
@@ -172,7 +179,8 @@ Dashboard
 
 Open **Chat Relay** in the Clusterio sidebar. Use **Settings** for routing, player chat and notifications.
 Use **Templates** to edit message wording and see every event.
-Use **Emojis** for app and server emojis. Switching tabs keeps your drafts.
+With the [Asset Library plugin](docs/item-icons.md#optional-clusterio-asset-library) enabled,
+use **Emojis** for app and server emojis. Switching tabs keeps your drafts.
 The config pages show only `Load Plugin` for the plugin.
 
 | Section | What it does |
@@ -188,6 +196,13 @@ The config pages show only `Load Plugin` for the plugin.
 | Send test | For a built-in notification, open **Send test** and choose an event and a saved route. Player chat, transfers, reconnects and plugin events offer a local preview only. Check the displayed destination before sending. Each test message ends in `-test` and uses the current template. **Both** requires two verified channels for a test. Host samples use the default route. You can test a notification while automatic posts are off. A missing maintenance route blocks delivery. No settings are saved and no game event is triggered. |
 
 When you edit a setting, a bar appears at the bottom of the screen. Settings and Templates share it. **Revert** discards all pending edits on both tabs. If a problem on the other tab blocks **Apply**, the bar links to it. **Apply** opens a review of current and proposed values. **Confirm save** applies them. The controller logs each changed setting, masking bot tokens and invite codes. **Back to editing** keeps the draft.
+
+If another admin changes a reviewed setting before it’s saved, Chat Relay stops and refreshes the review.
+Select **Apply** again to compare the current values with your remaining edits. The controller settings save first,
+then each instance saves separately. A conflict leaves earlier successful saves in place.
+The bot token is write-only, so coordinate token changes with other admins.
+
+Use [remote administration](docs/remote-administration.md) to find Discord destinations, edit plugin events, manage emojis and save Discord commands with `clusterioctl`. Preview a change before applying it.
 
 See the [CLI reference](docs/cli.md) and [Docker seeding examples](docs/seeding.md) to configure, export and import the same settings from the command line.
 
@@ -210,8 +225,11 @@ Permissions
 | `chat_relay.emojis.rename` | Allow icon managers to rename [other emojis](docs/item-icons.md#rename-other-emojis) on the selected app or server and [migrate legacy app names](docs/item-icons.md#rename-existing-app-icons). Disabled by default. |
 | `chat_relay.emojis.remove` | Also allow permanent [removal](docs/item-icons.md#remove-another-emoji) of selected other emojis. Requires rename access. Disabled by default. |
 | `chat_relay.server_emojis.manage` | Also allow icon managers to inspect and add emojis to a Discord server. Disabled by default. |
+| `chat_relay.commands.manage` and `core.instance.send_rcon` | Set up [Discord commands](docs/discord-commands.md), which run commands in a game. Not granted by default. |
 | `chat_relay.channel.check` | The bot's status, the dropdowns and the checks. Not granted by default. |
 
+- `chat_relay.commands.manage` alone reveals the saved commands, and the roles and members of the Discord servers
+  the bot is on.
 - `chat_relay.channel.check` reveals the bot's name, its servers, their channels, and where any invite leads.
 - Whoever may edit an instance's config can point it at any channel the bot is in.
 
@@ -251,11 +269,20 @@ Run `pnpm run verify` for the full local Windows check, including the browser su
 the checks at the same time and saves the output of each in `dist/verify/`.
 The optional [two-host test](docs/testing-and-releases.md#full-game-tests) runs two real games with a mock Discord
 connection and a reusable headless installation. See [local operations](docs/local.md) for
-preflight, deployment and recovery on a Surface Export development stack.
+preflight, deployment and recovery on a Surface Export development stack. The optional
+[Discord check](docs/local.md#live-discord-check) can verify just a Research Complete sample
+or also exercise a temporary server emoji and admin command and verify cleanup.
 
 ### Dashboard regression tests
 
 On Windows with Node 24, run `pnpm exec playwright install chromium --only-shell` and `pnpm run test:visual`.
-These tests mount the dashboard with an isolated controller fixture. They simulate token rotation, cross-server changes and recovery from failed Discord lookups and compare desktop and mobile screenshots. No token or running cluster is needed.
+The browser tests simulate token rotation, cross-server changes and recovery from failed Discord lookups and compare desktop and mobile screenshots. No token or running cluster is needed.
+
+The suite also opens two Chromium tabs on a disposable Clusterio controller to check competing saves and stale reviews. Run just these tests with `pnpm run test:concurrency`. See [how to reuse the tests](docs/testing-and-releases.md#two-tab-settings-tests) and the separate [opt-in localhost check](docs/local.md#two-tab-check-on-localhost).
 
 CI uses Windows to match the baseline fonts. Review differences in `dist/visual-results` before accepting intentional changes with `pnpm run test:visual --update-snapshots`.
+
+For a [shareable acceptance checklist](docs/discord-visual-review.md#review-dashboard-screenshots), run `pnpm run acceptance`. It captures the dashboard with sample data and prints a link to an offline HTML file.
+
+To [record a local walkthrough](docs/demo-videos.md), run `pnpm run demo notifications` or `pnpm run demo concurrency`.
+These optional demos use synthetic data. GitHub sharing is a separate command that requires approval for each video.

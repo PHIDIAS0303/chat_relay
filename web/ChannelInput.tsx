@@ -72,13 +72,20 @@ function MaintenanceCell({selection, chat, name, disabled, onChange}: Maintenanc
 	const row = useDisplayPlace(maintenanceRow(chat, selection, lookup));
 	const own = selection.setting.kind !== "unset";
 	let issue = channelIssue(selection.assignment === "invalid", lookup);
-	if (!issue && chat.server && chat.server !== "off" && !row.channel && own) {
+	if (selection.id !== null && selection.id === chat.channel) {
+		issue ??= {
+			status: "warning",
+			text: own
+				? "Maintenance alerts are skipped when both channels match. Clear this field or choose another channel."
+				: "The inherited maintenance channel matches regular chat. Choose another channel to receive alerts.",
+		};
+		// A failed lookup changes the warning, but the two configured IDs still match.
+		issue.label = "Same as regular";
+	} else if (!issue && chat.server && chat.server !== "off" && !row.channel && own) {
 		const place = lookup?.state === "answered" && lookup.result.place;
 		let text = "Choose a separate maintenance channel on this server. Otherwise these alerts are skipped.";
 		if (place && place.guildId !== chat.server) {
 			text = `#${place.channelName} belongs to ${place.guildName}. Clear the override or choose a channel here.`;
-		} else if (selection.id === chat.channel) {
-			text = "Chat and maintenance use the same channel. Clear the override or select another channel.";
 		}
 		issue = {status: "warning", text};
 	}

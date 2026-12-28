@@ -34,7 +34,7 @@ export function limits(max) {
 		`| Events of one plugin | ${max.events} |`,
 		`| Variables that one plugin offers to every template | ${max.shared} |`,
 		`| Variables of one event, and places its template uses one | ${max.variables} |`,
-		`| Default template | ${max.template} characters |`,
+		`| Default template | ${max.template} characters on one line, without a link or a mention |`,
 		`| Text of one variable | ${max.value} characters, then it is shortened |`,
 		`| Label and description | ${max.label} and ${max.description} characters |`,
 		"| Names | `lower_snake_case`, up to 64 characters. `core`, `chat_relay`, `constructor` and `prototype` are " +

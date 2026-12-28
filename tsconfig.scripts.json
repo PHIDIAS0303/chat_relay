@@ -1,0 +1,18 @@
+// The release scripts. Node runs them without a build, so they may only use types that it can strip.
+{
+	"extends": "./tsconfig.base.json",
+	"compilerOptions": {
+		"composite": false,
+		"incremental": false,
+		"declaration": false,
+		"declarationMap": false,
+		"noEmit": true,
+		"lib": ["dom", "es2024"],
+		"types": ["node"],
+		"module": "nodenext",
+		"target": "es2022",
+		"allowImportingTsExtensions": true,
+		"erasableSyntaxOnly": true
+	},
+	"include": ["scripts/**/*.mts", "scripts/**/*.ts"]
+}

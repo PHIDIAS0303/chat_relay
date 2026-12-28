@@ -25,7 +25,10 @@ export interface EventDefinition<Data> {
      * function that ends the subscription.
      */
     subscribe: (send: Send<Data>) => void | (() => void);
-    /** The default wording, such as `{player} built {built}`. A name in braces is a field of your data. */
+    /**
+     * The default wording, such as `{player} built {built}`. A name in braces is a field of your data. It is one line
+     * without a link or a mention.
+     */
     template: string;
     /** Calculated values, by name. Each function gets your data. */
     variables?: Record<string, (data: Data) => Shown>;

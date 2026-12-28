@@ -1,24 +1,18 @@
-import {mkdtemp, rm} from "node:fs/promises";
-import {tmpdir} from "node:os";
-import {join} from "node:path";
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {Address} from "@clusterio/lib";
+import {describe, expect, vi} from "vitest";
+import {applicationEmojis} from "../discord/emojis.js";
 import {DiscordBot, type ApplicationEmoji, type EmojiSession} from "../discord/index.js";
 import {
 	AppEmojiNamesRequest, ApplyIconSyncRequest, ExternalEmojisRequest, IconJobRequest, PackIconDoctorRequest,
 	PlanIconSyncRequest, RemoveAppIconRequest, RemoveEmojiRequest, RemoveServerIconRequest, RenameEmojiRequest,
-	type IconJob,
 } from "../index.js";
 import {IconRegistry} from "../lib/iconRegistry.js";
 import {emojiName} from "../lib/iconTiles.js";
-import {fromControl, fromInstance, modPack, operator, startController} from "./controller.js";
+import {fromControl, fromInstance, modPack, operator} from "./controller.js";
+import {it as base, type Start} from "./controllerFixtures.js";
+import {files} from "./publishedIcons.js";
 
-const files = vi.hoisted(() => ({directory: ""}));
-vi.mock("../lib/exportedIcons.js", async original => {
-	const {exportedIconLookup} = await original<typeof import("../lib/exportedIcons.js")>();
-	const {artwork} = await import("./lib/graphicsFixture.js");
-	return {exportedIconLookup: () => exportedIconLookup(files.directory, artwork())};
-});
+vi.mock("../lib/exportedIcons.js", () => import("./publishedIcons.js"));
 
 const app = "100000000000000001";
 const guild = "100000000000000002";
@@ -35,19 +29,10 @@ const EVERYTHING = [
 	...RENAME, SERVER, "chat_relay.emojis.remove", "chat_relay.icons.remove", "chat_relay.server_emojis.remove",
 ];
 
-beforeEach(async () => {
-	files.directory = await mkdtemp(join(tmpdir(), "chat-relay-controller-"));
+/** Ada may do everything. `world.during` runs while Discord is answering the next inventory request. */
+const setupWith = (start: Start) => async () => {
 	// Only the requests under test read an inventory. The scheduled checks have tests of their own.
 	vi.stubEnv("CHAT_RELAY_ICON_RECONCILE", "false");
-});
-afterEach(async () => {
-	vi.unstubAllEnvs();
-	vi.restoreAllMocks();
-	await rm(files.directory, {recursive: true, force: true});
-});
-
-/** Ada may do everything. `world.during` runs while Discord is answering the next inventory request. */
-async function setup() {
 	const emojis: Record<"app" | "server", ApplicationEmoji[]> = {
 		app: [{...external}], server: [{...external, canRename: true}],
 	};
@@ -92,16 +77,11 @@ async function setup() {
 			create: writes.createServer, rename: writes.renameServer, remove: writes.removeServer,
 		},
 	};
-	vi.spyOn(DiscordBot.prototype, "connect").mockResolvedValue(true);
-	vi.spyOn(DiscordBot.prototype, "listen").mockResolvedValue(true);
 	// A bot that was closed has no session, as for the real one.
 	vi.spyOn(DiscordBot.prototype, "emojiSession").mockImplementation(function(this: DiscordBot) {
 		return Reflect.get(this, "closed") ? undefined : session;
 	});
-	const cluster = await startController({
-		settings: {"controller.database_directory": files.directory, "controller.default_mod_pack_id": 42},
-		instances: [{id: 1}], packs: [modPack()],
-	});
+	const cluster = await start({"controller.default_mod_pack_id": 42}, {packs: [modPack()]});
 	const ada = operator("ada", EVERYTHING);
 	const bob = operator("bob", EVERYTHING);
 	const {users, wsServer: {controlConnections}} = cluster.controller;
@@ -111,7 +91,7 @@ async function setup() {
 	}
 
 	const finished = (src = fromControl()) => vi.waitFor(async () => {
-		const {job}: {job?: IconJob} = await cluster.call(new IconJobRequest(), src);
+		const {job} = await cluster.call(new IconJobRequest(), src);
 		if (!job || job.state === "running" || job.state === "stopping") { throw new Error("Unfinished"); }
 		return job;
 	});
@@ -121,8 +101,8 @@ async function setup() {
 		await cluster.call(new ApplyIconSyncRequest(plan.id));
 		expect((await finished()).state).toBe("complete");
 		const report = await cluster.call(new PackIconDoctorRequest(42, serverId));
-		const {emojiId, emojiName: name, removal} = report.rows.find((row: {id: string}) => row.id === plate.id);
-		return [app, emojiId, name, 42, plate, removal.fingerprint] as const;
+		const {emojiId, emojiName: name, removal} = report.rows.find(row => row.id === plate.id)!;
+		return [app, emojiId!, name!, 42, plate, removal!.fingerprint] as const;
 	}
 	function forget() {
 		world.reads = 0;
@@ -130,8 +110,10 @@ async function setup() {
 	}
 	const written = () => Object.entries(writes).flatMap(([name, {mock}]) => mock.calls.map(() => name));
 	return {...cluster, world, writes, written, forget, emojis, ada, bob, upload, finished, controlConnections};
-}
-type World = Awaited<ReturnType<typeof setup>>;
+};
+type Setup = ReturnType<typeof setupWith>;
+type World = Awaited<ReturnType<Setup>>;
+const it = base.extend("setup", ({start, bot}) => setupWith(start));
 type Send = (request: object, src?: Address) => Promise<unknown>;
 
 /** Start a reviewed upload, and reject unless it completes. */
@@ -238,7 +220,7 @@ const cases: Case[] = [
 
 describe.each(cases)("Emoji management: $name", ({needs, writes, arrange, background}) => {
 	/** Send the request, and change something while Discord answers its first inventory read. */
-	async function interrupted(change: (world: World) => void) {
+	async function interrupted(setup: Setup, change: (world: World) => void) {
 		const world = await setup();
 		const run = await arrange(world);
 		world.forget();
@@ -249,7 +231,7 @@ describe.each(cases)("Emoji management: $name", ({needs, writes, arrange, backgr
 		expect(world.written()).toEqual([]);
 	}
 
-	it("runs with exactly the permissions it needs", async () => {
+	it("runs with exactly the permissions it needs", async ({setup}) => {
 		const world = await setup();
 		const run = await arrange(world);
 		world.forget();
@@ -258,28 +240,28 @@ describe.each(cases)("Emoji management: $name", ({needs, writes, arrange, backgr
 		expect(world.written()).toEqual(writes);
 	});
 
-	it.each(needs)("stops when %s is revoked during the request", async permission => {
-		await interrupted(({ada}) => ada.permissions.delete(permission));
+	it.for(needs)("stops when %s is revoked during the request", async (permission, {setup}) => {
+		await interrupted(setup, ({ada}) => ada.permissions.delete(permission));
 	});
 
-	it("stops when the account is deleted during the request", async () => {
-		await interrupted(({ada}) => { ada.isDeleted = true; });
-		await interrupted(({ada, controller}) => controller.users.delete(ada.id));
+	it("stops when the account is deleted during the request", async ({setup}) => {
+		await interrupted(setup, ({ada}) => { ada.isDeleted = true; });
+		await interrupted(setup, ({ada, controller}) => controller.users.delete(ada.id));
 	});
 
-	it("stops when the controller shuts down during the request", async () => {
+	it("stops when the controller shuts down during the request", async ({setup}) => {
 		// Shutdown waits for a running sync, which waits for this answer.
-		await interrupted(({hooks}) => { void hooks.shutdown.invoke(); });
+		await interrupted(setup, ({stop}) => { void stop(); });
 	});
 
 	if (!background) {
-		it("stops when the connection closes or changes hands during the request", async () => {
-			await interrupted(({controlConnections}) => controlConnections.delete(1));
-			await interrupted(({controlConnections, bob}) => controlConnections.set(1, {user: bob}));
+		it("stops when the connection closes or changes hands during the request", async ({setup}) => {
+			await interrupted(setup, ({controlConnections}) => controlConnections.delete(1));
+			await interrupted(setup, ({controlConnections, bob}) => controlConnections.set(1, {user: bob}));
 		});
 	}
 
-	it("refuses any source but a known control connection, before asking Discord", async () => {
+	it("refuses any source but a known control connection, before asking Discord", async ({setup}) => {
 		const world = await setup();
 		const run = await arrange(world);
 		world.forget();
@@ -291,7 +273,7 @@ describe.each(cases)("Emoji management: $name", ({needs, writes, arrange, backgr
 		expect(world.written()).toEqual([]);
 	});
 
-	it("checks the account that sent the request, not another one that is connected", async () => {
+	it("checks the account that sent the request, not another one that is connected", async ({setup}) => {
 		const world = await setup();
 		const run = await arrange(world);
 		world.forget();
@@ -302,10 +284,10 @@ describe.each(cases)("Emoji management: $name", ({needs, writes, arrange, backgr
 });
 
 describe("External emojis", () => {
-	it.each([
+	it.for([
 		["a deleted account", ({ada}: World) => { ada.isDeleted = true; }],
-		["a shutdown", ({hooks}: World) => { void hooks.shutdown.invoke(); }],
-	])("tell the operator that they are unavailable after %s", async (_event, change) => {
+		["a shutdown", ({stop}: World) => { void stop(); }],
+	] as const)("tell the operator that they are unavailable after %s", async ([, change], {setup}) => {
 		const world = await setup();
 		world.world.during = () => change(world);
 		await expect(world.call(new ExternalEmojisRequest())).rejects.toThrow("Emoji management unavailable");
@@ -313,7 +295,7 @@ describe("External emojis", () => {
 });
 
 describe("Icon sync jobs", () => {
-	it("belong to the operator who reviewed them", async () => {
+	it("belong to the operator who reviewed them", async ({setup}) => {
 		const {call, finished, writes, logger} = await setup();
 		const bob = fromControl(2);
 		const {id} = await call(new PlanIconSyncRequest(target, [plate]));
@@ -334,15 +316,15 @@ describe("Icon sync jobs", () => {
 		);
 	});
 
-	it("stop between uploads when their operator cancels, and before a shutdown finishes", async () => {
-		for (const stop of [
+	it("stop between uploads when their operator cancels, and before a shutdown finishes", async ({setup}) => {
+		for (const interrupt of [
 			({call}: World, id: string) => call(new IconJobRequest(id)),
-			({hooks}: World) => { void hooks.shutdown.invoke(); },
+			({stop}: World) => { void stop(); },
 		]) {
 			const world = await setup();
 			const {id} = await world.call(new PlanIconSyncRequest(target, [plate, copper]));
 			world.writes.create.mockImplementationOnce(async name => {
-				void stop(world, id);
+				void interrupt(world, id);
 				const emoji = {id: "300000000000000000", name};
 				world.emojis.app.push(emoji);
 				return emoji;
@@ -350,14 +332,16 @@ describe("Icon sync jobs", () => {
 			await world.call(new ApplyIconSyncRequest(id));
 			expect(await world.finished()).toMatchObject({state: "cancelled", created: 1, total: 2});
 			expect(world.writes.create).toHaveBeenCalledOnce();
-			vi.restoreAllMocks();
 		}
 	});
 
-	it("warn about a failure without repeating what Discord said", async () => {
+	it("warn about a failure without repeating what Discord said", async ({setup}) => {
 		const {call, finished, writes, logger} = await setup();
 		const {id} = await call(new PlanIconSyncRequest(target, [plate], guild));
-		writes.createServer.mockRejectedValueOnce(new Error("private response"));
+		// The session takes out what Discord said, so the failure has to pass through a real one.
+		const refuse = async () => { throw new Error("private response"); };
+		const {server} = applicationEmojis(app, "", {get: refuse, post: refuse});
+		writes.createServer.mockImplementationOnce(server!.create);
 		await call(new ApplyIconSyncRequest(id));
 		expect((await finished()).state).toBe("failed");
 		expect(logger.warn).toHaveBeenCalledWith(

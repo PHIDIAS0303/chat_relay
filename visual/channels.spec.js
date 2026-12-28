@@ -1,5 +1,77 @@
 import {test, expect} from "@playwright/test";
-import {routingTable, openDashboard, clearPicker, routeButton, bothButton} from "./helpers.js";
+import {routingTable, openDashboard, clearPicker, routeButton, bothButton, pluginToggle} from "./helpers.js";
+
+test("switching modes keeps saved maintenance choices and leaves empty rows unassigned", async ({page}) => {
+	await openDashboard(page, "move");
+	const table = routingTable(page);
+	await clearPicker(page, "Maintenance channel for Default");
+	await page.getByText("Single channel", {exact: true}).click();
+	await page.getByText("Separate maintenance channel", {exact: true}).click();
+	await expect(table.getByText("Select channel", {exact: true})).toHaveCount(2);
+	await expect(table.getByRole("row", {name: /Dev One/})).toContainText("#operations");
+	await expect(page.getByTitle("1 change", {exact: true})).toBeVisible();
+	expect(await page.evaluate(() => window.controllerWrites || window.instanceWrites)).toBeUndefined();
+});
+
+test("returning to separate channels explains a saved override matching regular chat", async ({page}) => {
+	await openDashboard(page, "move");
+	const table = routingTable(page);
+	const row = table.getByRole("row", {name: /Dev One/});
+	await clearPicker(page, "Maintenance channel for Default");
+	await page.getByText("Single channel", {exact: true}).click();
+	await page.getByRole("combobox", {name: "Discord channel for Default"}).press("ArrowDown");
+	await page.locator(".ant-select-dropdown").getByText("#operations", {exact: true}).click();
+	await page.getByText("Separate maintenance channel", {exact: true}).click();
+	await expect(row.getByText("Same as regular", {exact: true})).toBeVisible();
+	await expect(row.getByRole("button", {name: /maintenance alerts are skipped/i})).toBeVisible();
+	await expect(table.getByText("Select channel", {exact: true})).toHaveCount(2);
+	const picker = row.getByRole("combobox", {name: "Maintenance channel for Dev One"});
+	await picker.fill("chat");
+	await picker.press("Delete");
+	await picker.press("Escape");
+	await expect(row).toContainText("Same as regular");
+	await picker.press("Delete");
+	await expect(table.getByText("Select channel", {exact: true})).toHaveCount(3);
+	await expect(row).toContainText("#operations");
+	await expect(row.getByRole("button", {name: /skipped/})).toHaveCount(0);
+	await page.getByRole("button", {name: "Revert", exact: true}).click();
+	await expect(table.getByText("#operations", {exact: true})).toHaveCount(3);
+	expect(await page.evaluate(() => window.controllerWrites || window.instanceWrites)).toBeUndefined();
+});
+
+test("a matching inherited maintenance channel can be replaced without clearing the default", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	await openDashboard(page, "operations");
+	const row = routingTable(page).getByRole("row", {name: /Dev Two/});
+	await page.getByRole("combobox", {name: "Discord channel for Dev Two"}).press("ArrowDown");
+	await page.locator(".ant-select-dropdown").getByText("#operations", {exact: true}).click();
+	const label = row.getByText("Same as regular", {exact: true});
+	await expect(label).toBeVisible();
+	const fits = await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight);
+	expect(fits).toBe(true);
+	const picker = row.getByRole("combobox", {name: "Maintenance channel for Dev Two"});
+	await picker.press("Delete");
+	await expect(row.getByRole("button", {name: /inherited maintenance channel/i})).toBeVisible();
+	const denied = row.getByRole("button", {name: /Maintenance channel for Dev Two.*Missing View Channel/});
+	await page.clock.fastForward(61_000);
+	await expect(denied).toBeVisible();
+	await expect(label).toBeVisible();
+	await page.clock.fastForward(61_000);
+	await expect(denied).toHaveCount(0);
+	await expect(row.getByRole("button", {name: /inherited maintenance channel/i})).toBeVisible();
+	await expect(label).toBeVisible();
+	await picker.press("ArrowDown");
+	const list = page.locator(".ant-select-dropdown:visible");
+	await expect(list.getByText("#operations", {exact: true})).toHaveCount(0);
+	await list.getByText("#chat", {exact: true}).click();
+	await expect(row).not.toContainText("Same as regular");
+	await page.getByRole("button", {name: "Apply"}).click();
+	await page.getByText("Confirm save").click();
+	await expect.poll(() => page.evaluate(() => window.instanceWrites)).toEqual({
+		"chat_relay.channel_id": "100000000000000003", "chat_relay.maintenance_channel_id": "100000000000000002",
+	});
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
 
 test("clearing a focused channel with Delete does not interrupt a search", async ({page}) => {
 	await openDashboard(page);
@@ -35,6 +107,8 @@ test("clearing an inaccessible regular channel keeps the verified maintenance se
 
 test("choosing a recovery server preserves maintenance when both channel lookups fail", async ({page}) => {
 	await openDashboard(page, "missing-both");
+	const row = routingTable(page).getByRole("row", {name: /Default Clear/});
+	await expect(row.getByText("Unavailable channel", {exact: true})).toHaveCount(2);
 	await clearPicker(page, "Discord channel for Default");
 	await expect(page.getByRole("button", {name: "Apply"})).toBeDisabled();
 	await expect(page.getByText(/Select a default server to keep maintenance/)).toBeVisible();
@@ -70,6 +144,7 @@ test("clear only regular, keep server and maintenance, then save directions inde
 
 test("choose a Discord thread and route both kinds of notification to both destinations", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	await page.getByRole("combobox", {name: "Discord channel for Default"}).press("ArrowDown");
 	await page.getByText("Build notes", {exact: true}).click();
 	await bothButton(page, "Research Complete").click();

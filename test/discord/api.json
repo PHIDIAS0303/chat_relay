@@ -1,0 +1,1256 @@
+{
+	"openapi": "3.1.0",
+	"info": {
+		"title": "Discord HTTP API (Preview)",
+		"description": "Preview of the Discord v10 HTTP API specification. See https://discord.com/developers/docs for more details.",
+		"termsOfService": "https://discord.com/developers/docs/policies-and-agreements/developer-terms-of-service",
+		"license": {"name": "MIT", "identifier": "MIT"},
+		"version": "10"
+	},
+	"x-source": "https://github.com/discord/discord-api-spec/blob/860a27080be053cf05dc1a7f810eec5e0631ef43/specs/openapi.json",
+	"x-note": "An excerpt, made by scripts/discord_api.mts. Do not edit it.",
+	"x-license": ["MIT License", "", "Copyright 2023 Discord", "", "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:", "", "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.", "", "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."],
+	"paths": {
+		"/applications/@me": {
+			"get": {
+				"parameters": []
+			}
+		},
+		"/applications/{application_id}/emojis": {
+			"get": {
+				"parameters": [
+					{
+						"name": "application_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"name": "application_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {"type": "string", "minLength": 2, "maxLength": 32},
+									"image": {"type": "string", "contentEncoding": "base64"}
+								},
+								"required": ["name", "image"]
+							}
+						}
+					}
+				}
+			}
+		},
+		"/applications/{application_id}/emojis/{emoji_id}": {
+			"patch": {
+				"parameters": [
+					{
+						"name": "application_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "emoji_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {"type": "string", "minLength": 2, "maxLength": 32}
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "application_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "emoji_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			}
+		},
+		"/applications/{application_id}/guilds/{guild_id}/commands": {
+			"get": {
+				"parameters": [
+					{
+						"name": "application_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "with_localizations",
+						"in": "query",
+						"schema": {"type": "boolean"}
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"name": "application_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {"$ref": "#/components/schemas/ApplicationCommandCreateRequest"}
+						}
+					}
+				}
+			}
+		},
+		"/applications/{application_id}/guilds/{guild_id}/commands/{command_id}": {
+			"delete": {
+				"parameters": [
+					{
+						"name": "application_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "command_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			}
+		},
+		"/channels/{channel_id}": {
+			"get": {
+				"parameters": [
+					{
+						"name": "channel_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			}
+		},
+		"/channels/{channel_id}/messages": {
+			"post": {
+				"parameters": [
+					{
+						"name": "channel_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {"$ref": "#/components/schemas/MessageCreateRequest"}
+						}
+					}
+				}
+			}
+		},
+		"/guilds/{guild_id}": {
+			"get": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "with_counts",
+						"in": "query",
+						"schema": {"type": "boolean"}
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/channels": {
+			"get": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/emojis": {
+			"get": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {"type": "string", "minLength": 2, "maxLength": 32},
+									"image": {"type": "string", "contentEncoding": "base64"},
+									"roles": {
+										"type": ["array", "null"],
+										"items": {
+											"oneOf": [
+												{"type": "null"},
+												{"$ref": "#/components/schemas/SnowflakeType"}
+											]
+										},
+										"maxItems": 1521,
+										"uniqueItems": true
+									}
+								},
+								"required": ["name", "image"]
+							}
+						}
+					}
+				}
+			}
+		},
+		"/guilds/{guild_id}/emojis/{emoji_id}": {
+			"patch": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "emoji_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"name": {"type": "string", "minLength": 2, "maxLength": 32},
+									"roles": {
+										"type": ["array", "null"],
+										"items": {
+											"oneOf": [
+												{"type": "null"},
+												{"$ref": "#/components/schemas/SnowflakeType"}
+											]
+										},
+										"maxItems": 1521,
+										"uniqueItems": true
+									}
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "emoji_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/members/search": {
+			"get": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {"type": "integer", "minimum": 1, "maximum": 1000}
+					},
+					{
+						"name": "query",
+						"in": "query",
+						"schema": {"type": "string", "minLength": 1, "maxLength": 100},
+						"required": true
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/members/{user_id}": {
+			"get": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "user_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/roles": {
+			"get": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/threads/active": {
+			"get": {
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				]
+			}
+		},
+		"/invites/{code}": {
+			"get": {
+				"parameters": [
+					{
+						"name": "code",
+						"in": "path",
+						"schema": {"type": "string", "maxLength": 152133},
+						"required": true
+					},
+					{
+						"name": "with_counts",
+						"in": "query",
+						"schema": {"type": "boolean"}
+					},
+					{
+						"name": "guild_scheduled_event_id",
+						"in": "query",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"}
+					},
+					{
+						"name": "target_channel_id",
+						"in": "query",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"}
+					},
+					{
+						"name": "target_message_id",
+						"in": "query",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"}
+					}
+				]
+			}
+		},
+		"/users/@me": {
+			"get": {
+				"parameters": []
+			}
+		},
+		"/users/@me/guilds": {
+			"get": {
+				"parameters": [
+					{
+						"name": "before",
+						"in": "query",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"}
+					},
+					{
+						"name": "after",
+						"in": "query",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {"type": "integer", "minimum": 1, "maximum": 200}
+					},
+					{
+						"name": "shard",
+						"in": "query",
+						"schema": {"type": "integer", "minimum": 0},
+						"description": "Return the guilds contained within the specified shard. Required for applications that are sharded. Valid values are 0 to session_start_limit.max_concurrency - 1. Not the same as Gateway shard ids."
+					},
+					{
+						"name": "with_counts",
+						"in": "query",
+						"schema": {"type": "boolean"}
+					}
+				]
+			}
+		}
+	},
+	"components": {
+		"schemas": {
+			"SnowflakeType": {
+				"type": "string",
+				"pattern": "^(0|[1-9][0-9]*)$",
+				"format": "snowflake"
+			},
+			"ApplicationCommandCreateRequest": {
+				"type": "object",
+				"properties": {
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {
+						"type": ["string", "null"],
+						"maxLength": 100
+					},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"options": {
+						"type": ["array", "null"],
+						"items": {
+							"oneOf": [
+								{"$ref": "#/components/schemas/ApplicationCommandAttachmentOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandBooleanOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandChannelOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandIntegerOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandMentionableOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandNumberOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandRoleOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandStringOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandSubcommandGroupOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandSubcommandOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandUserOption"}
+							]
+						},
+						"maxItems": 25
+					},
+					"default_member_permissions": {
+						"type": ["integer", "null"],
+						"minimum": 0,
+						"maximum": 18014398509481984
+					},
+					"dm_permission": {
+						"type": ["boolean", "null"]
+					},
+					"contexts": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/InteractionContextType"},
+						"minItems": 1,
+						"uniqueItems": true
+					},
+					"integration_types": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/ApplicationIntegrationType"},
+						"minItems": 1,
+						"uniqueItems": true
+					},
+					"handler": {
+						"description": "Determines whether the interaction is handled by the app's interactions handler or by Discord",
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/ApplicationCommandHandler"}
+						]
+					},
+					"type": {
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/ApplicationCommandType"}
+						]
+					}
+				},
+				"required": ["name"]
+			},
+			"ApplicationCommandAttachmentOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [11],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					},
+					"file_types": {
+						"type": ["array", "null"],
+						"items": {"type": "string", "minLength": 1, "maxLength": 16},
+						"maxItems": 10,
+						"uniqueItems": true
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ApplicationCommandOptionType": {
+				"type": "integer",
+				"oneOf": [
+					{"title": "SUB_COMMAND", "description": "A sub-action within a command or group", "const": 1},
+					{"title": "SUB_COMMAND_GROUP", "description": "A group of subcommands", "const": 2},
+					{"title": "STRING", "description": "A string option", "const": 3},
+					{"title": "INTEGER", "description": "An integer option. Any integer between -2^53 and 2^53 is a valid value", "const": 4},
+					{"title": "BOOLEAN", "description": "A boolean option", "const": 5},
+					{"title": "USER", "description": "A snowflake option that represents a User", "const": 6},
+					{"title": "CHANNEL", "description": "A snowflake option that represents a Channel. Includes all channel types and categories", "const": 7},
+					{"title": "ROLE", "description": "A snowflake option that represents a Role", "const": 8},
+					{"title": "MENTIONABLE", "description": "A snowflake option that represents anything you can mention", "const": 9},
+					{"title": "NUMBER", "description": "A number option. Any double between -2^53 and 2^53 is a valid value", "const": 10},
+					{"title": "ATTACHMENT", "description": "An attachment option", "const": 11}
+				],
+				"format": "int32"
+			},
+			"ApplicationCommandBooleanOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [5],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ApplicationCommandChannelOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [7],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					},
+					"channel_types": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/ChannelTypes"},
+						"uniqueItems": true
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ChannelTypes": {
+				"type": "integer",
+				"oneOf": [
+					{"title": "DM", "description": "A direct message between users", "const": 1},
+					{"title": "GROUP_DM", "description": "A direct message between multiple users", "const": 3},
+					{"title": "GUILD_TEXT", "description": "A text channel within a server", "const": 0},
+					{"title": "GUILD_VOICE", "description": "A voice channel within a server", "const": 2},
+					{"title": "GUILD_CATEGORY", "description": "An organizational category that contains up to 50 channels", "const": 4},
+					{"title": "GUILD_ANNOUNCEMENT", "description": "A channel that users can follow and crosspost into their own server (formerly news channels)", "const": 5},
+					{"title": "ANNOUNCEMENT_THREAD", "description": "A temporary sub-channel within a GUILD_ANNOUNCEMENT channel", "const": 10},
+					{"title": "PUBLIC_THREAD", "description": "A temporary sub-channel within a GUILD_TEXT or GUILD_THREADS_ONLY channel type set", "const": 11},
+					{"title": "PRIVATE_THREAD", "description": "A temporary sub-channel within a GUILD_TEXT channel that is only viewable by those invited and those with the MANAGE_THREADS permission", "const": 12},
+					{"title": "GUILD_STAGE_VOICE", "description": "A voice channel for hosting events with an audience", "const": 13},
+					{"title": "GUILD_DIRECTORY", "description": "The channel in a hub containing the listed servers", "const": 14},
+					{"title": "GUILD_FORUM", "description": "Channel that can only contain threads", "const": 15}
+				],
+				"format": "int32"
+			},
+			"ApplicationCommandIntegerOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [4],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					},
+					"autocomplete": {
+						"type": ["boolean", "null"]
+					},
+					"choices": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/ApplicationCommandOptionIntegerChoice"},
+						"maxItems": 25
+					},
+					"min_value": {
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/Int53Type"}
+						]
+					},
+					"max_value": {
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/Int53Type"}
+						]
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ApplicationCommandOptionIntegerChoice": {
+				"type": "object",
+				"properties": {
+					"name": {"type": "string", "minLength": 1, "maxLength": 100},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"value": {"$ref": "#/components/schemas/Int53Type"}
+				},
+				"required": ["name", "value"]
+			},
+			"Int53Type": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991, "format": "int64"},
+			"ApplicationCommandMentionableOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [9],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ApplicationCommandNumberOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [10],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					},
+					"autocomplete": {
+						"type": ["boolean", "null"]
+					},
+					"choices": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/ApplicationCommandOptionNumberChoice"},
+						"maxItems": 25
+					},
+					"min_value": {
+						"type": ["number", "null"],
+						"format": "double"
+					},
+					"max_value": {
+						"type": ["number", "null"],
+						"format": "double"
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ApplicationCommandOptionNumberChoice": {
+				"type": "object",
+				"properties": {
+					"name": {"type": "string", "minLength": 1, "maxLength": 100},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"value": {"type": "number", "format": "double"}
+				},
+				"required": ["name", "value"]
+			},
+			"ApplicationCommandRoleOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [8],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ApplicationCommandStringOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [3],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					},
+					"autocomplete": {
+						"type": ["boolean", "null"]
+					},
+					"min_length": {
+						"type": ["integer", "null"],
+						"minimum": 0,
+						"maximum": 6000
+					},
+					"max_length": {
+						"type": ["integer", "null"],
+						"minimum": 1,
+						"maximum": 6000
+					},
+					"choices": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/ApplicationCommandOptionStringChoice"},
+						"maxItems": 25
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ApplicationCommandOptionStringChoice": {
+				"type": "object",
+				"properties": {
+					"name": {"type": "string", "minLength": 1, "maxLength": 100},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"value": {"type": "string", "maxLength": 6000}
+				},
+				"required": ["name", "value"]
+			},
+			"ApplicationCommandSubcommandGroupOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [2],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					},
+					"options": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/ApplicationCommandSubcommandOption"},
+						"maxItems": 25
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ApplicationCommandSubcommandOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [1],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					},
+					"options": {
+						"type": ["array", "null"],
+						"items": {
+							"oneOf": [
+								{"$ref": "#/components/schemas/ApplicationCommandAttachmentOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandBooleanOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandChannelOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandIntegerOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandMentionableOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandNumberOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandRoleOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandStringOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandUserOption"}
+							]
+						},
+						"maxItems": 25
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"ApplicationCommandUserOption": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "integer",
+						"enum": [6],
+						"allOf": [
+							{"$ref": "#/components/schemas/ApplicationCommandOptionType"}
+						],
+						"format": "int32"
+					},
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {"type": "string", "minLength": 1, "maxLength": 100},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"required": {
+						"type": ["boolean", "null"]
+					}
+				},
+				"required": ["type", "name", "description"]
+			},
+			"InteractionContextType": {
+				"type": "integer",
+				"oneOf": [
+					{"title": "GUILD", "description": "This command can be used within a Guild.", "const": 0},
+					{"title": "BOT_DM", "description": "This command can be used within a DM with this application's bot.", "const": 1},
+					{"title": "PRIVATE_CHANNEL", "description": "This command can be used within DMs and Group DMs with users.", "const": 2}
+				],
+				"format": "int32"
+			},
+			"ApplicationIntegrationType": {
+				"type": "integer",
+				"oneOf": [
+					{"title": "GUILD_INSTALL", "description": "For Guild install.", "const": 0},
+					{"title": "USER_INSTALL", "description": "For User install.", "const": 1}
+				],
+				"format": "int32"
+			},
+			"ApplicationCommandHandler": {
+				"type": "integer",
+				"oneOf": [
+					{"title": "APP_HANDLER", "description": "The app handles the interaction using an interaction token", "const": 1},
+					{"title": "DISCORD_LAUNCH_ACTIVITY", "description": "Discord handles the interaction by launching an Activity and sending a follow-up message without coordinating with the app", "const": 2}
+				],
+				"format": "int32"
+			},
+			"ApplicationCommandType": {
+				"type": "integer",
+				"oneOf": [
+					{"title": "CHAT", "description": "Slash commands; a text-based command that shows up when a user types /", "const": 1},
+					{"title": "USER", "description": "A UI-based command that shows up when you right click or tap on a user", "const": 2},
+					{"title": "MESSAGE", "description": "A UI-based command that shows up when you right click or tap on a message", "const": 3},
+					{"title": "PRIMARY_ENTRY_POINT", "description": "A command that represents the primary way to use an application (e.g. launching an Activity)", "const": 4}
+				],
+				"format": "int32"
+			},
+			"MessageCreateRequest": {
+				"type": "object",
+				"properties": {
+					"content": {
+						"type": ["string", "null"],
+						"maxLength": 4000
+					},
+					"embeds": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/RichEmbed"},
+						"maxItems": 10
+					},
+					"allowed_mentions": {
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/MessageAllowedMentionsRequest"}
+						]
+					}
+				}
+			},
+			"RichEmbed": {
+				"type": "object",
+				"properties": {
+					"title": {
+						"type": ["string", "null"],
+						"maxLength": 256
+					},
+					"description": {
+						"type": ["string", "null"],
+						"maxLength": 4096
+					},
+					"color": {
+						"type": ["integer", "null"],
+						"minimum": 0,
+						"maximum": 16777215
+					},
+					"author": {
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/RichEmbedAuthor"}
+						]
+					},
+					"thumbnail": {
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/RichEmbedThumbnail"}
+						]
+					},
+					"image": {
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/RichEmbedImage"}
+						]
+					}
+				}
+			},
+			"RichEmbedAuthor": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": ["string", "null"],
+						"maxLength": 256
+					},
+					"url": {
+						"type": ["string", "null"],
+						"maxLength": 2048,
+						"format": "uri"
+					},
+					"icon_url": {
+						"type": ["string", "null"],
+						"maxLength": 2048,
+						"format": "uri"
+					}
+				}
+			},
+			"RichEmbedThumbnail": {
+				"type": "object",
+				"properties": {
+					"url": {
+						"type": ["string", "null"],
+						"maxLength": 2048,
+						"format": "uri"
+					},
+					"width": {
+						"type": ["integer", "null"]
+					},
+					"height": {
+						"type": ["integer", "null"]
+					},
+					"placeholder": {
+						"type": ["string", "null"],
+						"maxLength": 64
+					},
+					"placeholder_version": {
+						"type": ["integer", "null"],
+						"minimum": 0,
+						"maximum": 2147483647
+					},
+					"is_animated": {
+						"type": ["boolean", "null"]
+					},
+					"description": {
+						"type": ["string", "null"],
+						"maxLength": 4096
+					}
+				}
+			},
+			"RichEmbedImage": {
+				"type": "object",
+				"properties": {
+					"url": {
+						"type": ["string", "null"],
+						"maxLength": 2048,
+						"format": "uri"
+					},
+					"width": {
+						"type": ["integer", "null"]
+					},
+					"height": {
+						"type": ["integer", "null"]
+					},
+					"placeholder": {
+						"type": ["string", "null"],
+						"maxLength": 64
+					},
+					"placeholder_version": {
+						"type": ["integer", "null"],
+						"minimum": 0,
+						"maximum": 2147483647
+					},
+					"is_animated": {
+						"type": ["boolean", "null"]
+					},
+					"description": {
+						"type": ["string", "null"],
+						"maxLength": 4096
+					}
+				}
+			},
+			"MessageAllowedMentionsRequest": {
+				"type": "object",
+				"properties": {
+					"parse": {
+						"type": ["array", "null"],
+						"items": {
+							"oneOf": [
+								{"type": "null"},
+								{"$ref": "#/components/schemas/AllowedMentionTypes"}
+							]
+						},
+						"maxItems": 1521,
+						"uniqueItems": true
+					},
+					"users": {
+						"type": ["array", "null"],
+						"items": {
+							"oneOf": [
+								{"type": "null"},
+								{"$ref": "#/components/schemas/SnowflakeType"}
+							]
+						},
+						"maxItems": 100,
+						"uniqueItems": true
+					},
+					"roles": {
+						"type": ["array", "null"],
+						"items": {
+							"oneOf": [
+								{"type": "null"},
+								{"$ref": "#/components/schemas/SnowflakeType"}
+							]
+						},
+						"maxItems": 100,
+						"uniqueItems": true
+					},
+					"replied_user": {
+						"type": ["boolean", "null"]
+					}
+				}
+			},
+			"AllowedMentionTypes": {
+				"type": "string",
+				"oneOf": [
+					{"title": "USERS", "description": "Controls role mentions", "const": "users"},
+					{"title": "ROLES", "description": "Controls user mentions", "const": "roles"},
+					{"title": "EVERYONE", "description": "Controls @everyone and @here mentions", "const": "everyone"}
+				]
+			}
+		}
+	}
+}

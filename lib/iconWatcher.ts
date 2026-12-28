@@ -1,5 +1,7 @@
 /** A new bot session takes priority over debounced exports and periodic checks. */
-export function watchIcons(scan: () => Promise<void>, failed: () => void, signal: AbortSignal, enabled = true) {
+export function watchIcons(
+	scan: () => Promise<void>, failed: (err: unknown) => void, signal: AbortSignal, enabled = true,
+) {
 	if (!enabled) { return {connected() {}, changed() {}}; }
 	let timer: NodeJS.Timeout | undefined;
 	let busy = false;
@@ -10,7 +12,7 @@ export function watchIcons(scan: () => Promise<void>, failed: () => void, signal
 		timer = setTimeout(async () => {
 			busy = true;
 			pending = undefined;
-			try { await scan(); } catch { failed(); }
+			try { await scan(); } catch (err) { failed(err); }
 			busy = false;
 			schedule(pending ?? 240_000);
 		}, delay);

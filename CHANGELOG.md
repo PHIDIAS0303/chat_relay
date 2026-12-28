@@ -2,31 +2,43 @@
 
 ## Unreleased
 
-### Changes
+## v2.3.0
 
-- Edit each message on the Templates tab, including those from other plugins. New wording can use the shared layout or replace it. Existing custom messages keep their full format. Deaths, achievements, rockets and research gain `{cause}`, `{achievement}`, `{count}` and `{technology}`. Older hosts fall back to the original message when required data is unavailable.
-- An export that uses the new wording is version 2, which Chat Relay 2.2.1 and older cannot import. Version 1 exports still import.
-- Other plugins can offer an event with one small `chatRelay` object: when it happens, its variables and its default wording. Chat Relay works out the rest and logs what is wrong with a definition. Plugins that use `chatRelayV1` keep working. #112
-- Authors of other plugins can import types for their events, and test their link with `connect`, from `dist/node/contract.js`. It reads a plugin with Chat Relay's own code, so an update that no longer fits fails their tests. #112
-- A plugin can start its event switched on and choose where it goes. An admin's choice always wins. An event for the maintenance channel alone waits until maintenance has its own channel. #112
-- A plugin can offer variables to every template, such as `{exp_server_list.display_name}`. They are under **More variables**, and stay blank without the plugin. A saved template with text such as `{file.txt}` now shows a blank there. #73
-- An import changes only the plugin events that its file mentions. It used to turn the others off. To turn an event off, list it with `"enabled": false`.
-- Quick moves and reconnects combine into one announcement in channels that receive both events. Detection is on by default. Turn it off under Player joins and leaves for immediate, separate announcements.
-- Factorio artwork is an optional feature that needs the Asset Library, a Clusterio plugin, and covers the controller's default mod pack. Chat, notifications, settings and unlinked emoji management work the same without it, but you no longer see images that came from an ordinary Clusterio export or installed game files: achievement and research thumbnails and the Factorio icons in the Emojis tab, where you add, check and remove registered emojis. Instances using another mod pack also get announcements without thumbnails. #63
-- Emojis already added to Discord stay registered and keep appearing in chat without a catalog. Once you set one up, entries with different artwork show **Changed** and use text until you sync them. You can remove a **Changed** or **Unused** entry to reuse its emoji slot. #63
-- Chat Relay installs `@solarcloud7/clusterio-asset-library` 0.9.0. It remains optional and the relay starts without it. Artwork comes from the Clusterio plugin `asset_library` or from `graphics`, its earlier name. Update Chat Relay before you replace `graphics`. The dashboard and `icons doctor` now call this source **Asset Library**. #63
-- Text from Discord reaches a patched save as the parameter of a Chat Relay command, so Factorio never reads it as Lua code. A save without save patching keeps the escaped Lua command.
+### Before you upgrade
+
+- **Check your Atlas maps.** Upgrading from 2.2.0 or 2.2.1 with **Coordinates** and an authorized Atlas share can bring map images back to Discord. For coordinates alone, turn off **Map** under **Templates → Player chat → Pings**. #114
+- Update the controller, all hosts and the CLI together. Exports use version 2 for shared-layout message bodies, plugin template overrides and custom map or transfer options. Chat Relay still imports version 1. Keep a 2.2.1 export for rollback because older readers cannot use every new template, even in a version 1 file. #103 #142
+- Factorio artwork now comes from the optional Asset Library for the controller’s default mod pack. Chat Relay includes the optional 0.10.1 reader. If you use the former `graphics` plugin, update Chat Relay first, then switch to `asset_library`. Use the plugin and service from the same Asset Library v0.10.1 release. The Emojis tab stays hidden until the plugin is enabled. Chat and text notifications work without it. #128 #157 #158
+- **Review commands from development builds.** Saved commands keep their on/off state, roles and people. Discord administrators who relied on automatic access will need an explicit grant. Review each audience under **Commands → Edit access**. #167
+
+### For operators
+
+- Edit the default wording for built-in and plugin notifications in **Templates**. Use a shared layout or a complete message, toggle variables, add inline code and check the highlighted preview. Autosave notices now say “Autosave complete” and let you place `{filename}` in the template. #142
+- When your bot has no servers, the dashboard shows how to invite it and refresh the list. Notification rows are more compact. Expand each plugin separately in Settings and Templates. The active template and search matches stay visible. #164 #165
+- Joins and leaves can combine into a single transfer or reconnect notice. Turn off detection under **Player joins and leaves** for separate notices. Rocket milestones now follow 1, 2, 5, 10, 20, 50 and so on for each force. #87 #104
+- Search the Factorio emoji grid and apply a batch of changes. Matching objects share a verified emoji within the same pack and destination. Remnants and explosions stay out of the picker. The slot meter separates pending changes from actual use. The toolbar shows progress and lets you stop after the current emoji. Applying removals deletes those Discord emojis across packs. #143 #145 #155 #166
+- Research Complete uses native technology artwork below the title when available. #148
+- Use **Commands** to prepare Factorio commands with player, word or integer parameters and select the instances they may reach. New commands start off with no audience. Grant access by Discord role or user, or explicitly allow all Discord administrators on the selected server. The bot checks access for player suggestions and command execution. #135 #167
+- Manage saved commands, templates, plugin notification routes and Discord emojis with `clusterioctl chat-relay`. Preview edits before applying them. #146
+
+### For plugin authors
+
+- Register events through `chatRelay.events` with their template, sample data, variables and default routing. An event that defaults to maintenance alone waits for a separate maintenance channel. Operators can override the default, including routing an event to a public channel. Existing `chatRelayV1` integrations keep working. Test registration with `connect` from `@phidias0303/chat_relay/dist/node/contract.js`. #116 #119
+- Offer variables to other templates through your plugin's namespace. A placeholder such as `{file.txt}` now renders blank when no provider supplies it. Imports preserve omitted plugin notification routes. Including `plugin_templates` replaces all plugin wording overrides. #73 #112
 
 ### Fixes
 
-- Channel checks load faster because channels on the same Discord server share its details instead of asking for them again. #78
-- An alert is no longer posted to a maintenance channel that was changed or turned off while Discord was checking permissions. #106
-- One invalid saved template for a plugin event no longer erases the others when the controller starts. The controller log names each template that was dropped and why.
-- A missing or damaged Clusterio icon export no longer hides available Asset Library artwork. #63
+- A conflicting settings save now identifies what changed and refreshes the review while retaining pending edits. Coordinate bot token changes separately because the token is write-only. The Commands picker preserves the draft if another operator deletes the command. #149 #154
+- The maintenance picker distinguishes an empty selection from an inaccessible channel or one that matches regular chat. An alert stops if its maintenance route changes during permission checks. #106 #159
+- The controller can start and retry after a Discord receiver startup failure. Rate limits use elapsed time. Logs report dropped events and renewed delivery failures while keeping incoming chat and invite links out of game delivery logs. #129 #136 #138 #139
+- Patched saves receive Discord text as a command parameter. Unpatched saves keep escaped input and report Factorio errors when delivering messages or invites. #125 #137
+- Player text and plugin fields have stronger protection against unintended Discord formatting, links and misleading names. Malformed saved plugin templates no longer erase other templates. #120 #126 #144
+- Channel checks reuse server details. Logs explain failed artwork, map, test notification and emoji operations. #108 #121 #122
 
-### Meta
+### Development
 
-- Dependabot checks pnpm dependencies and GitHub Actions weekly. It groups minor and patch updates to development dependencies and opens separate pull requests for major upgrades. #8
+- The package tests exercise the plugin with and without Asset Library. The dashboard suite checks concurrent saves in two tabs. Live Discord checks and demo uploads each require explicit opt-in. #147 #150 #151
+- Dependabot checks pnpm dependencies and GitHub Actions weekly. #75
 
 ## v2.2.1
 

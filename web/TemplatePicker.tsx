@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {
 	CloudServerOutlined, DatabaseOutlined, ExperimentOutlined, ExportOutlined, LogoutOutlined,
 	MessageOutlined, MinusCircleOutlined, ReconciliationOutlined, ReloadOutlined, RocketOutlined,
@@ -8,6 +8,7 @@ import {Button, Input} from "antd";
 import {TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "../lib/templates.js";
 import {PING_COORDINATES, PING_MAPS, TEMPLATE, keyOf} from "../lib/settings.js";
 import {PLUGIN_TEMPLATES, storedTemplates, variableName} from "../lib/pluginTemplates.js";
+import {PluginGroup} from "./PluginGroup.js";
 import type {RelaySettings} from "./useRelaySettings.js";
 import type {PreviewProps} from "./TestDialog.js";
 
@@ -28,6 +29,7 @@ export interface EditorItem {
 	dirty: boolean;
 	/** Whether its message has an edit. Player chat is also dirty when only the pings changed. */
 	edited: boolean;
+	saved?: boolean;
 	fields: readonly string[];
 	kind?: TemplateKind;
 	plugin?: PreviewProps["events"][number];
@@ -47,7 +49,7 @@ export function editorItems(settings: RelaySettings, preview: PreviewProps): Edi
 		items.push({
 			id: kind, kind, label: item.label, group: groups[categories[kind]?.[0] ?? 2],
 			fields: item.placeholders, custom: Boolean(preview.templates[kind]),
-			edited: changed(item.field),
+			edited: changed(item.field), saved: Boolean(settings.savedOf(null, item.field)),
 			dirty: changed(item.field) || (kind === "CHAT" && (changed(PING_COORDINATES) || changed(PING_MAPS))),
 		});
 	}
@@ -60,7 +62,7 @@ export function editorItems(settings: RelaySettings, preview: PreviewProps): Edi
 		items.push({
 			id: key, plugin, label: plugin?.label ?? key, group: plugin?.owner.replaceAll("_", " ") ?? "Unavailable",
 			custom: Boolean(plugins[key]), fields: Object.keys(plugin?.fields ?? {}).map(variableName),
-			dirty: edited, edited,
+			dirty: edited, edited, saved: Boolean(original[key]),
 		});
 	}
 	return items;
@@ -75,31 +77,50 @@ export function TemplatePicker({items, current, choose}: {
 	items: EditorItem[], current: EditorItem, choose: (key: string) => void,
 }) {
 	const [query, setQuery] = useState("");
+	const sidebar = useRef<HTMLElement>(null);
+	const search = query.toLowerCase().trim().replace(/[{}]/g, "");
 	const matches = items.filter(item => [
 		item.label, item.group, ...item.fields, item.custom ? "custom" : "",
-	].join(" ").toLowerCase().includes(query.toLowerCase().trim().replace(/[{}]/g, "")));
+	].join(" ").toLowerCase().includes(search));
+	// Navigation can finish after the click. Until it does, the search is
+	// keeping the focused result visible inside its group.
+	useEffect(() => setQuery(""), [current.id]);
+	// Restoring the full list can push the keyboard selection below the viewport.
+	useLayoutEffect(() => {
+		if (!query) {
+			sidebar.current?.querySelector("[aria-current]:focus-visible")?.scrollIntoView({block: "nearest"});
+		}
+	}, [query]);
 	const pick = (key: string) => {
-		setQuery("");
+		if (key === current.id) { setQuery(""); }
 		choose(key);
 	};
 	return <>
-		<aside className="cr-panel cr-template-picker">
+		<aside className="cr-panel cr-template-picker" ref={sidebar}>
 			<Input type="search" allowClear placeholder="Search templates" aria-label="Search templates"
 				prefix={<SearchOutlined />} value={query} onChange={e => setQuery(e.target.value)}
 				onPressEnter={() => { if (matches.length === 1) { pick(matches[0].id); } }} />
 			{!matches.length && <p className="cr-muted">No templates found.{" "}
 				<Button className="cr-inline-link" type="link" onClick={() => setQuery("")}>Clear search</Button></p>}
-			{[...new Set(matches.map(item => item.group))].map(group => <div key={group}>
-				{group && <h4>{group}</h4>}
-				{matches.filter(item => group === item.group).map(({id, label, dirty, custom}) => (
+			{[...new Set(matches.map(item => item.group))].map(group => {
+				const entries = matches.filter(item => group === item.group);
+				const buttons = entries.map(({id, label, dirty, custom}) => (
 					<button key={id} type="button" aria-label={label} aria-current={current.id === id || undefined}
 						onClick={() => pick(id)}>
 						<TemplateIcon id={id} />{label}
 						{dirty && <span className="cr-template-dot" title="Unsaved change" />}
 						{!dirty && custom && <span className="cr-template-custom">Custom</span>}
 					</button>
-				))}
-			</div>)}
+				));
+				if (!entries[0].plugin) {
+					return <div key={group}>{group && <h4>{group}</h4>}{buttons}</div>;
+				}
+				const active = current.group === group ? current.id : undefined;
+				return <PluginGroup key={group} name={group}
+					reveal={search || active} dirty={entries.some(item => item.dirty)}>
+					{buttons}
+				</PluginGroup>;
+			})}
 		</aside>
 		<select aria-label="Choose a template" className="cr-template-compact" value={current.id}
 			onChange={e => pick(e.target.value)}>

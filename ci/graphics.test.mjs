@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {hash} from "node:crypto";
 import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
-import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {AssetLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {test} from "node:test";
@@ -26,6 +26,18 @@ const {emitDump, installation} = await import(graphicsFile("test/fixtures/instal
 async function startService(t) {
 	const {dir, client, executable, game} = await installation(t);
 	const {path, prototypes, categories} = await fixtureSources(dir);
+	// A floating badge crosses the nominal square, like a productivity technology.
+	const base = new PNG({width: 256, height: 256});
+	base.data.fill(255);
+	await writeFile(join(client, "data/base/graphics/icons/research.png"), PNG.sync.write(base));
+	prototypes.technology["mining-productivity-3"] = {icons: [
+		{icon: "__base__/graphics/icons/research.png", icon_size: 256},
+		{...prototypes.technology["mining-productivity"], icon_size: 128, scale: 0.5, shift: [50, 50], floating: true},
+	]};
+	const [, badge] = prototypes.recipe.layered.icons;
+	prototypes["item-group"] = {custom: {icons: [prototypes.technology["mining-productivity"], badge]}};
+	prototypes["item-subgroup"] = {plates: {group: "custom"}};
+	prototypes.item["iron-plate"] = {...prototypes.item["iron-plate"], subgroup: "plates"};
 	const subkeys = Object.entries(categories)
 		.map(([name, types]) => ({name, values: Object.keys(types).map(type => ({name: type}))}));
 	await writeFile(join(client, "doc-html", "runtime-api.json"), JSON.stringify({
@@ -102,6 +114,8 @@ test("both controller plugins serve previews from the asset service over a virtu
 	const modPacks = new Map([[pack.id, pack], [other.id, other]]);
 	const controller = {
 		hooks, config, instances, modPacks, wsServer: {hostConnections: new Map()},
+		// Asset Library registers its own dashboard subscriptions even with no page open.
+		subscriptions: {handle() {}, broadcast() {}},
 		modStore: new lib.ModStore(modsDirectory, new Map([["sample_1.0.0.zip", sample]])),
 		handle: server.handle.bind(server),
 	};
@@ -127,7 +141,19 @@ test("both controller plugins serve previews from the asset service over a virtu
 		assert.equal(new Set(rows.map(row => row.digest)).size, 2);
 		const preview = await control.send(new ImageExportRequest());
 		assert.equal(preview.achievements, 1);
-		assert.equal(preview.research, 1);
+		assert.equal(preview.research, 2);
+		const tech = {type: "technology", name: "mining-productivity-3"};
+		const row = (await reader.getInventory(["technology"])).find(r => r.name === tech.name);
+		const native = await reader.getNativeIcon(tech);
+		const [capped] = await reader.getIcons([tech]);
+		assert.equal(capped.width, 128);
+		assert.equal(pixelDigestV1(PNG.sync.read(await capped.toPNG())), row.digest);
+		assert(native.width > 256 && native.width === native.height);
+		assert.notEqual(native.digest, row.digest);
+		const bytes = await native.toPNG();
+		reader.assertCurrent();
+		assert.equal(pixelDigestV1(PNG.sync.read(bytes)), native.digest);
+		assert.equal(preview.researchIcon, bytes.toString("base64"));
 		const report = await control.send(new IconDoctorRequest(1));
 		assert.equal(report.applicationId, null);
 		assert.equal(report.usable, 8);
@@ -152,6 +178,16 @@ test("both controller plugins serve previews from the asset service over a virtu
 		assert.equal(direct.instanceId, undefined);
 		assert.equal(direct.revision, report.revision);
 		assert.equal(direct.usable, report.usable);
+		assert.equal(report.layout, undefined);
+		assert.equal(direct.layout.packId, pack.id);
+		assert.equal(direct.layout.revision, report.revision);
+		const [tab] = direct.layout.groups;
+		assert.equal(tab.id, "custom");
+		assert.deepEqual(tab.rows, [["item:iron-plate"]]);
+		assert.equal(PNG.sync.read(Buffer.from(tab.png, "base64")).width, 128);
+		const grid = new IconThumbnailsRequest({packId: pack.id}, direct.revision, query.selection, 64);
+		const large = await control.send(grid);
+		assert.deepEqual(large.map(icon => PNG.sync.read(Buffer.from(icon, "base64")).width), [64, 64, 64, 64, 64]);
 		const byPack = new IconThumbnailsRequest({packId: pack.id}, direct.revision, query.selection);
 		assert.deepEqual(await control.send(byPack), icons);
 		// A broken, unrelated export must neither replace nor invalidate a reviewed catalog.
@@ -168,6 +204,7 @@ test("both controller plugins serve previews from the asset service over a virtu
 		await hooks.modPacksUpdated.invoke([pack]);
 		// Changed settings withdraw the reviewed artwork until the service has resolved them.
 		assert.throws(() => reader.assertCurrent(), /Stale/);
+		await assert.rejects(reader.getNativeIcon(tech), {code: "STALE"});
 		await assert.rejects(control.send(byPack), /Export changed/);
 		await published();
 		const restored = await source.snapshot();

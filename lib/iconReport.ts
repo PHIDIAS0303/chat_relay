@@ -1,5 +1,6 @@
 import {Type, type Static} from "@sinclair/typebox";
 import type {IUser} from "@clusterio/lib";
+import {oneLine} from "./oneLine.js";
 
 export const ICON_CAPACITY = 2000;
 export const serverIdSchema = Type.String({pattern: "^[0-9]{17,19}$"});
@@ -44,6 +45,12 @@ export const IconReportSchema = Type.Object({
 	steps: Type.Array(Type.String()),
 	exitCode: Type.Union([Type.Literal(0), Type.Literal(1), Type.Literal(2)]),
 	revision: nullableText,
+	layout: Type.Optional(Type.Object({
+		packId: Type.Integer(), revision: Type.String({pattern: GRAPHICS_REVISION.source}),
+		groups: Type.Array(Type.Object({
+			id: Type.String(), label: Type.String(), png: Type.String(), rows: Type.Array(Type.Array(Type.String())),
+		})),
+	})),
 	qualities: Type.Array(Type.Object({
 		id: Type.String(), label: Type.String(),
 	})),
@@ -64,6 +71,7 @@ export const IconReportSchema = Type.Object({
 	})),
 });
 export type IconReport = Static<typeof IconReportSchema>;
+export type EmojiLayout = NonNullable<IconReport["layout"]>;
 export type ReportRow = IconReport["rows"][number];
 
 export class IconDoctorRequest {
@@ -99,7 +107,7 @@ export function formatDoctor(report: IconReport) {
 	const scope = report.instanceId === undefined ? "" : `Instance ${report.instanceId} • `;
 	const lines = [
 		`Icon registry • ${status} • ${new Date(checkedAt).toISOString()}`,
-		`${scope}${packName ?? "Unknown pack"} (${packId ?? "unknown"})`,
+		`${scope}${oneLine(packName ?? "Unknown pack")} (${packId ?? "unknown"})`,
 		`${iconSource(report)} • Usable ${usable ?? "unknown"} • Unique ${unique ?? "unknown"}`,
 		`Application ${applicationId ?? "unknown"} • Free slots ${remaining ?? "unknown"} of ${ICON_CAPACITY}`,
 		`Pending creates ${pending ?? "unknown"} • Uploads for full coverage ${report.creates ?? "unknown"}`,

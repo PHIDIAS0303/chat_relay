@@ -25,7 +25,7 @@ export function useImageExport(enabled: boolean) {
 }
 
 export const imageGuide =
-	"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-graphics";
+	"https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/item-icons.md#optional-clusterio-asset-library";
 
 export function ImageStatus({images}: {images?: ImageExport | null}) {
 	if (images === undefined) { return null; }

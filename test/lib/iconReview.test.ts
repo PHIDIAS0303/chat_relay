@@ -14,10 +14,10 @@ const water: ReportRow = {category: "fluid", id: "water", label: "Water", state:
 const rows = [plate, water];
 
 const report: IconReport = {
-	server: SERVER, packId: 7, packName: "Pack 7", exportedAt: null, checkedAt: 0, applicationId: APP,
+	server: SERVER, packId: 7, packName: "Pack 7", checkedAt: 0, applicationId: APP,
 	used: 40, remaining: 10, pending: 0, usable: 2, unique: 2, creates: 2,
 	counts: {new: 2, changed: 0, unchanged: 0, missing: 0, unused: 0, unavailable: 0},
-	steps: [], exitCode: 0, sheet: null, revision: "r1", qualities: [], rows,
+	steps: [], exitCode: 0, revision: "r1", qualities: [], rows,
 };
 const plan: IconReview = {
 	id: "review", serverId: SERVER.id, serverName: SERVER.name, revision: "r1", expires: NOW + 1,

@@ -11,6 +11,7 @@ import {messageSetting} from "../../lib/settings.js";
 import {exportSettings, parseSeed} from "../../lib/transfer.js";
 import {analyzeTemplate} from "../../lib/templateEditor.js";
 import {sendTestNotification} from "../../lib/testNotification.js";
+import {chatRoute, testBot} from "./testBot.js";
 
 const shared = "[{instance_name}] {content}";
 const said = "**`Ada`** joined the game · 5 online";
@@ -68,7 +69,7 @@ describe("event variables", () => {
 		const problem = (event: string, text: string) => messageSetting(`chat_relay.${event}`, text)?.problem;
 		expect(problem("template_player_joins", "Welcome {user}!")).toBeUndefined();
 		expect(problem("template_player_kicks", "{online} left")).toBeUndefined();
-		expect(problem("template_player_joins", "Welcome!")).toBe("Include {content}, {user} or {online}.");
+		expect(problem("template_player_joins", "Welcome!")).toBe("Include {content}, {user}, {online} or {action}.");
 		expect(problem("template_player_deaths", "{online} died")).toMatch(/\{content\}/);
 		expect(problem("player_chat_template", "{user}")).toMatch(/\{content\}/);
 		expect(problem("message_template", "{user}")).toMatch(/\{content\}/);
@@ -85,7 +86,8 @@ describe("event variables", () => {
 
 	it("offers the variables in the editor of these events only", () => {
 		expect(analyzeTemplate("{user} {online}", "JOIN")).toMatchObject({problem: undefined, unknown: []});
-		expect(analyzeTemplate("{user}", "JOIN").fields.slice(0, 3)).toEqual(["{user}", "{online}", "{content}"]);
+		expect(analyzeTemplate("{user}", "JOIN").fields.slice(0, 4))
+			.toEqual(["{user}", "{online}", "{action}", "{content}"]);
 		expect(analyzeTemplate("{online} {content}", "CHAT").unknown).toEqual(["{online}"]);
 		expect(analyzeTemplate("{online} {content}").unknown).toEqual(["{online}"]);
 	});
@@ -107,23 +109,20 @@ describe("event variables", () => {
 	it("tests exactly what the preview shows, for a custom and for the shared template", async () => {
 		const chat = "333333333333333333";
 		const server = "222222222222222222";
-		const place = {guildId: server};
 		const send = async (template: string, custom?: boolean) => {
-			const bot = {
-				checkChannel: vi.fn(async () => ({verdict: "ok", place})), send: vi.fn(async () => ({sent: 1})),
-			};
+			const bot = testBot(server);
 			const request = TestNotificationRequest.fromJSON(JSON.parse(JSON.stringify(
 				new TestNotificationRequest("JOIN", 1, chat, null, server, template, false, custom),
 			)));
-			await sendTestNotification(bot as never, request, "Dev One", () => ({chat, maintenance: null}) as never);
-			return (bot.send.mock.calls as unknown[][])[0][1];
+			await sendTestNotification(bot, request, "Dev One", chatRoute(chat, server), vi.fn());
+			return bot.send.mock.calls[0][1];
 		};
 		const preview = (base: string, own: string | null) => exampleMessage("JOIN", "Dev One",
 			MessageTemplate.forEvent("JOIN", base, own, {values: sampleValues("JOIN")}), 0);
 		expect(await send("Welcome {user}! ({online})", true)).toBe("Welcome Ada! (3) -test");
 		expect(preview(shared, "Welcome {user}! ({online})")).toBe("Welcome Ada! (3)");
 		expect(await send("{user} {content}")).toBe(`${preview("{user} {content}", null)} -test`);
-		await expect(send("Welcome!", true)).rejects.toThrow("Include {content}, {user} or {online}.");
+		await expect(send("Welcome!", true)).rejects.toThrow("Include {content}, {user}, {online} or {action}.");
 	});
 });
 
@@ -131,6 +130,28 @@ describe("the variables of deaths, achievements, rockets and research", () => {
 	const post = (line: OutboundLine, template: string) => (
 		MessageTemplate.forEvent(line.kind, shared, template, {values: line.values}).render("Dev One", line.message, 0)
 	);
+
+	it.each([
+		deathLine("Ada", "big-biter"),
+		achievementLine("Ada", {title: "Getting on track"}),
+		rocketLine(5),
+		researchLine("mining-productivity-4", 6),
+	])("preserves $kind template values from instance to controller", line => {
+		const event = new ChatEvent("Dev", "2026-12-22T00:00:00.000Z", line.message, line.kind,
+			line.achievement, line.technology, undefined, line.values);
+		const wire = JSON.parse(JSON.stringify(event));
+		expect(matches(ChatEvent.jsonSchema, wire)).toBe(true);
+		expect(line.values).toBeDefined();
+		expect(ChatEvent.fromJSON(wire).values).toEqual(line.values);
+	});
+
+	it("rejects a rocket count sent as text", () => {
+		const event = {
+			instance_name: "Dev", datetime: "2026-12-22T00:00:00.000Z", kind: "ROCKET", message: "5 rockets launched",
+		};
+		expect(matches(ChatEvent.jsonSchema, {...event, values: {count: 5}})).toBe(true);
+		expect(matches(ChatEvent.jsonSchema, {...event, values: {count: "5"}})).toBe(false);
+	});
 
 	it("reads like the normal sentence", () => {
 		expect(post(deathLine("Ada", "big-biter"), "{user} lost to {cause}")).toBe("Ada lost to a big biter");
@@ -149,7 +170,8 @@ describe("the variables of deaths, achievements, rockets and research", () => {
 		expect(analyzeTemplate("{technology}, level {level}", "RESEARCH").unknown).toEqual(["{level}"]);
 		expect(post(researchLine("mining-productivity-4", 6), "{technology}, level {level}"))
 			.toBe("Mining productivity 6, level {level}");
-		expect(analyzeTemplate("Level {level}", "RESEARCH").problem).toBe("Include {content} or {technology}.");
+		expect(analyzeTemplate("Level {level}", "RESEARCH").problem)
+			.toBe("Include {content}, {technology} or {research}.");
 	});
 
 	it("keeps the original sentence when the game gives no usable value", () => {

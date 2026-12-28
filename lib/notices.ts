@@ -36,7 +36,7 @@ const PluginTemplateNoticeSchema = Type.Object({
 	/** The author's default. Absent when the event starts off. */
 	initial: Type.Optional(Choice),
 }, {additionalProperties: false});
-export type PluginTemplateNotice = Static<typeof PluginTemplateNoticeSchema>;
+export type PluginTemplateNotice = Static<typeof PluginTemplateNoticeSchema> & {template?: string};
 
 /** A variable that a plugin offers to every template. */
 const SharedVariableSchema = Type.Object({
@@ -60,12 +60,32 @@ export class PluginTemplatesRequest {
 	};
 }
 
+/** The old request has a closed response. Only newer editors request the source text. */
+export class PluginTemplateSourcesRequest {
+	declare ["constructor"]: typeof PluginTemplateSourcesRequest;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static plugin = "chat_relay" as const;
+	static permission = "core.controller.get_config" as const;
+	static Response = {
+		jsonSchema: Type.Object({
+			events: Type.Array(Type.Object({
+				...PluginTemplateNoticeSchema.properties,
+				template: Type.Optional(Type.String({maxLength: MAX_TEMPLATE_LENGTH})),
+			}, {additionalProperties: false}), {maxItems: MAX_PLUGIN_NOTICES}),
+			variables: Type.Array(SharedVariableSchema, {maxItems: MAX_PLUGIN_NOTICES}),
+		}, {additionalProperties: false}),
+		fromJSON: (result: {events: PluginTemplateNotice[], variables: SharedVariable[]}) => result,
+	};
+}
+
 export type NoticeKind = Exclude<ChatKind, "CHAT"> | "INSTANCE" | "HOST";
 export type TestKind = NoticeKind;
 
 /** What an event's own template can use beside `{content}`. `lib/templates.ts` reads each from the event. */
 export type EventVariable = "user" | "online" | "from_instance" | "to_instance" | "count" | "cause" | "technology"
-	| "achievement";
+	| "achievement" | "filename" | "status" | "action" | "rocket_noun" | "research" | "death_action";
 
 /** `{content}, {user} or {online}`: the placeholders of which a template needs at least one. */
 export function requiredText(variables: readonly EventVariable[] = []) {
@@ -95,29 +115,29 @@ function notice<S extends string>(
 /** The same events, in dashboard order, drive registration, settings, routing and tests. */
 export const NOTICES = {
 	INSTANCE: notice("instance_status", "Instance status", "Post starts, stops and failed starts.",
-		{maintenance: true}),
+		{maintenance: true, variables: ["status"]}),
 	JOIN: notice("player_joins", "Player joins", "Post who joined and the online count.",
-		{variables: ["user", "online"]}),
+		{variables: ["user", "online", "action"]}),
 	HOST: notice("host_connections", "Host connections",
-		"Post connections and disconnections using the Default row.", {maintenance: true}),
+		"Post connections and disconnections using the Default row.", {maintenance: true, variables: ["status"]}),
 	LEAVE: notice("player_leaves", "Player leaves", "Post who left and the online count.",
-		{variables: ["user", "online"]}),
+		{variables: ["user", "online", "action"]}),
 	AUTOSAVE: notice("autosaves", "Autosaves", "Post the filename when an autosave finishes.",
-		{enabled: false, maintenance: true}),
+		{enabled: false, maintenance: true, variables: ["filename"]}),
 	KICK: notice("player_kicks", "Player kicks", "Post who was kicked and the reason given.",
-		{variables: ["user", "online"]}),
+		{variables: ["user", "online", "action"]}),
 	DEATH: notice("player_deaths", "Player deaths", "Show who died and the cause when known. Requires save patching.",
-		{variables: ["user", "cause"]}),
+		{variables: ["user", "cause", "death_action"]}),
 	ACHIEVEMENT: notice("achievements", "Achievements",
 		"Show achievement unlocks reported by Factorio. Requires save patching and an eligible save.",
 		{variables: ["user", "achievement"]}),
 	ROCKET: notice("rocket_launched", "Rocket launched",
 		"Announce each milestone once per force at 1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000 launches " +
 		"and so on. The 1, 2, 5 pattern repeats at each power of ten. Requires save patching.",
-		{variables: ["count"]}),
+		{variables: ["count", "rocket_noun"]}),
 	RESEARCH: notice("research_finished", "Research Complete",
 		"Announce completed research with its technology icon when available. Requires save patching.",
-		{variables: ["technology"]}),
+		{variables: ["technology", "research"]}),
 } as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;
 
 type Notice = typeof NOTICES[NoticeKind];

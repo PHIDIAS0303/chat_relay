@@ -1,6 +1,7 @@
-import {Address, MessageRequest, type IUser} from "@clusterio/lib";
+import {Address, MessageRequest} from "@clusterio/lib";
 import {Check as matches} from "@sinclair/typebox/value";
 import {describe, expect, it, vi} from "vitest";
+import {checkedUser} from "../fakes.js";
 import {PackIconDoctorRequest, PlanIconSyncRequest, plugin} from "../../index.js";
 
 const serverId = "100000000000000002";
@@ -30,7 +31,7 @@ describe("emoji destinations", () => {
 		const checkPermission = vi.fn((name: string) => {
 			if (name === permission) { throw new Error("Denied"); }
 		});
-		const user = {checkPermission} as unknown as IUser;
+		const user = checkedUser({checkPermission});
 		const message = (data: object) => new MessageRequest(1, new Address(Address.control, 1),
 			new Address(Address.controller, 0), "test", data);
 		for (const request of [PackIconDoctorRequest, PlanIconSyncRequest]) {

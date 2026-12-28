@@ -88,7 +88,7 @@ for (const width of [1040, 390]) {
 		await page.getByRole("button", {name: "Revert"}).click();
 		await expect(bar).toHaveCount(0);
 		await openTemplates(page);
-		await expect(chat).toHaveValue("");
+		await expect(chat).toHaveValue("**`{user}`**: {content}");
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	});
@@ -150,6 +150,40 @@ test("an invalid prefix names its tab from Templates", async ({page}) => {
 	await openTemplates(page);
 	await expect(bar).toContainText("Invalid in-game prefix");
 	await expect(bar.getByRole("button", {name: "Open Settings"})).toBeVisible();
+});
+
+for (const state of ["missing", "disabled"]) {
+	test(`Emojis stays hidden with Asset Library ${state}, including bookmarked servers`, async ({page}) => {
+		await page.addInitScript(value => {
+			window.pluginInfos = value === "missing" ? [] : [["asset_library", {enabled: false}]];
+		}, state);
+		await openDashboard(page, "commands");
+		await expect(page.getByRole("tab", {name: "Emojis"})).toHaveCount(0);
+		await expect(page.getByRole("tab", {name: "Commands"})).toBeVisible();
+
+		await page.goto("/?outage=commands&tab=emojis&server=200000000000000001");
+		await expect(page.getByRole("tabpanel", {name: "Settings"})).toBeVisible();
+		await expect(page.getByRole("tab", {name: "Emojis"})).toHaveCount(0);
+		await openTemplates(page);
+		await expect(page).not.toHaveURL(/server=/);
+		await page.goBack();
+		await expect(page.getByRole("tabpanel", {name: "Settings"})).toBeVisible();
+		expect(await page.evaluate(() => [window.packReads, window.externalReads])).toEqual([undefined, undefined]);
+	});
+}
+
+test("Emojis remains available when the enabled library cannot supply previews", async ({page}) => {
+	await openDashboard(page, "artwork");
+	await expect(page.getByText("Images unknown")).toBeVisible();
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	await expect(page.getByRole("tabpanel", {name: "Emojis"})).toContainText("Pack 7");
+});
+
+test("the legacy Graphics plugin still enables Emojis", async ({page}) => {
+	await page.addInitScript(() => { window.pluginInfos = [["graphics", {enabled: true}]]; });
+	await openDashboard(page);
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	await expect(page.getByRole("tabpanel", {name: "Emojis"})).toContainText("Pack 7");
 });
 
 test("Notifications leads to the editor and Back returns", async ({page}) => {

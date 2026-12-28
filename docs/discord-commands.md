@@ -24,11 +24,15 @@ You need `chat_relay.commands.manage` and access to the Chat Relay page with `co
 If you leave with unsaved edits, choose **Keep editing** or **Discard changes**.
 
 If a save fails, Chat Relay checks the stored command. A notice tells you what another admin changed.
-The draft keeps your edits and takes their changes everywhere else. The Discord server, roles and people
-go together. The parameter list is another group, and the instances go with **Allow all at once**.
+The draft keeps your edits and takes their changes everywhere else. The Discord server, **Allow all Discord
+administrators**, roles and people form one group. If you both edited access, compare all four with
+**Stored now** before saving again. Saving your role choices can also restore a grant they just removed.
+The parameter list is another group, and the instances go with **Allow all at once**.
+
 If your choices would replace another admin's changes, the warning stays until you match their choices
-or finish editing. Changing the switch saves only the switch. If they deleted the command, saving the
-draft again adds it back. If they added it back first, review their changes before saving.
+or finish editing. For a saved command, switching **On in Discord** or **Off in Discord** saves only that
+setting. If they deleted the command, saving the draft again adds it back. If they added it back first,
+review their changes before saving.
 
 ## Add a command
 

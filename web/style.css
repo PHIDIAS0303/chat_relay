@@ -99,8 +99,17 @@
 .cr-routing td > span:first-child { display: none; }
 .cr-place-select.ant-select { width: 100%; }
 .cr-routing .ant-select-selection-placeholder { color: #969ba6; }
-.cr-channel-control { min-width: 0; display: flex; gap: 4px; align-items: center; }
+.cr-channel-control { min-width: 0; display: flex; gap: 4px; align-items: center; container-type: inline-size; }
 .cr-channel-control .cr-place-select { min-width: 0; flex: 1; }
+/* Let short status messages use two lines inside a narrow picker. Channel names still truncate. */
+.cr-channel-state {
+	display: inline-block;
+	vertical-align: middle;
+	white-space: normal;
+	font-size: clamp(12px, 7.5cqi, 14px);
+	line-height: 1.05;
+	letter-spacing: -0.015em;
+}
 .cr-channel-control .cr-info { font-size: 16px; }
 .cr-channel-control .cr-warning { color: #ffc45b; }
 .cr-channel-control .cr-error { color: #ff7875; }

@@ -7,13 +7,13 @@
 ### Before you upgrade
 
 - **Check your Atlas maps.** Upgrading from 2.2.0 or 2.2.1 with **Coordinates** and an authorized Atlas share can bring map images back to Discord. For coordinates alone, turn off **Map** under **Templates → Player chat → Pings**. #114
-- Update the controller and all hosts together. Older hosts can fall back to the original message when template data is missing. Exports that use the new wording require file format version 2. Chat Relay still imports version 1. Keep your previous export if you may need to return to 2.2.1. #103 #142
+- Update the controller, all hosts and the CLI together. Exports use version 2 for shared-layout message bodies, plugin template overrides and custom map or transfer options. Chat Relay still imports version 1. Keep a 2.2.1 export for rollback because older readers cannot use every new template, even in a version 1 file. #103 #142
 - Factorio artwork now comes from the optional Asset Library for the controller’s default mod pack. Chat Relay includes the optional 0.10.1 reader. If you use the former `graphics` plugin, update Chat Relay first, then switch to `asset_library`. Use the plugin and service from the same Asset Library v0.10.1 release. The Emojis tab stays hidden until the plugin is enabled. Chat and text notifications work without it. #128 #157 #158
 - **Review commands from development builds.** Saved commands keep their on/off state, roles and people. Discord administrators who relied on automatic access will need an explicit grant. Review each audience under **Commands → Edit access**. #167
 
 ### For operators
 
-- Edit the default wording for built-in and plugin notifications in **Templates**. Use a shared layout or a complete message, toggle variables, add inline code and check the highlighted preview. Autosaves now include the completed filename by default. #142
+- Edit the default wording for built-in and plugin notifications in **Templates**. Use a shared layout or a complete message, toggle variables, add inline code and check the highlighted preview. Autosave notices now say “Autosave complete” and let you place `{filename}` in the template. #142
 - When your bot has no servers, the dashboard shows how to invite it and refresh the list. Notification rows are more compact. Expand each plugin separately in Settings and Templates. The active template and search matches stay visible. #164 #165
 - Joins and leaves can combine into a single transfer or reconnect notice. Turn off detection under **Player joins and leaves** for separate notices. Rocket milestones now follow 1, 2, 5, 10, 20, 50 and so on for each force. #87 #104
 - Search the Factorio emoji grid and apply a batch of changes. Matching objects share a verified emoji within the same pack and destination. Remnants and explosions stay out of the picker. The slot meter separates pending changes from actual use. The toolbar shows progress and lets you stop after the current emoji. Applying removals deletes those Discord emojis across packs. #143 #145 #155 #166
@@ -24,7 +24,7 @@
 ### For plugin authors
 
 - Register events through `chatRelay.events` with their template, sample data, variables and default routing. An event that defaults to maintenance alone waits for a separate maintenance channel. Operators can override the default, including routing an event to a public channel. Existing `chatRelayV1` integrations keep working. Test registration with `connect` from `@phidias0303/chat_relay/dist/node/contract.js`. #116 #119
-- Offer variables to other templates through your plugin's namespace. A placeholder such as `{file.txt}` now renders blank when no provider supplies it. An import leaves unmentioned plugin events unchanged. #73 #112
+- Offer variables to other templates through your plugin's namespace. A placeholder such as `{file.txt}` now renders blank when no provider supplies it. Imports preserve omitted plugin notification routes. Including `plugin_templates` replaces all plugin wording overrides. #73 #112
 
 ### Fixes
 

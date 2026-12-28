@@ -44,7 +44,7 @@ test("ordinary notification rows are compact on desktop and keep touch targets o
 	const button = routeButton(page, "Autosaves", "Regular");
 	await expect(row).toBeVisible();
 	expect((await row.boundingBox()).height).toBeLessThanOrEqual(44);
-	expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(32);
+	expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(38);
 	await page.setViewportSize({width: 390, height: 900});
 	expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(42);
 });
@@ -81,6 +81,23 @@ test("template search reveals matches and the selected event stays open with its
 	await expect(joined.getByTitle("Unsaved change")).toBeVisible();
 	await expect(field).toHaveValue("Welcome aboard");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("keyboard selection in a plugin search keeps focus on the matching template", async ({page}) => {
+	await openDashboard(page, "provider-defaults");
+	await openTemplates(page);
+	const picker = page.getByRole("complementary");
+	const event = picker.getByRole("button", {name: "Griefing found"});
+	await picker.getByRole("searchbox").fill("guard");
+	await page.keyboard.press("Tab");
+	await expect(pluginToggle(picker, "guard")).toBeFocused();
+	await page.keyboard.press("Tab");
+	await expect(event).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(event).toHaveAttribute("aria-current", "true");
+	await expect(event).toBeFocused();
+	await page.keyboard.press("Tab");
+	await expect(picker.getByRole("button", {name: "Joined", exact: true})).toBeFocused();
 });
 
 test("editing a notification opens its own plugin in the Templates sidebar", async ({page}) => {

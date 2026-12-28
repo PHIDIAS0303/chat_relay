@@ -45,8 +45,8 @@ for (const width of [1040, 390]) {
 test("undo and switching the layout back leave a default inherited", async ({page}) => {
 	await openDashboard(page, "platform-arrival");
 	await openTemplates(page);
-	for (const title of ["Player joins", "Platform Transfer Complete"]) {
-		const field = await editEvent(page, title);
+	for (const [title, plugin] of [["Player joins"], ["Platform Transfer Complete", "surface export"]]) {
+		const field = await editEvent(page, title, plugin);
 		const inherited = await field.inputValue();
 		await field.press("Control+End");
 		await field.press("!");
@@ -69,7 +69,8 @@ for (const end of ["Revert", "Apply"]) {
 		await openDashboard(page, "platform-arrival");
 		await openTemplates(page);
 		await page.getByLabel("Message template", {exact: true}).fill("Test {content}");
-		const field = await editEvent(page, end === "Revert" ? "Player joins" : "Platform Transfer Complete");
+		const field = end === "Revert" ? await editEvent(page, "Player joins")
+			: await editEvent(page, "Platform Transfer Complete", "surface export");
 		const inherited = await field.inputValue();
 		await field.fill("");
 		await expect(field).toHaveValue("");

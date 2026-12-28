@@ -11,10 +11,9 @@ interface Props {
 /** Visibility belongs to the picker. Drafts and routing stay with the dashboard. */
 export function PluginGroup({name, reveal, dirty, children}: Props) {
 	const [open, setOpen] = useState(Boolean(reveal));
-	// A different selection or a change to the search can reveal a closed group.
-	useEffect(() => {
-		if (reveal) { setOpen(true); }
-	}, [reveal]);
+	// Open for a new selection or search. Keep the same buttons mounted when
+	// selecting a result clears the search so keyboard focus stays on that event.
+	useEffect(() => setOpen(Boolean(reveal)), [reveal]);
 	return <div className="cr-provider">
 		<h4>
 			<button type="button" className="cr-plugin-toggle" aria-expanded={open}

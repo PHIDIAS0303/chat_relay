@@ -368,8 +368,8 @@
 .cr-notices > div { margin-top: 0; }
 .cr-notices > p.cr-muted { margin: 10px 0 2px; }
 .cr-notices > p .ant-btn { font-size: inherit; height: auto; color: var(--cr-blue); }
-.cr-notice { padding: 5px 0; }
-:where(.cr-notice) .cr-pair button { min-height: 32px; }
+.cr-notice { padding: 2px 0; }
+.cr-notice .cr-pair button:focus-visible { outline-offset: 0; }
 .cr-notice:last-child { padding-bottom: 0; }
 .cr-notice + .cr-notice { border-top: 1px solid #303339; }
 .cr-notice-label { font-weight: 500; color: #e3e8f1; }

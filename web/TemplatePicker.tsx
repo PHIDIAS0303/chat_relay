@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useEffect, useState} from "react";
 import {
 	CloudServerOutlined, DatabaseOutlined, ExperimentOutlined, ExportOutlined, LogoutOutlined,
 	MessageOutlined, MinusCircleOutlined, ReconciliationOutlined, ReloadOutlined, RocketOutlined,
@@ -81,8 +81,11 @@ export function TemplatePicker({items, current, choose}: {
 	const matches = items.filter(item => [
 		item.label, item.group, ...item.fields, item.custom ? "custom" : "",
 	].join(" ").toLowerCase().includes(search));
+	// Navigation can finish after the click. Until it does, the search is
+	// keeping the focused result visible inside its group.
+	useEffect(() => setQuery(""), [current.id]);
 	const pick = (key: string) => {
-		setQuery("");
+		if (key === current.id) { setQuery(""); }
 		choose(key);
 	};
 	return <>
@@ -106,7 +109,7 @@ export function TemplatePicker({items, current, choose}: {
 					return <div key={group}>{group && <h4>{group}</h4>}{buttons}</div>;
 				}
 				const active = current.group === group ? current.id : undefined;
-				return <PluginGroup key={search ? `search:${group}` : group} name={group}
+				return <PluginGroup key={group} name={group}
 					reveal={search || active} dirty={entries.some(item => item.dirty)}>
 					{buttons}
 				</PluginGroup>;

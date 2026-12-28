@@ -8,10 +8,11 @@
 		<a href="https://discord.aperx.org"><img src="https://img.shields.io/badge/join_us-on_discord-5865F2?logo=discord&logoColor=white" alt="Discord server" /></a>
 		<a href="https://www.npmjs.com/package/@phidias0303/chat_relay"><img src="https://img.shields.io/npm/v/@phidias0303/chat_relay.svg?label=Release&maxAge=3600" alt="Release" /></a>
 		<a href="https://www.npmjs.com/package/@phidias0303/chat_relay"><img src="https://img.shields.io/npm/dt/@phidias0303/chat_relay.svg?label=Downloads&maxAge=3600" alt="Downloads" /></a>
-    </p>
-    <p>
+  </p>
+  <p>
 		<a href="https://github.com/PHIDIAS0303/chat_relay/commits/main"><img src="https://img.shields.io/github/last-commit/PHIDIAS0303/chat_relay.svg?logo=github&logoColor=ffffff" alt="Last commit." /></a>
 		<a href="https://github.com/PHIDIAS0303/chat_relay/actions"><img src="https://github.com/PHIDIAS0303/chat_relay/actions/workflows/ci.yml/badge.svg" alt="Tests status" /></a>
+    <a href="https://codecov.io/github/PHIDIAS0303/chat_relay"><img src="https://codecov.io/github/PHIDIAS0303/chat_relay/graph/badge.svg?token=Z37OUTTJB9" alt="codecov" /></a>
 	</p>
 </div>
 

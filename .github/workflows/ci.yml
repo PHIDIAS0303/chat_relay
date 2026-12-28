@@ -128,6 +128,9 @@ jobs:
       - name: Test with coverage
         run: pnpm test --coverage
 
+      - name: Test reporter
+        run: pnpm test:reporter
+
       - name: Summarize unit coverage
         run: |
           jq -r '.total | "Unit coverage — lines \(.lines.pct)%, branches \(.branches.pct)%, functions \(.functions.pct)%"' \
@@ -142,6 +145,12 @@ jobs:
           uses: codecov/codecov-action@v7
           with:
             token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/test-results-action@v1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
 
       - name: Check identity, version and release notes
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'

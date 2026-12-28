@@ -1,7 +1,10 @@
 <div align="center">
 	<br/>
 	<p>
-		<a href="https://github.com/PHIDIAS0303/chat_relay"><img src="./logo.svg" width="499" alt="Chat Relay" /></a>
+		<a href="https://github.com/PHIDIAS0303/chat_relay">
+			<img src="./docs/images/chat-relay.png" width="11%" alt="" />&nbsp;&nbsp;
+			<img src="./logo.svg" width="57%" alt="Chat Relay" />
+		</a>
 	</p>
 	<br/>
 	<p>

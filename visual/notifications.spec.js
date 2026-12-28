@@ -15,13 +15,13 @@ for (const label of ["Research Complete", "Surface export finished"]) {
 }
 
 for (const [outage, label, side] of [
-	["chat-conflict", "Player chat direction", "Game"],
+	["chat-conflict", "Player chat direction", "Factorio"],
 	["autosave-conflict", "Autosaves", "Maintenance"],
 	["join-conflict", "Player joins and leaves", "Regular"],
 ]) {
 	test(`a concurrent edit to the selected ${label} blocks the entire save`, async ({page}) => {
 		await openDashboard(page, outage);
-		const button = side === "Game"
+		const button = side === "Factorio"
 			? page.getByRole("button", {name: side, exact: true}) : routeButton(page, label, side);
 		await button.click();
 		await page.getByRole("button", {name: "Apply"}).click();
@@ -94,7 +94,7 @@ test("adding the opposite side selects Both and choosing from Both saves only th
 	await openDashboard(page, "provider");
 	await pluginToggle(page, "surface export").click();
 	const chat = "Player chat direction";
-	const game = page.getByRole("button", {name: "Game", exact: true});
+	const game = page.getByRole("button", {name: "Factorio", exact: true});
 	const discord = page.getByRole("button", {name: "Discord", exact: true});
 	const research = "Research Complete";
 	const plugin = "Surface export finished";
@@ -144,7 +144,7 @@ test("center button toggles both sides together, including from partial, without
 	for (const name of ["Player chat direction", "Instance status", "Research Complete", "Surface export finished"]) {
 		const center = bothButton(page, name);
 		const group = page.getByRole("group", {name, exact: true});
-		if (name === "Player chat direction") { await group.getByText("Game").click(); }
+		if (name === "Player chat direction") { await group.getByText("Factorio").click(); }
 		await center.press("Enter");
 		await expect(group).toHaveAttribute("data-flow", "both");
 		await expect(center).toHaveAttribute("aria-pressed", "true");
@@ -160,6 +160,57 @@ test("center button toggles both sides together, including from partial, without
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
+test("notification headings explain Discord access without changing routes", async ({page}) => {
+	await openDashboard(page);
+	const heading = page.locator(".cr-notice-heading");
+	await expect(heading.getByText("Discord text channels", {exact: true})).toBeVisible();
+	const help = heading.getByRole("button", {name: "About Discord channel access"});
+	const hint = page.getByRole("tooltip");
+	const prefix = page.getByLabel("In-game prefix", {exact: true});
+	await prefix.focus();
+	await help.hover();
+	await expect(hint).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(hint).toBeHidden();
+	await expect(prefix).toBeFocused();
+	await help.focus();
+	await expect(hint).toContainText("public chat");
+	await expect(hint).toContainText("staff alerts");
+	await expect(hint).toContainText("in Discord");
+	await expect(help).toHaveAccessibleDescription(/staff alerts/);
+	await help.press("Escape");
+	await expect(hint).toBeHidden();
+	await expect(help).toBeFocused();
+	await help.press("Enter");
+	await expect(hint).toBeVisible();
+	await page.keyboard.press("Tab");
+	await expect(hint).toBeHidden();
+	await page.getByText("Single channel", {exact: true}).click();
+	await expect(heading.getByText("Discord text channel", {exact: true})).toBeVisible();
+	await expect(heading.getByText("Maintenance", {exact: true})).toHaveCount(0);
+	await help.focus();
+	await expect(page.getByRole("tooltip")).toContainText("regular channel");
+	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(routeButton(page, "Instance status", "Maintenance")).toHaveAttribute("aria-pressed", "true");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test.describe("notification channel help on touch screens", () => {
+	test.use({hasTouch: true, viewport: {width: 390, height: 844}});
+
+	test("one tap opens the access hint and tapping outside dismisses it", async ({page}) => {
+		await openDashboard(page);
+		await page.getByRole("button", {name: "About Discord channel access"}).tap();
+		const hint = page.getByRole("tooltip");
+		await expect(hint).toBeVisible();
+		await expect(hint).toContainText("staff alerts");
+		await page.locator(".cr-channel-labels").getByText("Regular", {exact: true}).tap();
+		await expect(hint).toBeHidden();
+		await expect(page.getByRole("button", {name: "About Discord channel access"})).toBeVisible();
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	});
+});
+
 test("Both heading and chat controls align with notification buttons across widths", async ({page}) => {
 	await openDashboard(page);
 	const heading = page.locator(".cr-notice-heading").getByText("Both", {exact: true});
@@ -169,7 +220,12 @@ test("Both heading and chat controls align with notification buttons across widt
 		if (width === 390) {
 			const label = await page.getByRole("heading", {name: /Player chat/}).boundingBox();
 			const controls = await page.getByRole("group", {name: "Player chat direction"}).boundingBox();
-			expect(label.width).toBeCloseTo(controls.width, 0);
+			expect(label.x).toBeCloseTo(controls.x, 0);
+			expect(controls.width).toBeCloseTo((await page.locator(".cr-chat-direction").boundingBox()).width, 0);
+		} else if (width === 1040) {
+			const row = await page.locator(".cr-chat-direction").boundingBox();
+			const notice = await page.locator(".cr-notice").first().boundingBox();
+			expect(row.height).toBeLessThanOrEqual(notice.height + 1);
 		}
 		const notice = await bothButton(page, "Instance status").boundingBox();
 		const title = await heading.boundingBox();
@@ -352,24 +408,47 @@ test("the center action saves both directions off and preserves single-channel r
 test("direction buttons restore saved settings on discard and expose all four states", async ({page}) => {
 	await openDashboard(page, "game-only");
 	const group = page.getByRole("group", {name: "Player chat direction"});
-	const game = page.getByRole("button", {name: "Game", exact: true});
+	const game = group.getByRole("button", {name: "Factorio", exact: true});
 	const discord = page.getByRole("button", {name: "Discord", exact: true});
-	const check = async (flow, fromGame, fromDiscord) => {
+	const status = page.locator(".cr-chat-direction").getByRole("status");
+	const check = async (flow, fromGame, fromDiscord, label) => {
 		await expect(group).toHaveAttribute("data-flow", flow);
 		await expect(game).toHaveAttribute("aria-pressed", String(fromGame));
 		await expect(discord).toHaveAttribute("aria-pressed", String(fromDiscord));
+		await expect(status).toContainText(label);
+		await expect(status).toBeVisible();
+		await expect(status).toHaveCSS("clip-path", "none");
 	};
-	await check("right", true, false);
+	await check("right", true, false, "Factorio to Discord");
 	await bothButton(page, "Player chat direction").press("Enter");
-	await check("both", true, true);
+	await check("both", true, true, "Two-way chat");
 	await discord.click();
-	await check("left", false, true);
+	await check("left", false, true, "Discord to Factorio");
 	await discord.click();
-	await check("off", false, false);
-	await expect(page.getByRole("status").filter({hasText: "Enabled notifications"})).toBeVisible();
+	await check("off", false, false, "Chat off");
+	await expect(status).toHaveAccessibleDescription("Enabled notifications still go to Discord.");
+	await expect(page.getByText("Enabled notifications still go to Discord.")).toBeVisible();
 	await page.getByRole("button", {name: "Revert"}).click();
-	await check("right", true, false);
+	await check("right", true, false, "Factorio to Discord");
 	await expect(page.locator(".change-review")).toHaveCount(0);
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("turning chat off keeps the controls in place above the notification reminder", async ({page}) => {
+	await openDashboard(page);
+	const center = bothButton(page, "Player chat direction");
+	const offset = () => center.evaluate(button => (
+		button.getBoundingClientRect().top - button.closest(".cr-chat-direction").getBoundingClientRect().top
+	));
+	for (const width of [320, 390, 670, 1040]) {
+		await page.setViewportSize({width, height: 720});
+		const top = await offset();
+		await center.press("Space");
+		await expect(center).toHaveAttribute("aria-pressed", "false");
+		expect(await offset()).toBeCloseTo(top, 0);
+		await center.press("Enter");
+		await expect(center).toHaveAttribute("aria-pressed", "true");
+	}
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
@@ -377,13 +456,13 @@ test("direction buttons stay disabled without controller write access", async ({
 	await openDashboard(page, "controller-reader");
 	await expect(bothButton(page, "Player chat direction")).toBeDisabled();
 	await expect(bothButton(page, "Research Complete")).toBeDisabled();
-	await expect(page.getByRole("button", {name: "Game", exact: true})).toBeDisabled();
+	await expect(page.getByRole("button", {name: "Factorio", exact: true})).toBeDisabled();
 	await expect(page.getByRole("button", {name: "Discord", exact: true})).toBeDisabled();
 });
 
 test("player chat can be turned off without changing any notifications", async ({page}) => {
 	await openDashboard(page);
-	const game = page.getByRole("button", {name: "Game", exact: true});
+	const game = page.getByRole("button", {name: "Factorio", exact: true});
 	const discord = page.getByRole("button", {name: "Discord", exact: true});
 	await expect(game).toHaveAttribute("aria-pressed", "true");
 	await expect(discord).toHaveAttribute("aria-pressed", "true");
@@ -427,7 +506,7 @@ test("a stale destination cannot turn a maintenance-only alert into Both", async
 
 test("two admins who each keep a different chat direction cannot turn off both", async ({page}) => {
 	await openDashboard(page, "chat-conflict");
-	const [game, discord] = ["Game", "Discord"].map(name => page.getByRole("button", {name, exact: true}));
+	const [game, discord] = ["Factorio", "Discord"].map(name => page.getByRole("button", {name, exact: true}));
 	await game.click(); // Keeps only this side. The other admin keeps only Discord.
 	await page.getByRole("button", {name: "Apply"}).click();
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));

@@ -19,8 +19,8 @@ If there are no relevant changelog entries replace the code block below with "No
 
 ## Checklist
 ### Migration
-- [ ] No migration required.
-- [ ] Migration required, details attached.
+- [ ] Not required.
+- [ ] Required and details attached.
 
 ### AI
 - [ ] The ai usage have been reviewed and edited by a human before submission

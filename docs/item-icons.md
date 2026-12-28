@@ -96,10 +96,14 @@ permission on the destination server to add emojis.
 
 ## Optional Clusterio Asset Library
 
-Artwork is optional. Without the Asset Library and its Clusterio plugin, chat, notifications, pings,
-test messages, settings and unlinked emoji management work normally, and emojis
-already added keep appearing in chat. Icon previews, new icons to add and event
-images need both, and only show art for the controller’s default mod pack.
+When the Asset Library plugin is missing or disabled, the **Emojis** tab is hidden.
+Chat, notifications, pings, test messages and settings keep working, and emojis
+already added keep appearing in chat. You can still [manage unlinked Discord emojis
+from the CLI](cli.md#icons-external). The tab stays visible while an enabled library
+is preparing a catalog or its service is offline.
+
+Icon previews, new icons and event images need the Asset Library reader and plugin.
+They use artwork from the controller’s default mod pack.
 A Clusterio export alone no longer supplies images.
 
 Package managers install the optional `@solarcloud7/clusterio-asset-library` package

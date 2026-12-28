@@ -302,6 +302,8 @@ async function useCommand(controller, server, name, values = {}, person = modera
 async function checkCommands(controller) {
 	assert.match(await useCommand(controller, 1, "online"), /^```\nOnline players \(0\)/);
 	assert.equal(await useCommand(controller, 1, "online", {}, stranger), "You cannot use this command.");
+	assert.equal(await useCommand(controller, "all", "online", {}, {...stranger, admin: true}),
+		"You cannot use this command.");
 	assert.match(await useCommand(controller, "all", "online"), /Alpha:[^]*players \(0\)[^]*Bravo:[^]*players \(0\)/);
 	await useCommand(controller, 1, "allow", {player: "Bob"});
 	assert.match(await instance("send-rcon", "1", "/whitelist get"), /Bob/);

@@ -89,7 +89,7 @@ emojis. The controller supplies its existing credentials. Keep them out of comma
 **Live** repeats those checks. Use it only with permission to make the following changes.
 Avoid concurrent edits, including upload previews under the same control account.
 
-1. Register one randomly named admin-only slash command. Check its saved definition and
+1. Register one randomly named, disabled slash command with no access grants. Check its saved definition and
    Discord registration, then remove it. The test never invokes the command.
 2. Upload one new server emoji. Check its uploader, Discord ID, job and single pack link,
    then remove it. The check stops if existing server emojis are missing or renamed,

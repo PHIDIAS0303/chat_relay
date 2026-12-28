@@ -62,8 +62,54 @@ test("a departed person and deleted role are marked and removable", async ({page
 	await dialog.getByRole("checkbox", {name: /499999999999999999/}).click();
 	await dialog.getByRole("checkbox", {name: /Deleted role/}).click();
 	await click(dialog, "Save access");
-	await expect(tab.getByText("Discord admins only")).toBeVisible();
+	await expect(tab.getByText("No one", {exact: true})).toBeVisible();
 	expect((await saved(page)).command).toMatchObject({roles: [], people: []});
+});
+
+test("discarding a grant alone leaves the saved command untouched", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	const tab = await openCommands(page);
+	await click(tab, "Edit access");
+	const grant = page.getByRole("switch", {name: "Allow all Discord administrators"});
+	await grant.click();
+	await expect(grant).toBeChecked();
+	await click(page, "Cancel");
+	await click(page, "Discard changes");
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	expect(await saved(page)).toBeUndefined();
+	await click(tab, "Edit access");
+	await expect(grant).not.toBeChecked();
+});
+
+test("administrator access is separate from enabling the command and stays on its server", async ({page}) => {
+	const tab = await openCommands(page);
+	const dialog = page.getByRole("dialog");
+	const grant = dialog.getByRole("switch", {name: "Allow all Discord administrators"});
+	await click(tab, "Edit access");
+	await expect(grant).not.toBeChecked();
+	await grant.press("Space");
+	await dialog.getByLabel("Moderators").uncheck();
+	expect(await saved(page)).toBeUndefined();
+	await click(dialog, "Save access");
+	await expect(dialog).toBeHidden();
+	const first = (await saved(page)).command;
+	expect(first).toMatchObject({enabled: false, allowDiscordAdmins: true, roles: [], people: []});
+	await expect(tab.getByText("Discord admins only")).toBeVisible();
+	await tab.getByRole("switch", {name: "Off in Discord"}).click();
+	await expect(tab.getByRole("switch", {name: "On in Discord"})).toBeChecked();
+	expect((await saved(page)).command).toEqual({...first, enabled: true});
+
+	await click(tab, "Edit access");
+	await expect(grant).toBeChecked();
+	await choose(page, "Discord server", "Lunar");
+	await expect(grant).not.toBeChecked();
+	await choose(page, "Discord server", "Solar");
+	await expect(grant).toBeChecked();
+	await grant.click();
+	await click(dialog, "Save access");
+	await expect(dialog).toBeHidden();
+	expect((await saved(page)).command).toEqual({...first, enabled: true, allowDiscordAdmins: false});
+	await expect(tab.getByText("No one", {exact: true})).toBeVisible();
 });
 
 test("changing Discord servers clears roles and people, and cancelling asks before losing edits", async ({page}) => {
@@ -85,6 +131,7 @@ test("without Discord nobody can be added by a guess", async ({page}) => {
 	await click(page, "Edit access");
 	const dialog = page.getByRole("dialog");
 	await expect(dialog).toContainText("Discord did not list the roles");
+	await expect(dialog.getByRole("switch", {name: "Allow all Discord administrators"})).toBeDisabled();
 	await dialog.getByRole("checkbox", {checked: true}).click();
 	await expect(dialog.getByRole("checkbox")).toHaveCount(0);
 	await dialog.getByLabel("Roles and people").pressSequentially("ada");
@@ -109,7 +156,7 @@ test("missing server and unverified access stay identifiable on a phone", async 
 	await expect(page.getByLabel("Roles and people")).toBeFocused();
 	await choose(page, "Discord server", "Solar");
 	await click(page, "Save access");
-	await expect(tab.getByText("Discord admins only")).toBeVisible();
+	await expect(tab.getByText("No one", {exact: true})).toBeVisible();
 	expect((await saved(page)).command).toMatchObject({guild: "100000000000000001", roles: [], people: []});
 });
 

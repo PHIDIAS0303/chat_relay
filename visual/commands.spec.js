@@ -24,6 +24,10 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 	await openCommands(page);
 	await page.getByRole("button", {name: "Add command"}).click();
 	const form = page.getByRole("tabpanel", {name: "Commands"});
+	const enabled = form.getByRole("switch", {name: /in Discord/});
+	await expect(enabled).not.toBeChecked();
+	await enabled.press("Space");
+	await expect(enabled).toBeChecked();
 	await form.getByLabel("Name in Discord").fill("/warn");
 	await form.getByLabel("Description").fill("Remove a player");
 	await form.getByLabel("Factorio RCON command").fill("/warn");
@@ -32,13 +36,15 @@ test("an admin adds a command, turns it off and deletes it", async ({page}) => {
 	await form.getByLabel("Dev One").check();
 	await click(form, "Edit access");
 	await choose(page, "Discord server", "Lunar");
+	await expect(page.getByRole("switch", {name: "Allow all Discord administrators"})).not.toBeChecked();
 	await page.getByLabel("Moderators").check();
 	await click(page, "Done");
 	expect(await saved(page)).toBeUndefined();
 	await click(form, "Save command");
 	await expect(form.getByLabel("Description")).toBeHidden();
 	const command = {
-		enabled: true, allServers: false, description: "Remove a player", run: "/warn", servers: [1],
+		enabled: true, allowDiscordAdmins: false, allServers: false, description: "Remove a player", run: "/warn",
+		servers: [1],
 		parameters: [{name: "player", type: "player", description: ""}],
 		guild: "200000000000000001", roles: ["300000000000000001"], people: [],
 	};
@@ -148,11 +154,12 @@ test("without Send RCON the commands are read only, and without the permission t
 	await expect(page.getByRole("tab", {name: "Settings"})).toHaveAttribute("aria-selected", "true");
 });
 
-test("the online example starts with only admins and needs an explicit instance", async ({page}) => {
+test("the online example starts off with nobody selected and needs an explicit instance", async ({page}) => {
 	const tab = await openCommands(page, "commands-empty");
 	await click(tab, "Add command");
 	await click(tab, "Show who is online");
-	await expect(tab.getByText("Discord admins only")).toBeVisible();
+	await expect(tab.getByText("No one", {exact: true})).toBeVisible();
+	await expect(tab.getByRole("switch", {name: "Off in Discord"})).not.toBeChecked();
 	await expect(tab.getByLabel("Dev One")).not.toBeChecked();
 	await click(tab, "Save command");
 	await expect(tab.getByRole("alert")).toContainText("instance");
@@ -167,7 +174,11 @@ test("the online example starts with only admins and needs an explicit instance"
 	await click(page, "Done");
 	await click(tab, "Save command");
 	await expect(tab.getByRole("heading", {name: "/online"})).toBeVisible();
-	expect((await saved(page)).command).toMatchObject({run: "/players online", roles: [], people: [], servers: [1]});
+	expect((await saved(page)).command).toMatchObject({
+		run: "/players online", roles: [], people: [], servers: [1], enabled: false, allowDiscordAdmins: false,
+	});
+	await expect(tab.getByRole("switch", {name: "Off in Discord"})).not.toBeChecked();
+	await expect(tab.getByText("No one", {exact: true})).toBeVisible();
 });
 
 test("a bad name returns focus to the field and can be corrected with the keyboard", async ({page}) => {

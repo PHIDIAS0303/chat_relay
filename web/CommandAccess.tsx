@@ -1,14 +1,16 @@
 import {useRef, useState} from "react";
 import {EditOutlined, TeamOutlined} from "@ant-design/icons";
-import {Button, Input, Modal, Select, Typography, type InputRef} from "antd";
+import {Button, Input, Modal, Select, Switch, Typography, type InputRef} from "antd";
 import type {DiscordCommand} from "../lib/discordCommands.js";
 import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
 import {Choice, Member, People} from "./People.js";
 import {useLookup} from "./SelectById.js";
 import {FindPeopleRequest} from "../lib/lookupMessages.js";
 
-type Access = Pick<DiscordCommand, "guild" | "roles" | "people">;
-export const accessOf = ({guild, roles, people}: Access): Access => ({guild, roles, people});
+type Access = Pick<DiscordCommand, "guild" | "allowDiscordAdmins" | "roles" | "people">;
+export const accessOf = ({guild, allowDiscordAdmins, roles, people}: Access): Access => (
+	{guild, allowDiscordAdmins, roles, people}
+);
 
 export function useGuilds() {
 	const answer = useLookup(useLookups().servers, ALL_SERVERS);
@@ -49,13 +51,14 @@ export function AccessSummary({command, disabled, onEdit}: {
 }
 
 export function AccessDetails({command}: {command: DiscordCommand}) {
-	const {guild, roles, people} = command;
+	const {guild, allowDiscordAdmins, roles, people} = command;
 	const servers = useGuilds();
 	const {options} = useRoles(command);
 	return <dl className="cr-command-access">
 		<dt>Discord server</dt><dd>{servers.label(guild)}</dd>
-		{!roles.length && !people.length ? <><dt>Access</dt><dd>Discord admins only</dd></>
-			: <><dt>Discord admins</dt><dd>Always allowed</dd></>}
+		{!roles.length && !people.length
+			? <><dt>Access</dt><dd>{allowDiscordAdmins ? "Discord admins only" : "No one"}</dd></>
+			: <><dt>Discord admins</dt><dd>{allowDiscordAdmins ? "All" : "By role or user ID only"}</dd></>}
 		{roles.length > 0 && <>
 			<dt>Roles</dt><dd>{roles.map(id => options.find(role => role.id === id)?.name).join(", ")}</dd>
 		</>}
@@ -95,14 +98,15 @@ export function AccessDialog({dialog}: {dialog?: AccessProps}) {
 function AccessFields({original, value, saving, problem, onChange, input}: AccessProps & {
 	input: React.RefObject<InputRef>,
 }) {
-	const {guild, roles, people} = value;
+	const {guild, allowDiscordAdmins, roles, people} = value;
 	const servers = useGuilds();
 	const {options, listed, unavailable} = useRoles(value);
 	const [text, setText] = useState("");
 	const query = text.trim().replace(/^@/, "").toLowerCase();
 	const matches = options.filter(role => role.name.toLowerCase().includes(query) || role.id.includes(query));
 	const choices = servers.list?.map(server => ({value: server.id, label: server.name})) ?? [];
-	if (guild && !choices.some(item => item.value === guild)) {
+	const known = choices.some(item => item.value === guild);
+	if (guild && !known) {
 		choices.push({value: guild, label: servers.label(guild)});
 	}
 	return <div className="cr-command-form">
@@ -112,13 +116,20 @@ function AccessFields({original, value, saving, problem, onChange, input}: Acces
 				placeholder="Choose a Discord server" disabled={!servers.list || saving} loading={servers.loading}
 				onChange={next => {
 					setText("");
-					onChange(next === original.guild ? original : {guild: next, roles: [], people: []});
+					onChange(next === original.guild ? original : {
+						guild: next, allowDiscordAdmins: false, roles: [], people: [],
+					});
 				}} />
 		</div>
 		{original.guild && guild !== original.guild && <Typography.Text type="warning">
-			Changing servers clears the selected roles and people.
+			Changing servers clears administrator access, roles and people.
 		</Typography.Text>}
-		<span className="cr-muted">Discord admins always have access.</span>
+		<label className="cr-command-inline">
+			<Switch size="small" aria-label="Allow all Discord administrators" checked={allowDiscordAdmins === true}
+				disabled={saving || (!allowDiscordAdmins && (!known || !listed))}
+				onChange={checked => onChange({...value, allowDiscordAdmins: checked})} />
+			Allow all Discord administrators
+		</label>
 		<label className="cr-field"><b>Roles and people</b>
 			<Input ref={input} type="search" autoComplete="off"
 				placeholder="Search by role, username or ID"

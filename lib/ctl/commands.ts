@@ -22,7 +22,9 @@ function commandKey(raw: string) {
 async function definition(name: string, file: string) {
 	const raw = await inputJson(file);
 	try {
-		return readCommand(name, raw);
+		const command = raw && typeof raw === "object" && !Array.isArray(raw)
+			? {enabled: false, allowDiscordAdmins: false, ...raw} : raw;
+		return readCommand(name, command);
 	} catch (error) {
 		throw new CommandError(error instanceof Error ? error.message : "Invalid Discord command");
 	}

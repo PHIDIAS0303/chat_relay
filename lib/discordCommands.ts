@@ -44,6 +44,8 @@ export const CommandSchema = Type.Object({
 	allServers: Type.Boolean(),
 	/** The Discord server that the roles belong to. */
 	guild: Type.String(),
+	/** An explicit grant for this server's Discord administrators. Older definitions have no grant. */
+	allowDiscordAdmins: Type.Optional(Type.Boolean()),
 	roles: Type.Array(Type.String(), {maxItems: MAX_GRANTS}),
 	people: Type.Array(Type.String(), {maxItems: MAX_GRANTS}),
 }, {additionalProperties: false});
@@ -123,10 +125,11 @@ export function readCommand(name: string, raw: unknown): DiscordCommand {
 	return raw;
 }
 
-/** Whether this person may use the command now: an admin of its Discord server, or somebody who was chosen. */
-export const mayUse = ({guild, roles, people}: DiscordCommand, user: CommandUser) => (
+/** Check the audience on each interaction, including player suggestions. */
+export const mayUse = ({guild, roles, people, allowDiscordAdmins}: DiscordCommand, user: CommandUser) => (
 	!user.bot && user.guild === guild
-		&& (user.admin || people.includes(user.id) || user.roles.some(role => roles.includes(role)))
+		&& ((allowDiscordAdmins === true && user.admin)
+			|| people.includes(user.id) || user.roles.some(role => roles.includes(role)))
 );
 
 /** The line that the game runs. Throws InvalidValue when a value is missing or does not fit its parameter. */

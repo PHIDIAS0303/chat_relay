@@ -327,6 +327,27 @@ describe("taking access away", () => {
 		})]]);
 	});
 
+	it.each(["restored", "disconnected", "rejected"])(
+		"keeps a command off and reports an uncertain Discord listing only when needed (%s)", async outcome => {
+			const {save, stored, controller} = await setup({kick});
+			const off = {...kick, enabled: false};
+			publish.mockImplementationOnce(async () => {
+				await save(off, kick);
+				return true;
+			});
+			if (outcome === "disconnected") { publish.mockResolvedValueOnce(false); }
+			if (outcome === "rejected") { publish.mockRejectedValueOnce(new Error("Discord is down")); }
+			const result = await save({...kick, description: "New wording"}, kick);
+			expect(stored()).toEqual({kick: off});
+			expect(publish).toHaveBeenCalledTimes(2);
+			expect(publish.mock.lastCall![1]).toMatchObject([{description: kick.description}]);
+			expect(await useKick()).toBe("This command is turned off.");
+			expect(controller.sendTo).not.toHaveBeenCalled();
+			const note = "Discord may still show your unsaved edit to /kick.";
+			expect(result).toEqual({saved: false, stored: off, ...outcome !== "restored" && {note}});
+		},
+	);
+
 	it("does not wait for a save that hangs in Discord", async () => {
 		const {save, stored} = await setup({kick});
 		publish.mockReturnValueOnce(new Promise(() => {}));

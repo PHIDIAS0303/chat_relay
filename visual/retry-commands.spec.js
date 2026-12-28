@@ -42,6 +42,34 @@ for (const action of ["switch", "invalid field", "second refusal"]) {
 	});
 }
 
+test("a failed restore explains the listing and a retry keeps the command off", async ({page}) => {
+	const tab = await openCommands(page, "commands-restore-failed");
+	await pick(page, "online");
+	await click(tab, "Edit command");
+	await tab.getByLabel("Description").fill("My description");
+	await page.evaluate(() => window.changeCommand("online", {enabled: false}));
+	await click(tab, "Save command");
+	const alert = tab.getByRole("alert");
+	await expect(alert).toContainText("on/off setting");
+	await expect(alert).toContainText("Discord may still show your unsaved edit to /online");
+	await expect(tab.getByRole("switch", {name: "Off in Discord"})).toBeVisible();
+	await click(tab, "Save command");
+	const dialog = page.getByRole("dialog", {name: "Replace /online?"});
+	await expect(dialog).toContainText("Same description on Discord and in your draft");
+	await expect(dialog).not.toContainText("Another tool");
+	await expect(dialog.getByText("My description")).toHaveCount(1);
+	await click(dialog, "Go back");
+	expect((await saved(page)).replace).toBe(false);
+	await expect(tab.getByLabel("Description")).toHaveValue("My description");
+	await click(tab, "Save command");
+	await click(dialog, "Replace and save");
+	await expect(tab.getByRole("alert")).toBeHidden();
+	expect(await saved(page)).toMatchObject({
+		command: {enabled: false, description: "My description"},
+		replace: {taken: "My description", session: "bot"},
+	});
+});
+
 test("a Discord failure and a concurrent access change are both explained", async ({page}) => {
 	const logged = [];
 	page.on("console", line => { if (line.type() === "error") { logged.push(line.text()); } });

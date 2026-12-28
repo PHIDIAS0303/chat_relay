@@ -90,9 +90,9 @@ export function useCommands(active: boolean) {
 			}
 			if ("stored" in result) {
 				update(name, result.stored);
-				return {kind: "conflict", stored: result.stored};
+				return {kind: "conflict", stored: result.stored, error: result.note};
 			}
-			return {kind: "error", error: "Discord still has another command with this name. Try another name."};
+			return {kind: "error", error: "The Discord listing changed again. Check it before trying again."};
 		} catch (err) {
 			const error = explain(logger, err, "Couldn't save the command. Check the controller log and try again.");
 			// A real failure and a concurrent change can happen together.

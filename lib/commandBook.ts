@@ -120,8 +120,11 @@ export class CommandBook {
 			this.checkSession(session);
 			const stored = this.get(name) ?? null;
 			if (!same(stored, expected)) {
-				await this.showStored(name, next, reviewedSession);
-				return {saved: false, stored};
+				const restored = await this.showStored(name, next, reviewedSession);
+				return {
+					saved: false, stored,
+					...!restored && {note: `Discord may still show your unsaved edit to /${name}.`},
+				};
 			}
 			this.store(user, name, next);
 			return saved(current && current.guild !== next.guild
@@ -170,12 +173,12 @@ export class CommandBook {
 		// Never undo a newer registration made by another tool. A future save can repair a failed sync.
 		if (session) {
 			const live = await this.lookup(guild, name, published, true).catch(() => null);
-			if (this.keep.session() !== session || !live?.matches) { return; }
+			if (this.keep.session() !== session || !live?.matches) { return false; }
 		}
 		const stored = this.get(name);
 		const here = stored?.guild === guild;
 		const removal = session ? {name, command: published} : name;
-		await this.publish(guild, here ? {[name]: stored} : {}, here ? [] : [removal]).catch(() => {});
+		return this.publish(guild, here ? {[name]: stored} : {}, here ? [] : [removal]).catch(() => false);
 	}
 
 	/** What is left there does nothing: the bot does not answer to it any more. */

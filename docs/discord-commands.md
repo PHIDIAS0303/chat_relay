@@ -34,6 +34,10 @@ or finish editing. For a saved command, switching **On in Discord** or **Off in 
 setting. If they deleted the command, saving the draft again adds it back. If they added it back first,
 review their changes before saving.
 
+You can edit a command while it is off. If someone turns it off while you save a new description, it stays off.
+Discord may still show your unsaved edit if Chat Relay could not restore the old listing. On retry, check the
+command and its options on the named Discord server before choosing **Replace and save**, even if the descriptions match.
+
 ## Add a command
 
 1. With the bot connected, select **Add command**. It starts off with no instances selected.

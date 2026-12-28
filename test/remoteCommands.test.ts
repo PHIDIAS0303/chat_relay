@@ -293,7 +293,9 @@ it.for(["move", "edit"].flatMap(operation => [false, true].map(changed => ({oper
 		discord.answer("POST", target, stored);
 		const remove = Routes.applicationGuildCommand("42", guild, live.id);
 		discord.answer("DELETE", remove, new Reply(204));
-		await expect(run(...save, "--apply", (await run(...save)).review)).rejects.toThrow(/changed/i);
+		const warning = changed
+			? /changed\. Discord may still show your unsaved edit to \/reward/ : /changed\. Check Discord/;
+		await expect(run(...save, "--apply", (await run(...save)).review)).rejects.toThrow(warning);
 		expect(await run("commands", "get", "reward")).toEqual(off);
 		if (changed) {
 			expect(discord.routes("DELETE")).toEqual([]);

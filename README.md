@@ -1,10 +1,9 @@
 <div align="center">
 	<br/>
 	<p>
-		<a href="https://github.com/PHIDIAS0303/chat_relay">
-			<img src="./docs/images/chat-relay.png" width="11%" alt="" />&nbsp;&nbsp;
-			<img src="./logo.svg" width="57%" alt="Chat Relay" />
-		</a>
+		<a href="https://github.com/PHIDIAS0303/chat_relay"><img src="./docs/images/chat-relay.png" width="11%" alt="" /></a>
+        &nbsp;&nbsp;
+		<a href="https://github.com/PHIDIAS0303/chat_relay"><img src="./logo.svg" width="57%" alt="Chat Relay" /></a>
 	</p>
 	<br/>
 	<p>
@@ -15,7 +14,7 @@
     <p>
 		<a href="https://github.com/PHIDIAS0303/chat_relay/commits/main"><img src="https://img.shields.io/github/last-commit/PHIDIAS0303/chat_relay.svg?logo=github&logoColor=ffffff" alt="Last commit." /></a>
 		<a href="https://github.com/PHIDIAS0303/chat_relay/actions"><img src="https://github.com/PHIDIAS0303/chat_relay/actions/workflows/ci.yml/badge.svg" alt="Tests status" /></a>
-		<a href="https://app.codecov.io/gh/PHIDIAS0303/chat_relay"><img src="https://codecov.io/gh/PHIDIAS0303/chat_relay/branch/main/graph/badge.svg" alt="Unit test coverage" /></a>
+		<a href="https://app.codecov.io/gh/PHIDIAS0303/chat_relay"><img src="https://codecov.io/gh/PHIDIAS0303/chat_relay/branch/main/graph/badge.svg?precision=2" alt="Unit test coverage" /></a>
 	</p>
 </div>
 

@@ -56,6 +56,8 @@ jobs:
 	assert.ok(page.includes("branches `main`"));
 	assert.ok(page.includes("`windows-2025` | `lint`, `build` | Check \\| verify"));
 	assert.ok(page.includes("Upload `results` (3 days)"));
+	const shortLived = ciPage({"b.yml": b.replace("retention-days: 3", "retention-days: 1")});
+	assert.ok(shortLived.includes("Upload `results` (1 day)"));
 });
 
 test("check reports missing and stale pages without repairing them", async t => {

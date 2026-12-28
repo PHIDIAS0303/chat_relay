@@ -88,6 +88,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       artifact-id: ${{ steps.packed.outputs.artifact-id }}
+      reports-id: ${{ steps.reports.outputs.artifact-id }}
       channel: ${{ steps.release.outputs.channel }}
 
     steps:
@@ -125,11 +126,12 @@ jobs:
           lua5.2 test/player-events.lua "$RUNNER_TEMP/events.lua"
           lua5.2 test/print-commands.lua "$RUNNER_TEMP/commands.lua"
 
-      - name: Test with coverage
-        run: pnpm test --coverage
-
-      - name: Test reporter
-        run: pnpm test:reporter
+      - name: Test with coverage and JUnit
+        id: tests
+        run: |
+          pnpm test --coverage --reporter=default --reporter=junit --outputFile.junit=coverage/junit.xml
+          test -s coverage/junit.xml
+          test -s coverage/lcov.info
 
       - name: Summarize unit coverage
         run: |
@@ -141,16 +143,22 @@ jobs:
           path: coverage/
           retention-days: 7
 
-      - name: Upload coverage reports to Codecov
-          uses: codecov/codecov-action@v7
-          with:
-            token: ${{ secrets.CODECOV_TOKEN }}
-
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        uses: codecov/test-results-action@v1
+      # Preserve the test report even when a Vitest assertion fails.
+      - uses: actions/upload-artifact@v7
+        id: reports
+        if: >-
+          !cancelled() && steps.tests.outcome != 'skipped' &&
+          (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) &&
+          hashFiles('coverage/junit.xml') != ''
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          name: codecov-reports
+          path: |
+            coverage/lcov.info
+            coverage/junit.xml
+            dist/web/static/
+            !dist/web/static/**/*.map
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Check identity, version and release notes
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
@@ -172,6 +180,71 @@ jobs:
             dist/release-notes.md
           if-no-files-found: error
           retention-days: 14
+
+  # Only this job uses the Codecov environment. Never run the project's install,
+  # build or test scripts with the upload token.
+  codecov:
+    needs: package
+    if: >-
+      !cancelled() && needs.package.outputs.reports-id != '' &&
+      github.repository == 'PHIDIAS0303/chat_relay' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: secrets
+      deployment: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.reports-id }}
+          merge-multiple: true
+      - name: Upload test results to Codecov
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          report_type: test_results
+          files: coverage/junit.xml
+          disable_search: true
+          fail_ci_if_error: true
+      - name: Upload coverage to Codecov
+        if: needs.package.result == 'success'
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: true
+      - uses: actions/setup-node@v7
+        if: needs.package.result == 'success'
+        with:
+          node-version: 24.x
+      # Analyze the finished assets outside the Vite 8 build and the project checkout.
+      - name: Install the standalone bundle analyzer
+        if: needs.package.result == 'success'
+        working-directory: ${{ runner.temp }}
+        run: npm install --prefix codecov --ignore-scripts --no-audit --no-fund @codecov/bundle-analyzer@2.0.1
+      - name: Report dashboard bundle sizes to Codecov
+        if: needs.package.result == 'success'
+        working-directory: ${{ runner.temp }}/codecov
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { createAndUploadReport } from '@codecov/bundle-analyzer';
+          await createAndUploadReport([process.env.GITHUB_WORKSPACE + '/dist/web/static'], {
+            bundleName: 'chat_relay',
+            enableBundleAnalysis: true,
+            uploadToken: process.env.CODECOV_TOKEN,
+            telemetry: false,
+          });
+          NODE
 
   # Match the OS used for the checked-in Chromium screenshots and system fonts.
   visual:

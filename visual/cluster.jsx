@@ -72,6 +72,11 @@ if (outage === "provider-conflict") {
 }
 if (outage === "same-name") { remote.name = server.name; }
 if (outage === "no-instances") { instances.clear(); }
+if (outage === "new-bot") {
+	delete config[fields.DEFAULT_CHANNEL];
+	delete config[fields.DEFAULT_MAINTENANCE];
+	instanceOverrides.clear();
+}
 if (outage === "partial") { config["chat_relay.show_research_icons"] = false; }
 if (outage === "badged") { config["chat_relay.show_quality_badges"] = false; }
 if (outage === "invalid-template") { config["chat_relay.player_chat_template"] = "{user}"; }
@@ -684,6 +689,9 @@ export const ControlContext = createContext({
 			return new InviteCheckResult("ok", null, [], null, null, null, null);
 		}
 		if (request instanceof ListServersRequest) {
+			if (outage === "new-bot" && !window.joinedServer) {
+				return new Promise(resolve => { window.replyServers = resolve; });
+			}
 			if (failServers) {
 				failServers = false;
 				throw new Error("Server lookup interrupted");

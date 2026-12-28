@@ -284,7 +284,7 @@ function Selection(props: Props) {
 	const {visible, blocked, free, showCatalog} = data;
 	const [reverse, setReverse] = useState(false);
 	const listed = view + filter + query + only + reverse;
-	const {shown, more} = useGrowingList(orderedGroups(visible, reverse), listed);
+	const {shown, more, rowsRef} = useGrowingList(orderedGroups(visible, reverse), listed);
 	function choose(next: Set<string>) {
 		setSelected(next);
 		setError("");
@@ -329,8 +329,8 @@ function Selection(props: Props) {
 						<th scope="col">Discord emoji</th>
 						<th scope="col">Actions</th>
 					</tr></thead>
-					<tbody>{shown.map(({group, display, eligible}) => <IconRow key={keyOf(group.row)} group={group}
-						display={display} view={view} eligible={eligible}
+					<tbody ref={rowsRef}>{shown.map(({group, display, eligible}) => <IconRow
+						key={keyOf(group.row)} group={group} display={display} view={view} eligible={eligible}
 						checked={!unlinkedMatch(group.row, display) && selected.has(keyOf(group.row))}
 						toggle={canSelect ? () => toggle(group.row) : undefined}
 						busy={blocked || Boolean(props.tokenDraft)} full={free === 0}

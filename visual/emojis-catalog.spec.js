@@ -445,8 +445,10 @@ test("a long list shows its first rows, adds more on scrolling, and still search
 	const tab = await openIcons(page, "many-emojis");
 	const rows = tab.getByRole("table", {name: "Factorio emojis"}).locator("tbody tr");
 	await expect(rows).toHaveCount(100);
+	await tab.getByRole("searchbox").focus();
 	await tab.getByRole("button", {name: /Show more/}).first().scrollIntoViewIfNeeded();
 	await expect(rows).toHaveCount(200);
+	await expect(tab.getByRole("searchbox")).toBeFocused();
 	await tab.getByRole("searchbox").fill("sample 24");
 	await expect(rows).toHaveCount(100);
 	await tab.getByRole("searchbox").fill("sample 2499");
@@ -466,6 +468,68 @@ test("a long list starts short again when the user comes back to it", async ({pa
 	await expect(rows).toHaveCount(1);
 	await tab.getByRole("searchbox").fill("");
 	await expect(rows).toHaveCount(100);
+});
+
+for (const [list, row, key] of [[".ir-list", "tbody tr", "Enter"], [".ir-other-list", ".ir-line", "Space"]]) {
+	test(`Show more with ${key} focuses the first new emoji in ${list}`, async ({page}) => {
+		const tab = await openIcons(page, "many-emojis");
+		const section = tab.locator(list);
+		const rows = section.locator(row);
+		const more = section.getByRole("button", {name: /Show more/});
+		await expect(rows).toHaveCount(100);
+		// Activate the button without scrolling it into the observer's automatic load range.
+		await more.evaluate(button => button.focus({preventScroll: true}));
+		await page.keyboard.press(key);
+		await expect(rows).toHaveCount(200);
+		const first = rows.nth(100).getByRole("checkbox");
+		await expect(first).toBeFocused();
+		await expect(first).not.toBeChecked();
+		await page.keyboard.press("Tab");
+		await expect(rows.nth(100).getByRole("button").first()).toBeFocused();
+	});
+}
+
+test("Show more keeps focus clear of the sticky selection bar on a phone", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	const tab = await openIcons(page, "many-emojis");
+	await tab.getByRole("searchbox").fill("sample 23");
+	const rows = tab.locator(".ir-list tbody tr");
+	await rows.first().getByRole("checkbox").check();
+	await tab.locator(".ir-selection.ir-active button").first().focus();
+	await page.keyboard.press("Shift+Tab");
+	await expect(rows).toHaveCount(111);
+	const first = rows.nth(100).getByRole("checkbox");
+	await expect(first).toBeFocused();
+	await expect(first).not.toBeChecked();
+	await expect(first).toBeInViewport();
+	expect(await first.evaluate(box => {
+		const {x, y, width, height} = box.getBoundingClientRect();
+		return document.elementFromPoint(x + width / 2, y + height / 2) === box;
+	})).toBe(true);
+});
+
+test("loading the last emojis preserves focus when Show more disappears", async ({page}) => {
+	const tab = await openIcons(page, "many-emojis");
+	await tab.getByRole("searchbox").fill("sample 23");
+	const list = tab.locator(".ir-list");
+	const rows = list.locator("tbody tr");
+	const more = list.getByRole("button", {name: /Show more/});
+	await expect(rows).toHaveCount(100);
+	await more.focus();
+	await expect(rows).toHaveCount(111);
+	await expect(more).toHaveCount(0);
+	await expect(rows.nth(100).getByRole("checkbox")).toBeFocused();
+});
+
+test("Show more focuses the row itself for a read-only operator", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	const tab = await openIcons(page, "reader");
+	const list = tab.locator(".ir-list");
+	await list.getByRole("button", {name: /Show more/}).press("Enter");
+	const first = list.locator("tbody tr").nth(100);
+	await expect(first).toBeFocused();
+	await expect(first).toBeInViewport();
+	await expect(first.getByRole("checkbox")).toHaveCount(0);
 });
 
 test("the Tab key goes through the rows of a long list in order", async ({page}) => {

@@ -279,7 +279,7 @@ function initialIcons() {
 }
 
 /** More rows than fit on the screen. A mod pack has thousands. */
-const samples = outage === "many-emojis" ? 2500 : 120 * Number(graphics);
+const samples = outage === "many-emojis" ? 2500 : 120 * Number(graphics || outage === "reader");
 
 function iconReport(request) {
 	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }

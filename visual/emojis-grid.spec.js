@@ -75,18 +75,34 @@ test("Remove all cancels green matches without touching selections in another ca
 	expect(await page.evaluate(() => window.removedIcons ?? window.review)).toBeUndefined();
 });
 
-test("the slot meter previews staged changes across categories and resets on Clear", async ({page}) => {
+test("a yellow delta previews both directions without changing the confirmed slot count", async ({page}) => {
 	const tab = await openGrid(page);
 	const meter = tab.getByRole("progressbar");
 	const used = Number(await meter.getAttribute("value"));
+	const stats = tab.locator(".ir-stats");
+	const segment = stats.locator(".ir-pending");
+	await expect(segment).toHaveCount(0);
 	await tile(tab, "Space").click();
 	await tile(tab, "Nauvis").click();
-	await expect(meter).toHaveAttribute("value", String(used + 1), {timeout: 1200});
-	await expect(tab.locator(".ir-stats")).toContainText(`${used + 1} of 2,000 slots used`);
+	await expect(meter).toHaveAttribute("value", String(used));
+	await expect(stats).toContainText(`${used} of 2,000 slots used`);
+	await expect(stats.locator("small")).toHaveText(`+1 pending → ${used + 1}`);
+	await expect(segment).toBeVisible();
+	expect((await segment.boundingBox()).width).toBeGreaterThanOrEqual(2);
+	const yellow = "rgb(255, 218, 98)";
+	await expect(stats.locator("small")).toHaveCSS("color", yellow);
+	await expect(segment).toHaveCSS("background-color", yellow);
 	await tile(tab, "Materials").click();
+	await tile(tab, "Iron plate").click();
+	await expect(segment).toHaveCount(0);
+	await expect(tab.locator(".eg-bottom")).toContainText("2 selected");
 	await tab.getByRole("button", {name: "Remove all"}).click();
-	await expect(meter).toHaveAttribute("value", String(used - 1));
+	await expect(stats).toContainText(`−1 pending → ${used - 1}`);
+	await expect(meter).toHaveAttribute("value", String(used));
+	await expect(segment).toBeVisible();
 	await tab.getByRole("button", {name: "Clear"}).click();
+	await expect(segment).toHaveCount(0);
+	await expect(stats).not.toContainText("pending");
 	await expect(meter).toHaveAttribute("value", String(used));
 	expect(await page.evaluate(() => window.removedIcons ?? window.addAttempts)).toBeUndefined();
 });
@@ -97,7 +113,9 @@ test("a full server shows excess selections and blocks Apply before any writes",
 	await chooseDestination(page, "Solar");
 	await tile(tab, "Space").click();
 	await tile(tab, "Nauvis").click();
-	await expect(tab.locator(".ir-stats")).toContainText("51 of 50 slots used");
+	await expect(tab.locator(".ir-stats")).toContainText("50 of 50 slots used");
+	await expect(tab.locator(".ir-stats")).toContainText("+1");
+	await expect(tab.locator(".ir-stats .ir-pending")).toHaveCount(0);
 	await expect(tab.locator(".ir-stats")).toContainText("1 over");
 	await expect(tab.locator(".eg-bottom").getByRole("alert")).toContainText("1 more slot", {timeout: 800});
 	const apply = tab.getByRole("button", {name: "Apply", exact: true});
@@ -105,6 +123,7 @@ test("a full server shows excess selections and blocks Apply before any writes",
 	await tile(tab, "Materials").click();
 	await tile(tab, "Iron plate").click();
 	await expect(tab.locator(".ir-stats")).toContainText("50 of 50 slots used");
+	await expect(tab.locator(".ir-stats")).not.toContainText("1 over");
 	await expect(apply).toBeDisabled();
 	await expect(tab.getByText(/Apply removals separately/)).toBeVisible();
 });
@@ -132,6 +151,26 @@ test("a destination switch keeps the grid mounted but clears stale statuses and 
 });
 
 for (const width of [1040, 390]) {
+	test(`keyboard users can stop a removal batch in one Tab at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 840});
+		const tab = await openGrid(page);
+		const footer = tab.locator(".eg-bottom");
+		const stats = tab.locator(".ir-stats");
+		await page.evaluate(() => { window.holdRemoval = true; });
+		await footer.getByRole("button", {name: "Remove all"}).click();
+		await footer.getByRole("button", {name: "Apply", exact: true}).press("Enter");
+		const stop = footer.getByRole("button", {name: "Stop after current emoji"});
+		await expect(stop).toBeVisible();
+		await page.keyboard.press("Tab");
+		await expect(stop).toBeFocused();
+		await page.keyboard.press("Enter");
+		await expect(stats).toContainText("−1 pending → 3");
+		await page.evaluate(() => window.finishAppRemove());
+		await expect(footer).toContainText("Stopped. Removed 1 of 2");
+		await expect(stats).toHaveText("3 of 2,000 slots used");
+		expect(await page.evaluate(() => window.removedIcons.length)).toBe(1);
+	});
+
 	test(`fixed inventory slots preserve position, search and drafts at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 940});
 		const tab = await openGrid(page);
@@ -177,7 +216,8 @@ test("grid respects removal access and clears drafts on destination changes", as
 
 async function stageBoth(tab) {
 	await tile(tab, "Iron plate").click();
-	await expect(tab.getByText(/permanently deletes/)).toBeVisible();
+	await expect(tab.locator(".eg-bottom")).toContainText(/[1-9] to remove/);
+	await expect(tab.getByText(/permanently deletes/)).toHaveCount(0);
 	await tile(tab, "Space").click();
 	await tile(tab, "Nauvis").click();
 }
@@ -257,25 +297,94 @@ test("mixed planning does not offer a nonfunctional removal stop", async ({page}
 	await stageBoth(tab);
 	await tab.getByRole("button", {name: "Apply", exact: true}).click();
 	await expect.poll(() => page.evaluate(() => Boolean(window.finishPlan))).toBe(true);
+	await expect(tab.locator(".eg-bottom")).toContainText("Preparing changes…");
 	await expect(tab.getByRole("button", {name: /Stop after current emoji/})).toHaveCount(0);
 	await page.evaluate(() => window.finishPlan());
 	await expect(tab).toContainText("Added 1 · Removed 1");
 });
 
-test("mixed upload keeps removal warning and can stop the subsequent queue", async ({page}) => {
+test("an upload shows progress and then a single confirmation beside Apply", async ({page}) => {
 	const tab = await openGrid(page, "progress");
+	const footer = tab.locator(".eg-bottom");
+	const apply = footer.getByRole("button", {name: "Apply", exact: true});
+	await tile(tab, "Space").click();
+	await tile(tab, "Nauvis").press("Space");
+	await apply.press("Enter");
+	await expect(footer.getByRole("progressbar", {name: "Upload progress"})).toHaveAttribute("value", "1");
+	await expect(tab.locator(".ir-stats")).toContainText("5 of 2,000 slots used");
+	await expect(footer.getByRole("button", {name: "Stop after current icon"})).toBeVisible();
+	await page.evaluate(() => { window.job.state = "complete"; });
+	await page.clock.fastForward(1000);
+	await expect(footer.getByRole("status")).toContainText("Created 1 emoji");
+	await expect(apply).toBeDisabled();
+	await expect(tab.getByText(/Created 1 emoji/)).toHaveCount(1);
+	// A job receipt cannot substitute for a fresh inventory, which still has four slots in this fixture.
+	await expect(tab.locator(".ir-stats")).toHaveText("4 of 2,000 slots used");
+	await tile(tab, "Nauvis").press("Space");
+	await expect(tab).not.toContainText("Created 1 emoji");
+	expect(await page.evaluate(() => window.addAttempts)).toBe(1);
+});
+
+test("removal rolls pending slots into confirmed usage one response at a time", async ({page}) => {
+	const tab = await openGrid(page);
+	const stats = tab.locator(".ir-stats");
+	const footer = tab.locator(".eg-bottom");
+	await page.evaluate(() => { window.holdRemoval = true; });
+	await footer.getByText("Remove all").click();
+	await expect(stats).toContainText("−2 pending → 2");
+	await footer.getByRole("button", {name: "Apply", exact: true}).click();
+	const progress = footer.getByRole("progressbar", {name: "Removal progress"});
+	await expect(progress).toHaveAttribute("value", "0");
+	await expect(stats).toContainText("4 of 2,000");
+	await page.evaluate(() => window.finishAppRemove());
+	await expect(progress).toHaveAttribute("value", "1");
+	await expect(stats).toContainText("3 of 2,000");
+	await expect(stats).toContainText("−1 pending → 2");
+	await page.evaluate(() => window.finishAppRemove());
+	await expect(footer).toContainText("Removed 2");
+	await expect(footer).not.toContainText("Added 0");
+	await expect(stats).toHaveText("2 of 2,000 slots used");
+	await expect(footer.getByRole("button", {name: "Apply", exact: true})).toBeDisabled();
+	await expect(footer.getByRole("progressbar")).toHaveCount(0);
+	expect(await page.evaluate(() => window.removedIcons.length)).toBe(2);
+});
+
+test("a lost removal reply shows the uncertainty beside Apply without a retry", async ({page}) => {
+	const tab = await openGrid(page, "lost-app-remove");
+	const footer = tab.locator(".eg-bottom");
+	await tile(tab, "Iron plate").click();
+	await footer.getByRole("button", {name: "Apply", exact: true}).click();
+	await expect(footer).toContainText("Couldn’t confirm removal. 0 confirmed.");
+	await expect(footer).not.toContainText("Removed 1");
+	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "Available");
+	expect(await page.evaluate(() => window.removedIcons.length)).toBe(1);
+});
+
+test("a mixed batch keeps progress, Stop and the partial result in the grid toolbar", async ({page}) => {
+	const tab = await openGrid(page, "progress");
+	const footer = tab.locator(".eg-bottom");
 	await page.evaluate(() => { window.holdRemoval = true; });
 	await tile(tab, "Processing unit").click();
 	await stageBoth(tab);
 	await tab.getByRole("button", {name: "Apply", exact: true}).click();
-	await expect(tab.getByRole("button", {name: "Stop after current icon"})).toBeVisible();
-	await expect(tab).toContainText("permanently deletes 2 emojis");
+	await expect(footer.getByRole("button", {name: "Stop after current icon"})).toBeVisible();
+	await expect(footer.getByRole("progressbar", {name: "Upload progress"})).toBeVisible();
+	await expect(footer.getByRole("button", {name: "Apply"})).toHaveCount(0);
+	await expect(tab.getByText(/permanently deletes/)).toHaveCount(0);
 	await page.evaluate(() => { window.job.state = "complete"; });
 	await page.clock.fastForward(1000);
 	await expect.poll(() => page.evaluate(() => Boolean(window.finishAppRemove))).toBe(true);
-	await tab.getByRole("button", {name: "Stop after current emoji (0/2)"}).click();
+	await expect(footer.getByRole("progressbar", {name: "Removal progress"})).toHaveAttribute("value", "0");
+	await expect(tab.locator(".ir-stats")).toContainText("5 of 2,000");
+	await expect(tab.locator(".ir-stats")).toContainText("−2 pending → 3");
+	await expect(footer.getByText("Remove all")).toHaveCount(0);
+	await footer.getByRole("button", {name: "Stop after current emoji"}).click();
+	await expect(footer.getByRole("button", {name: "Stopping…"})).toBeDisabled();
+	await expect(tab.locator(".ir-stats")).toContainText("−1 pending → 4");
 	await page.evaluate(() => window.finishAppRemove());
-	await expect(tab).toContainText("Stopped. Removed 1 of 2");
+	await expect(footer).toContainText("Stopped. Removed 1 of 2");
+	await expect(footer).toContainText("Added 1");
+	await expect(footer.getByRole("button", {name: "Apply", exact: true})).toBeDisabled();
 	expect(await page.evaluate(() => window.removedIcons.map(entry => entry.ref.id))).toEqual(["iron-plate"]);
 });
 
@@ -288,10 +397,13 @@ test("one Apply uploads then removes only the marked emoji", async ({page}) => {
 	expect(await page.evaluate(() => window.removedIcons[0].ref.id)).toBe("iron-plate");
 	expect(await page.evaluate(() => window.review.map(entry => entry.id))).toEqual(["nauvis"]);
 	await expect(tile(tab, "Nauvis")).toHaveAttribute("data-state", "On Discord");
-	await expect(tab).toContainText("Added 1 · Removed 1");
+	await expect(tab.locator(".eg-bottom")).toContainText("Added 1 · Removed 1");
 	await tile(tab, "Materials").click();
 	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "Available");
 	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await tile(tab, "Iron plate").click();
+	await expect(tab).not.toContainText("Added 1 · Removed 1");
+	await expect(tab.locator(".eg-bottom")).toContainText("1 to add");
 });
 
 for (const outage of ["lost-add-reply", "stale", "progress"]) {
@@ -304,6 +416,11 @@ for (const outage of ["lost-add-reply", "stale", "progress"]) {
 			await page.clock.fastForward(1000);
 		}
 		await expect(tab.getByRole("button", {name: "Apply", exact: true})).toBeVisible();
+		if (outage !== "stale") {
+			const toolbar = tab.locator(".eg-bottom");
+			await expect(toolbar).toContainText("No removals were started.");
+			await expect(toolbar.locator("[data-confirmed=true]")).toHaveCount(0);
+		}
 		expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();
 		expect(await page.evaluate(() => window.addAttempts ?? 0)).toBe(outage === "stale" ? 0 : 1);
 	});
@@ -320,7 +437,7 @@ test("revoking removal permission cancels the marked removal before Apply", asyn
 	const tab = await openGrid(page, "remove-revoked");
 	await stageBoth(tab);
 	await page.evaluate(() => window.dispatchEvent(new CustomEvent("remove-access", {detail: false})));
-	await expect(tab.getByText(/permanently deletes/)).toHaveCount(0);
+	await expect(tab.locator(".eg-bottom")).toContainText("0 to remove");
 	await tab.getByRole("button", {name: "Apply", exact: true}).click();
 	await expect.poll(() => page.evaluate(() => window.addAttempts)).toBe(1);
 	expect(await page.evaluate(() => window.removedIcons)).toBeUndefined();

@@ -47,6 +47,7 @@ export interface Props {
 	busy: boolean;
 	keep?: Set<string>;
 	progress: Progress;
+	feedback: {result: React.ReactNode; upload: React.ReactNode; clear(): void};
 	applyGrid(add: ReportRow[], remove: ReportRow[]): Promise<string | undefined>;
 	remove?(rows: ReportRow[], keep: Set<string>): Promise<void>;
 	sync?(rows: ReportRow[], keep?: Set<string>): Promise<string | undefined>;
@@ -402,14 +403,17 @@ export function SwitchingInventory({pack, name, filter, query, other}:
 }
 
 export function IconRegistry(props: Props) {
-	const {report: r} = props;
+	const {report: r, feedback} = props;
 	const [list, setList] = useState(false);
-	if (!r) { return props.other ? <div className="ir"><Selection {...props} /></div> : null; }
+	const notices = <>{feedback.result}{feedback.upload}</>;
+	if (!r) { return <>{notices}{props.other && <div className="ir"><Selection {...props} /></div>}</>; }
 	const layout = layoutFor(r);
-	if (props.loading && list) { return <SwitchingInventory {...props} pack={r} />; }
+	if (props.loading && list) { return <>{notices}<SwitchingInventory {...props} pack={r} /></>; }
+	const hasEntries = r.rows.length > 0 || Boolean(props.other);
 	return <div className="ir" aria-busy={props.loading}>
+		{(!layout || list || !hasEntries) && notices}
 		{!props.loading && r.steps.map(step => <p role="alert" key={step}>{step}</p>)}
-		{(r.rows.length > 0 || props.other) && <GraphicsThumbnails key={`${r.packId}/${r.revision}`} report={r}>
+		{hasEntries && <GraphicsThumbnails key={`${r.packId}/${r.revision}`} report={r}>
 			{layout && !list
 				? <EmojiGrid {...props} report={r} layout={layout} />
 				: <Selection {...props} />}

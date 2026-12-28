@@ -22,10 +22,7 @@ Syncing never adopts an emoji by name, overwrites it or deletes it.
 Choose one controller to manage uploads and check that you can share the
 artwork, especially for modded packs.
 
-## Emoji grid preview
-
-The grid needs an Asset Library reader and service that supply menu layouts.
-The pinned release still opens the list. Browser tests supply sample layouts.
+## Emoji grid
 
 When the selected pack has a menu layout, the picker groups icons in the game's
 subgroup order. Search keeps matching icons in their original slots. Hover or
@@ -41,10 +38,14 @@ across all categories and explains any capacity limit under **Apply**. **Clear**
 the whole selection. **Apply** commits all marked changes across categories,
 including hidden selections, with no additional confirmation.
 
-The meter previews slots used after your changes, counting each Discord emoji
-once. **Clear** restores the current count. If uploads alone would exceed the
-limit, apply removals separately first. Changing destinations clears the draft
-and keeps the same pack’s artwork visible while the new inventory loads.
+The meter shows confirmed slot usage in blue. Yellow shows the pending change
+and the projected total. Each Discord emoji counts once. **Clear** removes the
+preview. If uploads alone would exceed the limit, apply removals separately
+first. Changing destinations clears the draft and keeps the same pack’s
+artwork visible while the new inventory loads.
+
+After **Apply**, the toolbar shows progress and a stop button, then reports
+what succeeded. Stopping lets the current operation finish and skips the rest.
 
 Hover or focus an installed icon to inspect its links. Removing it permanently
 deletes its Discord ID and unlinks it across packs. Re-adding creates a new ID.

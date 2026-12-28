@@ -6,8 +6,26 @@ The changelog lines below will be copied directly from merged pull requests to t
 If there are no relevant changelog entries replace the code block below with "None." followed by an optional reason for why it is not needed.
 -->
 
-Checklist
-- [ ] The PR include a changes requiring a migration notes, and the changelog is included below.
+## Details
+### What does this PR change?
+
+### Why is this change needed?
+
+### How was this tested?
+
+### Linked issues
+
+---
+
+## Checklist
+### Migration
+- [ ] No migration required.
+- [ ] Migration required, details attached.
+
+### AI
+- [ ] The ai usage have been reviewed and edited by a human before submission
+
+---
 
 ### Changelog
 ```
@@ -23,3 +41,10 @@ Checklist
 ### Breaking Changes
 - ...
 ```
+
+
+
+---
+
+## Checklist
+-   [ ] I have read the [AI usage policy](https://github.com/goauthentik/authentik/blob/main/AI_POLICY.md).

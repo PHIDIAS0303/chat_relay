@@ -221,6 +221,10 @@ jobs:
           files: coverage/lcov.info
           disable_search: true
           fail_ci_if_error: true
+      # The composite action exports CC_TOKEN for the rest of the job.
+      - name: Clear the upload token before installing tools
+        if: always()
+        run: echo 'CC_TOKEN=' >> "$GITHUB_ENV"
       - uses: actions/setup-node@v7
         if: needs.package.result == 'success'
         with:

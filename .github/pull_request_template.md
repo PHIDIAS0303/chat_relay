@@ -41,10 +41,3 @@ If there are no relevant changelog entries replace the code block below with "No
 ### Breaking Changes
 - ...
 ```
-
-
-
----
-
-## Checklist
--   [ ] I have read the [AI usage policy](https://github.com/goauthentik/authentik/blob/main/AI_POLICY.md).

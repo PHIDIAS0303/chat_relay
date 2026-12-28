@@ -1,11 +1,12 @@
 import {test, expect} from "@playwright/test";
-import {editEvent, openDashboard, openTemplates} from "./helpers.js";
+import {editEvent, openDashboard, openTemplates, pluginToggle} from "./helpers.js";
 
 test("notification pencils open previews of unsaved game and plugin wording without delivery", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	await openTemplates(page);
 	await (await editEvent(page, "Player joins")).fill("Welcome **{user}**!");
-	await (await editEvent(page, "Surface export finished")).fill("Ready for download");
+	await (await editEvent(page, "Surface export finished", "surface export")).fill("Ready for download");
 	await page.getByRole("tab", {name: "Settings"}).click();
 	for (const [label, text] of [
 		["Player joins", "Welcome Ada!"], ["Player leaves", "Ada left"],

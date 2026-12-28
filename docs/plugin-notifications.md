@@ -351,9 +351,13 @@ inversion. Your plugin offers the object, and Chat Relay reads it if it is there
 
 ## Admin controls
 
-1. Load both controller plugins and open **Chat Relay → Settings → Notifications**. Each plugin has its own group.
-   The example above is **Session ended** under **statistics**. Events start off unless their plugin chose otherwise.
-2. Open **Templates** and select the plugin event to edit and preview its message. Use `{content}` for the original text or insert one of the event's variables. Events without variables can use fixed wording. The shared layout switch works like it does for built-in notifications. There is no live test button for plugin events.
+1. Load both controller plugins and open **Chat Relay → Settings → Notifications**. Select a plugin name
+   to expand its events. The example above is **Session ended** under **Statistics**. Events start off
+   unless their plugin chose otherwise. Closing a group keeps its routes and unsaved edits.
+2. Select the pencil beside the event to open it in **Templates**. You can also search the sidebar to
+   reveal matching events inside closed groups. Use `{content}` for the original text or insert one of the
+   event's variables. Events without variables can use fixed wording. The shared layout switch works
+   like it does for built-in notifications. There is no live test button for plugin events.
    Viewing the sample does not contact Discord or emit an event.
 3. Return to **Settings** and enable the event. With separate routing, choose **Regular**, **Maintenance**
    or **Both**. Review and save. Off and invalid assignments suppress delivery.

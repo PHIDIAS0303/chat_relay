@@ -53,7 +53,9 @@ export async function previewAll(page) {
 	await page.getByRole("button", {name: "Preview all events"}).click();
 }
 
-export async function editEvent(page, label) {
+export const pluginToggle = (root, name) => root.getByRole("heading", {name, exact: true}).getByRole("button");
+
+export async function editEvent(page, label, plugin) {
 	const compact = page.getByRole("combobox", {name: "Choose a template"});
 	if (await compact.isVisible()) {
 		const name = await compact.locator("option").evaluateAll((options, title) => (
@@ -61,7 +63,12 @@ export async function editEvent(page, label) {
 		), label);
 		await compact.selectOption(name);
 	} else {
-		await page.getByRole("complementary").getByRole("button", {name: label, exact: true}).click();
+		const picker = page.getByRole("complementary");
+		if (plugin) {
+			const toggle = pluginToggle(picker, plugin);
+			if (await toggle.getAttribute("aria-expanded") === "false") { await toggle.click(); }
+		}
+		await picker.getByRole("button", {name: label, exact: true}).click();
 	}
 	return page.getByLabel(`${label} template`, {exact: true});
 }

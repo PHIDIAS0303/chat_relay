@@ -13,6 +13,9 @@
 	color: #adb8c8;
 	text-transform: capitalize;
 }
+.cr-template-picker .cr-provider > h4 { margin: 0; font-size: 12px; }
+.cr-template-picker .cr-plugin-toggle { min-height: 35px; padding-inline: 10px; }
+.cr-template-picker .cr-provider + .cr-provider { margin-top: 0; }
 
 .cr-template-picker > div > button {
 	width: 100%;

@@ -15,9 +15,6 @@
 	</p>
 </div>
 
-Chat Relay
-========================
-
 Chat Relay is a [Clusterio](https://github.com/clusterio/clusterio) plugin for two-way chat between Factorio and Discord.
 Share one Discord channel across the cluster or choose a separate channel for each instance.
 

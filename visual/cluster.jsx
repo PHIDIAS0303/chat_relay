@@ -787,10 +787,6 @@ export function useInstances() {
 	return [current];
 }
 export const notifyErrorHandler = () => error => {
-	if (outage.endsWith("-conflict") || outage.startsWith("provider-route-")) {
-		window.saveError = error.message;
-		return;
-	}
 	throw error;
 };
 export const PageLayout = ({children, nav}) => <main>

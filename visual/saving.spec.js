@@ -1,5 +1,48 @@
 import {test, expect} from "@playwright/test";
-import {clearPicker, openDashboard} from "./helpers.js";
+import {clearPicker, openDashboard, openTemplates} from "./helpers.js";
+
+test("one change and several changes use the same comparison grouped by owner", async ({page}) => {
+	await openDashboard(page);
+	const apply = page.getByRole("button", {name: "Apply"});
+	const dialog = page.getByRole("dialog");
+	const controller = dialog.getByRole("table", {name: "Controller"});
+	await page.getByLabel("In-game prefix", {exact: true}).fill("[Relay]");
+	await apply.click();
+	await expect(dialog).toHaveAccessibleName("Review 1 change");
+	await expect(controller.getByRole("columnheader")).toHaveText(["Controller", "Current", "New"]);
+	await expect(controller.getByRole("cell")).toHaveText(['"[discord]"', '"[Relay]"']);
+	await dialog.getByRole("button", {name: "Back to editing"}).press("Escape");
+	await expect(dialog).toBeHidden();
+	await expect(apply).toBeFocused();
+	await clearPicker(page, "Discord channel for Dev Two");
+	await page.getByRole("button", {name: "Factorio", exact: true}).click();
+	await apply.click();
+	await expect(controller.getByRole("rowheader")).toHaveCount(2);
+	await expect(dialog.getByRole("table", {name: "Dev Two"}).getByRole("rowheader")).toHaveCount(1);
+	await expect(dialog.getByRole("columnheader", {name: "Controller"})).toHaveCount(1);
+	await dialog.getByRole("button", {name: "Back to editing"}).click();
+	await expect(apply).toBeFocused();
+	expect(await page.evaluate(() => [window.controllerWrites, window.instanceWrites])).toEqual([undefined, undefined]);
+});
+
+test("long templates scroll inside the review with both actions visible on a small screen", async ({page}) => {
+	await page.setViewportSize({width: 360, height: 500});
+	await openDashboard(page);
+	await openTemplates(page);
+	const text = `${"two  words\n".repeat(10)}${"x".repeat(78)} {content}`;
+	await page.getByLabel("Message template", {exact: true}).fill(text);
+	await page.getByRole("button", {name: "Apply"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByRole("cell").last()).toHaveText(text);
+	const list = dialog.locator(".change-review-list");
+	expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight)).toBe(true);
+	await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+	await expect(dialog.getByRole("button", {name: "Confirm save"})).toBeInViewport({ratio: 1});
+	await expect(dialog.getByRole("button", {name: "Back to editing"})).toBeInViewport({ratio: 1});
+	await dialog.getByRole("button", {name: "Back to editing"}).press("Escape");
+	await expect(dialog).toBeHidden();
+	await expect(page.getByLabel("Message template", {exact: true})).toHaveValue(text);
+});
 
 for (const [change, picker, review, field] of [
 	["prefix", null, 'In-game prefix "[Theirs]" "[Mine]"', "in_game_prefix"],
@@ -18,11 +61,12 @@ for (const [change, picker, review, field] of [
 		await apply.click();
 		await confirm.click();
 		await expect(dialog).toBeHidden();
-		const result = await page.evaluate(() => [window.controllerWrites, window.instanceWrites, window.saveError]);
+		const result = await page.evaluate(() => [window.controllerWrites, window.instanceWrites]);
 		expect(result[0]).toEqual(change === "route" ? {"chat_relay.in_game_prefix": "[Mine]"} : undefined);
 		expect(result[1]).toBeUndefined();
-		expect(result[2]).toContain("Changed since your review");
+		await expect(page.getByRole("alert")).toContainText("Changed since your review");
 		await apply.click();
+		await expect(page.getByRole("alert")).toHaveCount(0);
 		await expect(dialog.getByRole("row", {name: review})).toBeVisible();
 		if (picker) { await expect(dialog).not.toContainText("In-game prefix"); }
 		await confirm.click();
@@ -63,9 +107,11 @@ test("when another admin already cleared the same override no retry is required"
 	await page.getByRole("button", {name: "Confirm save"}).click();
 	await expect(apply).toHaveCount(0);
 	expect(await page.evaluate(() => window.instanceWrites)).toBeUndefined();
-	expect(await page.evaluate(() => window.saveError)).toBe(
+	await expect(page.getByRole("alert")).toHaveText(
 		"Changed since your review: Dev Two · Chat channel. Review any remaining edits.",
 	);
+	await page.getByRole("button", {name: "Dismiss message"}).click();
+	await expect(page.locator(".change-review")).toHaveCount(0);
 });
 
 test("a save that would replace another admin's change is refused, reviewed again and then stored", async ({page}) => {
@@ -81,7 +127,7 @@ test("a save that would replace another admin's change is refused, reviewed agai
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 	await confirm.click();
 
-	await expect.poll(() => page.evaluate(() => window.saveError)).toBe(
+	await expect(page.getByRole("alert")).toHaveText(
 		"Changed since your review: In-game prefix, Dev Two · Chat channel. Your edits are kept. Review them again.",
 	);
 	expect(await written()).toEqual([undefined, undefined]);

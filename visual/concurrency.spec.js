@@ -46,6 +46,31 @@ for (const late of [false, true]) {
 		});
 }
 
+test("the conflict notice leaves the next review and Revert clickable", async ({browser, cluster}) => {
+	await withTwoTabs(browser, cluster, adapter, async (a, b) => {
+		await input(a.page).fill(first);
+		await input(b.page).fill(second);
+		await review(a.page);
+		await review(b.page);
+		await saved(a.page);
+		await submit(b.page);
+		await conflict(b.page, "In-game prefix");
+		for (const width of [1000, 390]) {
+			await b.page.setViewportSize({width, height: 720});
+			await apply(b.page).click({trial: true, timeout: 2000});
+			await button(b.page, "Revert").click({trial: true, timeout: 2000});
+		}
+		const next = await review(b.page);
+		await expect(next.getByRole("cell")).toHaveText([JSON.stringify(first), JSON.stringify(second)]);
+		await button(next, "Back to editing").press("Escape");
+		await expect(next).toBeHidden();
+		await expect(input(b.page)).toHaveValue(second);
+		await button(b.page, "Revert").click();
+		await expect(input(b.page)).toHaveValue(first);
+		expect(b.writes).toEqual([]);
+	});
+});
+
 test("after a partial save, retry writes only the one remaining field", async ({browser, cluster}) => {
 	await withTwoTabs(browser, cluster, adapter, async (a, b) => {
 		// A clears just maintenance on the first instance. B clears both channels there.

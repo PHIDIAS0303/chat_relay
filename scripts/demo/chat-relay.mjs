@@ -137,7 +137,6 @@ async function competingSaves({browser, source, film}) {
 				await cue("Tab B keeps its draft.");
 				await pause(2700);
 				await cue("");
-				await click(page.locator(".ant-notification-notice-close"));
 				await click(apply(page));
 				await expect(cells).toHaveText([JSON.stringify(first), JSON.stringify(second)]);
 				await cue("The new review compares [East] with [West].", {focus: dialog, zoom: 1.42, cover: true});

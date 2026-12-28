@@ -34,6 +34,8 @@ export interface RelaySettings {
 	/** Reset temporary editor state only on an explicit discard or a completed save. */
 	readonly draftId: number;
 	readonly saving: boolean;
+	readonly saveNotice?: string;
+	dismissNotice: () => void;
 	/** The value the page shows: the edit when there is one, the stored value otherwise. */
 	get: (owner: Owner, field: string) => Value;
 	text: (owner: Owner, field: string) => string | null;
@@ -64,6 +66,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const reviewed = reviewedSettings({saved, edits, base});
 	const {savedOf, get} = reviewed;
 	const [saving, setSaving] = useState(false);
+	const [saveNotice, setSaveNotice] = useState<string>();
 	const [asked, setAsked] = useState(0);
 	const ids = instanceIds.join(",");
 
@@ -105,6 +108,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	}, [control, ids, readController, asked]);
 
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
+		setSaveNotice(undefined);
 		setDraft(before => ({
 			base: new Map([...before.base, ...affectedFields(owner, field => field in fields).map(
 				(field): [string, Value] => [keyOf(owner, field), savedOf(owner, field)],
@@ -202,7 +206,12 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 				}
 			}
 			const error = err instanceof Error ? err : new Error(String(err));
-			notifyErrorHandler("Error saving the Chat Relay settings")(error);
+			// A floating notification can block the very buttons needed to review the draft again.
+			if (error instanceof lib.ValidationError) {
+				setSaveNotice(error.message);
+			} else {
+				notifyErrorHandler("Error saving the Chat Relay settings")(error);
+			}
 		} finally {
 			// A setting that was edited again meanwhile is now an edit of what this save stored. Not so for plugin
 			// notifications: other admins' events are stored with them, and the newer draft would turn those off.
@@ -229,6 +238,8 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		edits,
 		draftId,
 		saving,
+		saveNotice,
+		dismissNotice: () => setSaveNotice(undefined),
 		get,
 		text: (owner, field) => {
 			const value = get(owner, field);
@@ -238,6 +249,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		set: (owner, field, value) => setMany(owner, {[field]: value}),
 		setMany,
 		discard: () => {
+			setSaveNotice(undefined);
 			setDraft({base: new Map(), edits: new Map()});
 			setDraftId(id => id + 1);
 		},

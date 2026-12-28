@@ -8,42 +8,143 @@
 	width: max-content;
 	max-width: calc(100% - 24px);
 	box-sizing: border-box;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	flex-wrap: wrap;
-	gap: 12px;
 	padding: 10px 14px;
 	background: #2a1912;
 	color: #fff;
 	border-radius: 8px;
 	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
+.change-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+}
+.change-actions .ant-space { margin-inline-start: auto; }
+.change-review:has(.change-notice) {
+	background: #1d1f22;
+	border: 1px solid #383e47;
+	color: #c5d0df;
+}
+.change-notice {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	max-width: 540px;
+	max-height: 30dvh;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	background: #352718;
+	color: #ffda9e;
+	border: 1px solid #805729;
+	border-radius: 8px;
+	padding: 10px 12px;
+}
+.change-notice > .anticon { margin-top: 4px; color: #ffc266; }
+.change-notice .ant-btn { flex-shrink: 0; margin-left: auto; color: inherit; }
+.change-notice + .change-actions { margin-top: 10px; }
 .change-review .ant-btn-link { color: #79b7ff; }
 .cr-settings-header:has(~ .change-review) ~ .ant-tabs,
 .cr-settings-header:has(~ .change-review) ~ .cr-dashboard {
 	padding-bottom: calc(var(--cr-bar-height, 0px) + 32px);
 }
-.change-review-list { max-height: 54vh; overflow: auto; }
-.change-review-list table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.change-review-dialog.ant-modal { padding-bottom: 0; }
+.change-review-dialog .ant-modal-content {
+	--review-bg: #1d1f22;
+	--review-line: #383e47;
+	display: flex;
+	flex-direction: column;
+	max-height: calc(100dvh - 32px);
+	padding: 0;
+	background: var(--review-bg);
+	border: 1px solid var(--review-line);
+	border-radius: 12px;
+	overflow: hidden;
+}
+.change-review-dialog .ant-modal-header {
+	background: transparent;
+	padding: 18px 52px 18px 22px;
+	margin: 0;
+	border-bottom: 1px solid var(--review-line);
+}
+.change-review-dialog .ant-modal-title { font-size: 20px; line-height: 26px; color: #f4f7fc; }
+.change-review-dialog .ant-modal-body { min-height: 0; display: flex; }
+.change-review-dialog .ant-modal-footer {
+	margin: 0;
+	padding: 14px 22px;
+	border-top: 1px solid var(--review-line);
+}
+.change-review-dialog .ant-modal-footer .ant-btn { height: 38px; font-weight: 600; }
+.change-review-list {
+	width: 100%;
+	padding: 0 22px 10px;
+	overflow: auto;
+	overscroll-behavior: contain;
+	scroll-padding-top: 52px;
+}
+.change-review-list:focus-visible { outline: 2px solid #69b1ff; outline-offset: -3px; }
+.change-review-list table { width: 100%; table-layout: fixed; border-spacing: 0; }
+.change-review-list table + table { margin-top: 10px; border-top: 1px solid var(--review-line); }
 .change-review-list th, .change-review-list td {
-	padding: 10px 8px;
+	padding: 11px 0;
 	text-align: left;
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
-	border-bottom: 1px solid #80808044;
+	color: #c5d0df;
+	vertical-align: middle;
 }
-.change-review-list thead th { position: sticky; top: 0; background: var(--ant-color-bg-elevated, #222); color: #fff; }
-.change-review-list small { display: block; font-weight: 400; opacity: 0.75; }
-.change-review-list tbody td:last-child:not(:only-child) { color: #69b1ff; }
-.change-review-list .change-detail td { background: #8080800c; color: #d5dce5; font-size: 13px; }
+.change-review-list thead th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: var(--review-bg);
+	padding: 17px 0 6px;
+	color: #afbed2;
+	font-weight: 500;
+	font-size: 13px;
+}
+.change-review-list th:first-child { width: 40%; padding-right: 14px; color: #e6edf7; font-weight: 600; }
+.change-review-list thead th:first-child { font-size: 15px; color: #f4f7fc; }
+.change-review-list thead .anticon { margin-right: 8px; color: #82bdff; }
+.change-review-list thead th:last-child { padding-left: 24px; color: #82bdff; }
+.change-review-list tbody tr:not(:first-child, .change-detail) > * { border-top: 1px solid #2f353c; }
+.change-review-list tbody td:nth-child(2) { padding-right: 20px; }
+.change-review-list tbody td:nth-child(3) { padding-left: 14px; }
+.change-scope { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.change-next {
+	position: relative;
+	padding: 4px 10px;
+	color: #89c6ff;
+	background: #192b40;
+	font-weight: 600;
+	border-radius: 6px;
+}
+.change-next .anticon { position: absolute; right: calc(100% + 10px); top: calc(50% - 7px); color: #b0bccd; }
+.change-review-list .change-detail td { padding: 0 0 12px; font-size: 13px; }
 .cr-delivery { display: grid; grid-template-columns: 32% 1fr; gap: 8px; }
 .cr-delivery strong { font-weight: 500; color: #adbacc; }
 .cr-delivery-line strong { color: #f0f0f0; }
 .cr-delivery-line + .cr-delivery-line { margin-top: 8px; }
 .cr-delivery-route { display: flex; flex-wrap: wrap; gap: 0 6px; }
 .cr-delivery-route span { color: #88c2ff; }
-@media (max-width: 480px) {
+@media (max-width: 540px) {
+	.change-review-dialog .ant-modal-header { padding: 12px 45px 12px 14px; }
+	.change-review-dialog .ant-modal-close { top: 10px; }
+	.change-review-dialog .ant-modal-title { font-size: 18px; }
+	.change-review-dialog .ant-modal-footer { padding: 10px; }
+	.change-review-dialog .ant-modal-footer .ant-btn { padding-inline: 10px; }
+	.change-review-list { padding: 0 14px 6px; scroll-padding-top: 76px; }
+	.change-review-list :is(table, thead, tbody) { display: block; }
+	.change-review-list tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+	.change-review-list th:first-child, .change-review-list .change-detail td {
+		grid-column: 1 / -1;
+		width: auto;
+	}
+	.change-review-list th:first-child { padding: 10px 0 3px; }
+	.change-review-list thead { position: sticky; top: 0; z-index: 1; background: var(--review-bg); }
+	.change-review-list thead th { position: static; padding: 3px 0 6px; }
+	.change-review-list tbody td { padding: 3px 0 9px; font-size: 13px; }
+	.change-review-list tbody tr:not(:first-child, .change-detail) > td { border-top: none; }
 	.cr-delivery { grid-template-columns: 1fr; gap: 2px; }
-	.change-review-list th, .change-review-list td { padding: 8px 4px; font-size: 13px; }
 }

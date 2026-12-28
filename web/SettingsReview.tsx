@@ -88,8 +88,10 @@ const rowName = (rows: readonly ChannelRow[], owner: Owner) => (
 
 /** Only display-safe values reach the reusable review dialog. */
 function reviewChange({owner, field, value}: Edit, {settings, rows, lookups, bot}: SettingsReviewProps): Change {
-	const group = owner !== null || isChannelField(field) ? rowName(rows, owner) : "Controller";
-	const change = {key: keyOf(owner, field), group, label: reviewLabel(field)};
+	const name = owner !== null || isChannelField(field) ? rowName(rows, owner) : "Controller";
+	const duplicate = owner !== null && rows.some(row => row.owner !== owner && row.name === name);
+	const group = duplicate ? `${name} (#${owner})` : name;
+	const change = {key: keyOf(owner, field), group, instanceId: owner ?? undefined, label: reviewLabel(field)};
 	if (field === TOKEN) {
 		return {
 			...change,
@@ -222,6 +224,8 @@ export function SettingsReview(props: SettingsReviewProps) {
 			onClick={() => openTab(problem.tab)}>Open {TAB_NAMES[problem.tab]}</Button>}
 		where={elsewhere ? edited.map(item => TAB_NAMES[item]).join(" and ") : undefined}
 		saving={settings.saving}
+		notice={settings.saveNotice}
+		onDismiss={settings.dismissNotice}
 		onDiscard={onDiscard}
 		onSave={save}
 	/>;

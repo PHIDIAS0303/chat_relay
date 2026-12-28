@@ -9,7 +9,7 @@ for (const label of ["Research Complete", "Surface export finished"]) {
 		await page.getByRole("button", {name: "Apply"}).click();
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
-		await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Changed since your review");
+		await expect(page.getByRole("alert")).toContainText("Changed since your review");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	});
 }
@@ -27,10 +27,8 @@ for (const [outage, label, side] of [
 		await page.getByRole("button", {name: "Apply"}).click();
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
-		await expect.poll(() => page.evaluate(() => window.saveError ?? (window.controllerWrites ? "wrote" : "")))
-			.toMatch(/[Cc]hanged|wrote/);
+		await expect(page.getByRole("alert")).toContainText("Changed since your review");
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
-		expect(await page.evaluate(() => window.saveError)).toContain("Changed since your review");
 	});
 }
 
@@ -51,14 +49,13 @@ for (const [route, label, side, changed] of [
 		await expect(page.getByRole("dialog")).toContainText("After saving");
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
-		await expect.poll(() => page.evaluate(() => window.saveError ?? (window.controllerWrites ? "wrote" : "")))
-			.toMatch(changed ? /[Cc]hanged|wrote/ : /^wrote$/);
 		if (changed) {
+			await expect(page.getByRole("alert")).toContainText(`Changed since your review: ${changed}.`);
 			expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
-			expect(await page.evaluate(() => window.saveError)).toContain(`Changed since your review: ${changed}.`);
 			await expect(page.getByRole("button", {name: "Revert"})).toBeEnabled();
 			await expect(routeButton(page, label, side)).toHaveAttribute("aria-pressed", "true");
 		} else {
+			await expect.poll(() => page.evaluate(() => window.controllerWrites)).toBeDefined();
 			await expect(page.locator(".change-review")).toHaveCount(0);
 		}
 	});
@@ -490,7 +487,7 @@ test("a stale destination cannot turn a maintenance-only alert into Both", async
 	await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(4);
 	await expect(page.getByRole("dialog")).toContainText("Maintenance");
 	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Changed since your review");
+	await expect(page.getByRole("alert")).toContainText("Changed since your review");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 
 	await expect(maintenance).toHaveAttribute("aria-pressed", "true");
@@ -511,7 +508,7 @@ test("two admins who each keep a different chat direction cannot turn off both",
 	await page.getByRole("button", {name: "Apply"}).click();
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Factorio to Discord");
+	await expect(page.getByRole("alert")).toContainText("Factorio to Discord");
 	await expect(game).toHaveAttribute("aria-pressed", "true");
 	await expect(discord).toHaveAttribute("aria-pressed", "false");
 	await page.getByRole("button", {name: "Apply"}).click();
@@ -568,7 +565,7 @@ test("plugin notices reject stale edits to the same event before any writes", as
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 	await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(4);
 	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Review any remaining edits");
+	await expect(page.getByRole("alert")).toContainText("Review any remaining edits");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	await page.getByRole("button", {name: "Revert"}).click();
 	await expect(routeButton(page, "Surface export finished", "Regular")).toHaveAttribute("aria-pressed", "false");
@@ -582,7 +579,7 @@ test("a refused plugin edit can be reviewed against the new choice without reloa
 	await apply.click();
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.saveError)).toContain("Plugin notifications changed");
+	await expect(page.getByRole("alert")).toContainText("Plugin notifications changed");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	await apply.click();
 	await expect(page.getByRole("dialog").getByRole("row", {name: /surface_export.export_finished Off Both/}))

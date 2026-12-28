@@ -33,7 +33,7 @@ for (const action of ["switch", "invalid field", "second refusal"]) {
 		}
 		const warning = tab.getByRole("alert");
 		await expect(warning).toContainText("replace");
-		await expect(warning).toContainText("Discord admins only");
+		await expect(warning).toContainText("No one");
 		await click(tab, "Edit access");
 		await page.getByLabel("Helpers").uncheck();
 		await page.getByLabel("Moderators").uncheck();
@@ -192,7 +192,7 @@ test("after deletion and recreation the editor can save without restoring stale 
 	await page.evaluate(() => window.changeCommand("kick", {...window.commandSave.expected, roles: []}));
 	await click(tab, "Save command");
 	await expect(tab.getByRole("alert")).toContainText("added");
-	await expect(tab.getByText("Discord admins only")).toBeVisible();
+	await expect(tab.getByText("No one", {exact: true})).toBeVisible();
 	await click(tab, "Save command");
 	await expect(tab.getByText("My kick")).toBeVisible();
 	expect((await saved(page)).command.roles).toEqual([]);

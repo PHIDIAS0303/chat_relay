@@ -17,6 +17,7 @@ const ADMIN = [MANAGE_COMMANDS_PERMISSION, "core.instance.send_rcon"];
 const ROLE = "444444444444444444";
 const PERSON = "555555555555555555";
 const definition: DiscordCommand = {
+	allowDiscordAdmins: false,
 	enabled: true, guild: GUILD, description: "Reward a player", run: "/reward", servers: [1], allServers: false,
 	parameters: [{name: "recipient", type: "player", description: "Player name"}], roles: [ROLE], people: [PERSON],
 };
@@ -48,11 +49,28 @@ it("lists only usable channels, ordinary roles and matching people with the dash
 	expect(discord.routes("POST")).toEqual([]);
 });
 
+it("defaults a CLI command to off and requires a new review for a Discord administrator grant", async (
+	{start, directory, terminal, discord},
+) => {
+	const file = join(directory, "default.json");
+	const {run} = terminal(await start(), ADMIN);
+	const save = ["commands", "save", "reward", file];
+	const blank = {...definition, enabled: undefined, allowDiscordAdmins: undefined};
+	await writeFile(file, JSON.stringify(blank));
+	const preview = await run<{review: string, after: DiscordCommand}>(...save);
+	expect(preview.after).toEqual({...definition, enabled: false, allowDiscordAdmins: false});
+	await writeFile(file, JSON.stringify({...blank, allowDiscordAdmins: true}));
+	await expect(run(...save, "--apply", preview.review)).rejects.toThrow(/review/i);
+	expect(await run("commands", "list")).toEqual({});
+	expect(discord.routes("POST")).toEqual([]);
+});
+
 it("creates, reads, edits and deletes one saved Discord command without executing it", async (
 	{start, directory, terminal, discord},
 ) => {
 	const file = join(directory, "reward.json");
-	await writeFile(file, JSON.stringify(definition));
+	const permitted = {...definition, allowDiscordAdmins: true};
+	await writeFile(file, JSON.stringify(permitted));
 	const cluster = await start();
 	const {run} = terminal(cluster, ADMIN);
 	const save = ["commands", "save", "reward", file];
@@ -70,7 +88,7 @@ it("creates, reads, edits and deletes one saved Discord command without executin
 
 	const second = await cluster.restart();
 	const ctl = terminal(second, ADMIN);
-	expect(await ctl.run(...get)).toEqual(definition);
+	expect(await ctl.run(...get)).toEqual(permitted);
 	const disabled = {...definition, enabled: false, roles: []};
 	const stdin = vi.spyOn(process, "stdin", "get").mockImplementation(() => (
 		Readable.from([JSON.stringify(disabled)]) as NodeJS.ReadStream & {fd: 0}

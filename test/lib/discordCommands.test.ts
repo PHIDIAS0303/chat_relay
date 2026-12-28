@@ -76,8 +76,24 @@ describe("who may use a command", () => {
 		expect(mayUse({...online, roles: [], people: [ada]}, {...stranger, id: ada})).toBe(true);
 	});
 
-	it("is an admin of its Discord server, also when nobody was chosen", () => {
-		expect(mayUse({...online, roles: []}, {...stranger, admin: true})).toBe(true);
+	it("requires a separate opt-in for all Discord administrators, including on older commands", () => {
+		const admin = {...stranger, admin: true};
+		const legacy = {...online, roles: []};
+		expect(mayUse(legacy, admin)).toBe(false);
+		expect(mayUse({...legacy, allowDiscordAdmins: false}, admin)).toBe(false);
+		const allowed = readCommand("online", {...legacy, allowDiscordAdmins: true});
+		expect(mayUse(allowed, admin)).toBe(true);
+		expect(mayUse(allowed, stranger)).toBe(false);
+		expect(mayUse(allowed, {...admin, guild: null})).toBe(false);
+		expect(mayUse(allowed, {...admin, guild: "100000000000000009"})).toBe(false);
+		expect(mayUse(allowed, {...admin, bot: true})).toBe(false);
+		expect(() => readCommand("online", {...legacy, allowDiscordAdmins: "false"})).toThrow();
+	});
+
+	it("honors explicit people and roles regardless of their Discord administrator status", () => {
+		const restricted = {...online, allowDiscordAdmins: false};
+		expect(mayUse(restricted, {...moderator, admin: true})).toBe(true);
+		expect(mayUse({...restricted, people: [ada]}, {...stranger, id: ada, admin: true})).toBe(true);
 	});
 
 	it.each([

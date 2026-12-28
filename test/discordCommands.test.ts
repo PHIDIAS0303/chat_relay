@@ -364,6 +364,25 @@ it("says when Discord did not list roles or people, so that the form can ask for
 });
 
 describe("using a saved command", () => {
+	it("revokes administrator access offline and refuses a stale save that would restore it", async () => {
+		const {save, controller, stored} = await setup();
+		const old = {...kick, allowDiscordAdmins: true};
+		const current = {...kick, allowDiscordAdmins: false};
+		await save(old);
+		const admin = {...use, user: {...use.user, admin: true, roles: []}};
+		controller.sendTo.mockResolvedValue("Kicked.");
+		await handler().use(admin);
+		expect(controller.sendTo).toHaveBeenCalledTimes(1);
+		const desk = handler();
+		publish.mockClear().mockRejectedValue(new Error("Discord is down"));
+		await save(current, old);
+		expect(await save({...old, enabled: false}, old)).toEqual({saved: false, stored: current});
+		expect(stored()).toEqual({kick: current});
+		expect(await desk.use(admin)).toBe("You cannot use this command.");
+		expect(controller.sendTo).toHaveBeenCalledTimes(1);
+		expect(publish).not.toHaveBeenCalled();
+	});
+
 	it("is only for our commands on their own Discord server", async () => {
 		const {save} = await setup();
 		await save(kick);

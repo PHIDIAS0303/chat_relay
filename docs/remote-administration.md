@@ -92,11 +92,14 @@ clusterioctl --output json chat-relay commands save online online.json
 clusterioctl --output json chat-relay commands delete online
 ```
 
-The leading slash is optional. Keep it for names that start with a hyphen, such as `commands get /--help`. Edit the JSON from `get` or create one definition in a new file. Use `-` in place of the filename to read the same JSON from standard input. Preserve Discord IDs as strings and Clusterio instance IDs as numbers. For example, the following command lets Discord administrators request the connected player list on instance 1 once enabled.
+The leading slash is optional. Keep it for names that start with a hyphen, such as `commands get /--help`. Edit the JSON from `get` or create one definition in a new file. Use `-` in place of the filename to read the same JSON from standard input. Preserve Discord IDs as strings and Clusterio instance IDs as numbers.
+
+The example below starts disabled with no audience. Set `enabled` to `true` and choose Discord roles or people to let them request the connected player list on instance 1. Set `allowDiscordAdmins` to `true` only to grant access to every Discord administrator on that server. A save replaces the whole definition. Both switches default to `false` when omitted.
 
 ```json
 {
   "enabled": false,
+  "allowDiscordAdmins": false,
   "guild": "123456789012345678",
   "description": "Show connected players",
   "run": "/players online",

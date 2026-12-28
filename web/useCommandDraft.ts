@@ -20,8 +20,8 @@ export function begin(name: string, stored: DiscordCommand): Edit {
 
 export function create(guild: string): Edit {
 	const blank = {
-		enabled: true, description: "", run: "", parameters: [], servers: [], allServers: false,
-		guild, roles: [], people: [],
+		enabled: false, description: "", run: "", parameters: [], servers: [], allServers: false,
+		guild, allowDiscordAdmins: false, roles: [], people: [],
 	};
 	return {name: "", stored: null, baseline: blank, draft: blank, isNew: true, others: []};
 }

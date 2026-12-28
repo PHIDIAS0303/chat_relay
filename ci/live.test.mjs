@@ -74,6 +74,8 @@ async function setup(t) {
 				writes.push(op);
 				if (input) {
 					assert(!db[name] && !discord.command);
+					assert.equal(input.enabled, false);
+					assert.equal(input.allowDiscordAdmins, false);
 					assert.deepEqual(input.roles, []);
 					assert.deepEqual(input.people, []);
 					assert.deepEqual(input.servers, [10]);
@@ -128,7 +130,7 @@ async function setup(t) {
 		log() {}, pause() {},
 	};
 	const active = join(directory, `${guild}.json`);
-	return {directory, io, report, discord, writes, plan, active, start: opts => run(opts ?? live, io, directory)};
+	return {directory, io, report, discord, writes, plan, active, db, start: opts => run(opts ?? live, io, directory)};
 }
 
 test("live effects require a full explicit local command", async t => {
@@ -406,6 +408,29 @@ for (const op of ["commands save", "icons apply", "commands delete", "icons remo
 		assert.deepEqual(s.discord.commands, []);
 	});
 }
+
+test("recovery distinguishes a previous harness command from a changed one", async t => {
+	const s = await setup(t);
+	const ctl = s.io.ctl;
+	s.io.ctl = (argv, body) => {
+		const result = ctl(argv, body);
+		if (s.writes.at(-1) === "commands save") {
+			const command = s.db[argv[2]];
+			command.enabled = true;
+			delete command.allowDiscordAdmins;
+			s.io.ctl = ctl;
+		}
+		return result;
+	};
+	await assert.rejects(s.start(), /ownership is uncertain/);
+	const receipt = JSON.parse(await readFile(s.active, "utf8"));
+	await assert.rejects(s.start(recover), /ownership is uncertain/);
+	assert.deepEqual(s.writes, ["commands save"]);
+	delete receipt.target.disabledCommand;
+	await writeFile(s.active, JSON.stringify(receipt));
+	await s.start(recover);
+	assert.deepEqual(s.writes, ["commands save", "commands delete"]);
+});
 
 test("a reused registration name never authorizes removing a different version", async t => {
 	const s = await setup(t);

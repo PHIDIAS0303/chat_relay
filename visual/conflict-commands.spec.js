@@ -15,7 +15,7 @@ for (const timeout of [false, true]) {
 		}, {patch: restricted, fail: timeout});
 		await click(tab, "Save command");
 		await expect(tab.getByRole("switch", {name: "Off in Discord"})).toBeVisible();
-		await expect(tab.getByText("Discord admins only")).toBeVisible();
+		await expect(tab.getByText("No one", {exact: true})).toBeVisible();
 		await expect(tab.getByLabel("Dev Two")).not.toBeChecked();
 		await expect(tab.getByLabel("Description")).toHaveValue("Players here");
 		await tab.getByLabel("Description").fill("Players now");
@@ -68,7 +68,7 @@ test("a conflicting instance change keeps the full local choice and explains the
 	const warning = tab.getByRole("alert");
 	await expect(warning).toContainText("replace");
 	await expect(warning).toContainText("Dev One");
-	await expect(warning).toContainText("Discord admins only");
+	await expect(warning).toContainText("No one");
 	await expect(warning).toContainText("Off in Discord");
 	await expect(tab.getByLabel("Dev Two")).toBeChecked();
 	await click(tab, "Save command");

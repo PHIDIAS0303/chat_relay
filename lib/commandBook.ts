@@ -76,8 +76,7 @@ export class CommandBook {
 	/**
 	 * Save a command, or delete it with null. What the bot already has under this name from somewhere else is only
 	 * replaced when the admin agreed.
-	 * Turning it off, deleting it, and its roles and people don't wait for Discord, so that nothing there can hold
-	 * them up.
+	 * Turning it off, deleting it and changing grants on the same server take effect even if Discord is down.
 	 */
 	async save(
 		user: string, name: string, raw: DiscordCommand | null, expected: DiscordCommand | null,

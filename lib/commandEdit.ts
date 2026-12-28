@@ -2,7 +2,7 @@ import type {DiscordCommand} from "./discordCommands.js";
 
 const GROUPS = {
 	description: ["description"], run: ["run"], parameters: ["parameters"], enabled: ["enabled"],
-	access: ["guild", "roles", "people"], instances: ["servers", "allServers"],
+	access: ["guild", "allowDiscordAdmins", "roles", "people"], instances: ["servers", "allServers"],
 } as const satisfies Record<string, readonly (keyof DiscordCommand)[]>;
 export type CommandGroup = keyof typeof GROUPS;
 type Forgotten = Exclude<keyof DiscordCommand, (typeof GROUPS)[CommandGroup][number]>;
@@ -13,6 +13,7 @@ const groups = Object.keys(GROUPS) as CommandGroup[];
 
 /** Roles, people and instances are sets. Parameter order determines the arguments sent to Factorio. */
 function comparable(command: DiscordCommand, key: keyof DiscordCommand) {
+	if (key === "allowDiscordAdmins") { return command[key] === true; }
 	if (key === "roles" || key === "people" || key === "servers") {
 		return JSON.stringify([...new Set<string | number>(command[key])].sort());
 	}

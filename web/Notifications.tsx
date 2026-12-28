@@ -9,6 +9,7 @@ import {
 import {DETECT_TRANSFERS} from "../lib/settings.js";
 import {templateKind} from "../lib/templates.js";
 import {TemplateIcon} from "./TemplatePicker.js";
+import {PluginGroup} from "./PluginGroup.js";
 import {DirectionButtons, type Pair} from "./DirectionButtons.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import type {RelaySettings} from "./useRelaySettings.js";
@@ -144,11 +145,16 @@ export function Notifications({settings, separate, canWriteController, events, r
 			{MAX_PLUGIN_NOTICES} saved plugin notifications. Turn off a regular-only event or remove
 			unused entries with the CLI before adding another.
 		</Typography.Paragraph>}
-		{[...new Set(events.map(event => event.owner))].map(owner => (
-			<div className="cr-provider" key={owner}>
-				<h4>{owner.replaceAll("_", " ")}</h4>
-				{events.filter(event => event.owner === owner).map(plugin)}
-			</div>
-		))}
+		{[...new Set(events.map(event => event.owner))].sort().map(owner => {
+			const notices = events.filter(event => event.owner === owner);
+			const dirty = notices.some(({key}) => {
+				const draft = preferences[key];
+				const saved = original[key];
+				return draft && saved ? !sameChoice(draft, saved) : draft !== saved;
+			});
+			return <PluginGroup key={owner} name={owner.replaceAll("_", " ")} dirty={dirty}>
+				{notices.map(plugin)}
+			</PluginGroup>;
+		})}
 	</section>;
 }

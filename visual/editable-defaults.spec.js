@@ -84,7 +84,7 @@ for (const end of ["Revert", "Apply"]) {
 test("a plugin clock uses the preview time and highlights the body and layout together", async ({page}) => {
 	await openDashboard(page, "plugin-clock");
 	await openTemplates(page);
-	const field = await editEvent(page, "Arrival");
+	const field = await editEvent(page, "Arrival", "statistics");
 	await expect(field).toHaveValue("{ship} reached {instance_name} at {utctime:T}");
 	await page.clock.fastForward(10_000);
 	await expect(await hoverField(page, "ship")).toHaveText("Odyssey");
@@ -96,7 +96,7 @@ test("a plugin’s inherited template uses field names and highlights its exampl
 	await openDashboard(page, "provider-variables");
 	await openTemplates(page);
 	await page.getByLabel("Message template", {exact: true}).fill("{instance_name} - {instance_modpack} {content}");
-	const field = await editEvent(page, "Session ended");
+	const field = await editEvent(page, "Session ended", "statistics");
 	await expect(field).toHaveValue("{player} built {built} (score {score})");
 	await expect(await hoverField(page, "built")).toHaveText("1,250");
 	await field.fill("{plugin.built} and {built} by {player}");
@@ -126,7 +126,7 @@ test("editable defaults keep the source on a content-only layout and isolate cha
 test("Inline code styles a selected field, toggles off and leaves drafts recoverable", async ({page}) => {
 	await openDashboard(page, "provider-variables");
 	await openTemplates(page);
-	const field = await editEvent(page, "Session ended");
+	const field = await editEvent(page, "Session ended", "statistics");
 	const code = page.getByRole("button", {name: "Inline code", exact: true});
 	await expect(code).toBeVisible();
 	await field.focus();

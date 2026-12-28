@@ -1,10 +1,11 @@
 import {test, expect} from "@playwright/test";
-import {previewAll, previewCount, openDashboard, openTemplates, routeButton} from "./helpers.js";
+import {previewAll, previewCount, openDashboard, openTemplates, routeButton, pluginToggle} from "./helpers.js";
 
 for (const width of [1040, 390]) {
 	test(`plugin notices preview and save only on confirmation at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 960});
 		await openDashboard(page, "provider");
+		await pluginToggle(page, "surface export").click();
 		const label = "Surface export finished";
 		const toggle = routeButton(page, label, "Maintenance");
 		await expect(toggle).toHaveAttribute("aria-pressed", "false");

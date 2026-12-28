@@ -8,6 +8,7 @@ import {Button, Input} from "antd";
 import {TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "../lib/templates.js";
 import {PING_COORDINATES, PING_MAPS, TEMPLATE, keyOf} from "../lib/settings.js";
 import {PLUGIN_TEMPLATES, storedTemplates, variableName} from "../lib/pluginTemplates.js";
+import {PluginGroup} from "./PluginGroup.js";
 import type {RelaySettings} from "./useRelaySettings.js";
 import type {PreviewProps} from "./TestDialog.js";
 
@@ -76,9 +77,10 @@ export function TemplatePicker({items, current, choose}: {
 	items: EditorItem[], current: EditorItem, choose: (key: string) => void,
 }) {
 	const [query, setQuery] = useState("");
+	const search = query.toLowerCase().trim().replace(/[{}]/g, "");
 	const matches = items.filter(item => [
 		item.label, item.group, ...item.fields, item.custom ? "custom" : "",
-	].join(" ").toLowerCase().includes(query.toLowerCase().trim().replace(/[{}]/g, "")));
+	].join(" ").toLowerCase().includes(search));
 	const pick = (key: string) => {
 		setQuery("");
 		choose(key);
@@ -90,17 +92,25 @@ export function TemplatePicker({items, current, choose}: {
 				onPressEnter={() => { if (matches.length === 1) { pick(matches[0].id); } }} />
 			{!matches.length && <p className="cr-muted">No templates found.{" "}
 				<Button className="cr-inline-link" type="link" onClick={() => setQuery("")}>Clear search</Button></p>}
-			{[...new Set(matches.map(item => item.group))].map(group => <div key={group}>
-				{group && <h4>{group}</h4>}
-				{matches.filter(item => group === item.group).map(({id, label, dirty, custom}) => (
+			{[...new Set(matches.map(item => item.group))].map(group => {
+				const entries = matches.filter(item => group === item.group);
+				const buttons = entries.map(({id, label, dirty, custom}) => (
 					<button key={id} type="button" aria-label={label} aria-current={current.id === id || undefined}
 						onClick={() => pick(id)}>
 						<TemplateIcon id={id} />{label}
 						{dirty && <span className="cr-template-dot" title="Unsaved change" />}
 						{!dirty && custom && <span className="cr-template-custom">Custom</span>}
 					</button>
-				))}
-			</div>)}
+				));
+				if (!entries[0].plugin) {
+					return <div key={group}>{group && <h4>{group}</h4>}{buttons}</div>;
+				}
+				const active = current.group === group ? current.id : undefined;
+				return <PluginGroup key={search ? `search:${group}` : group} name={group}
+					reveal={search || active} dirty={entries.some(item => item.dirty)}>
+					{buttons}
+				</PluginGroup>;
+			})}
 		</aside>
 		<select aria-label="Choose a template" className="cr-template-compact" value={current.id}
 			onChange={e => pick(e.target.value)}>

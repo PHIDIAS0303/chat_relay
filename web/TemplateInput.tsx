@@ -27,6 +27,7 @@ import "./TemplateInput.css";
 
 const {Text} = Typography;
 interface TemplateFieldProps {
+	active: boolean;
 	value: string;
 	event: string;
 	choose: (key: string) => void;
@@ -395,7 +396,8 @@ export function TemplateField(props: TemplateFieldProps) {
 		? previewLine(example, {...samples, pluginOverrides: {}, template: "{content}"}, true).text : undefined;
 	const pick = (key: string, focusField = false) => { setBack(""); setFocus(focusField); choose(key); };
 	return <div className="cr-template-grid">
-		<TemplatePicker items={items} current={current} choose={pick} />
+		{/* Returning from a notification pencil must not hide its event behind a prior search. */}
+		{props.active && <TemplatePicker items={items} current={current} choose={pick} />}
 		<div className="cr-template-stack">
 			{state === "failed" && <Text role="alert" type="warning">
 				Couldn’t load plugin events. Plugin templates are read-only until the controller responds.{" "}

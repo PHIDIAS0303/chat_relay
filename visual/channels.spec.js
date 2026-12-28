@@ -41,7 +41,7 @@ test("returning to separate channels explains a saved override matching regular 
 
 test("a matching inherited maintenance channel can be replaced without clearing the default", async ({page}) => {
 	await page.setViewportSize({width: 390, height: 844});
-	await openDashboard(page);
+	await openDashboard(page, "operations");
 	const row = routingTable(page).getByRole("row", {name: /Dev Two/});
 	await page.getByRole("combobox", {name: "Discord channel for Dev Two"}).press("ArrowDown");
 	await page.locator(".ant-select-dropdown").getByText("#operations", {exact: true}).click();
@@ -52,6 +52,14 @@ test("a matching inherited maintenance channel can be replaced without clearing 
 	const picker = row.getByRole("combobox", {name: "Maintenance channel for Dev Two"});
 	await picker.press("Delete");
 	await expect(row.getByRole("button", {name: /inherited maintenance channel/i})).toBeVisible();
+	const denied = row.getByRole("button", {name: /Maintenance channel for Dev Two.*Missing View Channel/});
+	await page.clock.fastForward(61_000);
+	await expect(denied).toBeVisible();
+	await expect(label).toBeVisible();
+	await page.clock.fastForward(61_000);
+	await expect(denied).toHaveCount(0);
+	await expect(row.getByRole("button", {name: /inherited maintenance channel/i})).toBeVisible();
+	await expect(label).toBeVisible();
 	await picker.press("ArrowDown");
 	const list = page.locator(".ant-select-dropdown:visible");
 	await expect(list.getByText("#operations", {exact: true})).toHaveCount(0);

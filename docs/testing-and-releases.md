@@ -309,7 +309,7 @@ It passes when all three hold.
 
 - The `game` job succeeds. A skipped job is not a pass.
 - Its `pnpm run test:game` step logs
-  `Verified two-host routing, gateway recovery and autosave filename`.
+  `Verified two-host routing, hostile messages, gateway recovery and autosave filename`.
 - The run's commit is the one you will tag. The workflow always tests the tip of `main`, so run it
   before merging anything else.
 

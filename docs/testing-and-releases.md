@@ -42,6 +42,19 @@ The test removes its own Compose project and volume. It does not start games or 
 Unit coverage covers the root TypeScript files, `lib/` and `discord/`. Download the `unit-coverage`
 artifact and open `index.html` for details. The dashboard has [separate browser tests](../README.md#dashboard-regression-tests).
 
+### Codecov
+
+The package job runs Vitest once. To reproduce its coverage and test reports locally, run
+`pnpm test --coverage --reporter=default --reporter=junit --outputFile.junit=coverage/junit.xml`.
+This writes LCOV to `coverage/lcov.info` and JUnit to `coverage/junit.xml`. No upload token is needed.
+
+On pushes to upstream `main` and pull requests from branches in the upstream repository,
+the Codecov job reads `CODECOV_TOKEN` from the GitHub environment named `secrets`.
+It uploads test results even when an assertion fails. On a successful package check, it also
+reports coverage and measures the built dashboard files without source maps.
+Fork and Dependabot PRs still run the tests and skip the authenticated job.
+The npm publishing environment is separate.
+
 ### Dependency updates
 
 [Dependabot](../.github/dependabot.yml) checks pnpm dependencies and GitHub Actions on Mondays.

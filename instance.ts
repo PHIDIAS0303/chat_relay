@@ -57,6 +57,16 @@ interface ChatMessage extends OutboundLine {
 // How many lines wait for a controller that cannot be reached. Past that the oldest is dropped.
 const QUEUE_LIMIT = 200;
 
+/** Without a valid Atlas world ID the controller can still relay the coordinates. */
+function readAtlasWorld(instance: InstancePluginContext["instance"]): string | undefined {
+	try {
+		const world: unknown = Reflect.get(instance, Symbol.for("clusterio_atlas.worldId"));
+		return typeof world === "string" && world.length <= 36 ? world : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 /**
  * Keep Clusterio 2.1.2's slot prediction confined to hosts without the completion hook.
  * See docs/compatibility.md for when it can go.
@@ -137,10 +147,8 @@ export default async function(context: InstancePluginContext) {
 	) => {
 		if (line) {
 			// Snapshot the Atlas plugin's verified save identity before this line can be queued.
-			const world = line.kind === "CHAT" && line.message.includes("\\[gps=")
-				? Reflect.get(instance, Symbol.for("clusterio_atlas.worldId")) : undefined;
-			// A broken optional provider must not make the entire ChatEvent fail schema validation.
-			const atlasWorld = typeof world === "string" && world.length <= 36 ? world : undefined;
+			const atlasWorld = line.kind === "CHAT" && line.message.includes("\\[gps=")
+				? readAtlasWorld(instance) : undefined;
 			const actor = name && name.length <= 200 ? {
 				id: randomUUID(), name, reasonCode,
 				delayed: !host.connector.connected || instance.status !== "running",

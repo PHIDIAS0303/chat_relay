@@ -41,6 +41,36 @@ function setup() {
 }
 
 describe("a use of a command", () => {
+	it("checks the current administrator grant for suggestions, single and multi-instance runs", async () => {
+		const {commands, servers, run, use, suggest} = setup();
+		const user = {...ada, roles: [], admin: true};
+		const restricted = {...kick, allServers: true};
+		commands.set("kick", restricted);
+		servers.set(2, {name: "Bravo", running: true});
+		expect(suggest({user})).toEqual([]);
+		expect(await use({user})).toBe("You cannot use this command.");
+		expect(run).not.toHaveBeenCalled();
+
+		commands.set("kick", {...restricted, allowDiscordAdmins: true});
+		expect(suggest({user})).toContainEqual(expect.objectContaining({value: "Bob"}));
+		await use({user, server: "all"});
+		expect(run.mock.calls).toEqual([[1, "/kick Bob"], [2, "/kick Bob"]]);
+
+		commands.set("kick", {...restricted, allowDiscordAdmins: false});
+		expect(suggest({user})).toEqual([]);
+		expect(await use({user, server: "all"})).toBe("You cannot use this command.");
+		expect(run).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps a disabled command off even with the administrator grant", async () => {
+		const {commands, run, use, suggest} = setup();
+		commands.set("kick", {...kick, enabled: false, allowDiscordAdmins: true});
+		const user = {...ada, roles: [], admin: true};
+		expect(suggest({user})).toEqual([]);
+		expect(await use({user})).toBe("This command is turned off.");
+		expect(run).not.toHaveBeenCalled();
+	});
+
 	it("runs on the chosen server, answers with the reply and is logged", async () => {
 		const {use, run, logger} = setup();
 		expect(await use()).toBe("```\nKicked.\n```");

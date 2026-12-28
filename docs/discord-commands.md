@@ -1,6 +1,7 @@
 # Discord commands
 
-Discord admins, and the people you choose, can run prepared commands in a game. You write the command and choose what people can fill in.
+Choose who can run a prepared Factorio command from Discord and which values they can supply.
+New commands start **off**, with no audience. Discord administrators need a grant just like other members.
 
 ## Review a command
 
@@ -11,7 +12,7 @@ With more than ten commands you can search the list by name or description. The 
 You need `chat_relay.commands.manage` and access to the Chat Relay page with `core.controller.get_config` and
 `chat_relay.channel.check`. Without `core.instance.send_rcon` you can only review commands.
 
-- **Edit access** changes the Discord server, roles and people. Changing servers clears the roles and people.
+- **Edit access** changes the Discord server and who can use the command. Changing servers clears all grants.
   Switching back before saving restores the original choices. If Discord cannot list roles, you can still
   remove a role that has access. Choose **Save access** to apply the changes.
 - **Edit command** changes the description, Factorio RCON command, parameters and instances.
@@ -31,19 +32,25 @@ draft again adds it back. If they added it back first, review their changes befo
 
 ## Add a command
 
-1. With the bot connected, select **Add command**. A new command starts with Discord admins only and no instances.
+1. With the bot connected, select **Add command**. It starts off with no instances selected.
 2. Enter the name, description and **Factorio RCON command**, or choose **Show who is online** to start with
    `/players online` if the name `/online` is free. The name cannot change after saving.
 3. Add a parameter for each value people should supply. Choose at least one instance. With several, Discord asks for
    `server` automatically. **Allow all at once** adds **All servers** to the choices.
 4. Choose the Discord server in **Edit access**. Chat Relay selects it for you only when the bot is on exactly
-   one server. Admins on that server always have access. Add any other roles or people, then choose **Done**.
-5. Check the Discord preview and choose **Save command**. If Discord refuses a new command, it is not saved.
-6. At first, only Discord admins see the command. To show it to others, open **Server Settings → Integrations**
-   in Discord and choose your bot.
+   one server. Select roles or people. Turn on **Allow all Discord administrators** only if everyone with
+   Discord's **Administrator** permission should also have access. Choose **Done**.
+5. Check the Discord preview and choose **Save command**. Saving registers the command even while it is off.
+   If Discord refuses a new command, it is not saved.
+6. In Discord, use **Server Settings → Integrations** to show the command to the intended people.
+   When ready, switch the command on in Chat Relay.
 
-Step 6 only decides who sees the command. Chat Relay checks access at every use, so losing a role counts at once.
-The bot does not need the Message Content intent for commands.
+Discord administrators can see a new command even without a grant. Chat Relay checks the switch and the
+current audience before suggesting players or running the command. With **No one** selected, nobody can
+run it from Discord. The bot does not need the Message Content intent for commands.
+
+**Upgrading from a development build?** Saved commands keep their on/off setting, roles and people.
+Older commands have no automatic administrator grant. Review any command that relied on one.
 
 ## Try a command
 
@@ -70,12 +77,13 @@ People are listed with their Discord user ID and username. Access goes by the ID
 
 ## What to know
 
-- The game runs the command as the server. The game and other plugins do not check who asked, so the only protection is who can use it: the roles and people you choose, and everybody with Discord's **Administrator** permission on that server.
+- The game runs commands as the server. Grant access only to people you trust to run that exact command.
+  The dashboard's **Run…** action uses the operator's Clusterio permissions independently of Discord access.
 - Only the person who used a command sees the answer. Long answers are cut.
 - Each person can use three commands at once, then one every ten seconds.
 - The controller's log has each use at the `audit` level, with the person, the server, the command and the start of the reply. It also has refused uses, and who saved or deleted a command. Of somebody who is too fast, it only says that.
 - If the game does not answer, the command may still have run. Check before you repeat it.
-- Turning a command off, deleting it, and changing its roles or people count at once, also while Discord cannot be reached. A deleted command can stay visible there, but the bot does not answer it. Other changes count once Discord has taken them.
+- Turning a command off, deleting it or changing grants on the same server takes effect even when Discord is unreachable. A deleted command can stay visible there, but the bot does not answer it. Other changes count once Discord has taken them.
 - After you rename a game server, save its commands again to show the new name in Discord.
 - Commands are not part of a settings export, so an import cannot change what people can run.
 - If you replace the bot with another one, save each command again. Do not delete one there whose name the new bot uses for something else, because Discord deletes by name.

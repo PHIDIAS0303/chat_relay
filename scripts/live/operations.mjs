@@ -15,7 +15,9 @@ const read = (ctl, t) => ctl(["icons", "list", ...server(t)]);
 const commands = ctl => ctl(["commands", "list"]);
 const item = t => `item:${t.item}`;
 const savedCommand = t => ({
-	enabled: true, guild: t.guild, description: t.description, run: "/players online",
+	// Older recovery receipts must still match exactly the definition their run created.
+	...t.disabledCommand ? {enabled: false, allowDiscordAdmins: false} : {enabled: true},
+	guild: t.guild, description: t.description, run: "/players online",
 	servers: [t.instance], allServers: false, parameters: [], roles: [], people: [],
 });
 
@@ -57,7 +59,7 @@ export function preflight({ctl, probe}, selection) {
 	check(channels.listed && channels.channels.some(c => c.id === channel && c.name === "visual-review"),
 		"Wrong visual review channel");
 	const report = read(ctl, selection);
-	const target = {...selection, bot: report.applicationId, revision: report.revision};
+	const target = {...selection, bot: report.applicationId, revision: report.revision, disabledCommand: true};
 	check(id(target.bot), "Missing application ID");
 	checkPack(report, target);
 	const saved = commands(ctl);
@@ -232,6 +234,6 @@ export async function exercise(io, state, record) {
 		} finally {
 			await cleanup(io, state, record);
 		}
-		io.log(add === addCommand ? "Admin command verified and removed." : "Server emoji verified and removed.");
+		io.log(add === addCommand ? "Disabled command verified and removed." : "Server emoji verified and removed.");
 	}
 }

@@ -19,6 +19,9 @@ const parameters = [...initial.parameters].reverse();
 type Change = Partial<DiscordCommand>;
 const cases: [string, Change, Change, Change, CommandGroup[]][] = [
 	["untouched follows storage", {}, revoked, revoked, []],
+	["an absent admin grant means off", {allowDiscordAdmins: false}, revoked, revoked, []],
+	["admins belong with the rest of access", {allowDiscordAdmins: true}, {roles: []},
+		{allowDiscordAdmins: true}, ["access"]],
 	["a description keeps a revocation", mine, revoked, {...mine, ...revoked}, ["description"]],
 	["a role off and back on is unchanged", {roles: [...initial.roles].reverse()}, revoked, revoked, []],
 	["an instance off and back on is unchanged", {servers: [2, 1]}, revoked, revoked, []],
@@ -36,6 +39,12 @@ it.each(cases)("%s", (_label, edit, other, result, groups) => {
 	const stored = Object.freeze({...initial, ...other});
 	expect(rebase(initial, draft, stored)).toEqual({...initial, ...result});
 	expect(changedGroups(initial, draft)).toEqual(groups);
+});
+
+it("an unrelated edit never restores administrator access after revocation", () => {
+	const old = {...initial, allowDiscordAdmins: true};
+	const stored = {...initial, allowDiscordAdmins: false};
+	expect(rebase(old, {...old, ...mine}, stored)).toEqual({...stored, ...mine});
 });
 
 it("two refusals keep only the local edit", () => {

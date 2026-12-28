@@ -42,6 +42,69 @@ for (const width of [1040, 390]) {
 	});
 }
 
+for (const [title, plugin, key] of [
+	["Player joins", undefined, "chat_relay.template_player_joins"],
+	["Platform Transfer Complete", "surface export", "chat_relay.plugin_templates"],
+]) {
+	test(`typing the default over a saved ${title} override restores inheritance`, async ({page}) => {
+		await openDashboard(page, "platform-arrival");
+		await openTemplates(page);
+		const field = await editEvent(page, title, plugin);
+		const inherited = await field.inputValue();
+		const apply = page.getByRole("button", {name: "Apply"});
+		const item = page.getByRole("complementary").getByRole("button", {name: title, exact: true});
+		const save = async () => {
+			await apply.click();
+			await page.getByRole("button", {name: "Confirm save"}).click();
+			await expect(apply).toHaveCount(0);
+		};
+		await field.fill(`${inherited}!`);
+		await save();
+		await expect(item).toContainText("Custom");
+		const stored = await page.evaluate(() => window.controllerWrites);
+		await field.press("Control+End");
+		await field.press("Backspace");
+		await expect(field).toHaveValue(inherited);
+		await field.press("?");
+		await expect(field).toHaveValue(`${inherited}?`);
+		await page.getByRole("button", {name: "Revert"}).click();
+		await expect(field).toHaveValue(`${inherited}!`);
+		await field.fill(inherited);
+		await apply.click();
+		await expect(page.getByRole("dialog").getByRole("cell").last()).toHaveText("Default");
+		await page.getByRole("button", {name: "Back to editing"}).click();
+		expect(await page.evaluate(() => window.controllerWrites)).toEqual(stored);
+		await save();
+		await expect(item).not.toContainText("Custom");
+		await expect(field).toHaveValue(inherited);
+		await expect(page.getByRole("button", {name: "Restore default"})).toBeDisabled();
+		expect(await page.evaluate(() => window.controllerWrites)).toEqual({[key]: ""});
+	});
+}
+
+test("matching words stay custom until the shared layout also matches", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	const field = await editEvent(page, "Player joins");
+	const inherited = await field.inputValue();
+	const layout = page.getByRole("switch", {name: "Use shared layout"});
+	const apply = page.getByRole("button", {name: "Apply"});
+	await layout.click();
+	await apply.click();
+	await page.getByRole("button", {name: "Confirm save"}).click();
+	await expect(apply).toHaveCount(0);
+	await expect(layout).not.toBeChecked();
+	await expect(field).toHaveValue(inherited);
+	const item = page.getByRole("complementary").getByRole("button", {name: "Player joins", exact: true});
+	await expect(item).toContainText("Custom");
+	await layout.click();
+	await apply.click();
+	await expect(page.getByRole("dialog").getByRole("cell").last()).toHaveText("Default");
+	await page.getByRole("button", {name: "Confirm save"}).click();
+	await expect(item).not.toContainText("Custom");
+	await expect(layout).toBeChecked();
+});
+
 test("undo and switching the layout back leave a default inherited", async ({page}) => {
 	await openDashboard(page, "platform-arrival");
 	await openTemplates(page);

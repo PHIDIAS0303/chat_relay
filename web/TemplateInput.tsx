@@ -306,8 +306,8 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 		if (disabled) { return; }
 		setCleared(!value);
 		keepChoice(value, wrap);
-		// Undoing a first edit must not turn the inherited wording into a permanent override.
-		const inherited = id && !current.saved && wrap && value === defaultBody(current, false, props.value);
+		// Typing the default with the shared layout restores inheritance, just like Restore default.
+		const inherited = id && wrap && value === defaultBody(current, false, props.value);
 		updateOverride(props, current, inherited ? "" : value, wrap);
 	};
 	const displayed = original || defaultBody(current, cleared, props.value);

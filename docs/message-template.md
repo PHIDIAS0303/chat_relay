@@ -61,7 +61,9 @@ Choose an event in **Templates**. Search by name or variable, or use the shortcu
 
 The editor shows the default message until you save your own. Opening an event or undoing your first edit leaves it inherited. A variable such as `{status}` changes with the event, so one template covers starts, stops and failed starts.
 
-New edits start with the switch on. An existing custom message keeps its full wording. **Restore default** brings back the current default wording and layout, including future changes when you upgrade. **Edit layout** changes the prefix and clock for every inherited or wrapped message. **Back to event** returns to the previous draft. Use **Apply** to review changes from both Settings and Templates.
+New edits start with **Use shared layout** on. To inherit future updates, choose **Restore default** or type the exact default wording with the switch on. The review shows **Default**. If you keep the switch off, the same words count as a custom message because they replace the whole layout.
+
+**Edit layout** changes the prefix and clock for every inherited or wrapped message. **Back to event** returns to the previous draft. Use **Apply** to review changes from both Settings and Templates.
 
 Each layer accepts up to 200 characters. Use `{content}` for the original sentence, including any leave or kick reason. A built-in event can omit it if the template uses at least one variable from its row below. Player chat always needs `{content}`. If a required value is missing, such as the cause of an unexplained death or a count from an older host, Chat Relay uses the shared layout with the original sentence.
 

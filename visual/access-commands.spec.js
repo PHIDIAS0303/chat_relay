@@ -81,6 +81,31 @@ test("discarding a grant alone leaves the saved command untouched", async ({page
 	await expect(grant).not.toBeChecked();
 });
 
+test("opening access keeps Space on the administrator switch for both grant and revoke", async ({page}) => {
+	const tab = await openCommands(page);
+	const dialog = page.getByRole("dialog");
+	const grant = dialog.getByRole("switch", {name: "Allow all Discord administrators"});
+	for (const allow of [true, false]) {
+		const before = await saved(page);
+		// Finish opening the dialog between keydown and keyup, when a button can lose the press.
+		await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+		await tab.getByRole("button", {name: "Edit access"}).press("Enter");
+		await expect(grant).toBeEnabled();
+		await grant.focus();
+		await page.keyboard.down("Space");
+		await page.clock.runFor(500);
+		await page.keyboard.up("Space");
+		await page.clock.resume();
+		await expect(grant).toBeFocused();
+		await expect(grant).toBeChecked({checked: allow});
+		expect(await saved(page)).toEqual(before);
+		await click(dialog, "Save access");
+		await expect(dialog).toBeHidden();
+		const {command, expected} = await saved(page);
+		expect(command).toEqual({...expected, allowDiscordAdmins: allow});
+	}
+});
+
 test("administrator access is separate from enabling the command and stays on its server", async ({page}) => {
 	const tab = await openCommands(page);
 	const dialog = page.getByRole("dialog");

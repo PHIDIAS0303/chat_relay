@@ -1,7 +1,7 @@
 <div align="center">
 	<br/>
 	<p>
-		<a href="https://discord.js.org"><img src="https://github.com/PHIDIAS0303/chat_relay/blob/main/logo.svg" width="499" alt="Chat Relay" /></a>
+		<a href="https://github.com/PHIDIAS0303/chat_relay"><img src="https://github.com/PHIDIAS0303/chat_relay/blob/main/logo.svg" width="499" alt="Chat Relay" /></a>
 	</p>
 	<br/>
 	<p>

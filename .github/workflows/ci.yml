@@ -110,7 +110,7 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Check CLI and CI documentation
+      - name: Check CLI and plugin API documentation
         run: pnpm run docs:check
 
       # prepack builds and type-checks the plugin and dashboard once.

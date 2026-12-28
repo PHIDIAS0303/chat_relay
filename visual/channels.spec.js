@@ -1,5 +1,5 @@
 import {test, expect} from "@playwright/test";
-import {routingTable, openDashboard, clearPicker, routeButton, bothButton} from "./helpers.js";
+import {routingTable, openDashboard, clearPicker, routeButton, bothButton, pluginToggle} from "./helpers.js";
 
 test("switching modes keeps saved maintenance choices and leaves empty rows unassigned", async ({page}) => {
 	await openDashboard(page, "move");
@@ -144,6 +144,7 @@ test("clear only regular, keep server and maintenance, then save directions inde
 
 test("choose a Discord thread and route both kinds of notification to both destinations", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	await page.getByRole("combobox", {name: "Discord channel for Default"}).press("ArrowDown");
 	await page.getByText("Build notes", {exact: true}).click();
 	await bothButton(page, "Research Complete").click();

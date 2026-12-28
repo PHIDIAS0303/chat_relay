@@ -1,9 +1,10 @@
 import {test, expect} from "@playwright/test";
-import {labels, routingTable, openDashboard, clearPicker, routeButton, bothButton} from "./helpers.js";
+import {labels, routingTable, openDashboard, clearPicker, routeButton, bothButton, pluginToggle} from "./helpers.js";
 
 for (const label of ["Research Complete", "Surface export finished"]) {
 	test(`concurrent switch to single channel prevents a stale ${label} save`, async ({page}) => {
 		await openDashboard(page, "provider-mode-conflict");
+		if (label === "Surface export finished") { await pluginToggle(page, "surface export").click(); }
 		await routeButton(page, label, "Maintenance").click();
 		await page.getByRole("button", {name: "Apply"}).click();
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
@@ -44,6 +45,7 @@ for (const [route, label, side, changed] of [
 ]) {
 	test(`confirm ${label} ${side} after ${route} route changes`, async ({page}) => {
 		await openDashboard(page, `provider-route-${route}`);
+		if (label === "Surface export finished") { await pluginToggle(page, "surface export").click(); }
 		await routeButton(page, label, side).click();
 		await page.getByRole("button", {name: "Apply"}).click();
 		await expect(page.getByRole("dialog")).toContainText("After saving");
@@ -74,6 +76,7 @@ test("rocket info explains the per-force launch milestones and save requirement"
 
 test("turning originally disabled alerts on and off clears any transient destination", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	for (const label of ["Autosaves", "Surface export finished"]) {
 		const center = bothButton(page, label);
 		await center.click();
@@ -89,6 +92,7 @@ test("turning originally disabled alerts on and off clears any transient destina
 
 test("adding the opposite side selects Both and choosing from Both saves only that side", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	const chat = "Player chat direction";
 	const game = page.getByRole("button", {name: "Game", exact: true});
 	const discord = page.getByRole("button", {name: "Discord", exact: true});
@@ -136,6 +140,7 @@ test("adding the opposite side selects Both and choosing from Both saves only th
 
 test("center button toggles both sides together, including from partial, without writing", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	for (const name of ["Player chat direction", "Instance status", "Research Complete", "Surface export finished"]) {
 		const center = bothButton(page, name);
 		const group = page.getByRole("group", {name, exact: true});
@@ -211,6 +216,7 @@ for (const width of [1040, 390]) {
 
 test("review distinguishes per-instance plugin routes, default host routes and disabled alerts", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	await bothButton(page, "Surface export finished").click();
 	await bothButton(page, "Host connections").click();
 	await routeButton(page, "Research Complete", "Regular").click();
@@ -256,6 +262,7 @@ test("review distinguishes unverified channels from empty routes", async ({page}
 
 test("a missing regular destination allows presets without a popup", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	await clearPicker(page, "Discord channel for Default");
 	const empty = (label, side) => routeButton(page, label, `${side} · No Channel Selected`);
 	// Host notices use the default. Other notices still have Dev Two's override.
@@ -438,6 +445,7 @@ test("two admins who each keep a different chat direction cannot turn off both",
 
 test("plugin notices limit preserves dormant settings and explains recovery", async ({page}) => {
 	await openDashboard(page, "provider-full");
+	await pluginToggle(page, "surface export").click();
 	await expect(routeButton(page, "Surface export finished", "Regular")).toBeDisabled();
 	await expect(bothButton(page, "Surface export finished")).toBeDisabled();
 	await expect(page.getByText(/256 saved/)).toBeVisible();
@@ -446,6 +454,7 @@ test("plugin notices limit preserves dormant settings and explains recovery", as
 
 test("plugin notices review distinguishes a remembered route from single-channel delivery", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	await routeButton(page, "Surface export finished", "Maintenance").click();
 	await page.getByText("Single channel", {exact: true}).click();
 	await expect(bothButton(page, "Surface export finished")).toHaveCount(0);
@@ -460,6 +469,7 @@ test("plugin notices review distinguishes a remembered route from single-channel
 
 test("plugin notices save patches only reviewed events, preserving another admin’s opt-out", async ({page}) => {
 	await openDashboard(page, "provider-stale");
+	await pluginToggle(page, "surface export").click();
 	await routeButton(page, "Surface export finished", "Regular").click();
 	await page.getByRole("button", {name: "Apply"}).click();
 	await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
@@ -472,6 +482,7 @@ test("plugin notices save patches only reviewed events, preserving another admin
 
 test("plugin notices reject stale edits to the same event before any writes", async ({page}) => {
 	await openDashboard(page, "provider-conflict");
+	await pluginToggle(page, "surface export").click();
 	await routeButton(page, "Surface export finished", "Maintenance").click();
 	await routeButton(page, "Autosaves", "Maintenance").click();
 	await page.getByRole("button", {name: "Apply"}).click();
@@ -486,6 +497,7 @@ test("plugin notices reject stale edits to the same event before any writes", as
 
 test("a refused plugin edit can be reviewed against the new choice without reloading", async ({page}) => {
 	await openDashboard(page, "provider-conflict");
+	await pluginToggle(page, "surface export").click();
 	await routeButton(page, "Surface export finished", "Maintenance").click();
 	const apply = page.getByRole("button", {name: "Apply"});
 	await apply.click();
@@ -554,6 +566,7 @@ test("a plugin's default turns its event on until an admin turns it off", async 
 	for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 900});
 		await openDashboard(page, "provider-defaults");
+		await pluginToggle(page, "guard").click();
 		const joined = routeButton(page, "Joined", "Regular");
 		const griefing = page.locator(".cr-notice", {hasText: "Griefing found"});
 		await expect(joined).toHaveAttribute("aria-pressed", "true");
@@ -583,6 +596,7 @@ test("a default that waits for a maintenance channel can be refused and is revie
 	for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 900});
 		await openDashboard(page, "provider-defaults-single");
+		await pluginToggle(page, "guard").click();
 		const griefing = page.locator(".cr-notice", {hasText: "Griefing found"});
 		const review = page.getByRole("dialog").getByRole("row", {name: /Plugin notifications guard\.griefing/});
 		await expect(griefing).toContainText("Starts once maintenance has its own channel.");
@@ -612,6 +626,7 @@ test("a default that waits for a maintenance channel can be refused and is revie
 
 test("with every place taken, a default can still be turned off and back on", async ({page}) => {
 	await openDashboard(page, "provider-defaults-full");
+	await pluginToggle(page, "guard").click();
 	const regular = routeButton(page, "Griefing found", "Regular");
 	const maintenance = routeButton(page, "Griefing found", "Maintenance");
 	// Another route needs a place of its own.
@@ -634,6 +649,7 @@ test("with every place taken, a default can still be turned off and back on", as
 
 test("a single channel turns a default for both places back on when every place is taken", async ({page}) => {
 	await openDashboard(page, "provider-defaults-full-single");
+	await pluginToggle(page, "guard").click();
 	const button = page.locator(".cr-panel").getByRole("button", {name: /^Griefing found/});
 	await expect(button).toHaveAttribute("aria-pressed", "true");
 	await button.click();

@@ -1,6 +1,6 @@
 import {test, expect} from "@playwright/test";
 import {encodeOverride} from "../lib/templateMode.ts";
-import {editEvent, previewCount, openDashboard, openTemplates, previewAll} from "./helpers.js";
+import {editEvent, previewCount, openDashboard, openTemplates, previewAll, pluginToggle} from "./helpers.js";
 
 test("the sender fills in the Chat row and stays as typed for an event without it", async ({page}) => {
 	await openDashboard(page);
@@ -490,7 +490,7 @@ test("a pending ping change does not keep the layout choice of a cleared chat me
 test("a template of a plugin that is gone can be removed on its own", async ({page}) => {
 	await openDashboard(page, "provider-delayed-merge");
 	await openTemplates(page);
-	const field = await editEvent(page, "Surface export finished");
+	const field = await editEvent(page, "Surface export finished", "surface export");
 	await field.fill("Ready!");
 	await page.getByRole("button", {name: "Apply"}).click();
 	await page.getByText("Confirm save").click();
@@ -507,12 +507,13 @@ test("a template of a plugin that is gone can be removed on its own", async ({pa
 	await page.getByText("Back to editing").click();
 	await page.getByRole("button", {name: "Revert"}).click();
 	await expect(page.getByText("Another admin's wording")).toBeVisible();
-	await editEvent(page, "Surface export finished");
+	await editEvent(page, "Surface export finished", "surface export");
 	await expect(field).toHaveValue("Ready!");
 });
 
 test("a plugin with no fields can use fixed text and a switch-only edit", async ({page}) => {
 	await openDashboard(page, "provider");
+	await pluginToggle(page, "surface export").click();
 	await page.getByRole("button", {name: "Edit Surface export finished template"}).click();
 	const field = page.getByLabel("Surface export finished template", {exact: true});
 	await field.fill("   ");
@@ -539,7 +540,7 @@ test("a plugin with no fields can use fixed text and a switch-only edit", async 
 test("plugin drafts wait for the controller merge and retain concurrent edits on the next save", async ({page}) => {
 	await openDashboard(page, "provider-delayed-merge");
 	await openTemplates(page);
-	const field = await editEvent(page, "Surface export finished");
+	const field = await editEvent(page, "Surface export finished", "surface export");
 	await field.fill("Ready!");
 	const apply = page.getByRole("button", {name: "Apply"});
 	await apply.click();
@@ -566,6 +567,7 @@ test("plugin drafts wait for the controller merge and retain concurrent edits on
 
 test("a failed plugin refresh explains the lock and retry or reconnect preserves the draft", async ({page}) => {
 	await openDashboard(page, "platform-arrival");
+	await pluginToggle(page, "surface export").click();
 	await page.getByRole("button", {name: "Edit Platform Transfer Complete template"}).click();
 	const field = page.getByLabel("Platform Transfer Complete template", {exact: true});
 	const draft = "{ship_name} from {source_instance} arrived at {destination_instance}";
@@ -600,6 +602,7 @@ test("a plugin event uses its own short variable names beside the base variables
 	for (const width of [1040, 390]) {
 		await page.setViewportSize({width, height: 900});
 		await openDashboard(page, "provider-variables");
+		await pluginToggle(page, "statistics").click();
 		await page.getByRole("button", {name: "Edit Session ended template"}).click();
 		const field = page.getByLabel("Session ended template", {exact: true});
 		const custom = page.getByRole("group", {name: "Custom variables", exact: true});

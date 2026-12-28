@@ -311,7 +311,8 @@ export default function RelayPage() {
 		</LookupContext.Provider>
 	);
 	const editor = <LookupContext.Provider value={lookups}>
-		<Templates settings={settings} disabled={!canWriteController || settings.saving} preview={preview}
+		<Templates active={tab === "templates"} settings={settings} disabled={!canWriteController || settings.saving}
+			preview={preview}
 			bot={bot} state={state} retry={retry} event={event} choose={key => setTab("templates", key)} />
 	</LookupContext.Provider>;
 	const emojis = <LookupContext.Provider value={lookups}>
@@ -370,7 +371,8 @@ function useAtlasShare(tab: Tab, shown: boolean, saving: boolean) {
 	return configured;
 }
 
-function Templates({settings, disabled, preview, event, choose, bot, state, retry}: {
+function Templates({active, settings, disabled, preview, event, choose, bot, state, retry}: {
+	active: boolean;
 	settings: RelaySettings, disabled: boolean, preview: PreviewProps, bot: BotRowProps["bot"],
 	retry: () => void,
 	event: string, choose: (key: string) => void, state: ReturnType<typeof usePluginNotices>["state"],
@@ -378,7 +380,7 @@ function Templates({settings, disabled, preview, event, choose, bot, state, retr
 	const {text, set} = settings;
 	const savedPings = settings.savedOf(null, PING_COORDINATES);
 	return <div className="cr-dashboard">
-		<TemplateField
+		<TemplateField active={active}
 			event={event} choose={choose} bot={bot} settings={settings} state={state} retry={retry}
 			value={text(null, TEMPLATE) ?? ""}
 			onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}

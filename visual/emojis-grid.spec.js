@@ -151,6 +151,26 @@ test("a destination switch keeps the grid mounted but clears stale statuses and 
 });
 
 for (const width of [1040, 390]) {
+	test(`keyboard users can stop a removal batch in one Tab at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 840});
+		const tab = await openGrid(page);
+		const footer = tab.locator(".eg-bottom");
+		const stats = tab.locator(".ir-stats");
+		await page.evaluate(() => { window.holdRemoval = true; });
+		await footer.getByRole("button", {name: "Remove all"}).click();
+		await footer.getByRole("button", {name: "Apply", exact: true}).press("Enter");
+		const stop = footer.getByRole("button", {name: "Stop after current emoji"});
+		await expect(stop).toBeVisible();
+		await page.keyboard.press("Tab");
+		await expect(stop).toBeFocused();
+		await page.keyboard.press("Enter");
+		await expect(stats).toContainText("−1 pending → 3");
+		await page.evaluate(() => window.finishAppRemove());
+		await expect(footer).toContainText("Stopped. Removed 1 of 2");
+		await expect(stats).toHaveText("3 of 2,000 slots used");
+		expect(await page.evaluate(() => window.removedIcons.length)).toBe(1);
+	});
+
 	test(`fixed inventory slots preserve position, search and drafts at ${width}px`, async ({page}) => {
 		await page.setViewportSize({width, height: 940});
 		const tab = await openGrid(page);
@@ -360,6 +380,7 @@ test("a mixed batch keeps progress, Stop and the partial result in the grid tool
 	await expect(footer.getByText("Remove all")).toHaveCount(0);
 	await footer.getByRole("button", {name: "Stop after current emoji"}).click();
 	await expect(footer.getByRole("button", {name: "Stopping…"})).toBeDisabled();
+	await expect(tab.locator(".ir-stats")).toContainText("−1 pending → 4");
 	await page.evaluate(() => window.finishAppRemove());
 	await expect(footer).toContainText("Stopped. Removed 1 of 2");
 	await expect(footer).toContainText("Added 1");

@@ -356,7 +356,11 @@ function Capacity({inventory, delta}: {inventory: ReturnType<typeof useInventory
 	const activeJob = ownJob || inventory.mixing ? job : undefined;
 	const confirmed = progress.total ? addedBeforeRemoval - progress.completed : activeJob?.created ?? 0;
 	let planned = ownJob ? job.total : delta;
-	if (progress.total) { planned = addedBeforeRemoval - progress.total; }
+	if (progress.total) {
+		// Stop lets the one request already in flight finish.
+		const removals = progress.stopping ? Math.min(progress.completed + 1, progress.total) : progress.total;
+		planned = addedBeforeRemoval - removals;
+	}
 	const used = initial === null ? null : Math.max(0, initial + confirmed);
 	const projected = Math.max(0, (initial ?? 0) + planned);
 	return <SlotMeter used={used} limit={limit} projected={projected} server={Boolean(report.server)} />;

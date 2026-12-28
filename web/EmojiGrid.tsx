@@ -169,6 +169,8 @@ function GridActions({props, model, change, apply, reasonId}: {
 }) {
 	const {data, selected, visible} = model;
 	const {feedback, progress} = props;
+	const removalStatus = useRef<HTMLSpanElement>(null);
+	useLayoutEffect(() => { removalStatus.current?.focus(); }, [progress.total]);
 	const blocked = props.busy || props.tokenDraft || !props.active;
 	function batch(kind: Action, label: string) {
 		const next = new Set(selected);
@@ -191,7 +193,9 @@ function GridActions({props, model, change, apply, reasonId}: {
 	if (feedback.upload) { return feedback.upload; }
 	if (progress.total > 0) {
 		return <div className="ir-bar">
-			<span role="status">Removed {progress.completed} of {progress.total}</span>
+			<span role="status" ref={removalStatus} tabIndex={-1}>
+				Removed {progress.completed} of {progress.total}
+			</span>
 			<progress aria-label="Removal progress" value={progress.completed} max={progress.total} />
 			<button disabled={progress.stopping} onClick={progress.stop}>
 				{progress.stopping ? "Stopping…" : "Stop after current emoji"}

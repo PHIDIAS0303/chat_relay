@@ -115,11 +115,17 @@ function modeChange(edit: Edit, props: SettingsReviewProps, separate: boolean) {
 		get(null, field) && get(null, maintenanceField)
 		&& ![field, maintenanceField, bothField].some(key => edits.has(keyOf(null, key)))
 	));
-	const notes = [];
-	if (moved.length) {
-		const destination = separate ? "maintenance" : "regular chat";
-		const names = moved.map(item => item.label).join(", ");
+	const notes: string[] = [];
+	function describe(items: typeof moved, destination: string) {
+		if (!items.length) { return; }
+		const names = items.map(item => item.label).join(", ");
 		notes.push(`Routes ${names} to ${destination}.`);
+	}
+	if (separate) {
+		describe(moved.filter(item => !get(null, item.bothField)), "maintenance only");
+		describe(moved.filter(item => get(null, item.bothField)), "both channels");
+	} else {
+		describe(moved, "regular chat");
 	}
 	if (!props.eventsReady) { notes.push("Plugin list unavailable. Only saved plugin routes are shown."); }
 	return {

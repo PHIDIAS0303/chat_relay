@@ -855,6 +855,34 @@ test("a plugin's default turns its event on until an admin turns it off", async 
 	}
 });
 
+test("the mode switch distinguishes both channels from maintenance only", async ({page}) => {
+	await openDashboard(page);
+	await routeCheckbox(page, "Autosaves", "Maintenance").check();
+	await routeCheckbox(page, "Autosaves", "Regular").check();
+	const apply = page.getByRole("button", {name: "Apply"});
+	const dialog = page.getByRole("dialog");
+	const confirm = dialog.getByRole("button", {name: "Confirm save"});
+	await apply.click();
+	await confirm.click();
+	await expect(apply).toBeHidden();
+	await page.getByText("Single channel", {exact: true}).click();
+	await apply.click();
+	await confirm.click();
+	await expect(apply).toBeHidden();
+	await page.getByText("Separate maintenance channel", {exact: true}).click();
+	for (const side of ["Regular", "Maintenance"]) {
+		await expect(routeCheckbox(page, "Autosaves", side)).toBeChecked();
+	}
+	await apply.click();
+	const row = dialog.getByRole("row", {name: /Separate maintenance channel/});
+	await expect(row).toContainText("Routes Instance status, Host connections to maintenance only.");
+	await expect(row).toContainText("Routes Autosaves to both channels.");
+	await expect(dialog.locator("tbody tr")).toHaveCount(1);
+	await dialog.getByRole("button", {name: "Back to editing"}).click();
+	await page.getByRole("button", {name: "Revert"}).click();
+	await expect(page.getByRole("radio", {name: "Single channel"})).toBeChecked();
+});
+
 test("reviewing a mode change again keeps a newly enabled staff alert", async ({page}) => {
 	await openDashboard(page, "late-autosave-enabled");
 	await page.getByText("Single channel", {exact: true}).click();

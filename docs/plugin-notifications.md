@@ -359,8 +359,9 @@ inversion. Your plugin offers the object, and Chat Relay reads it if it is there
    event's variables. Events without variables can use fixed wording. The shared layout switch works
    like it does for built-in notifications. There is no live test button for plugin events.
    Viewing the sample does not contact Discord or emit an event.
-3. Return to **Settings** and enable the event. With separate routing, choose **Regular**, **Maintenance**
-   or **Both**. Review and save. Off and invalid assignments suppress delivery.
+3. Return to **Settings** and check **Regular**, **Maintenance** or both for the event.
+   With a single channel, only **Regular** appears. Clear all boxes to turn the event off.
+   Review and save. Invalid assignments suppress delivery.
    Maintenance must be distinct and verified on the same server as the
    instance’s regular channel or, if empty, the saved default server.
 
@@ -370,8 +371,10 @@ available for a later reinstall. Disabling the controller or instance provider
 stops delivery. Enabling a previously unloaded plugin requires a restart.
 The dashboard saves only the changed event keys. With single-channel routing,
 enabled events use chat and the maintenance preference is remembered.
-Up to 256 plugin events can be on or have a saved maintenance route. An event that is
-off with **Regular** selected does not count.
+Up to 256 saved events can be on or remember a maintenance route. Inherited defaults
+and events turned off without a saved maintenance route do not count.
+At the limit, you can still turn off an inherited default. If it uses both channels,
+choose **Turn off both** or undo that edit with **Restore both** before saving.
 When Clusterio loads its config, a saved entry that cannot be used becomes **Off** and the others are kept.
 An event without a saved entry follows its plugin's default. Without a default it is off.
 

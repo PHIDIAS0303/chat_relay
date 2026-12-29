@@ -47,13 +47,14 @@ Channels
 
 ### Choose a chat direction
 
-In **Settings → Player chat**, the buttons select where messages **start**. The label shows the direction for the whole cluster.
+In **Settings → Player chat**, the buttons select where messages **start**. The blue arrow points from Factorio
+to Discord. The yellow arrow points back to Factorio. The direction applies to the whole cluster.
 
 | Starting from **Two-way chat** (the default) | Result |
 |---|---|
 | Select **Factorio** | Factorio chat and `/shout` go to Discord. Discord replies stay in Discord. |
 | Select **Discord** | Messages from the regular channel go to every running instance using it. Game chat stays in Factorio. |
-| Select the green arrows | **Chat off** stops player chat in both directions. Enabled notifications continue. |
+| Select the arrows in the middle | **Chat off** stops player chat in both directions. Enabled notifications continue. |
 
 From one-way chat, select the other side to restore both directions or the active side to turn chat off.
 The center button restores **Two-way chat** from any other state. Choose **Apply** to review, then **Confirm save**.
@@ -81,8 +82,8 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
 - **Templates → Player chat → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
   - **Off** removes valid pings and sends the rest of the message. A line containing only pings sends nothing. Malformed tags and literal text stay visible.
   - **As typed** keeps the original GPS tags.
-  - **Coordinates** (default) displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18). A tag without a surface shows only the coordinates. **Map** is on by default. With an [Atlas share](docs/atlas.md) and Discord Attach Files permission, the first valid ping gets one 64 × 64 tile image.
-  - **Upgrading from 2.2.0 or 2.2.1?** If you selected **Coordinates** to stop maps and kept your share, maps will return. Turn off **Map** to keep coordinates only.
+  - **Coordinates** (default) displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18). A tag without a surface shows only the coordinates.
+  - Turn **Map** off to send coordinates without a map. If you're upgrading from 2.2.0 or 2.2.1, check this switch even if you previously chose **Coordinates**. It defaults to on.
 - While an instance cannot reach the controller it keeps its last 200 lines, and sends them when it can.
 - When Discord closes the connection its messages arrive over, the bot asks for it again at once. When Discord will not open it, the bot asks again after 30 seconds, then twice as long each time, up to 15 minutes. A bot without the Message Content intent does not ask again until the Chat Relay page finds the intent turned on.
 
@@ -129,7 +130,7 @@ instructions. Chat Relay does not use AI, and it cannot recognize text that trie
 ### Patched game events
 
 Deaths, achievements, rocket launches and research use regular chat by default. With **Separate maintenance channel**
-enabled, choose **Regular**, **Maintenance** or **Both** for each event. Preview events in **Templates**
+enabled, check **Regular**, **Maintenance** or both for each event. Preview events in **Templates**
 or use **Send test** to post a sample to the saved route.
 
 Install the plugin on the controller and hosts. These four events require `factorio.enable_save_patching`
@@ -173,7 +174,7 @@ Instance config
 Separate maintenance channel
 ------------------------
 
-In **Notifications**, the buttons select where messages **arrive**. Discord permissions control who can
+In **Notifications**, the checkboxes select where messages **arrive**. Discord permissions control who can
 read each channel. Choosing **Maintenance** does not make a channel private.
 
 ### Send autosaves to staff and player joins to chat
@@ -182,15 +183,16 @@ read each channel. Choosing **Maintenance** does not make a channel private.
 2. In **Settings → Channel routing**, choose **Separate maintenance channel**. In the **Default** row,
    choose your server, set **Channel** to `#chat` and **Maintenance channel** to `#operations`.
    Check each instance for overrides. An instance can inherit these choices or use channels on its own server.
-3. In **Notifications**, keep **Player joins** and **Player leaves** on **Regular** alone.
-   For **Autosaves**, make sure only **Maintenance** is selected. If both are selected, choose **Maintenance** once more.
+3. In **Notifications**, check only **Regular** for **Player joins** and **Player leaves**.
+   For **Autosaves**, check **Maintenance** and clear **Regular**.
 4. Choose **Apply**. If you changed **Autosaves**, check **After saving** for each instance.
    Only `#operations` should be listed. If you changed just the maintenance channel, check the new value
    in the channel row instead.
 5. Choose **Confirm save**. The next autosave should appear in `#operations` and stay out of `#chat`.
 
-To change a row, select the other channel to add it, or select the active channel to turn the alert off.
-From **Both**, select a channel to keep only that one. The center button toggles both together.
+Check both boxes to send the alert to both channels. Clear both to turn it off.
+If a box shows a dash, joins and leaves have different settings for that destination.
+Selecting that box enables it for both events without changing the other destination.
 You can save just the server and leave the regular channel empty for maintenance-only setups.
 Empty destinations are skipped. If none are set, nothing is sent.
 
@@ -238,7 +240,7 @@ The config pages show only `Load Plugin` for the plugin.
 | In-game prefix | **Factorio preview** shows your draft with an iron plate icon when the mod pack includes one. Clear the field for `Ada: hello` or reset it for `[discord] Ada: hello`. A saved prefix longer than 10 characters falls back to `[discord]` until you shorten it. The outbound Discord template is independent. |
 | Channel routing | Search the server dropdown by name, server ID or channel ID. A verified channel fills both dropdowns when selected. Exact IDs take priority over numeric names. The channel dropdowns also accept IDs on the same server. Select **Clear** for no default, **Off** to disable one instance or **Reset to default** to remove its override. While the dashboard is visible, it rechecks each distinct channel and retries failed dropdown lists every minute. Hover over or focus a warning beside a channel for details. It clears on recovery. |
 | Message template | Include `{content}` and press Enter for a new line. In **Templates**, insert placeholders, adjust time and pings, reset the template or preview every event, including disabled notifications. Only **Send test** adds `-test`. See [Editing templates](docs/message-template.md#editing-templates). |
-| Notifications | [Choose which Discord channels receive each alert](#send-autosaves-to-staff-and-player-joins-to-chat). A dot on **No Channel Selected** means the alert is selected in advance. That destination receives nothing until you assign a channel. Changes take effect on save. Select the pencil beside an event to edit its template and see a preview. |
+| Notifications | [Choose which Discord channels receive each alert](#send-autosaves-to-staff-and-player-joins-to-chat). You can check a box marked **No Channel Selected** in advance. That destination receives nothing until you assign a channel. Changes take effect on save. Select the pencil beside an event to edit its template and see a preview. |
 | Plugin notifications | Other plugins can [announce their own events](docs/plugin-notifications.md) without depending on Chat Relay. They can request [verified item icons](docs/plugin-notifications.md#optional-prototype-icons). Preview text in **Templates** and opt in by provider under **Notifications**. |
 | Emojis | Choose the app or server. In the [emoji grid](docs/item-icons.md#emoji-grid), mark additions in green and removals in red. **Apply** commits all selections immediately. Open **List and unlinked emojis** for individual actions. Without a menu layout, the list opens directly. |
 | Commands | [Add a command](docs/discord-commands.md#add-a-command) such as `/online`. New commands start off with no audience. Choose instances and grant access to Discord roles or people before enabling the command. |
@@ -305,9 +307,9 @@ pnpm test
 pnpm run lint
 ```
 
-Run `pnpm run docs` after editing CLI definitions or GitHub workflows. It regenerates the
-[CLI](docs/cli.md) and [CI](docs/ci.md) references. Commit the results alongside the change.
-`pnpm run docs:check` checks both pages without rewriting them. Save documentation images in
+After editing CLI commands or the plugin API, run `pnpm run docs` and commit the updated
+[CLI reference](docs/cli.md), [plugin guide](docs/plugin-notifications.md) and [types](docs/plugin-api.d.ts).
+Use `pnpm run docs:check` to check them without rewriting them. Save documentation images in
 `docs/images/<source-directory>-<image-name>.<extension>`, for example `web-dashboard.png`.
 
 Run `pnpm run test:package` with Docker Compose to check the tarball in a clean Clusterio installation.

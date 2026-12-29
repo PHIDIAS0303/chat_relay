@@ -1,5 +1,5 @@
 import {expect, test} from "@playwright/test";
-import {openDashboard, openTemplates, routeButton, pluginToggle} from "./helpers.js";
+import {openDashboard, openTemplates, routeCheckbox, pluginToggle} from "./helpers.js";
 
 for (const width of [1040, 390]) {
 	test(`notification groups preserve routes and drafts at ${width}px`, async ({page}) => {
@@ -7,15 +7,15 @@ for (const width of [1040, 390]) {
 		await openDashboard(page, "provider-defaults");
 		const surface = pluginToggle(page, "surface export");
 		const guard = pluginToggle(page, "guard");
-		const maintenance = routeButton(page, "Griefing found", "Maintenance");
-		const regular = routeButton(page, "Griefing found", "Regular");
+		const maintenance = routeCheckbox(page, "Griefing found", "Maintenance");
+		const regular = routeCheckbox(page, "Griefing found", "Regular");
 		await expect(page.locator(".cr-notices .cr-plugin-toggle")).toHaveText(["guard", "surface export"]);
 		await expect(surface).toHaveAttribute("aria-expanded", "false");
 		await expect(guard).toHaveAttribute("aria-expanded", "false");
 		await expect(maintenance).toBeHidden();
 		await guard.press("Enter");
-		await expect(maintenance).toHaveAttribute("aria-pressed", "true");
-		await expect(routeButton(page, "Joined", "Regular")).toHaveAttribute("aria-pressed", "true");
+		await expect(maintenance).toBeChecked();
+		await expect(routeCheckbox(page, "Joined", "Regular")).toBeChecked();
 		await expect(surface).toHaveAttribute("aria-expanded", "false");
 		await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
 		await regular.click();
@@ -23,13 +23,13 @@ for (const width of [1040, 390]) {
 		await expect(guard.getByTitle("Unsaved change")).toBeVisible();
 		await expect(regular).toBeHidden();
 		await surface.click();
-		await expect(routeButton(page, "Surface export finished", "Regular")).toBeVisible();
+		await expect(routeCheckbox(page, "Surface export finished", "Regular")).toBeVisible();
 		await guard.click();
 		await expect(surface).toHaveAttribute("aria-expanded", "true");
-		await expect(regular).toHaveAttribute("aria-pressed", "true");
+		await expect(regular).toBeChecked();
 		await page.getByRole("button", {name: "Revert"}).click();
-		await expect(regular).toHaveAttribute("aria-pressed", "false");
-		await expect(maintenance).toHaveAttribute("aria-pressed", "true");
+		await expect(regular).not.toBeChecked();
+		await expect(maintenance).toBeChecked();
 		await guard.click();
 		await expect(guard.getByTitle("Unsaved change")).toHaveCount(0);
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
@@ -41,7 +41,7 @@ test("ordinary notification rows are compact on desktop and keep touch targets o
 	await page.setViewportSize({width: 1040, height: 900});
 	await openDashboard(page);
 	const row = page.locator(".cr-notice", {hasText: "Autosaves"});
-	const button = routeButton(page, "Autosaves", "Regular");
+	const button = row.locator("label", {has: routeCheckbox(page, "Autosaves", "Regular")});
 	await expect(row).toBeVisible();
 	expect((await row.boundingBox()).height).toBeLessThanOrEqual(44);
 	expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(38);

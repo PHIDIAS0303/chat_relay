@@ -32,13 +32,12 @@ async function templates(page, capture) {
 	await expect(sample).toHaveAttribute("src", /assets\/atlas-sample-[\w-]+\.jpg$/);
 	await sample.evaluate(img => img.decode());
 	await capture("coordinates", editor);
-	await editor.getByRole("button", {name: "About enhanced pings"}).hover();
-	const guide = page.getByRole("link", {name: /Enhanced pings with maps/});
-	await expect(guide).toBeVisible();
-	await expect(guide).toHaveAttribute("href", /docs\/atlas.md$/);
-	await capture("guide", editor, true);
+	await editor.getByRole("button", {name: "About GPS pings"}).hover();
+	const hint = page.getByRole("tooltip").filter({hasText: "turn Map off"});
+	await expect(hint).toBeVisible();
+	await capture("hint", editor, true);
 	await page.mouse.move(0, 0);
-	await expect(guide).toBeHidden();
+	await expect(hint).toBeHidden();
 	const modes = editor.getByLabel("Ping coordinates", {exact: true});
 	await modes.getByText("As typed", {exact: true}).click();
 	await expect(preview).toContainText("[gps=-23.5,18,nauvis]");

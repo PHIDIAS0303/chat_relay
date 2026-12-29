@@ -33,7 +33,7 @@ export async function openDashboard(page, outage = "", options = {}) {
 		await page.waitForFunction(() => Boolean(window.replyServers));
 		return;
 	}
-	if (outage === "no-instances") {
+	if (outage === "no-instances" || outage === "hidden-instances") {
 		await expect(page.getByRole("row", {name: /Default/}).getByText("#chat", {exact: true})).toBeVisible();
 		return;
 	}

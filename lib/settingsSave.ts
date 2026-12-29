@@ -18,6 +18,11 @@ const templateFields = [TEMPLATE, ...Object.values(TEMPLATES).map(t => t.field),
 // Two admins may change different plugin events at the same time, so these are merged by event.
 const mergedFields: readonly string[] = [PLUGIN_NOTIFICATIONS, PLUGIN_TEMPLATES];
 
+/** Changing the routing mode can move even plugin alerts that the admin did not edit. */
+function compareWhole(field: string, modeChanged: boolean) {
+	return !mergedFields.includes(field) || (modeChanged && field === PLUGIN_NOTIFICATIONS);
+}
+
 /** A token alone still uses the write-only Clusterio request. Nobody can read a token to compare. */
 export function controllerSettingsRequest(
 	fields: ControllerSettingsSaveRequest["fields"], saved: ReviewedSettings["savedOf"],
@@ -70,11 +75,13 @@ function refuse(settings: readonly Setting[], nameOf: (owner: Owner) => string, 
 export function verifyExpected({fields, expected}: ControllerSettingsSaveRequest, latest: ReadonlyMap<string, Value>) {
 	// A dashboard through 2.2.1 never sends this request. Only a tab of a development build after it can leave out
 	// what was reviewed, and another review cannot help it. See docs/compatibility.md.
-	if (Object.keys(fields).some(field => field !== TOKEN && !Object.hasOwn(expected, field))) {
+	const modeChanged = Object.hasOwn(fields, SEPARATE_MAINTENANCE);
+	if ((modeChanged && !Object.hasOwn(expected, PLUGIN_NOTIFICATIONS))
+		|| Object.keys(fields).some(field => field !== TOKEN && !Object.hasOwn(expected, field))) {
 		throw new ValidationError("This page is older than the controller. Nothing was saved. Reload the dashboard.");
 	}
 	const changed = Object.keys(expected)
-		.filter(field => !mergedFields.includes(field) && expected[field] !== latest.get(keyOf(null, field)));
+		.filter(field => compareWhole(field, modeChanged) && expected[field] !== latest.get(keyOf(null, field)));
 	if (changed.length) { refuse(changed.map(field => ({owner: null, field})), () => DEFAULT_ROW_NAME); }
 }
 
@@ -201,6 +208,7 @@ export function affectedFields(owner: Owner, changed: (field: string) => boolean
 	if (owner !== null) { return edited; }
 	return [...new Set([
 		...routingFields.some(changed) ? [SEPARATE_MAINTENANCE] : [],
+		...changed(SEPARATE_MAINTENANCE) ? [PLUGIN_NOTIFICATIONS] : [],
 		...templateFields.some(changed) ? [TEMPLATE] : [],
 		...groups.flatMap(({fields}) => (fields.some(changed) ? fields : [])),
 		...edited,
@@ -236,7 +244,7 @@ export function reviewedSettings({saved, edits, base}: ReviewState): ReviewedSet
 	const affected = [...owners].flatMap(owner => (
 		affectedFields(owner, field => edits.has(keyOf(owner, field))).map((field): Setting => ({owner, field}))
 	));
-	const pending = affected.filter(({field}) => !mergedFields.includes(field));
+	const pending = affected.filter(({field}) => compareWhole(field, changed(SEPARATE_MAINTENANCE)));
 	const relied = new Set(affected.map(({owner, field}) => keyOf(owner, field)));
 
 	const savedOf = (owner: Owner, field: string): Value => {
@@ -271,7 +279,10 @@ export function rebaseDraft(
 	reviewed: ReviewedSettings, latest: ReadonlyMap<string, Value>, draft: SettingsDraft = reviewed,
 ): SettingsDraft {
 	const base = new Map(draft.base);
-	const pending = reviewed.pending.filter(({owner, field}) => latest.has(keyOf(owner, field)));
+	// An explicit event edit still needs its original base until it has been merged below.
+	const pending = reviewed.pending.filter(({owner, field}) => (
+		latest.has(keyOf(owner, field)) && !(field === PLUGIN_NOTIFICATIONS && reviewed.changed(field))
+	));
 	for (const {owner, field} of pending) {
 		const key = keyOf(owner, field);
 		base.set(key, latest.get(key) ?? null);

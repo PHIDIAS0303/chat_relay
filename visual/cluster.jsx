@@ -625,7 +625,18 @@ function instanceConfig(id) {
 	return instanceOverrides.get(id) ?? {};
 }
 
+function saveModeratorRoute() {
+	config["chat_relay.plugin_notifications"] = {"guard.griefing": {enabled: true, maintenance: true}};
+}
+
 function saveController(request) {
+	window.saveAttempts = (window.saveAttempts ?? 0) + 1;
+	if (window.failWrite) {
+		window.failWrite = false;
+		window.failRead = outage === "save-and-refresh-error";
+		throw new Error("Internal write failure");
+	}
+	if (outage === "provider-defaults-late") { saveModeratorRoute(); }
 	if (outage === "late-prefix-conflict") { config[fields.GAME_PREFIX] = "[Theirs]"; }
 	for (const route of request.routes ?? []) {
 		verifyRoute(route, instances.get(route.instanceId).name, instanceConfig(route.instanceId));
@@ -679,7 +690,13 @@ export const ControlContext = createContext({
 	async send(request) {
 		const response = previewResponse(request);
 		if (response !== undefined) { return response; }
-		if (request instanceof ControllerConfigGetRequest) { return config; }
+		if (request instanceof ControllerConfigGetRequest) {
+			if (window.failRead) {
+				window.failRead = false;
+				throw new Error("Internal read failure");
+			}
+			return config;
+		}
 		if (request instanceof InstanceConfigGetRequest) { return instanceConfig(request.id); }
 		if (request instanceof BotStatusRequest) { return readStatus(); }
 		if (request instanceof ControllerConfigSetRequest && outage === "rotation" && pendingStatus) {
@@ -743,7 +760,7 @@ export function useAccount() {
 			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
 			&& !(outage === "controller-reader" && permission === "core.controller.update_config")
 			&& !(outage === "no-controller" && permission === "core.controller.get_config")
-			&& !(outage === "no-instances" && permission === "core.instance.get_config")
+			&& !(outage === "hidden-instances" && permission === "core.instance.get_config")
 			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
 			&& !(outage === "no-access" && permission === "core.mod_pack.list"),
 	};
@@ -766,6 +783,10 @@ export function useInstances() {
 			};
 			window.addEventListener("other-admin", reroute);
 			return () => window.removeEventListener("other-admin", reroute);
+		}
+		if (outage === "provider-defaults-conflict") {
+			window.addEventListener("other-admin", saveModeratorRoute);
+			return () => window.removeEventListener("other-admin", saveModeratorRoute);
 		}
 		if (outage === "settings-conflict") {
 			const edit = () => {

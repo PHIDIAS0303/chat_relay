@@ -1,6 +1,32 @@
 import {test, expect} from "@playwright/test";
 import {clearPicker, openDashboard, openTemplates} from "./helpers.js";
 
+for (const outage of ["save-error", "save-and-refresh-error"]) {
+	test(`the save bar keeps the next action reachable on mobile after ${outage}`, async ({page}) => {
+		await page.setViewportSize({width: 390, height: 720});
+		await openDashboard(page, outage);
+		const apply = page.getByRole("button", {name: "Apply"});
+		const confirm = page.getByRole("button", {name: "Confirm save"});
+		const prefix = page.getByLabel("In-game prefix", {exact: true});
+		await prefix.fill("[Mine]");
+		await apply.click();
+		await page.evaluate(() => { window.failWrite = true; });
+		await confirm.click();
+		const notice = page.getByRole("region", {name: "Unsaved changes"}).getByRole("alert");
+		await expect(notice).toContainText("Could not confirm the save");
+		if (outage === "save-and-refresh-error") { await expect(notice).toContainText("could not refresh"); }
+		await expect(notice).not.toContainText("Internal");
+		await expect(prefix).toHaveValue("[Mine]");
+		await expect(apply).toBeInViewport({ratio: 1});
+		await expect(page.getByRole("button", {name: "Revert"})).toBeInViewport({ratio: 1});
+		await apply.click();
+		await expect(notice).toHaveCount(0);
+		await confirm.click();
+		await expect(apply).toBeHidden();
+		expect(await page.evaluate(() => window.controllerWrites)).toEqual({"chat_relay.in_game_prefix": "[Mine]"});
+	});
+}
+
 test("one change and several changes use the same comparison grouped by owner", async ({page}) => {
 	await openDashboard(page);
 	const apply = page.getByRole("button", {name: "Apply"});

@@ -405,13 +405,27 @@ test("turning a notice off needs only its comparison", async ({page}) => {
 	await expect(deliverySummary(dialog)).toHaveCount(0);
 });
 
-test("an enabled alert with no instances does not promise delivery to the default", async ({page}) => {
-	await openDashboard(page, "no-instances");
-	await page.getByLabel("Instance status · Regular", {exact: true}).click();
+for (const scenario of ["no-instances", "hidden-instances"]) {
+	test(`the review avoids promising delivery or silence for ${scenario}`, async ({page}) => {
+		await openDashboard(page, scenario);
+		await page.getByLabel("Instance status · Regular", {exact: true}).click();
+		await page.getByRole("button", {name: "Apply"}).click();
+		const summary = deliverySummary(page.getByRole("dialog"));
+		await expect(summary).toHaveText("No instance routes to preview");
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	});
+}
+
+test("an active route and two missing channels are reported together", async ({page}) => {
+	await openDashboard(page);
+	await clearPicker(page, "Maintenance channel for Default");
+	await clearPicker(page, "Discord channel for Default");
+	await routeCheckbox(page, "Instance status", "Regular").check();
 	await page.getByRole("button", {name: "Apply"}).click();
 	const summary = deliverySummary(page.getByRole("dialog"));
-	await expect(summary).toHaveText("No instances. Nothing will be sent.");
-	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await expect(summary).toContainText("#outpost");
+	await expect(summary).toContainText("Some channels missing");
+	await expect(summary).not.toContainText("Nothing will be sent");
 });
 
 for (const [scenario, label] of [
@@ -447,7 +461,7 @@ test("review shows a stale override as skipped when the default server changes",
 	const dialog = page.getByRole("dialog");
 	const delivery = deliverySummary(dialog);
 	await expect(dialog.getByRole("row", {name: /Chat channel.*#lunar-chat/})).toBeVisible();
-	await expect(delivery).toContainText("Maintenance channel skipped");
+	await expect(delivery).toContainText("Maintenance channel skipped or missing");
 	await expect(delivery).not.toContainText("Maintenance channel missing");
 	await expect(delivery).not.toContainText("#operations");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
@@ -840,6 +854,31 @@ test("a plugin's default turns its event on until an admin turns it off", async 
 			.toEqual({"guard.joined": {enabled: false, maintenance: false}});
 	}
 });
+
+for (const timing of ["conflict", "late"]) {
+	test(`switching to one channel rechecks a newly explicit maintenance alert ${timing}`, async ({page}) => {
+		await openDashboard(page, `provider-defaults-${timing}`);
+		await page.getByText("Single channel", {exact: true}).click();
+		const apply = page.getByRole("button", {name: "Apply"});
+		const dialog = page.getByRole("dialog");
+		const row = dialog.getByRole("row", {name: /Plugin notifications guard\.griefing/});
+		const confirm = dialog.getByRole("button", {name: "Confirm save"});
+		await apply.click();
+		await expect(row).toContainText("Waits for a maintenance channel");
+		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
+		await confirm.click();
+		await expect(page.getByRole("alert")).toContainText("Changed since your review: Plugin notifications.");
+		expect(await page.evaluate(() => window.saveAttempts ?? 0)).toBe(timing === "late" ? 1 : 0);
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+		await apply.click();
+		await expect(row.getByRole("cell")).toHaveText(["Maintenance", "Chat"]);
+		await expect(deliverySummary(dialog)).toContainText("Multiple channels");
+		await confirm.click();
+		await expect(apply).toBeHidden();
+		expect(await page.evaluate(() => window.controllerWrites))
+			.toEqual({"chat_relay.separate_maintenance_channel": "false"});
+	});
+}
 
 test("a default that waits for a maintenance channel can be refused and is reviewed when it starts", async ({page}) => {
 	for (const width of [1040, 390]) {

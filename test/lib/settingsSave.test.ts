@@ -84,6 +84,8 @@ describe("affectedFields", () => {
 	});
 
 	it("reviews plugin events with the maintenance switch or the shared layout that they rely on", () => {
+		expect(affectedFields(null, field => field === SEPARATE_MAINTENANCE))
+			.toEqual([SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS]);
 		expect(affectedFields(null, field => field === PLUGIN_NOTIFICATIONS))
 			.toEqual([SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS]);
 		expect(affectedFields(null, field => field === PLUGIN_TEMPLATES)).toEqual([TEMPLATE, PLUGIN_TEMPLATES]);
@@ -218,6 +220,19 @@ describe("rebaseEdits", () => {
 			{[SEPARATE_MAINTENANCE]: false, [AUTOSAVE.maintenanceField]: true}, {}],
 	])("keeps what the review showed for %s", (_, fields, theirs, config, expected) => {
 		expect(draft(fields, theirs, config)).toEqual(expected);
+	});
+
+	it("rebases a mode change and an event edit on the newly reviewed plugin routes", () => {
+		const own = {"other.notice": {enabled: true, maintenance: false}};
+		const reviewed = review({[SEPARATE_MAINTENANCE]: false, [PLUGIN_NOTIFICATIONS]: JSON.stringify(own)});
+		const theirs = {"guard.griefing": {enabled: true, maintenance: true}};
+		const saved = latest({[PLUGIN_NOTIFICATIONS]: theirs});
+		expect(verifying(reviewed, saved)).toThrow("Plugin notifications");
+		const next = reviewedSettings({...rebaseDraft(reviewed, saved), saved});
+		expect(next.get(null, SEPARATE_MAINTENANCE)).toBe(false);
+		expect(next.savedOf(null, PLUGIN_NOTIFICATIONS)).toBe(JSON.stringify(theirs));
+		expect(JSON.parse(String(next.get(null, PLUGIN_NOTIFICATIONS)))).toEqual({...theirs, ...own});
+		expect(verifying(next, saved)).not.toThrow();
 	});
 
 	it("keeps only the ping setting that was edited, because Coordinates and Map are two controls", () => {

@@ -58,28 +58,28 @@ function destinations({targets, separate, deliveries}: Props) {
 export function NoticeDelivery(props: Props) {
 	const {channels, missing, problems, noInstances} = destinations(props);
 	const issues: string[] = [];
-	if (noInstances) { issues.push("No instances"); }
+	if (noInstances) { issues.push("No instance routes to preview"); }
 	const uncertain = problems.has("unavailable") || problems.has("checking");
 	if (uncertain) {
 		issues.push(problems.has("unavailable") ? "Could not verify all channels" : "Checking channels…");
 	}
 	if (problems.has("skipped")) {
-		issues.push("Maintenance channel skipped");
-		missing.delete("maintenance");
+		const alsoMissing = missing.delete("maintenance");
+		issues.push(alsoMissing ? "Maintenance channel skipped or missing" : "Maintenance channel skipped");
 	}
 	if (missing.size === 2) {
-		issues.push("No channels set");
+		issues.push(channels.size || issues.length ? "Some channels missing" : "No channels set");
 	} else {
 		for (const side of missing) { issues.push(`${SIDE_NAMES[side]} channel missing`); }
 	}
-	if (problems.has("off")) { issues.push(channels.size ? "Some routes off" : "Routing off"); }
+	if (problems.has("off")) { issues.push(channels.size || issues.length ? "Some routes off" : "Routing off"); }
 	if (!channels.size && !issues.length) { return null; }
 	const [first] = channels.values();
 	const label = channels.size > 1 ? "Multiple channels" : first && channelLabel(first.channelName, first.kind);
 	return <div className="cr-delivery" role="group" aria-label="Notification delivery">
 		{label && <span>{label}</span>}
 		{issues.length > 0 && <span className="cr-delivery-warning">
-			{issues.join(" · ")}{!first && !uncertain && ". Nothing will be sent."}
+			{issues.join(" · ")}{!first && !uncertain && !noInstances && ". Nothing will be sent."}
 		</span>}
 	</div>;
 }

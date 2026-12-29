@@ -81,7 +81,7 @@ export function useCommands(active: boolean) {
 			let result = await send(false);
 			if (!result.saved && "taken" in result && draft) {
 				if (!await ask({kind: "replace", name, draft, taken: result.taken})) { return {kind: "cancelled"}; }
-				result = await send({session: result.session, taken: result.taken});
+				result = await send({session: result.session, taken: result.taken, identity: result.identity});
 			}
 			if (result.saved) {
 				update(name, draft);
@@ -90,9 +90,9 @@ export function useCommands(active: boolean) {
 			}
 			if ("stored" in result) {
 				update(name, result.stored);
-				return {kind: "conflict", stored: result.stored};
+				return {kind: "conflict", stored: result.stored, error: result.note};
 			}
-			return {kind: "error", error: "Discord still has another command with this name. Try another name."};
+			return {kind: "error", error: "The Discord listing changed again. Check it before trying again."};
 		} catch (err) {
 			const error = explain(logger, err, "Couldn't save the command. Check the controller log and try again.");
 			// A real failure and a concurrent change can happen together.

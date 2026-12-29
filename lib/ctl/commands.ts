@@ -82,7 +82,8 @@ async function edit(ctl: Ctl, args: Options, after: DiscordCommand | null) {
 		});
 		process.exitCode = 1;
 	} else {
-		throw new CommandError("The command changed. Check Discord and preview the saved command again.");
+		const note = result.note ? ` ${result.note}` : "";
+		throw new CommandError(`The command changed.${note} Check Discord and preview the saved command again.`);
 	}
 }
 

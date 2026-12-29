@@ -79,7 +79,9 @@ export async function clearPicker(page, name) {
 	await picker.locator(".ant-select-clear").click();
 }
 
-export const routeButton = (page, label, side) => page.getByRole("button", {name: `${label} · ${side}`, exact: true});
+export const routeCheckbox = (page, label, side) => page.getByRole("checkbox", {
+	name: `${label} · ${side}`, exact: true,
+});
 export const bothButton = (page, name) => page.getByRole("group", {name, exact: true})
 	.getByRole("button", {name: "Toggle both", exact: true});
 

@@ -1,5 +1,5 @@
 import {test, expect} from "@playwright/test";
-import {routingTable, openDashboard, clearPicker, routeButton, bothButton, pluginToggle} from "./helpers.js";
+import {routingTable, openDashboard, clearPicker, routeCheckbox, pluginToggle} from "./helpers.js";
 
 test("switching modes keeps saved maintenance choices and leaves empty rows unassigned", async ({page}) => {
 	await openDashboard(page, "move");
@@ -147,8 +147,9 @@ test("choose a Discord thread and route both kinds of notification to both desti
 	await pluginToggle(page, "surface export").click();
 	await page.getByRole("combobox", {name: "Discord channel for Default"}).press("ArrowDown");
 	await page.getByText("Build notes", {exact: true}).click();
-	await bothButton(page, "Research Complete").click();
-	await bothButton(page, "Surface export finished").click();
+	await routeCheckbox(page, "Research Complete", "Maintenance").check();
+	await routeCheckbox(page, "Surface export finished", "Regular").check();
+	await routeCheckbox(page, "Surface export finished", "Maintenance").check();
 	await page.getByRole("button", {name: "Apply"}).click();
 	await expect(page.getByRole("dialog")).toContainText("Both");
 	await page.getByText("Confirm save").click();
@@ -226,7 +227,7 @@ for (const [name, affected] of [["outpost", 1], ["operations", 3], ["chat", 2]])
 
 test("manual refresh rechecks channels without losing edits", async ({page}) => {
 	await openDashboard(page, "outpost");
-	await routeButton(page, "Autosaves", "Maintenance").click();
+	await routeCheckbox(page, "Autosaves", "Maintenance").click();
 	const refresh = async () => {
 		await page.getByText("Manage bot").click();
 		await page.getByRole("menuitem", {name: "Refresh"}).click();

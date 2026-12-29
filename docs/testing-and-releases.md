@@ -2,7 +2,7 @@
 
 ## Checks
 
-See the [CI reference](ci.md) for workflows, triggers and job dependencies. The package job
+The [CI workflow](../.github/workflows/ci.yml) defines when each check runs. Its package job
 extracts the save module from the tested tarball and runs it under Lua 5.2. Syntax errors,
 runtime errors and failed assertions stop publication.
 
@@ -42,6 +42,19 @@ The test removes its own Compose project and volume. It does not start games or 
 Unit coverage covers the root TypeScript files, `lib/` and `discord/`. Download the `unit-coverage`
 artifact and open `index.html` for details. The dashboard has [separate browser tests](../README.md#dashboard-regression-tests).
 
+### Codecov
+
+The package job runs Vitest once. To reproduce its coverage and test reports locally, run
+`pnpm test --coverage --reporter=default --reporter=junit --outputFile.junit=coverage/junit.xml`.
+This writes LCOV to `coverage/lcov.info` and JUnit to `coverage/junit.xml`. No upload token is needed.
+
+On pushes to upstream `main` and pull requests from branches in the upstream repository,
+the Codecov job reads `CODECOV_TOKEN` from the GitHub environment named `secrets`.
+It uploads test results even when an assertion fails. On a successful package check, it also
+reports coverage and measures the built dashboard files without source maps.
+Fork and Dependabot PRs still run the tests and skip the authenticated job.
+The npm publishing environment is separate.
+
 ### Dependency updates
 
 [Dependabot](../.github/dependabot.yml) checks pnpm dependencies and GitHub Actions on Mondays.
@@ -51,6 +64,11 @@ runtime dependencies and workflow actions individually.
 Major updates to React, its types, Ant Design and its icons are ignored because the Clusterio web UI
 provides those packages. Remove the matching `ignore` entry once the supported Clusterio release
 adopts the new major.
+
+Keep `@types/node` on the Node 24 line until the supported runtime changes. Review new Undici
+majors manually. Before upgrading, verify that [the offline Discord tests](#requests-to-discord)
+intercept requests from both Node’s `fetch` and the Discord REST client. Dependabot can still
+propose minor and patch updates for both packages.
 
 On the first update PR, check that the workspace build, unit tests and Windows browser tests run.
 For pnpm updates, review the lockfile diff and confirm the package job passes its frozen install.
@@ -221,6 +239,11 @@ A powered lab finishes a technology and a silo launches a rocket on the patched 
 event templates. Joins, deaths and achievements need a connected player, so unit tests cover those.
 It also loads a small plugin from `ci/game/provider`, written only from the plugin guide.
 
+Both game tests build with a unique temporary image tag. Each run removes its own tag on
+success or failure, including when a cache or client check fails. A cleanup error fails the
+check. Press Ctrl+C once to let the current Docker command finish and the harness clean up.
+The Factorio volumes, other image tags and Docker build cache stay available for reuse.
+
 On first use the [cache helper](../ci/game/test.mjs) downloads its pinned headless Factorio version from factorio.com into a named
 Docker volume. Repeated runs on the same Docker engine reuse that installation read-only. To use an
 existing volume, set `CHAT_RELAY_GAME_CACHE` to its name. The test expects
@@ -330,11 +353,11 @@ For example, install a candidate with `pnpm add @phidias0303/chat_relay@rc`.
 To promote it, release a new stable version without the suffix. Review the version and channel before
 approving the environment. A stable release moves `latest`.
 
-1. After the [required jobs](ci.md) pass, **CI → stage** submits the tested tarball to npm with provenance.
+1. After the required jobs pass, [**CI → stage**](../.github/workflows/ci.yml) submits the tested tarball to npm with provenance.
 2. Either npm maintainer can open [Staged Packages](https://docs.npmjs.com/staged-publishing/), compare
    the package, version, publisher, channel and SHASUM with the CI summary, and approve with 2FA.
-   Reject any unexpected submission. Allow time for publication before the [CI artifact expires](ci.md#ci).
-3. **Finalize npm release** checks on the [published schedule](ci.md#finalize-npm-release) on upstream `main`. It skips pending approvals,
+   Reject any unexpected submission. Allow time for publication before the release artifact expires.
+3. [**Finalize npm release**](../.github/workflows/finalize.yml) runs on a schedule on upstream `main`. It skips pending approvals,
    rehearsals, failed staging runs and versions that already have a GitHub release or draft. It verifies
    the tag commit, npm package identity, channel and SHA-512 before attaching the tested tarball and
    notes. When several approvals land between checks, earlier versions on the same channel require

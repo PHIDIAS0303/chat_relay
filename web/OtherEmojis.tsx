@@ -138,7 +138,7 @@ export function OtherEmojis({
 
 	const names = useMemo(() => nameIndex(report?.rows ?? []), [report]);
 	const visible = filterEntries(entries, query, selected, only, filter, names);
-	const {shown: rows, more} = useGrowingList(visible ?? [], query + filter + only);
+	const {shown: rows, more, rowsRef} = useGrowingList(visible ?? [], query + filter + only);
 	useEffect(() => {
 		onEditing(Boolean(editing || removing || only));
 		return () => onEditing(false);
@@ -210,7 +210,7 @@ export function OtherEmojis({
 		{visible?.length === 0 && <p>{noResults(query, filter)}</p>}
 		{mayRemove && <OtherSelection only={only} review={review} entries={entries} visible={visible}
 			selected={selected} select={select} blocked={blockEdits} server={Boolean(serverId)} confirm={confirm} />}
-		{visible && <div className="ir-other-list">
+		{visible && <div className="ir-other-list" ref={rowsRef}>
 			{rows.map(entry => <div key={entry.id} className="ir-line">
 				<div className="ir-other-icon">
 					{mayRemove && <input type="checkbox" disabled={blockEdits} aria-label={entry.name}

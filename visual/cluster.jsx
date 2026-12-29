@@ -17,6 +17,7 @@ import {ControllerSettingsSaveRequest, InstanceSettingsSaveRequest} from "../lib
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages";
 import {FindPeopleRequest, ListRolesRequest} from "../lib/lookupMessages";
 import * as fields from "../lib/settings";
+import {encodeOverride} from "../lib/templateMode";
 import {storedSettings, verifyExpected, verifyRoute} from "../lib/settingsSave";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
@@ -51,6 +52,13 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "provider-schema") {
+	config["chat_relay.plugin_templates"] = JSON.stringify({
+		"statistics.session_ended": {
+			schema: "built:string,player:string", override: encodeOverride("{player} built {built}", true),
+		},
+	});
+}
 if (outage === "late-maintenance-conflict" || outage === "late-both-conflict") {
 	instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: maintenance.id});
 }
@@ -145,7 +153,8 @@ const guardEvents = [
 	["griefing", "Griefing found", true], ["joined", "Joined", false],
 ].map(([name, label, separate]) => ({
 	key: `guard.${name}`, owner: "guard", label, description: "", fields: {}, sample: label,
-	initial: {enabled: true, maintenance: separate, ...outage === "provider-defaults-full-single" && {both: true}},
+	initial: {enabled: true, maintenance: separate,
+		...separate && /^provider-defaults-full-(single|both)$/.test(outage) && {both: true}},
 }));
 function previewResponse(request) {
 	const command = commandResponse(request);
@@ -169,6 +178,13 @@ function previewResponse(request) {
 				label: "Platform Transfer Complete", description: "", sample: "`Odyssey` arrived at Gleba",
 				fields: {ship_name: "Odyssey", destination_instance: "Gleba", source_instance: "Nauvis"},
 				template: "`{ship_name}` arrived at {destination_instance}",
+			});
+		}
+		if (outage === "provider-schema") {
+			events.push({
+				key: "statistics.session_ended", owner: "statistics", label: "Session ended", description: "",
+				fields: {player: "Ada", built: 12}, sample: "Ada built 12",
+				template: window.nextWording ?? "{player} built {built}",
 			});
 		}
 		if (outage === "plugin-clock") {
@@ -279,7 +295,7 @@ function initialIcons() {
 }
 
 /** More rows than fit on the screen. A mod pack has thousands. */
-const samples = outage === "many-emojis" ? 2500 : 120 * Number(graphics);
+const samples = outage === "many-emojis" ? 2500 : 120 * Number(graphics || outage === "reader");
 
 function iconReport(request) {
 	if (outage === "broken-pack" && request.packId === 7) { throw new Error("Unreadable export"); }
@@ -582,16 +598,27 @@ function commandResponse(request) {
 			throw new Error("Discord did not answer in time");
 		}
 		const stored = Object.hasOwn(commands, request.name) ? commands[request.name] : null;
-		if (JSON.stringify(stored) !== JSON.stringify(request.expected)) {
-			return {saved: false, stored};
-		}
-		if (outage === "commands-taken" && !request.replace) {
-			return {saved: false, taken: "Status of the shop", session: "bot"};
-		}
+		const conflict = commandConflict(request, stored);
+		if (conflict) { return conflict; }
 		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
 		// The Discord server that no longer has the command was not told.
 		const offline = outage === "commands-offline" && request.command?.guild !== stored?.guild;
 		return {saved: true, note: offline ? "Saved. Discord could not be told." : null};
+	}
+	return undefined;
+}
+
+function commandConflict(request, stored) {
+	const failed = outage === "commands-restore-failed";
+	if (JSON.stringify(stored) !== JSON.stringify(request.expected)) {
+		const note = "Discord may still show your unsaved edit to /online.";
+		return {saved: false, stored, ...failed && {note}};
+	}
+	if ((outage === "commands-taken" || failed) && !request.replace) {
+		return {
+			saved: false, taken: failed ? "My description" : "Status of the shop",
+			session: "bot", identity: "registration",
+		};
 	}
 	return undefined;
 }
@@ -609,7 +636,19 @@ function instanceConfig(id) {
 	return instanceOverrides.get(id) ?? {};
 }
 
+function saveModeratorRoute() {
+	config["chat_relay.plugin_notifications"] = {"guard.griefing": {enabled: true, maintenance: true}};
+}
+
 function saveController(request) {
+	window.saveAttempts = (window.saveAttempts ?? 0) + 1;
+	if (window.failWrite) {
+		window.failWrite = false;
+		window.failRead = outage === "save-and-refresh-error";
+		throw new Error("Internal write failure");
+	}
+	if (outage === "provider-defaults-late") { saveModeratorRoute(); }
+	if (outage === "late-autosave-enabled") { config[NOTICES.AUTOSAVE.field] = true; }
 	if (outage === "late-prefix-conflict") { config[fields.GAME_PREFIX] = "[Theirs]"; }
 	for (const route of request.routes ?? []) {
 		verifyRoute(route, instances.get(route.instanceId).name, instanceConfig(route.instanceId));
@@ -663,7 +702,13 @@ export const ControlContext = createContext({
 	async send(request) {
 		const response = previewResponse(request);
 		if (response !== undefined) { return response; }
-		if (request instanceof ControllerConfigGetRequest) { return config; }
+		if (request instanceof ControllerConfigGetRequest) {
+			if (window.failRead) {
+				window.failRead = false;
+				throw new Error("Internal read failure");
+			}
+			return config;
+		}
 		if (request instanceof InstanceConfigGetRequest) { return instanceConfig(request.id); }
 		if (request instanceof BotStatusRequest) { return readStatus(); }
 		if (request instanceof ControllerConfigSetRequest && outage === "rotation" && pendingStatus) {
@@ -727,7 +772,7 @@ export function useAccount() {
 			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
 			&& !(outage === "controller-reader" && permission === "core.controller.update_config")
 			&& !(outage === "no-controller" && permission === "core.controller.get_config")
-			&& !(outage === "no-instances" && permission === "core.instance.get_config")
+			&& !(outage === "hidden-instances" && permission === "core.instance.get_config")
 			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
 			&& !(outage === "no-access" && permission === "core.mod_pack.list"),
 	};
@@ -750,6 +795,10 @@ export function useInstances() {
 			};
 			window.addEventListener("other-admin", reroute);
 			return () => window.removeEventListener("other-admin", reroute);
+		}
+		if (outage === "provider-defaults-conflict") {
+			window.addEventListener("other-admin", saveModeratorRoute);
+			return () => window.removeEventListener("other-admin", saveModeratorRoute);
 		}
 		if (outage === "settings-conflict") {
 			const edit = () => {
@@ -787,10 +836,6 @@ export function useInstances() {
 	return [current];
 }
 export const notifyErrorHandler = () => error => {
-	if (outage.endsWith("-conflict") || outage.startsWith("provider-route-")) {
-		window.saveError = error.message;
-		return;
-	}
 	throw error;
 };
 export const PageLayout = ({children, nav}) => <main>

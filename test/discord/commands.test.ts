@@ -75,7 +75,7 @@ describe("the commands of a Discord server", () => {
 
 	it("are added or replaced by name, and only our own removed ones are deleted", async () => {
 		const rest = {
-			post: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
+			post: vi.fn(async () => ({})), patch: vi.fn(), delete: vi.fn(async () => ({})),
 			get: vi.fn(async () => [
 				{id: "7", name: "old", type: 1}, {id: "8", name: "of-another-tool", type: 1},
 				// In the menu of a message. It has nothing to do with /old.
@@ -91,7 +91,7 @@ describe("the commands of a Discord server", () => {
 	});
 
 	it("are not asked for when none was removed", async () => {
-		const rest = {post: vi.fn(), delete: vi.fn(), get: vi.fn()} satisfies CommandRest;
+		const rest = {post: vi.fn(), patch: vi.fn(), delete: vi.fn(), get: vi.fn()} satisfies CommandRest;
 		await syncCommands(rest, "42", guild, [], [], signal);
 		expect(rest.get).not.toHaveBeenCalled();
 	});
@@ -99,7 +99,7 @@ describe("the commands of a Discord server", () => {
 	it("are left alone once nobody waits for the change, because it can be out of date", async () => {
 		const stop = new AbortController();
 		const rest = {
-			post: vi.fn(), delete: vi.fn(),
+			post: vi.fn(), patch: vi.fn(), delete: vi.fn(),
 			get: vi.fn(async () => { stop.abort(); return [{id: "7", name: "old", type: 1}]; }),
 		} satisfies CommandRest;
 		await expect(syncCommands(rest, "42", guild, [], ["old"], stop.signal)).rejects.toThrow();

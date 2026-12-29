@@ -4,7 +4,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
 import {Command, CommandTree} from "@clusterio/lib";
-import {ciPage, cliPage, update} from "../scripts/docs.mjs";
+import {cliPage, update} from "../scripts/docs.mjs";
 import {declaration, fill, options} from "../scripts/pluginApi.mjs";
 
 test("CLI reference follows nested help, aliases and required flags without running commands", () => {
@@ -26,36 +26,6 @@ test("CLI reference follows nested help, aliases and required flags without runn
 	assert.ok(page.includes("`item` — Prototype name"));
 	assert.ok(page.includes("`--id <number>` — Instance ID"));
 	assert.ok(page.includes("`[--json]` — Output JSON"));
-});
-
-test("workflow reference sorts files and reads event forms, schedule, jobs and dependencies", () => {
-	const a = "name: A\non: workflow_dispatch\njobs:\n  lint:\n    uses: ./lint.yml\n";
-	const b = `name: B
-on:
-  schedule:
-    - cron: '0 * * * *'
-  push:
-    branches: [main]
-jobs:
-  check:
-    runs-on: windows-2025
-    needs: [lint, build]
-    steps:
-      - name: Check | verify
-        run: pnpm test
-      - uses: actions/upload-artifact@v7
-        with:
-          name: results
-          retention-days: 3
-`;
-	const page = ciPage({"b.yml": b, "a.yaml": a});
-	assert.equal(page, ciPage({"a.yaml": a, "b.yml": b.replaceAll("\n", "\r\n")}));
-	assert.ok(page.includes("`workflow_dispatch`"));
-	assert.ok(page.includes("`./lint.yml`"));
-	assert.ok(page.includes("`0 * * * *`"));
-	assert.ok(page.includes("branches `main`"));
-	assert.ok(page.includes("`windows-2025` | `lint`, `build` | Check \\| verify"));
-	assert.ok(page.includes("Upload `results` (3 days)"));
 });
 
 test("check reports missing and stale pages without repairing them", async t => {

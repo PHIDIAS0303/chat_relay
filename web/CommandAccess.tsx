@@ -89,7 +89,9 @@ export function AccessDialog({dialog}: {dialog?: AccessProps}) {
 		onCancel={dialog?.onCancel} onOk={dialog?.onSave} okText={accept} okButtonProps={{"aria-label": accept}}
 		confirmLoading={dialog?.saving} cancelButtonProps={{disabled: dialog?.saving}}
 		afterOpenChange={open => {
-			if (open && !document.activeElement?.matches("input")) { input.current?.focus(); }
+			// Only move focus from the dialog wrapper. A control may already be handling a key press.
+			const search = input.current?.input;
+			if (open && search && document.activeElement?.contains(search)) { search.focus(); }
 		}}>
 		{dialog && <AccessFields {...dialog} input={input} />}
 	</Modal>;

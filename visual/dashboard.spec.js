@@ -1,5 +1,5 @@
 import {test, expect} from "@playwright/test";
-import {previewAll, previewCount, openDashboard, openTemplates, routeButton, pluginToggle} from "./helpers.js";
+import {previewAll, previewCount, openDashboard, openTemplates, routeCheckbox, pluginToggle} from "./helpers.js";
 
 for (const width of [1040, 390]) {
 	test(`plugin notices preview and save only on confirmation at ${width}px`, async ({page}) => {
@@ -7,8 +7,8 @@ for (const width of [1040, 390]) {
 		await openDashboard(page, "provider");
 		await pluginToggle(page, "surface export").click();
 		const label = "Surface export finished";
-		const toggle = routeButton(page, label, "Maintenance");
-		await expect(toggle).toHaveAttribute("aria-pressed", "false");
+		const toggle = routeCheckbox(page, label, "Maintenance");
+		await expect(toggle).not.toBeChecked();
 		await openTemplates(page);
 		await previewAll(page);
 		const preview = page.getByRole("table", {name: "Discord preview"});
@@ -17,7 +17,7 @@ for (const width of [1040, 390]) {
 		await page.getByRole("tab", {name: "Settings"}).click();
 		await toggle.click();
 		await page.getByRole("button", {name: "Revert"}).click();
-		await expect(toggle).toHaveAttribute("aria-pressed", "false");
+		await expect(toggle).not.toBeChecked();
 		await toggle.click();
 		await page.getByRole("button", {name: "Apply"}).click();
 		await expect(page.getByRole("dialog")).toContainText("surface_export.export_finished");
@@ -73,9 +73,9 @@ for (const width of [1040, 390]) {
 		await expect(bar).toBeInViewport({ratio: 1});
 		const bounds = await bar.boundingBox();
 		expect(bounds.y + bounds.height).toBe(720 - 24);
-		const last = page.locator(".cr-dashboard button:enabled").last();
+		const last = routeCheckbox(page, "Research Complete", "Maintenance");
 		await last.focus();
-		const end = await last.boundingBox();
+		const end = await page.locator("label", {has: last}).boundingBox();
 		expect(end.y + end.height).toBeLessThanOrEqual(bounds.y);
 		await bar.getByText("Apply").click();
 		await page.getByRole("button", {name: "Back to editing"}).click();
@@ -220,14 +220,14 @@ test("bot actions and notification guidance are available on demand", async ({pa
 test("a first edit near the bottom stays visible above the pending changes bar", async ({page}) => {
 	await page.setViewportSize({width: 320, height: 568});
 	await openDashboard(page);
-	const last = page.locator(".cr-dashboard button:enabled").last();
+	const last = routeCheckbox(page, "Research Complete", "Maintenance");
 	await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 	await last.focus();
 	await last.press("Space");
 	const bar = page.getByRole("region", {name: "Unsaved changes"});
 	await expect(bar).toBeInViewport({ratio: 1});
 	await expect.poll(async () => {
-		const focused = await last.boundingBox();
+		const focused = await page.locator("label", {has: last}).boundingBox();
 		return focused.y + focused.height <= (await bar.boundingBox()).y;
 	}).toBe(true);
 	await page.keyboard.press("Tab");

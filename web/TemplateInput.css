@@ -132,7 +132,10 @@
 .cr-ping-options .cr-map-toggle { margin-left: 8px; }
 .cr-ping-options .cr-clock > small { flex-basis: 100%; }
 .cr-ping-options .cr-image-status { position: relative; }
-.cr-ping-options .cr-image-popup { left: -38px; right: auto; white-space: normal; }
+.cr-ping-options .cr-image-popup {
+	top: auto; bottom: 100%; left: -38px; right: auto; white-space: normal;
+	border-top: 0; border-bottom: 8px solid transparent;
+}
 .cr-atlas-example small { color: #afb8c5; }
 .cr-notice-label > .anticon { color: var(--cr-blue); margin-right: 4px; }
 .cr-notice-label .ant-btn { flex-shrink: 0; }

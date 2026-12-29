@@ -8,7 +8,7 @@ export default defineConfig({
 		setupFiles: ["test/noNetwork.ts"],
 		coverage: {
 			include: ["*.ts", "lib/**/*.ts", "discord/**/*.ts"],
-			reporter: ["text", "html", "json-summary"],
+			reporter: ["text", "html", "json-summary", "lcovonly"],
 		},
 	},
 });

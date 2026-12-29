@@ -357,7 +357,7 @@ describe("Relay: a gateway that fails with an unexpected error", () => {
 		const asked: string[] = [];
 		const bot = new DiscordBot(logger, async () => {}, () => {}, {
 			rest: () => ({
-				delete: vi.fn(),
+				patch: vi.fn(), delete: vi.fn(),
 				get: async route => {
 					asked.push(route);
 					return {id: "42", username: "FactoBot"};

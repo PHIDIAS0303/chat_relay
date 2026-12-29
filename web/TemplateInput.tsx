@@ -200,9 +200,8 @@ function ChatPings({preview, onPingChange, disabled, settings}: TemplateFieldPro
 	const mode = showsCoordinates(preview.pingMode) ? "coordinates" : preview.pingMode;
 	return <div className="cr-clock">
 		<div className="cr-clock-label">Pings
-			<GuidePopup className="cr-info" name="About enhanced pings" link="Enhanced pings with maps"
-				href="https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/atlas.md"
-				title="Atlas adds a map to the first authorized ping. Otherwise Discord shows coordinates only.">
+			<GuidePopup className="cr-info" name="About GPS pings"
+				title="To show coordinates without a map, choose Coordinates and turn Map off.">
 				<InfoCircleOutlined />
 			</GuidePopup>
 		</div>
@@ -306,8 +305,8 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 		if (disabled) { return; }
 		setCleared(!value);
 		keepChoice(value, wrap);
-		// Undoing a first edit must not turn the inherited wording into a permanent override.
-		const inherited = id && !current.saved && wrap && value === defaultBody(current, false, props.value);
+		// Typing the default with the shared layout restores inheritance, just like Restore default.
+		const inherited = id && wrap && value === defaultBody(current, false, props.value);
 		updateOverride(props, current, inherited ? "" : value, wrap);
 	};
 	const displayed = original || defaultBody(current, cleared, props.value);
@@ -328,7 +327,8 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 		</Button>}
 		{changed && <Text type="warning">
 			The plugin’s fields changed. The preview uses its default until you review and edit this template.
-			{!problem && <Button type="link" disabled={disabled} onClick={() => update(text)}>
+			{!problem && <Button type="link" disabled={disabled}
+				onClick={() => updateOverride(props, current, text, wrapped)}>
 				Use this template
 			</Button>}
 		</Text>}

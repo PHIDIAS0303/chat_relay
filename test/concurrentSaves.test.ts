@@ -8,7 +8,7 @@ import {PLUGIN_TEMPLATES} from "../lib/pluginTemplates.js";
 import {controllerSettingsRequest} from "../lib/settingsSave.js";
 import {
 	DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, DETECT_TRANSFERS, GAME_PREFIX, INVITE, PING_COORDINATES,
-	TEMPLATE, TO_DISCORD, TOKEN, keyOf, valuesOf,
+	SEPARATE_MAINTENANCE, TEMPLATE, TO_DISCORD, TOKEN, keyOf, valuesOf,
 } from "../lib/settings.js";
 import {startController} from "./controller.js";
 
@@ -53,6 +53,43 @@ describe("When two admins have the page open", () => {
 		);
 		expect(stored(field)).toBe(kept);
 		expect(stored(AUTOSAVES)).toBe(alert);
+	});
+
+	test.for([false, true])("changing channel mode rechecks all plugin routes (with patch %s)", async (
+		withPatch, {cluster: {openPage, stored}},
+	) => {
+		await openPage()({[SEPARATE_MAINTENANCE]: "true"});
+		const [first, second] = [openPage(), openPage()];
+		const route = {"guard.griefing": {enabled: true, maintenance: true}};
+		await first({[PLUGIN_NOTIFICATIONS]: route});
+		const changes = {
+			[SEPARATE_MAINTENANCE]: "false",
+			...withPatch && {[PLUGIN_NOTIFICATIONS]: {"other.notice": on}},
+		};
+		await expect(second(changes)).rejects.toThrow("Changed since your review: Plugin notifications.");
+		expect(stored(SEPARATE_MAINTENANCE)).toBe(true);
+		expect(stored(PLUGIN_NOTIFICATIONS)).toEqual(route);
+		await openPage()(changes);
+		expect(stored(SEPARATE_MAINTENANCE)).toBe(false);
+		expect(stored(PLUGIN_NOTIFICATIONS)).toEqual({...route, ...withPatch && {"other.notice": on}});
+	});
+
+	test("a switch to one channel cannot redirect a newly enabled built-in staff alert", async ({cluster}) => {
+		const {openPage, stored} = cluster;
+		await openPage()({[SEPARATE_MAINTENANCE]: "true"});
+		const [first, second] = [openPage(), openPage()];
+		await first({[AUTOSAVES]: "true"});
+		await expect(second({[SEPARATE_MAINTENANCE]: "false"})).rejects.toThrow("Changed since your review: Autosaves");
+		expect(stored(SEPARATE_MAINTENANCE)).toBe(true);
+		expect(stored(AUTOSAVES)).toBe(true);
+	});
+
+	test("an older tab cannot switch modes without reviewing the plugin choices", async ({cluster}) => {
+		const current = cluster.stored(SEPARATE_MAINTENANCE);
+		const old = new ControllerSettingsSaveRequest({[SEPARATE_MAINTENANCE]: String(!current)},
+			{[SEPARATE_MAINTENANCE]: Boolean(current)});
+		await expect(cluster.call(old)).rejects.toThrow("Reload the dashboard");
+		expect(cluster.stored(SEPARATE_MAINTENANCE)).toBe(current);
 	});
 
 	test("the second save of the same plugin event is refused, and another event is kept", async ({cluster}) => {

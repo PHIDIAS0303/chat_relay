@@ -1,6 +1,43 @@
 import {test, expect} from "@playwright/test";
 import {labels, routingTable, openDashboard, clearPicker, routeButton, bothButton, pluginToggle} from "./helpers.js";
 
+const deliverySummary = dialog => dialog.getByRole("group", {name: "Notification delivery"});
+
+for (const width of [1334, 390, 320]) {
+	test(`six changes stay in six rows with one short channel summary at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: width === 1334 ? 900 : 600});
+		await openDashboard(page);
+		for (const label of ["Player kicks", "Player joins and leaves", "Instance status", "Rocket launched"]) {
+			await page.getByLabel(`${label} · Maintenance`, {exact: true}).click();
+		}
+		await page.getByRole("combobox", {name: "Maintenance channel for Default"}).press("ArrowDown");
+		await page.locator(".ant-select-item-option").filter({hasText: "news"}).click();
+		await page.getByRole("button", {name: "Apply"}).click();
+		const dialog = page.getByRole("dialog", {name: "Review 6 changes"});
+		await expect(dialog.locator("tbody tr")).toHaveCount(6);
+		await expect(dialog.getByRole("row", {name: /Regular Both/})).toHaveCount(4);
+		await expect(dialog.getByRole("row", {name: /Instance status On Off/})).toHaveCount(1);
+		await expect(dialog.getByRole("row", {name: /Maintenance channel.*operations.*news/})).toHaveCount(1);
+		await expect(dialog).not.toContainText(/After saving|Dev One|Dev Two/);
+		await expect(deliverySummary(dialog)).toHaveText("Multiple channels");
+		const list = dialog.getByRole("region", {name: "Changes to review"});
+		expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+		if (width === 1334) {
+			expect(await list.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+		}
+		await expect(dialog.getByRole("button", {name: "Confirm save"})).toBeInViewport({ratio: 1});
+		await dialog.getByRole("button", {name: "Back to editing"}).click();
+		await expect(dialog).toBeHidden();
+		await page.getByRole("button", {name: "Apply"}).press("Enter");
+		await expect(dialog.locator("tbody tr")).toHaveCount(6);
+		await expect(dialog.locator(":focus")).toHaveCount(1);
+		await page.keyboard.press("Escape");
+		await expect(dialog).toBeHidden();
+		const writes = await page.evaluate(() => [window.controllerWrites, window.instanceWrites]);
+		expect(writes).toEqual([undefined, undefined]);
+	});
+}
+
 for (const label of ["Research Complete", "Surface export finished"]) {
 	test(`concurrent switch to single channel prevents a stale ${label} save`, async ({page}) => {
 		await openDashboard(page, "provider-mode-conflict");
@@ -46,7 +83,7 @@ for (const [route, label, side, changed] of [
 		if (label === "Surface export finished") { await pluginToggle(page, "surface export").click(); }
 		await routeButton(page, label, side).click();
 		await page.getByRole("button", {name: "Apply"}).click();
-		await expect(page.getByRole("dialog")).toContainText("After saving");
+		await expect(deliverySummary(page.getByRole("dialog"))).toBeVisible();
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await page.getByText("Confirm save").click();
 		if (changed) {
@@ -247,11 +284,11 @@ for (const width of [1040, 390]) {
 		const save = page.getByRole("button", {name: "Apply"});
 		await save.click();
 		const review = page.getByRole("dialog");
-		const delivery = review.getByRole("group", {name: "Instance status after saving"});
+		const delivery = deliverySummary(review);
 		await expect(review.getByRole("row", {name: /Destination Maintenance Both/})).toBeVisible();
-		await expect(delivery).toContainText("Dev One, Dev Two");
-		await expect(delivery).toContainText("No regular channel set");
-		await expect(delivery.getByText("Solar / #operations")).toHaveCount(1);
+		await expect(delivery).not.toContainText(/Dev One|Dev Two|Multiple channels/);
+		await expect(delivery).toContainText("Regular channel missing");
+		await expect(delivery.getByText("#operations", {exact: true})).toHaveCount(1);
 		await expect(delivery).not.toContainText("#chat");
 		await expect(delivery).not.toContainText("Nothing will be sent");
 		expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -274,13 +311,38 @@ test("review distinguishes per-instance plugin routes, default host routes and d
 	await bothButton(page, "Host connections").click();
 	await routeButton(page, "Research Complete", "Regular").click();
 	await page.getByRole("button", {name: "Apply"}).click();
-	const group = name => page.getByRole("dialog").getByRole("group", {name: `${name} after saving`});
-	const plugin = group("surface_export.export_finished");
-	await expect(plugin).toContainText(/Dev One.*#chat.*#operations.*Dev Two.*#outpost.*#operations/s);
-	const host = group("Host connections");
-	await expect(host).toContainText(/Default.*#chat.*#operations/s);
-	await expect(host).not.toContainText("#outpost");
-	await expect(group("Research Complete")).toContainText("Nothing will be sent");
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByRole("row", {name: /surface_export.export_finished Off Both/})).toBeVisible();
+	await expect(dialog.getByRole("row", {name: /Host connections · Destination Maintenance Both/})).toBeVisible();
+	await expect(dialog.getByRole("row", {name: /Research Complete On Off/})).toBeVisible();
+	await expect(deliverySummary(dialog)).toHaveText("Multiple channels");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+});
+
+test("a host alert uses only the default channel, even when instances have overrides", async ({page}) => {
+	await openDashboard(page);
+	await page.getByLabel("Host connections · Maintenance", {exact: true}).click();
+	await page.getByLabel("Host connections · Regular", {exact: true}).click();
+	await page.getByRole("button", {name: "Apply"}).click();
+	await expect(deliverySummary(page.getByRole("dialog"))).toHaveText("#chat");
+});
+
+test("turning a notice off needs only its comparison", async ({page}) => {
+	await openDashboard(page);
+	await page.getByLabel("Research Complete · Regular", {exact: true}).click();
+	await page.getByRole("button", {name: "Apply"}).click();
+	const dialog = page.getByRole("dialog", {name: "Review 1 change"});
+	await expect(dialog.getByRole("row", {name: /Research Complete On Off/})).toBeVisible();
+	await expect(dialog.locator("tbody tr")).toHaveCount(1);
+	await expect(deliverySummary(dialog)).toHaveCount(0);
+});
+
+test("an enabled alert with no instances does not promise delivery to the default", async ({page}) => {
+	await openDashboard(page, "no-instances");
+	await page.getByLabel("Instance status · Regular", {exact: true}).click();
+	await page.getByRole("button", {name: "Apply"}).click();
+	const summary = deliverySummary(page.getByRole("dialog"));
+	await expect(summary).toHaveText("No instances. Nothing will be sent.");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
@@ -296,8 +358,11 @@ test("review shows a stale override as skipped when the default server changes",
 	await expect(status.getByText("Channel skipped", {exact: true})).toBeVisible();
 	await bothButton(page, "Instance status").click();
 	await page.getByRole("button", {name: "Apply"}).click();
-	const delivery = page.getByRole("dialog").getByRole("group", {name: "Instance status after saving"});
-	await expect(delivery).toContainText(/Dev One.*#lunar-chat.*Maintenance channel skipped/s);
+	const dialog = page.getByRole("dialog");
+	const delivery = deliverySummary(dialog);
+	await expect(dialog.getByRole("row", {name: /Chat channel.*#lunar-chat/})).toBeVisible();
+	await expect(delivery).toContainText("Maintenance channel skipped");
+	await expect(delivery).not.toContainText("Maintenance channel missing");
 	await expect(delivery).not.toContainText("#operations");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
@@ -306,8 +371,8 @@ test("review distinguishes unverified channels from empty routes", async ({page}
 	await openDashboard(page, "missing-both");
 	await bothButton(page, "Instance status").click();
 	await page.getByRole("button", {name: "Apply"}).click();
-	const delivery = page.getByRole("dialog").getByRole("group", {name: "Instance status after saving"});
-	await expect(delivery).toContainText("Could not verify");
+	const delivery = deliverySummary(page.getByRole("dialog"));
+	await expect(delivery.getByText("Could not verify all channels")).toHaveCount(1);
 	await expect(delivery).toContainText("#outpost");
 	await expect(delivery).not.toContainText("Nothing will be sent");
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
@@ -537,10 +602,11 @@ test("plugin notices review distinguishes a remembered route from single-channel
 	await page.getByRole("button", {name: "Apply"}).click();
 	const review = page.getByRole("dialog");
 	await expect(review).toContainText("Chat (Maintenance Only saved)");
-	const delivery = review.getByRole("group", {name: "surface_export.export_finished after saving"});
-	await expect(delivery).toContainText("#chat");
-	await expect(delivery).toContainText("#outpost");
-	await expect(delivery).not.toContainText("#operations");
+	await expect(deliverySummary(review)).toHaveText("Multiple channels");
+	await review.getByText("Back to editing").click();
+	await page.getByRole("button", {name: "Reset Dev Two to default"}).click();
+	await page.getByRole("button", {name: "Apply"}).click();
+	await expect(deliverySummary(review)).toHaveText("#chat");
 });
 
 test("plugin notices save patches only reviewed events, preserving another admin’s opt-out", async ({page}) => {

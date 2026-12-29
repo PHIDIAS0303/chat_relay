@@ -71,8 +71,9 @@ async function notifications({browser, source, film}) {
 		await cue("");
 		await click(apply(page));
 		const dialog = page.getByRole("dialog");
-		const delivery = dialog.getByRole("group", {name: "Instance status after saving"});
-		await expect(delivery).toContainText(/Dev One.*#lunar-chat.*Maintenance channel skipped/s);
+		const delivery = dialog.getByRole("group", {name: "Notification delivery"});
+		await expect(dialog.getByRole("row", {name: /Chat channel.*#lunar-chat/})).toBeVisible();
+		await expect(delivery).toContainText("Maintenance channel skipped");
 		await expect(delivery).not.toContainText("#operations");
 		await page.mouse.move(355, 445, {steps: 8});
 		await pause(520);

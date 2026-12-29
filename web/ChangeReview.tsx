@@ -1,4 +1,4 @@
-import {Fragment, useLayoutEffect, useRef, useState, type ReactNode} from "react";
+import {useLayoutEffect, useRef, useState, type ReactNode} from "react";
 import {Button, Modal, Space, Typography} from "antd";
 import {
 	ArrowRightOutlined, CloseOutlined, DatabaseOutlined, DesktopOutlined, InfoCircleOutlined,
@@ -18,6 +18,7 @@ export interface Change {
 
 interface ChangeReviewProps {
 	changes: readonly Change[];
+	footerNote?: ReactNode;
 	saving: boolean;
 	notice?: string;
 	onDismiss: () => void;
@@ -48,21 +49,21 @@ function Comparisons({changes}: {changes: readonly Change[]}) {
 					<th scope="col">Current</th>
 					<th scope="col">New</th>
 				</tr></thead>
-				<tbody>{rows.map(change => <Fragment key={change.key}>
-					<tr>
-						<th scope="row"><span className="change-scope">{group} </span>{change.label}</th>
-						<td>{change.before}</td>
-						<td><div className="change-next"><ArrowRightOutlined aria-hidden />{change.after}</div></td>
-					</tr>
-					{change.detail && <tr className="change-detail"><td colSpan={3}>{change.detail}</td></tr>}
-				</Fragment>)}</tbody>
+				<tbody>{rows.map(change => <tr key={change.key}>
+					<th scope="row">
+						<span className="change-scope">{group} </span>{change.label}
+						{change.detail && <div className="change-detail">{change.detail}</div>}
+					</th>
+					<td>{change.before}</td>
+					<td><div className="change-next"><ArrowRightOutlined aria-hidden />{change.after}</div></td>
+				</tr>)}</tbody>
 			</table>;
 		})}
 	</div>;
 }
 
 export function ChangeReview({
-	changes, saving, problem, problemLink, where, onDiscard, onSave, notice, onDismiss,
+	changes, footerNote, saving, problem, problemLink, where, onDiscard, onSave, notice, onDismiss,
 }: ChangeReviewProps) {
 	const [open, setOpen] = useState(false);
 	const count = changes.length;
@@ -121,6 +122,10 @@ export function ChangeReview({
 		</section>
 		<Modal className="change-review-dialog" title={`Review ${summary}`} open={open} width={676} centered
 			destroyOnHidden okText="Confirm save" cancelText="Back to editing"
+			footer={(_, {CancelBtn, OkBtn}) => <>
+				{footerNote}
+				<div className="change-buttons"><CancelBtn /><OkBtn /></div>
+			</>}
 			confirmLoading={saving} okButtonProps={{disabled: blocked}} cancelButtonProps={{disabled: saving}}
 			onCancel={() => { if (!saving) { setOpen(false); } }} onOk={confirm}
 		>

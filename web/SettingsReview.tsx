@@ -17,7 +17,7 @@ import {
 	describeOverride, describeValue, isChannelField, keyOf, messageSetting, reviewLabel,
 	type Edit, type Owner, type Value,
 } from "../lib/settings.js";
-import {NoticeDelivery} from "./NoticeDelivery.js";
+import {NoticeDelivery, type Delivery} from "./NoticeDelivery.js";
 import {noticeTargets} from "./useNoticeRoutes.js";
 import {ChangeReview, type Change} from "./ChangeReview.js";
 import {ALL_SERVERS, type Lookups} from "./DiscordLookupContext.js";
@@ -151,74 +151,77 @@ export function SettingsReview(props: SettingsReviewProps) {
 
 	const targets = edits.length ? noticeTargets(rows, lookups.channels) : [];
 	const separate = settings.get(null, SEPARATE_MAINTENANCE) === true;
+	const changes = edits.flatMap<Change & {delivery?: Delivery}>(edit => {
+		const notice = Object.values(NOTICES).find(item => (
+			item.field === edit.field || item.maintenanceField === edit.field || item.bothField === edit.field
+		));
+		if (notice) {
+			const {field, maintenanceField, bothField} = notice;
+			const changed = (key: string) => settings.edits.has(keyOf(null, key));
+			if (edit.field === bothField && changed(maintenanceField)) { return []; }
+			const delivery = {
+				host: notice === NOTICES.HOST,
+				choice: {
+					enabled: settings.get(null, field) === true,
+					maintenance: settings.get(null, maintenanceField) === true,
+					both: settings.get(null, bothField) === true,
+				},
+			};
+			if (edit.field === field) {
+				const routeChanged = changed(maintenanceField) || changed(bothField);
+				return [{...reviewChange(edit, props), delivery: routeChanged ? undefined : delivery}];
+			}
+			const destination = (get: RelaySettings["get"]) => {
+				if (!get(null, maintenanceField)) { return "Regular"; }
+				const mode = get(null, bothField) ? "Both" : "Maintenance";
+				return get(null, SEPARATE_MAINTENANCE) ? mode : `Regular (${mode} saved)`;
+			};
+			return [{
+				key: maintenanceField, group: "Controller", label: reviewLabel(maintenanceField),
+				before: destination(settings.savedOf), after: destination(settings.get), delivery,
+			}];
+		}
+		if (edit.field === PLUGIN_TEMPLATES) {
+			const before = storedTemplates(settings.savedOf(null, edit.field));
+			const after = storedTemplates(edit.value, true);
+			return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+				.filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+				.map(key => ({
+					key: `template.${key}`, group: "Plugin templates", label: key,
+					before: describeOverride(before[key]?.override), after: describeOverride(after[key]?.override),
+					detail: before[key] && after[key] && before[key].schema !== after[key].schema
+						? "Use this template with the plugin’s updated fields." : undefined,
+				}));
+		}
+		const saved = choices(settings.savedOf(null, PLUGIN_NOTIFICATIONS));
+		const defaults = initialChoices(props.events);
+		const wasSeparate = settings.savedOf(null, SEPARATE_MAINTENANCE) === true;
+		const before = (key: string) => (saved[key]
+			? describeChoice(saved[key], wasSeparate) : describeDelivery(key, saved, defaults, wasSeparate));
+		if (edit.field === SEPARATE_MAINTENANCE) {
+			// The switch alone can start, stop or move an event that nobody edited.
+			const draft = choices(settings.get(null, PLUGIN_NOTIFICATIONS));
+			const listed = changedChoices(saved, draft);
+			const was = (key: string) => describeDelivery(key, saved, defaults, wasSeparate);
+			const now = (key: string) => describeDelivery(key, draft, defaults, separate);
+			const moved = props.events.filter(({key}) => !listed[key] && was(key) !== now(key));
+			return [reviewChange(edit, props), ...moved.map(({key}) => ({
+				key, group: "Plugin notifications", label: key, before: was(key), after: now(key),
+				delivery: {choice: withDefaults(draft, defaults, separate)[key] ?? disabled},
+			}))];
+		}
+		if (edit.field !== PLUGIN_NOTIFICATIONS) { return [reviewChange(edit, props)]; }
+		return Object.entries(changedChoices(saved, edit.value)).map(([key, value]) => ({
+			key, group: "Plugin notifications", label: key,
+			before: before(key),
+			after: describeChoice(value, separate),
+			delivery: {choice: value},
+		}));
+	});
 	return <ChangeReview
-		changes={edits.flatMap<Change>(edit => {
-			const notice = Object.values(NOTICES).find(item => (
-				item.field === edit.field || item.maintenanceField === edit.field || item.bothField === edit.field
-			));
-			if (notice) {
-				const {label, field, maintenanceField, bothField} = notice;
-				const changed = (key: string) => settings.edits.has(keyOf(null, key));
-				if (edit.field === bothField && changed(maintenanceField)) { return []; }
-				const detail = <NoticeDelivery label={label} host={notice === NOTICES.HOST} separate={separate}
-					targets={targets} choice={{
-						enabled: settings.get(null, field) === true,
-						maintenance: settings.get(null, maintenanceField) === true,
-						both: settings.get(null, bothField) === true,
-					}} />;
-				if (edit.field === field) {
-					const routeChanged = changed(maintenanceField) || changed(bothField);
-					return [{...reviewChange(edit, props), detail: routeChanged ? undefined : detail}];
-				}
-				const destination = (get: RelaySettings["get"]) => {
-					if (!get(null, maintenanceField)) { return "Regular"; }
-					const mode = get(null, bothField) ? "Both" : "Maintenance";
-					return get(null, SEPARATE_MAINTENANCE) ? mode : `Regular (${mode} saved)`;
-				};
-				return [{
-					key: maintenanceField, group: "Controller", label: reviewLabel(maintenanceField),
-					before: destination(settings.savedOf), after: destination(settings.get), detail,
-				}];
-			}
-			if (edit.field === PLUGIN_TEMPLATES) {
-				const before = storedTemplates(settings.savedOf(null, edit.field));
-				const after = storedTemplates(edit.value, true);
-				return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-					.filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
-					.map(key => ({
-						key: `template.${key}`, group: "Plugin templates", label: key,
-						before: describeOverride(before[key]?.override), after: describeOverride(after[key]?.override),
-						detail: before[key] && after[key] && before[key].schema !== after[key].schema
-							? "Use this template with the plugin’s updated fields." : undefined,
-					}));
-			}
-			const saved = choices(settings.savedOf(null, PLUGIN_NOTIFICATIONS));
-			const defaults = initialChoices(props.events);
-			const wasSeparate = settings.savedOf(null, SEPARATE_MAINTENANCE) === true;
-			const before = (key: string) => (saved[key]
-				? describeChoice(saved[key], wasSeparate) : describeDelivery(key, saved, defaults, wasSeparate));
-			if (edit.field === SEPARATE_MAINTENANCE) {
-				// The switch alone can start, stop or move an event that nobody edited.
-				const draft = choices(settings.get(null, PLUGIN_NOTIFICATIONS));
-				const listed = changedChoices(saved, draft);
-				const was = (key: string) => describeDelivery(key, saved, defaults, wasSeparate);
-				const now = (key: string) => describeDelivery(key, draft, defaults, separate);
-				const moved = props.events.filter(({key}) => !listed[key] && was(key) !== now(key));
-				return [reviewChange(edit, props), ...moved.map(({key}) => ({
-					key, group: "Plugin notifications", label: key, before: was(key), after: now(key),
-					detail: <NoticeDelivery label={key} host={false} separate={separate} targets={targets}
-						choice={withDefaults(draft, defaults, separate)[key] ?? disabled} />,
-				}))];
-			}
-			if (edit.field !== PLUGIN_NOTIFICATIONS) { return [reviewChange(edit, props)]; }
-			return Object.entries(changedChoices(saved, edit.value)).map(([key, value]) => ({
-				key, group: "Plugin notifications", label: key,
-				before: before(key),
-				after: describeChoice(value, separate),
-				detail: <NoticeDelivery label={key} host={false} separate={separate}
-					targets={targets} choice={value} />,
-			}));
-		})}
+		changes={changes}
+		footerNote={<NoticeDelivery targets={targets} separate={separate}
+			deliveries={changes.flatMap(change => change.delivery ?? [])} />}
 		problem={problem?.text}
 		problemLink={problem && problem.tab !== tab && <Button type="link" size="small" className="cr-inline-link"
 			onClick={() => openTab(problem.tab)}>Open {TAB_NAMES[problem.tab]}</Button>}

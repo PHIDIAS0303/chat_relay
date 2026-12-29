@@ -94,9 +94,14 @@ export function Notifications({settings, separate, canWriteController, events, r
 		</div>;
 		const targets = field === NOTICES.HOST.field ? routes.host : routes.instances;
 		const pairs = values.map(value => destinations(value, separate));
+		const issues = [...new Set(targets.flatMap(({problem}, i) => (
+			problem && pairs.some(pair => pair[i]) ? [problem] : []
+		)))];
+		const issueId = (i: number) => `${idPrefix}-issue-${field}-${i}`;
 		function side(i: 0 | 1) {
 			const target = targets[i];
 			const description = `${idPrefix}-${field}-${i}`;
+			const issue = issues.indexOf(target.problem);
 			const checked = pairs.every(pair => pair[i]);
 			const mixed = !checked && pairs.some(pair => pair[i]);
 			// Joins and leaves can disagree. Keep each event's other destination intact.
@@ -109,16 +114,14 @@ export function Notifications({settings, separate, canWriteController, events, r
 			}
 			return <label className="cr-destination" data-maintenance={i === 1 || undefined}
 				data-empty={target.empty || undefined}>
-				<input type="checkbox" aria-label={`${label} · ${target.name}`} aria-describedby={description}
+				<input type="checkbox" aria-label={`${label} · ${target.name}`}
+					aria-describedby={issue < 0 ? description : `${description} ${issueId(issue)}`}
 					checked={checked} disabled={!canWriteController || locked?.[i]}
 					ref={node => { if (node) { node.indeterminate = mixed; } }}
 					onChange={e => change(e.currentTarget.checked)} />
 				<span>{target.name}<small id={description}>{target.label}</small></span>
 			</label>;
 		}
-		const issues = targets.flatMap(({problem}, i) => (
-			problem && pairs.some(pair => pair[i]) ? [problem] : []
-		));
 		return <div key={field} className="cr-notice">
 			<div>
 				<div className="cr-notice-events">
@@ -132,7 +135,7 @@ export function Notifications({settings, separate, canWriteController, events, r
 					Detect transfers and reconnects
 				</label>}
 				{note && <div className="cr-muted">{note}</div>}
-				{issues.length > 0 && <div className="cr-muted">{[...new Set(issues)].join(" · ")}</div>}
+				{issues.map((issue, i) => <div className="cr-muted" key={issue} id={issueId(i)}>{issue}</div>)}
 			</div>
 			<div role="group" aria-label={label} className="cr-destinations">
 				{side(0)}{separate && side(1)}

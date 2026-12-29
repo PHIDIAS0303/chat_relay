@@ -355,6 +355,22 @@ test("review distinguishes per-instance plugin routes, default host routes and d
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
+for (const [scenario, label] of [["missing-regular", "Check maintenance channel access"], ["provider-defaults", "#operations"]]) {
+	test(`a skipped maintenance route remains visible and accessible alongside ${label}`, async ({page}) => {
+		await openDashboard(page, scenario);
+		const server = page.getByRole("combobox", {name: "Discord server for Dev Two"});
+		await server.press("ArrowDown");
+		await server.fill("200000000000000002");
+		await page.getByText("#lunar-chat", {exact: true}).click();
+		const box = routeCheckbox(page, "Instance status", "Maintenance");
+		const row = page.locator(".cr-notice", {has: box});
+		await expect(row).toContainText(label);
+		await expect(row).toContainText("Maintenance channel skipped for Dev Two");
+		await expect(box).toHaveAccessibleDescription(new RegExp(label + ".*Maintenance channel skipped for Dev Two"));
+		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	});
+}
+
 test("review shows a stale override as skipped when the default server changes", async ({page}) => {
 	await openDashboard(page, "move");
 	const server = page.getByRole("combobox", {name: "Discord server for Default"});
@@ -830,6 +846,11 @@ test("a single channel turns a default for both places back on when every place 
 test("a plugin default for both can still be disabled with all 256 places taken", async ({page}) => {
 	await openDashboard(page, "provider-defaults-full-both");
 	await pluginToggle(page, "guard").click();
+	const joined = routeCheckbox(page, "Joined", "Regular");
+	await joined.uncheck();
+	await joined.check();
+	await expect(joined).toBeChecked();
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
 	const notice = page.locator(".cr-notice", {hasText: "Griefing found"});
 	const boxes = notice.getByRole("checkbox");
 	await expect(boxes).toHaveCount(2);

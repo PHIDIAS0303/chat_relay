@@ -23,17 +23,17 @@ function summarize(targets: Target[], side: Side) {
 	const first = active[0];
 	const multiple = active.some(place => place.channelId !== first.channelId);
 	const missing = targets.filter(target => target[side] === "missing" && !isSkipped(target));
-	function problem() {
-		if (!targets.length) { return "All instances are off"; }
-		if (routes.includes("checking")) { return "Checking channels…"; }
-		if (routes.includes("unavailable")) { return `Check ${words} channel access`; }
-		const unset = missing.length ? `No ${words} channel for ${missing.map(t => t.name).join(", ")}` : "";
-		return [warning, unset].filter(Boolean).join(" · ");
-	}
-	const issue = problem();
-	if (!first) { return {label: issue, name, problem: "", empty: true}; }
-	const label = multiple ? "Multiple channels" : channelLabel(first.channelName, first.kind);
-	return {label, name, problem: issue, empty: false};
+	const issues = [
+		!targets.length && "All instances are off",
+		routes.includes("unavailable") && `Check ${words} channel access`,
+		routes.includes("checking") && "Checking channels…",
+		warning,
+		missing.length > 0 && `No ${words} channel for ${missing.map(t => t.name).join(", ")}`,
+	].filter((text): text is string => Boolean(text));
+	// Use the first issue as the label when there's no channel name. Keep other instances' warnings.
+	const label = first ? (multiple ? "Multiple channels" : channelLabel(first.channelName, first.kind))
+		: issues.shift() ?? "No Channel Selected";
+	return {label, name, problem: issues.join(" · "), empty: !first};
 }
 
 /** Read the pickers' existing lookups. Draft channel names never authorize a send. */

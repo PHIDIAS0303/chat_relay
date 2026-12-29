@@ -1,6 +1,7 @@
 import {useCallback, useContext, useEffect, useState, type ContextType} from "react";
 import * as lib from "@clusterio/lib";
 import {ControlContext, notifyErrorHandler} from "@clusterio/web_ui";
+import {useLogger} from "./LoggerContext.js";
 import {changedChoices, PLUGIN_NOTIFICATIONS} from "../lib/pluginSettings.js";
 import {
 	TOKEN, batches, keyOf, valuesOf, withEdit, withoutStored,
@@ -34,6 +35,8 @@ export interface RelaySettings {
 	/** Reset temporary editor state only on an explicit discard or a completed save. */
 	readonly draftId: number;
 	readonly saving: boolean;
+	readonly saveNotice?: string;
+	dismissNotice: () => void;
 	/** The value the page shows: the edit when there is one, the stored value otherwise. */
 	get: (owner: Owner, field: string) => Value;
 	text: (owner: Owner, field: string) => string | null;
@@ -57,6 +60,7 @@ const readConfig = (control: ContextType<typeof ControlContext>, owner: Owner): 
  */
 export function useRelaySettings(instanceIds: readonly number[], readController: boolean): RelaySettings {
 	const control = useContext(ControlContext);
+	const logger = useLogger();
 	const [saved, setSaved] = useState<ReadonlyMap<string, Value> | null>(null);
 	const [unread, setUnread] = useState<ReadonlySet<Owner>>(new Set());
 	const [{base, edits}, setDraft] = useState<SettingsDraft>({base: new Map(), edits: new Map()});
@@ -64,6 +68,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	const reviewed = reviewedSettings({saved, edits, base});
 	const {savedOf, get} = reviewed;
 	const [saving, setSaving] = useState(false);
+	const [saveNotice, setSaveNotice] = useState<string>();
 	const [asked, setAsked] = useState(0);
 	const ids = instanceIds.join(",");
 
@@ -105,6 +110,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 	}, [control, ids, readController, asked]);
 
 	const setMany = (owner: Owner, fields: Record<string, Value>) => {
+		setSaveNotice(undefined);
 		setDraft(before => ({
 			base: new Map([...before.base, ...affectedFields(owner, field => field in fields).map(
 				(field): [string, Value] => [keyOf(owner, field), savedOf(owner, field)],
@@ -196,13 +202,21 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		} catch (err) {
 			// Another admin may have saved between readAgain and the controller's comparison.
 			// Refresh the refused review, never replay the write or discard a newer draft.
+			let refreshFailed = false;
 			if (refresh) {
 				try { rebase(await readAgain([...refresh])); } catch {
-					notifyErrorHandler("Could not refresh the review")(new Error("Refresh before reviewing again."));
+					refreshFailed = true;
 				}
 			}
-			const error = err instanceof Error ? err : new Error(String(err));
-			notifyErrorHandler("Error saving the Chat Relay settings")(error);
+			// Keep both the warning and the next action visible. Unexpected errors can include private values.
+			let message = "Could not confirm the save. Check your edits.";
+			if (err instanceof lib.ValidationError) {
+				message = err.message;
+			} else {
+				logger.error("[Chat Relay] Could not confirm a settings save.");
+			}
+			if (refreshFailed) { message += " We could not refresh the review. Check again before saving."; }
+			setSaveNotice(message);
 		} finally {
 			// A setting that was edited again meanwhile is now an edit of what this save stored. Not so for plugin
 			// notifications: other admins' events are stored with them, and the newer draft would turn those off.
@@ -229,6 +243,8 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		edits,
 		draftId,
 		saving,
+		saveNotice,
+		dismissNotice: () => setSaveNotice(undefined),
 		get,
 		text: (owner, field) => {
 			const value = get(owner, field);
@@ -238,6 +254,7 @@ export function useRelaySettings(instanceIds: readonly number[], readController:
 		set: (owner, field, value) => setMany(owner, {[field]: value}),
 		setMany,
 		discard: () => {
+			setSaveNotice(undefined);
 			setDraft({base: new Map(), edits: new Map()});
 			setDraftId(id => id + 1);
 		},

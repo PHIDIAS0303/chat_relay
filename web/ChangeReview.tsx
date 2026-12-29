@@ -1,11 +1,15 @@
-import {Fragment, useLayoutEffect, useRef, useState, type ReactNode} from "react";
+import {useLayoutEffect, useRef, useState, type ReactNode} from "react";
 import {Button, Modal, Space, Typography} from "antd";
+import {
+	ArrowRightOutlined, CloseOutlined, DatabaseOutlined, DesktopOutlined, InfoCircleOutlined,
+} from "@ant-design/icons";
 import "./ChangeReview.css";
 
 /** Supply display-safe values only. Storage, validation and permissions belong to the caller. */
 export interface Change {
 	key: string;
 	group: string;
+	instanceId?: number;
 	label: string;
 	before: string;
 	after: string;
@@ -14,7 +18,10 @@ export interface Change {
 
 interface ChangeReviewProps {
 	changes: readonly Change[];
+	footerNote?: ReactNode;
 	saving: boolean;
+	notice?: string;
+	onDismiss: () => void;
 	problem?: string;
 	/** Leads to the problem when its field is out of view. */
 	problemLink?: ReactNode;
@@ -24,12 +31,45 @@ interface ChangeReviewProps {
 	onSave: () => Promise<void>;
 }
 
-export function ChangeReview({changes, saving, problem, problemLink, where, onDiscard, onSave}: ChangeReviewProps) {
+function Comparisons({changes}: {changes: readonly Change[]}) {
+	// Instance names need not be unique. Preserve the first edit's order within and across groups.
+	const groups = new Map<string, Change[]>();
+	for (const change of changes) {
+		const key = change.instanceId === undefined ? change.group : `instance:${change.instanceId}`;
+		const rows = groups.get(key);
+		if (rows) { rows.push(change); } else { groups.set(key, [change]); }
+	}
+	return <div className="change-review-list" role="region" aria-label="Changes to review" tabIndex={0}>
+		{[...groups].map(([key, rows]) => {
+			const {group, instanceId} = rows[0];
+			const Icon = instanceId === undefined ? DatabaseOutlined : DesktopOutlined;
+			return <table key={key} aria-label={group}>
+				<thead><tr>
+					<th scope="col"><Icon aria-hidden />{group}</th>
+					<th scope="col">Current</th>
+					<th scope="col">New</th>
+				</tr></thead>
+				<tbody>{rows.map(change => <tr key={change.key}>
+					<th scope="row">
+						<span className="change-scope">{group} </span>{change.label}
+						{change.detail && <div className="change-detail">{change.detail}</div>}
+					</th>
+					<td>{change.before}</td>
+					<td><div className="change-next"><ArrowRightOutlined aria-hidden />{change.after}</div></td>
+				</tr>)}</tbody>
+			</table>;
+		})}
+	</div>;
+}
+
+export function ChangeReview({
+	changes, footerNote, saving, problem, problemLink, where, onDiscard, onSave, notice, onDismiss,
+}: ChangeReviewProps) {
 	const [open, setOpen] = useState(false);
 	const count = changes.length;
 	const blocked = !count || Boolean(problem);
 	const summary = `${count} ${count === 1 ? "change" : "changes"}`;
-	const visible = Boolean(count || problem);
+	const visible = Boolean(count || problem || notice);
 	const pending = where ? `Unsaved changes in ${where}` : "You have unsaved changes";
 	const bar = useRef<HTMLElement>(null);
 	useLayoutEffect(() => {
@@ -61,33 +101,35 @@ export function ChangeReview({changes, saving, problem, problemLink, where, onDi
 		setOpen(false);
 	};
 	return <>
-		<section className="change-review" aria-label="Unsaved changes" ref={bar}>
-			<span role="status" title={summary}>
-				{problem ? <Typography.Text type="warning">{problem}</Typography.Text> : pending}
-			</span>
-			{problem && problemLink}
-			<Space>
-				<Button disabled={saving} onClick={onDiscard}>Revert</Button>
-				<Button type="primary" disabled={blocked || saving} onClick={() => setOpen(true)}>Apply</Button>
-			</Space>
+		<section className="change-review" aria-label={count || problem ? "Unsaved changes" : "Save result"} ref={bar}>
+			{notice && <div className="change-notice" role="alert">
+				<InfoCircleOutlined aria-hidden />
+				<span>{notice}</span>
+				<Button type="text" size="small" aria-label="Dismiss message"
+					icon={<CloseOutlined />} onClick={onDismiss} />
+			</div>}
+			{(count > 0 || problem) && <div className="change-actions">
+				<span role="status" title={summary}>
+					{problem ? <Typography.Text type="warning">{problem}</Typography.Text> : pending}
+				</span>
+				{problem && problemLink}
+				<Space>
+					<Button disabled={saving} onClick={onDiscard}>Revert</Button>
+					<Button type="primary" disabled={blocked || saving}
+						onClick={() => { onDismiss(); setOpen(true); }}>Apply</Button>
+				</Space>
+			</div>}
 		</section>
-		<Modal title={`Review ${summary}`} open={open} width={720} okText="Confirm save" cancelText="Back to editing"
+		<Modal className="change-review-dialog" title={`Review ${summary}`} open={open} width={676} centered
+			destroyOnHidden okText="Confirm save" cancelText="Back to editing"
+			footer={(_, {CancelBtn, OkBtn}) => <>
+				{footerNote}
+				<div className="change-buttons"><CancelBtn /><OkBtn /></div>
+			</>}
 			confirmLoading={saving} okButtonProps={{disabled: blocked}} cancelButtonProps={{disabled: saving}}
 			onCancel={() => { if (!saving) { setOpen(false); } }} onOk={confirm}
 		>
-			<div className="change-review-list">
-				<table>
-					<thead><tr><th>Setting</th><th>Current</th><th>New</th></tr></thead>
-					<tbody>{changes.map(change => <Fragment key={change.key}>
-						<tr>
-							<th scope="row"><small>{change.group}</small>{change.label}</th>
-							<td>{change.before}</td>
-							<td>{change.after}</td>
-						</tr>
-						{change.detail && <tr className="change-detail"><td colSpan={3}>{change.detail}</td></tr>}
-					</Fragment>)}</tbody>
-				</table>
-			</div>
+			<Comparisons changes={changes} />
 		</Modal>
 	</>;
 }

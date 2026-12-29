@@ -6,7 +6,7 @@ import {PLUGIN_TEMPLATES} from "../../lib/pluginTemplates.js";
 import {
 	CONTROLLER_FIELDS, DEFAULT_CHANNEL, DEFAULT_MAINTENANCE, DEFAULT_SERVER, DETECT_TRANSFERS, GAME_PREFIX, INVITE,
 	INSTANCE_CHANNEL, INSTANCE_MAINTENANCE, PING_COORDINATES, PING_MAPS, SEPARATE_MAINTENANCE, TEMPLATE,
-	TO_DISCORD, TO_GAME,
+	NOTICE_FIELDS, TO_DISCORD, TO_GAME,
 	keyOf, valuesOf, withEdit, type Edit, type Owner, type Value,
 } from "../../lib/settings.js";
 import {
@@ -84,6 +84,8 @@ describe("affectedFields", () => {
 	});
 
 	it("reviews plugin events with the maintenance switch or the shared layout that they rely on", () => {
+		expect(affectedFields(null, field => field === SEPARATE_MAINTENANCE))
+			.toEqual([SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS]);
 		expect(affectedFields(null, field => field === PLUGIN_NOTIFICATIONS))
 			.toEqual([SEPARATE_MAINTENANCE, PLUGIN_NOTIFICATIONS]);
 		expect(affectedFields(null, field => field === PLUGIN_TEMPLATES)).toEqual([TEMPLATE, PLUGIN_TEMPLATES]);
@@ -218,6 +220,19 @@ describe("rebaseEdits", () => {
 			{[SEPARATE_MAINTENANCE]: false, [AUTOSAVE.maintenanceField]: true}, {}],
 	])("keeps what the review showed for %s", (_, fields, theirs, config, expected) => {
 		expect(draft(fields, theirs, config)).toEqual(expected);
+	});
+
+	it("rebases a mode change and an event edit on the newly reviewed plugin routes", () => {
+		const own = {"other.notice": {enabled: true, maintenance: false}};
+		const reviewed = review({[SEPARATE_MAINTENANCE]: false, [PLUGIN_NOTIFICATIONS]: JSON.stringify(own)});
+		const theirs = {"guard.griefing": {enabled: true, maintenance: true}};
+		const saved = latest({[PLUGIN_NOTIFICATIONS]: theirs});
+		expect(verifying(reviewed, saved)).toThrow("Plugin notifications");
+		const next = reviewedSettings({...rebaseDraft(reviewed, saved), saved});
+		expect(next.get(null, SEPARATE_MAINTENANCE)).toBe(false);
+		expect(next.savedOf(null, PLUGIN_NOTIFICATIONS)).toBe(JSON.stringify(theirs));
+		expect(JSON.parse(String(next.get(null, PLUGIN_NOTIFICATIONS)))).toEqual({...theirs, ...own});
+		expect(verifying(next, saved)).not.toThrow();
 	});
 
 	it("keeps only the ping setting that was edited, because Coordinates and Map are two controls", () => {
@@ -379,6 +394,12 @@ describe("reviewScopes", () => {
 			.toEqual({instance: true});
 		expect(scopes(review({[SEPARATE_MAINTENANCE]: false}, {config: {[SEPARATE_MAINTENANCE]: true}})))
 			.toEqual({instance: false});
+	});
+
+	it("rechecks a host route that a mode switch redirects to regular chat", () => {
+		expect(scopes(review({[SEPARATE_MAINTENANCE]: false}, {
+			config: {[HOST.field]: true, [HOST.maintenanceField]: true},
+		}))).toEqual({host: false, instance: false});
 	});
 
 	it("needs the maintenance channel once any alert of the scope uses it, in either order", () => {

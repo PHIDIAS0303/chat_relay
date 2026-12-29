@@ -185,9 +185,8 @@ read each channel. Choosing **Maintenance** does not make a channel private.
    Check each instance for overrides. An instance can inherit these choices or use channels on its own server.
 3. In **Notifications**, check only **Regular** for **Player joins** and **Player leaves**.
    For **Autosaves**, check **Maintenance** and clear **Regular**.
-4. Choose **Apply**. If you changed **Autosaves**, check **After saving** for each instance.
-   Only `#operations` should be listed. If you changed just the maintenance channel, check the new value
-   in the channel row instead.
+4. Choose **Apply** and compare **Current** with **New**. If **Multiple channels** surprises you or a
+   warning appears, choose **Back to editing** and check each instance in **Channel routing**.
 5. Choose **Confirm save**. The next autosave should appear in `#operations` and stay out of `#chat`.
 
 Check both boxes to send the alert to both channels. Clear both to turn it off.

@@ -73,8 +73,9 @@ async function notifications({browser, source, film}) {
 		await cue("");
 		await click(apply(page));
 		const dialog = page.getByRole("dialog");
-		const delivery = dialog.getByRole("group", {name: "Instance status after saving"});
-		await expect(delivery).toContainText(/Dev One.*#lunar-chat.*Maintenance channel skipped/s);
+		const delivery = dialog.getByRole("group", {name: "Notification delivery"});
+		await expect(dialog.getByRole("row", {name: /Chat channel.*#lunar-chat/})).toBeVisible();
+		await expect(delivery).toContainText("Maintenance channel skipped");
 		await expect(delivery).not.toContainText("#operations");
 		await page.mouse.move(355, 445, {steps: 8});
 		await pause(520);
@@ -139,7 +140,6 @@ async function competingSaves({browser, source, film}) {
 				await cue("Tab B keeps its draft.");
 				await pause(2700);
 				await cue("");
-				await click(page.locator(".ant-notification-notice-close"));
 				await click(apply(page));
 				await expect(cells).toHaveText([JSON.stringify(first), JSON.stringify(second)]);
 				await cue("The new review compares [East] with [West].", {focus: dialog, zoom: 1.42, cover: true});

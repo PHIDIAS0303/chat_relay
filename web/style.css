@@ -1,3 +1,6 @@
+/* Fill the space left by Clusterio's navigation and breadcrumb on short tabs. */
+.site-layout-content:has(.cr-dashboard) { flex-grow: 1; }
+
 /* Match the offset Clusterio uses to pin its sidebar below the navigation bar. */
 .site-layout-content:has(> .cr-settings-header) { --cr-navigation-height: 64px; }
 

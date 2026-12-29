@@ -286,7 +286,8 @@ function parameterRows() {
 	return rows;
 }
 
-function initialIcons() {
+function initialIcons(request) {
+	if (outage === "empty-app" && !request.serverId) { return []; }
 	if (window.gridFixture) { return ["iron-plate", "processing-unit"]; }
 	if (outage === "parameters") { return numberedParameters; }
 	const populated = ["synced", "aliases", "partial-alias", "no-server-remove",
@@ -328,7 +329,7 @@ function iconReport(request) {
 	if (graphics) { rows[1] = ["plate-alias", "Plate alias"]; }
 	const scope = key(request);
 	if (!synced.has(scope)) {
-		const initial = initialIcons();
+		const initial = initialIcons(request);
 		synced.set(scope, new Set(initial));
 		saved.set(scope, new Set(initial));
 	}
@@ -388,8 +389,9 @@ function iconPlan(request) {
 	};
 }
 
-// Two external emojis occupy slots on each destination before the first edit.
+// By default two external emojis occupy slots on each destination before the first edit.
 const otherEmojis = new Map();
+if (outage === "empty-app") { otherEmojis.set("app", []); }
 function otherResponse(request) {
 	if (request instanceof ExternalEmojisRequest) {
 		window.externalReads = (window.externalReads ?? 0) + 1;

@@ -1,6 +1,6 @@
 import {useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent} from "react";
 import {SearchOutlined} from "@ant-design/icons";
-import {Tooltip} from "antd";
+import {Spin, Tooltip} from "antd";
 import {ICON_CAPACITY, type IconReport, type ReportRow} from "../lib/iconReport.js";
 import {
 	addable, additionsOf, categoryNames, imageOf, keyOf, normalized, removable, unlinkedMatch, type Group,
@@ -60,6 +60,31 @@ function useDimensions() {
 	// Keep tiles legible on phones and leave room for Apply on wide, short screens.
 	const columns = Math.max(1, Math.min(Math.floor(width / 46), Math.max(14, Math.ceil(width / 60))));
 	return {tray, columns, pitch: width / columns};
+}
+
+function trayStyle(columns: number, pitch: number) {
+	return {
+		height: pitch * 7 || 336, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+		gridAutoRows: `${pitch || 48}px`,
+	};
+}
+
+/** Reserve the same space as the stock menu without implying any slots are available. */
+export function LoadingEmojiGrid() {
+	const {tray, columns, pitch} = useDimensions();
+	return <div className="ir"><div className="eg">
+		<div className="eg-frame">
+			<div className="eg-search eg-loading" role="status"><Spin size="small" />Loading emojis…</div>
+			<div className="eg-tabs" aria-hidden>
+				{Array.from({length: 10}, (_, i) => <span className="eg-empty" key={i} />)}
+			</div>
+			<div className="eg-well" aria-hidden>
+				<div className="eg-tray" ref={tray} style={trayStyle(columns, pitch)}>
+					{cells(undefined, columns).map((_, i) => <span className="eg-empty" key={i} />)}
+				</div>
+			</div>
+		</div>
+	</div></div>;
 }
 
 function status(row: ReportRow, selected: boolean) {
@@ -247,8 +272,7 @@ export function EmojiGrid(props: GridProps) {
 			<Categories tabs={tabs} counts={counts} current={current} select={select} />
 			<div className="eg-well">
 				<div className="eg-tray" ref={tray} role="group" aria-label={current?.label ?? "Emoji slots"}
-					style={{height: pitch * 7 || 336, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-						gridAutoRows: `${pitch || 48}px`}}>
+					style={trayStyle(columns, pitch)}>
 					{slots.map((g, i) => {
 						if (!g || !hits.has(g)) { return <span key={i} className="eg-empty" />; }
 						const key = keyOf(g.row);

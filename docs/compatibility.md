@@ -1,8 +1,9 @@
 # Compatibility code
 
-These paths keep older installs or saved data working. Each entry records when the code can go.
-"Development builds" ran from `main` or a branch between releases. Search for `docs/compatibility.md`
-to find the code.
+Use this checklist when [preparing a release](testing-and-releases.md#ship-a-version) or removing a fallback.
+Search the source for `docs/compatibility.md` and check the **Remove when** column first.
+A newer host can stop sending an old format while saved templates and exports still use it.
+“Development builds” ran from `main` or a branch between releases.
 
 | Code | Supports | Not needed since | Remove when |
 | --- | --- | --- | --- |

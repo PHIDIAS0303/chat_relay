@@ -119,6 +119,27 @@ describe("clusterioctl chat-relay set", () => {
 });
 
 describe("clusterioctl chat-relay import", () => {
+	it("previews and imports the partial settings file from the guide", async () => {
+		const guide = await readFile(new URL("../docs/seeding.md", import.meta.url), "utf8");
+		const example = guide.match(/```json\r?\n([^]*?)```/);
+		expect.assert(example);
+		const world = cluster();
+		const path = await file(example[1]);
+		await run(world, "import", {file: path, dryRun: true});
+		expect(world.writes).toEqual([]);
+		expect(world.result.mock.lastCall).toMatchObject([{dryRun: true, changes: expect.arrayContaining([
+			"controller/chat_relay.default_maintenance_channel_id", "2/chat_relay.channel_id",
+		])}]);
+		await run(world, "import", {file: path});
+		expect(world.controller.get("chat_relay.notify_autosaves")).toBe(true);
+		expect(world.controller.get("chat_relay.separate_maintenance_channel")).toBe(true);
+		expect(world.controller.get("chat_relay.maintenance_autosaves")).toBe(true);
+		expect(world.controller.get("chat_relay.both_autosaves")).toBe(false);
+		expect(world.instances.get(2)!.config.get("chat_relay.channel_id")).toBeNull();
+		await run(world, "import", {file: path, dryRun: true});
+		expect(world.result.mock.lastCall).toEqual([{dryRun: true, changes: []}]);
+	});
+
 	const seed = {
 		version: 1,
 		controller: {default_channel_id: CHAT, notify_autosaves: true, message_template: "> {content}"},

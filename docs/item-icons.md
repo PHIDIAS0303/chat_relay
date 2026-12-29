@@ -182,7 +182,18 @@ clusterioctl chat-relay icons doctor --instance 42
 ```
 
 This check uses `core.instance.get_config` in place of `core.mod_pack.list`
-in the view permissions. Without a catalog you can still
+in the [view permissions](#permissions). Add `--json` for per-object
+results, slot counts and suggested next steps. When the controller returns
+a report, the process exits with the report’s `exitCode`.
+
+| Exit | Meaning | Next step |
+| --- | --- | --- |
+| 0 | Healthy | New and unused entries alone need no action. |
+| 1 | Needs attention | Check `steps` for artwork, link or upload problems. If slots are scarce, select fewer emojis. |
+| 2 | Incomplete | Check the pack, Asset Library, registry and bot connection. |
+
+If the command fails before returning a report, check the error first.
+Without a catalog you can still
 [manage unlinked emojis from the CLI](remote-administration.md#remove-or-rename-an-emoji).
 
 The controller checks Discord for matching emojis when the bot connects,
@@ -210,7 +221,7 @@ Preview readable names for verified legacy app emojis. Substitute the bot’s
 application ID and pack ID.
 
 ```sh
-clusterioctl chat-relay icons names --application <application-id> --pack <mod-pack-id>
+clusterioctl chat-relay icons names --application 234567890123456789 --pack 42
 ```
 
 Repeat with `--apply` to rename in place. The IDs stay the same.

@@ -21,6 +21,8 @@
 Chat Relay is a [Clusterio](https://github.com/clusterio/clusterio) plugin for two-way chat between Factorio and Discord.
 Share one Discord channel across the cluster or choose a separate channel for each instance.
 
+[User guides](docs/README.md#user-guides) · [Plugin development](docs/README.md#plugin-development) · [Maintainer documentation](docs/README.md#maintainer-documentation)
+
 Upgrading from 1.x
 ------------------------
 
@@ -252,13 +254,14 @@ Select **Apply** again to compare the current values with your remaining edits. 
 then each instance saves separately. A conflict leaves earlier successful saves in place.
 The bot token is write-only, so coordinate token changes with other admins.
 
-Use [remote administration](docs/remote-administration.md) to find Discord destinations, edit plugin events, manage emojis and save Discord commands with `clusterioctl`. Preview a change before applying it.
-
-See the [CLI reference](docs/cli.md) and [Docker seeding examples](docs/seeding.md) to configure, export and import the same settings from the command line.
-
 A channel or invite that Discord refuses is marked red and cannot be saved.
 
 An instance whose config cannot be read keeps its row, which says so and cannot be edited. **Try again** reads the configs again.
+
+### Command line
+
+Use the [CLI walkthrough](docs/remote-administration.md) to preview a change with `clusterioctl`,
+[copy settings between clusters](docs/seeding.md) or [look up a command](docs/cli.md).
 
 Permissions
 ------------------------
@@ -266,6 +269,7 @@ Permissions
 | Permission | Needed for |
 |---|---|
 | `core.controller.get_config` / `update_config` | The bot, invite, default channel, in-game prefix, template and notices. |
+| `core.instance.list` | CLI settings export, import of a file containing `instances`, and `set --instance` (even by numeric ID). |
 | `core.instance.get_config` / `update_config` | The channel of each instance. |
 | `core.mod_pack.list` | List artwork sources and inspect the bot’s emoji inventory with controller read and channel check access. |
 | `core.mod_pack.subscribe` | Open the selected mod pack from the Emojis tab. |
@@ -295,7 +299,7 @@ Development
 | `lib/` | Settings, the template, the lines an instance sends and the dashboard's logic. Most Clusterio messages are in `chatMessages.ts`, `iconMessages.ts`, `lookupMessages.ts`, `botStatus.ts` and `notices.ts`. |
 | `web/` | The Chat Relay page. |
 | `test/` | Tests. `test/lib/` and `test/discord/` follow the source folders; the files in `test/` itself test `index.ts`, `instance.ts` and `relay.ts`. |
-| `docs/` | Longer reference pages. |
+| [`docs/`](docs/README.md) | User guides, plugin development and maintainer documentation. |
 
 The plugin builds independently with Node 24 and the pnpm version pinned in `package.json`. With Corepack you can run `corepack pnpm` in place of `pnpm`.
 

@@ -328,7 +328,8 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 		</Button>}
 		{changed && <Text type="warning">
 			The plugin’s fields changed. The preview uses its default until you review and edit this template.
-			{!problem && <Button type="link" disabled={disabled} onClick={() => update(text)}>
+			{!problem && <Button type="link" disabled={disabled}
+				onClick={() => updateOverride(props, current, text, wrapped)}>
 				Use this template
 			</Button>}
 		</Text>}

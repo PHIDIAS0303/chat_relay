@@ -1,4 +1,5 @@
 import {test, expect} from "@playwright/test";
+import {encodeOverride} from "../lib/templateMode.ts";
 import {editEvent, openDashboard, openTemplates} from "./helpers.js";
 
 async function hoverField(page, name) {
@@ -154,6 +155,32 @@ test("a plugin clock uses the preview time and highlights the body and layout to
 	await expect(await hoverField(page, "ship")).toHaveText("Odyssey");
 	await expect(await hoverField(page, "instance_name")).toHaveText(["Nauvis Hub", "Nauvis Hub"]);
 	await expect(await hoverField(page, "utctime")).toHaveText(/08:05:1\d/);
+});
+
+test("accepting changed plugin fields preserves an explicit template matching the new default", async ({page}) => {
+	await openDashboard(page, "provider-schema");
+	await openTemplates(page);
+	const field = await editEvent(page, "Session ended", "statistics");
+	const text = "{player} built {built}";
+	await expect(field).toHaveValue(text);
+	await page.getByRole("button", {name: "Use this template"}).click();
+	await page.getByRole("button", {name: "Apply"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("updated fields");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await dialog.getByRole("button", {name: "Confirm save"}).click();
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+	const saved = await page.evaluate(() => window.controllerWrites["chat_relay.plugin_templates"]);
+	expect(JSON.parse(saved)).toEqual({
+		"statistics.session_ended": {schema: "built:number,player:string", override: encodeOverride(text, true)},
+	});
+	await page.evaluate(() => {
+		window.nextWording = "{player} placed {built} items";
+		window.dispatchEvent(new Event("focus"));
+	});
+	await expect(field).toHaveValue(text);
+	await page.getByRole("button", {name: "Restore default"}).click();
+	await expect(field).toHaveValue("{player} placed {built} items");
 });
 
 test("a plugin’s inherited template uses field names and highlights its example", async ({page}) => {

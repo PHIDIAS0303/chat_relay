@@ -17,6 +17,7 @@ import {ControllerSettingsSaveRequest, InstanceSettingsSaveRequest} from "../lib
 import {DiscordCommandsRequest, SaveDiscordCommandRequest} from "../lib/commandMessages";
 import {FindPeopleRequest, ListRolesRequest} from "../lib/lookupMessages";
 import * as fields from "../lib/settings";
+import {encodeOverride} from "../lib/templateMode";
 import {storedSettings, verifyExpected, verifyRoute} from "../lib/settingsSave";
 import fixture from "../test/fixtures/chat-relay-v1.json";
 
@@ -51,6 +52,13 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+if (outage === "provider-schema") {
+	config["chat_relay.plugin_templates"] = JSON.stringify({
+		"statistics.session_ended": {
+			schema: "built:string,player:string", override: encodeOverride("{player} built {built}", true),
+		},
+	});
+}
 if (outage === "late-maintenance-conflict" || outage === "late-both-conflict") {
 	instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: maintenance.id});
 }
@@ -169,6 +177,13 @@ function previewResponse(request) {
 				label: "Platform Transfer Complete", description: "", sample: "`Odyssey` arrived at Gleba",
 				fields: {ship_name: "Odyssey", destination_instance: "Gleba", source_instance: "Nauvis"},
 				template: "`{ship_name}` arrived at {destination_instance}",
+			});
+		}
+		if (outage === "provider-schema") {
+			events.push({
+				key: "statistics.session_ended", owner: "statistics", label: "Session ended", description: "",
+				fields: {player: "Ada", built: 12}, sample: "Ada built 12",
+				template: window.nextWording ?? "{player} built {built}",
 			});
 		}
 		if (outage === "plugin-clock") {

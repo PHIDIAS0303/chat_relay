@@ -14,11 +14,10 @@ const scenarios = [
 	},
 	{
 		title: "Map pings",
-		caption: "Coordinates can include a map when Atlas authorizes the destination. Otherwise the message " +
-			"keeps the coordinates alone. Compare the sample map, guide, As typed and Off.",
+		caption: "Compare the same GPS ping in the Coordinates, As typed and Off previews.",
 		shots: {
 			coordinates: "Check the readable coordinates and red marker in the sample map.",
-			guide: "Check the enhanced pings guide on hover.",
+			hint: "Hover over the info icon to see how to show coordinates without a map.",
 			raw: "As typed keeps the original GPS tag.",
 			off: "Off keeps the chat message and hides the ping.",
 		},

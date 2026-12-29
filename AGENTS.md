@@ -4,7 +4,7 @@ Keep small fixes lightweight. For a review, report findings in priority order wi
 
 ## Start with the target
 
-- Read the relevant parts of README.md, docs/ci.md and docs/testing-and-releases.md. Check the branch, remotes, pending edits, issue and PR head before working. Preserve unrelated edits, attachments and credentials.
+- Read the relevant parts of README.md, docs/testing-and-releases.md and .github/workflows/ci.yml. Check the branch, remotes, pending edits, issue and PR head before working. Preserve unrelated edits, attachments and credentials.
 - Verify the current base on PHIDIAS0303/chat_relay. With write access, use upstream feature branches and PRs. When contributing from a fork, compare against the upstream base.
 - Start each independent change from the current upstream base. If a change depends on another PR, identify that dependency and target its branch explicitly. Verify each PR on its own before testing a combined build.
 - For multi-step work, state the intended outcome, how to verify it and how to undo any live change. Reuse prior authorization within its scope. Keep local deployment, PR creation, merging, tagging and npm publication distinct.

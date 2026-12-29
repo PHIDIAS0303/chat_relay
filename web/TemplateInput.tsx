@@ -200,9 +200,8 @@ function ChatPings({preview, onPingChange, disabled, settings}: TemplateFieldPro
 	const mode = showsCoordinates(preview.pingMode) ? "coordinates" : preview.pingMode;
 	return <div className="cr-clock">
 		<div className="cr-clock-label">Pings
-			<GuidePopup className="cr-info" name="About enhanced pings" link="Enhanced pings with maps"
-				href="https://github.com/PHIDIAS0303/chat_relay/blob/main/docs/atlas.md"
-				title="Atlas adds a map to the first authorized ping. Otherwise Discord shows coordinates only.">
+			<GuidePopup className="cr-info" name="About GPS pings"
+				title="To show coordinates without a map, choose Coordinates and turn Map off.">
 				<InfoCircleOutlined />
 			</GuidePopup>
 		</div>

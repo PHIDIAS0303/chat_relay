@@ -2,7 +2,7 @@
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {expect} from "@playwright/test";
-import {bothButton, clearPicker, openDashboard, routeButton} from "../../visual/helpers.js";
+import {clearPicker, openDashboard, routeCheckbox} from "../../visual/helpers.js";
 import {withTwoTabs} from "../concurrency/tabs.mjs";
 import {
 	apply, button, conflict, input, original, prefix, review, saved, settingsAdapter,
@@ -20,14 +20,15 @@ async function notifications({browser, source, film}) {
 	page.setDefaultTimeout(5000);
 	await page.routeWebSocket(/.*/, socket => socket.close());
 	await openDashboard(page, "move", {root: pathToFileURL(join(source, "dist/visual/")), realTime: true});
-	const both = bothButton(page, "Instance status");
-	const notice = page.locator(".cr-notice").filter({has: both});
+	const regular = routeCheckbox(page, "Instance status", "Regular");
+	const maintenance = routeCheckbox(page, "Instance status", "Maintenance");
+	const notice = page.locator(".cr-notice").filter({has: regular});
+	const destination = notice.locator("label", {has: regular});
 	const picker = name => page.locator(".ant-select").filter({has: page.getByRole("combobox", {name, exact: true})});
 	await clearPicker(page, "Discord channel for Default");
 	await page.mouse.move(12, 12);
-	await both.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 128));
-	const outpost = routeButton(page, "Instance status", "Regular");
-	await expect(outpost).toHaveText("#outpost");
+	await destination.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 128));
+	await expect(regular).toHaveAccessibleDescription("#outpost");
 	return film(page, async ({cue, click, pause}) => {
 		async function scroll(delta) {
 			await page.mouse.move(345, 318, {steps: 10});
@@ -37,21 +38,22 @@ async function notifications({browser, source, film}) {
 			}
 			await pause(480);
 		}
-		await cue("Dev Two still routes alerts to #outpost.", {focus: outpost, highlight: true});
+		await cue("Dev Two still routes regular alerts to #outpost.", {focus: destination, highlight: true});
 		await pause(2250);
 		await cue("Reset Dev Two to use the default channel.");
 		await scroll(-630);
 		await click(button(page, "Reset Dev Two to default"));
 		await pause(690);
 		await scroll(630);
-		const empty = routeButton(page, "Instance status", "Regular · No Channel Selected");
-		await expect(empty).toBeVisible();
-		await cue("Select Both before choosing a regular channel.", {focus: both, zoom: 1.42});
+		await expect(regular).toHaveAccessibleDescription("No Channel Selected");
+		await expect(maintenance).toBeChecked();
+		await cue("Check Regular to add a second destination.", {focus: destination, zoom: 1.42});
 		await pause(1150);
-		await click(both);
-		await expect(empty).toHaveAttribute("aria-pressed", "true");
+		await click(destination);
+		await expect(regular).toBeChecked();
+		await expect(maintenance).toBeChecked();
 		await page.mouse.move(435, 180, {steps: 8});
-		await cue("The dot marks the route for later.", {focus: empty, highlight: true});
+		await cue("Without a regular channel, only maintenance gets alerts.", {focus: destination, highlight: true});
 		await pause(2350);
 		await cue("Switch the default server to Lunar.", {zoom: 1});
 		await scroll(-630);

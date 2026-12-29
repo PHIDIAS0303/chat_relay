@@ -409,7 +409,7 @@ function ChatDirection({settings, disabled}: {settings: RelaySettings, disabled:
 			<h3><MessageOutlined />Player chat</h3>
 			<span role="status" aria-describedby={reminder} className="cr-muted">{status()}</span>
 		</div>
-		<DirectionButtons name="Player chat direction" sources disabled={disabled} values={[[game, discord]]}
+		<DirectionButtons name="Player chat direction" disabled={disabled} value={[game, discord]}
 			left={{label: "Factorio", id: TO_DISCORD, hint: "Send Factorio chat and /shout to Discord"}}
 			right={{label: "Discord", id: TO_GAME, hint: "Send Discord messages to Factorio"}}
 			onChange={([fromGame, fromDiscord]) => settings.setMany(null, {

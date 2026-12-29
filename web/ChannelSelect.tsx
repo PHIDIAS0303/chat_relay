@@ -107,7 +107,7 @@ export function ChannelSelect({name, disabled, row, issue, chat, override, onCha
 		onChange={(next?: string) => onChange(next ?? null)}
 	/>;
 	const detail = issue && row.channel && !row.place ? `Channel ${row.channel}. ${issue.text}` : issue?.text;
-	return <div className="cr-channel-control">
+	return <div className="cr-channel-control" data-maintenance={Boolean(chat) || undefined}>
 		{select}
 		{issue && <Tooltip title={detail} trigger={["hover", "focus", "click"]}>
 			<button type="button" className={`cr-info cr-${issue.status}`} aria-label={`${label}. ${detail}`}>

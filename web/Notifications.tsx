@@ -1,6 +1,6 @@
 import {BellOutlined, EditOutlined, InfoCircleOutlined} from "@ant-design/icons";
 import {Button, Switch, Tooltip, Typography} from "antd";
-import {type ReactNode, useEffect, useState} from "react";
+import {type ReactNode, useEffect, useId, useState} from "react";
 import {NOTICES, type PluginTemplateNotice} from "../index.js";
 import {
 	choices, disabled, initialChoices, MAX_PLUGIN_NOTICES, PLUGIN_NOTIFICATIONS, sameChoice, usedPlaces, type Choices,
@@ -10,12 +10,12 @@ import {DETECT_TRANSFERS} from "../lib/settings.js";
 import {templateKind} from "../lib/templates.js";
 import {TemplateIcon} from "./TemplatePicker.js";
 import {PluginGroup} from "./PluginGroup.js";
-import {DirectionButtons, type Pair} from "./DirectionButtons.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import type {RelaySettings} from "./useRelaySettings.js";
 import {useNoticeRoutes} from "./useNoticeRoutes.js";
 
 type Choice = Choices[string];
+type Pair = [regular: boolean, maintenance: boolean];
 const builtIns = Object.values(NOTICES).filter(item => item !== NOTICES.LEAVE);
 
 interface Props {
@@ -32,6 +32,11 @@ interface Notice {
 	label: string;
 	event: string;
 	note?: ReactNode;
+	locked?: Pair;
+}
+
+function destinations({enabled, maintenance, both}: Choice, separate: boolean): Pair {
+	return [enabled && (!separate || !maintenance || Boolean(both)), enabled && separate && maintenance];
 }
 
 // An off → on → off round trip must not create a dormant route or take a plugin slot.
@@ -54,7 +59,7 @@ function ChannelAccessHint({separate}: {separate: boolean}) {
 	}, [open]);
 	const hint = separate
 		? "Use Regular for public chat. For staff alerts, restrict the channel in Discord and " +
-			"select Maintenance only. Choose Both to post in each channel."
+			"check only Maintenance. Check both to send to both channels. Clear both to turn the alert off."
 		: "Enabled notifications go to the regular channel. Set who can read it in Discord.";
 	return <Tooltip trigger={["hover", "focus"]} title={hint} open={open} onOpenChange={setOpen}>
 		<button type="button" className="cr-info" aria-label="About Discord channel access"
@@ -77,10 +82,10 @@ export function Notifications({settings, separate, canWriteController, events, r
 	const standing = withDefaults(original, defaults, separate);
 	const usesPlace = (key: string) => usedPlaces({[key]: preferences[key] ?? disabled}) > 0;
 	const routes = useNoticeRoutes(rows);
-	const heading = (i: number) => <span>{routes.instances[i].name}</span>;
+	const idPrefix = useId();
 
-	function row({field, label, event, note}: Notice, values: Choice[], saved: Choice[],
-		save: (next: Choice[]) => void, locked = false) {
+	function row({field, label, event, note, locked}: Notice, values: Choice[], saved: Choice[],
+		save: (next: Choice[]) => void) {
 		const joint = field === NOTICES.JOIN.field;
 		const editor = (id: string, name: string) => <div className="cr-notice-label">
 			<TemplateIcon id={id} />{name}
@@ -88,13 +93,29 @@ export function Notifications({settings, separate, canWriteController, events, r
 				onClick={() => openTemplates(id)} />
 		</div>;
 		const targets = field === NOTICES.HOST.field ? routes.host : routes.instances;
-		const pairs: Pair[] = values.map(({enabled, maintenance, both}) => [
-			enabled && (!separate || !maintenance || Boolean(both)), enabled && separate && maintenance,
-		]);
-		const side = (i: number) => {
+		const pairs = values.map(value => destinations(value, separate));
+		function side(i: 0 | 1) {
 			const target = targets[i];
-			return {...target, name: `${label} · ${target.name}${target.empty ? ` · ${target.label}` : ""}`};
-		};
+			const description = `${idPrefix}-${field}-${i}`;
+			const checked = pairs.every(pair => pair[i]);
+			const mixed = !checked && pairs.some(pair => pair[i]);
+			// Joins and leaves can disagree. Keep each event's other destination intact.
+			function change(on: boolean) {
+				save(values.map((value, index) => {
+					const next: Pair = [...pairs[index]];
+					next[i] = on;
+					return update(value, saved[index], next, separate);
+				}));
+			}
+			return <label className="cr-destination" data-maintenance={i === 1 || undefined}
+				data-empty={target.empty || undefined}>
+				<input type="checkbox" aria-label={`${label} · ${target.name}`} aria-describedby={description}
+					checked={checked} disabled={!canWriteController || locked?.[i]}
+					ref={node => { if (node) { node.indeterminate = mixed; } }}
+					onChange={e => change(e.currentTarget.checked)} />
+				<span>{target.name}<small id={description}>{target.label}</small></span>
+			</label>;
+		}
 		const issues = targets.flatMap(({problem}, i) => (
 			problem && pairs.some(pair => pair[i]) ? [problem] : []
 		));
@@ -113,9 +134,9 @@ export function Notifications({settings, separate, canWriteController, events, r
 				{note && <div className="cr-muted">{note}</div>}
 				{issues.length > 0 && <div className="cr-muted">{[...new Set(issues)].join(" · ")}</div>}
 			</div>
-			<DirectionButtons name={label} left={side(0)} right={separate ? side(1) : undefined}
-				values={pairs} disabled={!canWriteController || locked}
-				onChange={pair => save(values.map((value, i) => update(value, saved[i], pair, separate)))} />
+			<div role="group" aria-label={label} className="cr-destinations">
+				{side(0)}{separate && side(1)}
+			</div>
 		</div>;
 	}
 
@@ -140,12 +161,25 @@ export function Notifications({settings, separate, canWriteController, events, r
 			JSON.stringify(choices(value ? {...others, [key]: value} : others)));
 		const noPlace = full && !usesPlace(key);
 		const waits = !preferences[key] && initial?.enabled && !current[key].enabled;
-		const note = waits ? <>
+		let note = waits ? <>
 			For moderators. Starts once maintenance has its own channel.{" "}
 			<Button type="link" size="small" className="cr-inline-link" aria-label={`Keep ${label} off`}
 				disabled={!canWriteController} onClick={() => save(disabled)}>Keep off</Button>
 		</> : undefined;
-		return row({field: key, label, event: key, note}, [current[key] ?? disabled], [before], ([next]) => {
+		const value = current[key] ?? disabled;
+		let locked: Pair | undefined;
+		if (noPlace) {
+			// Only an inherited default and Off fit without another saved entry.
+			const [regular, maintenance] = destinations(original[key] ? disabled : before, separate);
+			locked = [!regular || maintenance, !maintenance || regular];
+			if (regular && maintenance) {
+				note = <Button type="link" size="small" className="cr-inline-link" disabled={!canWriteController}
+					onClick={() => save(value.enabled ? disabled : undefined)}>
+					{value.enabled ? "Turn off both" : "Restore both"}
+				</Button>;
+			}
+		}
+		return row({field: key, label, event: key, note, locked}, [value], [before], ([next]) => {
 			// Going back to what applied before is no change. An Off is, when the default would turn the event on.
 			const same = sameChoice(next, before) && (next.enabled || !initial?.enabled || original[key]);
 			// A single channel hides the route, so On can only mean the default when there is no place to save another.
@@ -153,7 +187,7 @@ export function Notifications({settings, separate, canWriteController, events, r
 			if (!noPlace) { return save(next); }
 			// Without a place, a default can only be turned off, and its route is not remembered.
 			if (!next.enabled) { save(disabled); }
-		}, noPlace && !current[key]?.enabled && (!before.enabled || Boolean(original[key])));
+		});
 	}
 
 	return <section className="cr-panel cr-notices" data-single={!separate}>
@@ -166,12 +200,9 @@ export function Notifications({settings, separate, canWriteController, events, r
 						onClick={() => openTemplates("")}>Templates</Button>.
 				</div>
 			</div>
-			<div>
-				<div className="cr-channel-title">
-					{separate ? "Discord text channels" : "Discord text channel"}
-					<ChannelAccessHint separate={separate} />
-				</div>
-				<div className="cr-channel-labels">{heading(0)}{separate && <><span>Both</span>{heading(1)}</>}</div>
+			<div className="cr-channel-title">
+				{separate ? "Discord text channels" : "Discord text channel"}
+				<ChannelAccessHint separate={separate} />
 			</div>
 		</div>
 		<div>{builtIns.map(notice)}</div>

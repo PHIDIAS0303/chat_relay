@@ -17,13 +17,11 @@ function summarize(targets: Target[], side: Side) {
 	const warning = skipped.length ? `Maintenance channel skipped for ${skipped.map(t => t.name).join(", ")}` : "";
 	if (routes.length && routes.every(route => route === "missing")) {
 		const label = warning ? "Channel skipped" : "No Channel Selected";
-		return {name, label, empty: true, problem: warning, hint: undefined};
+		return {name, label, empty: true, problem: warning};
 	}
 	const active = routes.filter(route => typeof route !== "string");
 	const first = active[0];
 	const multiple = active.some(place => place.channelId !== first.channelId);
-	const single = first ? channelLabel(first.channelName, first.kind) : name;
-	const label = multiple ? "Multiple channels" : single;
 	const missing = targets.filter(target => target[side] === "missing" && !isSkipped(target));
 	function problem() {
 		if (!targets.length) { return "All instances are off"; }
@@ -32,13 +30,10 @@ function summarize(targets: Target[], side: Side) {
 		const unset = missing.length ? `No ${words} channel for ${missing.map(t => t.name).join(", ")}` : "";
 		return [warning, unset].filter(Boolean).join(" · ");
 	}
-	const hint = <><strong>{name}</strong>{targets.map((target, i) => {
-		if (isSkipped(target)) { return <div key={i}>{target.name} · Channel skipped</div>; }
-		const route = routes[i];
-		const text = typeof route === "string" ? route : channelLabel(route.channelName, route.kind);
-		return <div key={i}>{target.name} · {text === "missing" ? "No channel" : text}</div>;
-	})}</>;
-	return {label, name, hint, problem: problem(), empty: false};
+	const issue = problem();
+	if (!first) { return {label: issue, name, problem: "", empty: true}; }
+	const label = multiple ? "Multiple channels" : channelLabel(first.channelName, first.kind);
+	return {label, name, problem: issue, empty: false};
 }
 
 /** Read the pickers' existing lookups. Draft channel names never authorize a send. */

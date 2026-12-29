@@ -145,7 +145,8 @@ const guardEvents = [
 	["griefing", "Griefing found", true], ["joined", "Joined", false],
 ].map(([name, label, separate]) => ({
 	key: `guard.${name}`, owner: "guard", label, description: "", fields: {}, sample: label,
-	initial: {enabled: true, maintenance: separate, ...outage === "provider-defaults-full-single" && {both: true}},
+	initial: {enabled: true, maintenance: separate,
+		.../^provider-defaults-full-(single|both)$/.test(outage) && {both: true}},
 }));
 function previewResponse(request) {
 	const command = commandResponse(request);

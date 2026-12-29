@@ -1,10 +1,10 @@
 import {test, expect} from "@playwright/test";
-import {previewAll, editEvent, previewCount, openDashboard, openTemplates, routeButton} from "./helpers.js";
+import {previewAll, editEvent, previewCount, openDashboard, openTemplates, routeCheckbox} from "./helpers.js";
 
 test("Research Complete controls the announcement while artwork follows availability", async ({page}) => {
 	await openDashboard(page, "partial");
-	const toggle = routeButton(page, "Research Complete", "Regular");
-	await expect(toggle).toHaveAttribute("aria-pressed", "true");
+	const toggle = routeCheckbox(page, "Research Complete", "Regular");
+	await expect(toggle).toBeChecked();
 	await expect(page.getByRole("switch", {name: /Show research icons|Research finished|Show quality badges/}))
 		.toHaveCount(0);
 	await toggle.click();

@@ -1,4 +1,5 @@
 import {test, expect} from "@playwright/test";
+import {encodeOverride} from "../lib/templateMode.ts";
 import {editEvent, openDashboard, openTemplates} from "./helpers.js";
 
 async function hoverField(page, name) {
@@ -41,6 +42,69 @@ for (const width of [1040, 390]) {
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	});
 }
+
+for (const [title, plugin, key] of [
+	["Player joins", undefined, "chat_relay.template_player_joins"],
+	["Platform Transfer Complete", "surface export", "chat_relay.plugin_templates"],
+]) {
+	test(`typing the default over a saved ${title} override restores inheritance`, async ({page}) => {
+		await openDashboard(page, "platform-arrival");
+		await openTemplates(page);
+		const field = await editEvent(page, title, plugin);
+		const inherited = await field.inputValue();
+		const apply = page.getByRole("button", {name: "Apply"});
+		const item = page.getByRole("complementary").getByRole("button", {name: title, exact: true});
+		const save = async () => {
+			await apply.click();
+			await page.getByRole("button", {name: "Confirm save"}).click();
+			await expect(apply).toHaveCount(0);
+		};
+		await field.fill(`${inherited}!`);
+		await save();
+		await expect(item).toContainText("Custom");
+		const stored = await page.evaluate(() => window.controllerWrites);
+		await field.press("Control+End");
+		await field.press("Backspace");
+		await expect(field).toHaveValue(inherited);
+		await field.press("?");
+		await expect(field).toHaveValue(`${inherited}?`);
+		await page.getByRole("button", {name: "Revert"}).click();
+		await expect(field).toHaveValue(`${inherited}!`);
+		await field.fill(inherited);
+		await apply.click();
+		await expect(page.getByRole("dialog").getByRole("cell").last()).toHaveText("Default");
+		await page.getByRole("button", {name: "Back to editing"}).click();
+		expect(await page.evaluate(() => window.controllerWrites)).toEqual(stored);
+		await save();
+		await expect(item).not.toContainText("Custom");
+		await expect(field).toHaveValue(inherited);
+		await expect(page.getByRole("button", {name: "Restore default"})).toBeDisabled();
+		expect(await page.evaluate(() => window.controllerWrites)).toEqual({[key]: ""});
+	});
+}
+
+test("matching words stay custom until the shared layout also matches", async ({page}) => {
+	await openDashboard(page);
+	await openTemplates(page);
+	const field = await editEvent(page, "Player joins");
+	const inherited = await field.inputValue();
+	const layout = page.getByRole("switch", {name: "Use shared layout"});
+	const apply = page.getByRole("button", {name: "Apply"});
+	await layout.click();
+	await apply.click();
+	await page.getByRole("button", {name: "Confirm save"}).click();
+	await expect(apply).toHaveCount(0);
+	await expect(layout).not.toBeChecked();
+	await expect(field).toHaveValue(inherited);
+	const item = page.getByRole("complementary").getByRole("button", {name: "Player joins", exact: true});
+	await expect(item).toContainText("Custom");
+	await layout.click();
+	await apply.click();
+	await expect(page.getByRole("dialog").getByRole("cell").last()).toHaveText("Default");
+	await page.getByRole("button", {name: "Confirm save"}).click();
+	await expect(item).not.toContainText("Custom");
+	await expect(layout).toBeChecked();
+});
 
 test("undo and switching the layout back leave a default inherited", async ({page}) => {
 	await openDashboard(page, "platform-arrival");
@@ -91,6 +155,32 @@ test("a plugin clock uses the preview time and highlights the body and layout to
 	await expect(await hoverField(page, "ship")).toHaveText("Odyssey");
 	await expect(await hoverField(page, "instance_name")).toHaveText(["Nauvis Hub", "Nauvis Hub"]);
 	await expect(await hoverField(page, "utctime")).toHaveText(/08:05:1\d/);
+});
+
+test("accepting changed plugin fields preserves an explicit template matching the new default", async ({page}) => {
+	await openDashboard(page, "provider-schema");
+	await openTemplates(page);
+	const field = await editEvent(page, "Session ended", "statistics");
+	const text = "{player} built {built}";
+	await expect(field).toHaveValue(text);
+	await page.getByRole("button", {name: "Use this template"}).click();
+	await page.getByRole("button", {name: "Apply"}).click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog).toContainText("updated fields");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await dialog.getByRole("button", {name: "Confirm save"}).click();
+	await expect(page.getByRole("button", {name: "Apply"})).toHaveCount(0);
+	const saved = await page.evaluate(() => window.controllerWrites["chat_relay.plugin_templates"]);
+	expect(JSON.parse(saved)).toEqual({
+		"statistics.session_ended": {schema: "built:number,player:string", override: encodeOverride(text, true)},
+	});
+	await page.evaluate(() => {
+		window.nextWording = "{player} placed {built} items";
+		window.dispatchEvent(new Event("focus"));
+	});
+	await expect(field).toHaveValue(text);
+	await page.getByRole("button", {name: "Restore default"}).click();
+	await expect(field).toHaveValue("{player} placed {built} items");
 });
 
 test("a plugin’s inherited template uses field names and highlights its example", async ({page}) => {

@@ -2,7 +2,7 @@ import {timeout, ValidationError} from "@clusterio/lib";
 import type {Replace, SaveOutcome} from "./commandMessages.js";
 import {stackOf} from "./diagnostics.js";
 import {
-	InvalidValue, MAX_COMMANDS, readCommand, type CommandRemoval, type Commands, type DiscordCommand,
+	InvalidValue, MAX_COMMANDS, readCommand, type CommandGuard, type CommandRemoval, type Commands, type DiscordCommand,
 } from "./discordCommands.js";
 import {Serial} from "./serial.js";
 
@@ -10,6 +10,7 @@ import {Serial} from "./serial.js";
 const DISCORD_PATIENCE_MS = 15_000;
 
 interface Listing {
+	id: string;
 	taken: string;
 	matches: boolean;
 	identity: string;
@@ -29,7 +30,7 @@ export interface BookKeeping {
 	 * Nothing more is changed there once the signal is aborted.
 	 */
 	publish(
-		guild: string, wanted: Commands, removed: readonly CommandRemoval[], signal: AbortSignal, restoreIf?: string,
+		guild: string, wanted: Commands, removed: readonly CommandRemoval[], signal: AbortSignal, guard?: CommandGuard,
 	): Promise<boolean | {identity: string}>;
 	readonly logger: {warn(message: string): unknown, audit(message: string): unknown};
 }
@@ -39,12 +40,17 @@ const inDiscord = (command: DiscordCommand) => (
 	JSON.stringify([command.guild, command.description, command.servers, command.allServers, command.parameters])
 );
 const saved = (note: string | null = null): SaveOutcome => ({saved: true, note});
+const removalWarning = (name: string) => (
+	`Saved. Could not confirm removal of /${name}. Check the original Discord server.`
+);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The commands that admins saved, here and in Discord. */
 export class CommandBook {
 	// One at a time, so that Discord ends up with the version that is stored.
 	private readonly publishing = new Serial();
+	// An immediate local delete may coincide with a Discord write. The write owns its rollback.
+	private applying?: {name: string; guild: string; removed: boolean};
 	private readonly unusable = new Set<string>();
 
 	constructor(private readonly keep: BookKeeping) {}
@@ -88,10 +94,15 @@ export class CommandBook {
 		const session = replace ? replace.session : this.keep.session();
 		if (!raw) {
 			if (!current) { return saved(); }
+			const active = this.applying;
 			this.store(user, name, null);
-			return this.publishing.run(async () => (
-				saved(await this.takeOff(current.guild, {name, command: current}, session))
-			));
+			return this.publishing.run(async () => {
+				if (active?.name === name && active.guild === current.guild) {
+					// A second delete could remove a new listing created after the first cleanup.
+					return saved(active.removed ? null : removalWarning(name));
+				}
+				return saved(await this.takeOff(current.guild, {name, command: current}, session));
+			});
 		}
 		const next = this.check(name, raw, current);
 		if (current && !same(current, next) && inDiscord(current) === inDiscord(next)) {
@@ -119,22 +130,43 @@ export class CommandBook {
 				const {taken, identity} = row;
 				return {saved: false, taken, session, identity};
 			}
-			// Discord first. What it refuses is not saved.
-			const receipt = await this.publish(next.guild, {[name]: next}, []);
+			const conflict = await this.publish(user, name, next, expected, session, row);
+			if (conflict) { return conflict; }
+			return saved(current && current.guild !== next.guild
+				? await this.takeOff(current.guild, {name, command: current}, session) : null);
+		});
+	}
+
+	private async publish(
+		user: string, name: string, next: DiscordCommand, expected: DiscordCommand | null,
+		session: string, row: Listing | undefined,
+	): Promise<SaveOutcome | undefined> {
+		// Discord first. What it refuses is not saved.
+		const active = {name, guild: next.guild, removed: false};
+		this.applying = active;
+		try {
+			const receipt = await this.ask(signal => this.keep.publish(
+				next.guild, {[name]: next}, [], signal, row && {id: row.id},
+			));
 			this.checkSession(session);
 			const stored = this.get(name) ?? null;
 			if (!same(stored, expected)) {
 				const restored = typeof receipt === "object"
 					&& await this.showStored(name, next, stored, receipt.identity);
+				active.removed = !stored && Boolean(restored);
+				const warnings = [];
+				if (!restored) { warnings.push(`Discord may still show your unsaved edit to /${name}.`); }
+				if (row && !row.matches) { warnings.push("The previous Discord listing could not be restored."); }
 				return {
-					saved: false, stored,
-					...!restored && {note: `Discord may still show your unsaved edit to /${name}.`},
+					saved: false, stored: this.get(name) ?? null,
+					...warnings.length > 0 && {note: warnings.join(" ")},
 				};
 			}
 			this.store(user, name, next);
-			return saved(current && current.guild !== next.guild
-				? await this.takeOff(current.guild, {name, command: current}, session) : null);
-		});
+		} finally {
+			this.applying = undefined;
+		}
+		return undefined;
 	}
 
 	private check(name: string, raw: DiscordCommand, current: DiscordCommand | null) {
@@ -166,7 +198,8 @@ export class CommandBook {
 		const here = stored?.guild === guild;
 		// The bot rechecks the exact registration before undoing this write by Discord ID.
 		return this.ask(signal => this.keep.publish(
-			guild, here ? {[name]: stored} : {}, here ? [] : [{name, command: published}], signal, identity,
+			guild, here ? {[name]: stored} : {}, here ? [] : [{name, command: published}],
+			signal, {restoreIf: identity},
 		)).catch(() => false);
 	}
 
@@ -174,19 +207,15 @@ export class CommandBook {
 	private async takeOff(guild: string, removal: CommandRemoval, session: string): Promise<string | null> {
 		try {
 			this.checkSession(session);
-			await this.publish(guild, {}, [removal]);
+			await this.ask(signal => this.keep.publish(guild, {}, [removal], signal));
 			return null;
 		} catch {
-			return `Saved. Could not confirm removal of /${removal.name}. Check the original Discord server.`;
+			return removalWarning(removal.name);
 		}
 	}
 
 	private checkSession(session: string) {
 		if (session !== this.keep.session()) { throw new ValidationError("The bot changed. Check Discord and retry."); }
-	}
-
-	private publish(guild: string, wanted: Commands, removed: readonly CommandRemoval[]) {
-		return this.ask(signal => this.keep.publish(guild, wanted, removed, signal));
 	}
 
 	/** Ask Discord something that it cannot answer while the bot is not connected. */
@@ -199,8 +228,8 @@ export class CommandBook {
 			if (!answer) { throw new Error("Discord did not answer in time"); }
 		} catch (err) {
 			stop.abort();
-			this.keep.logger.warn(`[Chat Relay] Discord did not take a change to its commands:\n${stackOf(err)}`);
-			throw new Error("Discord did not take the command. The controller's log says why.", {cause: err});
+			this.keep.logger.warn(`[Chat Relay] Could not confirm a Discord command operation:\n${stackOf(err)}`);
+			throw new Error("Could not confirm the command with Discord. The controller's log says why.", {cause: err});
 		}
 		if (!answer.value) {
 			throw new ValidationError("The bot is not connected to Discord. Try again when it is.");

@@ -15,6 +15,7 @@ import {
 	ChannelInspector, channelFailure, checkChannel, hasMessageContentIntent, listServers,
 	type ChannelAccess, type ChannelCheck, type RestReader,
 } from "./access.js";
+import type {CommandGuard} from "../lib/discordCommands.js";
 import {checkInvite, type InviteCheck} from "./invites.js";
 import {applicationEmojis, type EmojiSession} from "./emojis.js";
 import {
@@ -498,12 +499,12 @@ export class DiscordBot {
 	/** Put commands on a Discord server, and take removed ones off it. False while the bot is not connected. */
 	async updateCommands(
 		guild: string, wanted: readonly Registration[], removed: readonly (string | Registration)[],
-		signal: AbortSignal, restoreIf?: string,
+		signal: AbortSignal, guard?: CommandGuard,
 	): Promise<boolean | {identity: string}> {
 		const discord = this.rest;
 		if (!discord || !this.botUserId || this.closed || this.current.state !== "connected") { return false; }
 		const live = AbortSignal.any([signal, this.commandLifetime.signal]);
-		const result = await syncCommands(discord, this.botUserId, guild, wanted, removed, live, restoreIf);
+		const result = await syncCommands(discord, this.botUserId, guild, wanted, removed, live, guard);
 		live.throwIfAborted();
 		return result;
 	}

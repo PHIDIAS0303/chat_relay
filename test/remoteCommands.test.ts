@@ -135,9 +135,12 @@ it("requires explicit replacement of exactly the reviewed Discord conflict", asy
 	await expect(run(...apply, "--replace", changed.replace)).rejects.toThrow(/changed|review/i);
 	expect(discord.routes("POST")).toEqual([]);
 	discord.answer("GET", route, [{...stored, description: "Changed on Discord"}]);
-	discord.answer("POST", route, stored);
+	const approved = Routes.applicationGuildCommand("42", GUILD, stored.id);
+	discord.answer("PATCH", approved, stored);
 	expect(await run(...apply, "--replace", changed.replace)).toMatchObject({applied: true});
-	expect(discord.routes("POST")).toEqual([route]);
+	expect(discord.routes("PATCH")).toEqual([approved]);
+	expect(discord.routes("POST")).toEqual([]);
+	expect(discord.requests.at(-1)?.body).toMatchObject({default_member_permissions: "0"});
 });
 
 it("validates command syntax, grants, write permission and the exact input of the review", async (
@@ -301,7 +304,9 @@ it.for(races)(
 		const live = changed && replaced !== "no receipt" ? {...published, [replaced]: "999"} : published;
 		discord.answer("GET", target, [live]);
 		const off = {...definition, enabled: false};
-		discord.answerOnce("POST", target, () => {
+		const edited = Routes.applicationGuildCommand("42", guild, stored.id);
+		const move = operation === "move";
+		discord.answerOnce(move ? "POST" : "PATCH", move ? target : edited, () => {
 			cluster.controller.config.set(DISCORD_COMMANDS, {reward: off});
 			return replaced === "no receipt" ? {...published, version: undefined} : published;
 		});
@@ -320,9 +325,10 @@ it.for(races)(
 			await expect(run(...save, "--apply", (await run(...save)).review)).rejects.toThrow(warning);
 		}
 		expect(await run("commands", "get", "reward")).toEqual(off);
-		expect(discord.routes("POST")).toEqual([target]);
-		expect(discord.routes("DELETE")).toEqual(!changed && operation === "move" ? [remove] : []);
-		expect(discord.routes("PATCH")).toEqual(!changed && operation === "edit" ? [remove] : []);
+		expect(discord.routes("POST")).toEqual(move ? [target] : []);
+		expect(discord.routes("DELETE")).toEqual(!changed && move ? [remove] : []);
+		const patches = changed ? [edited] : [edited, edited];
+		expect(discord.routes("PATCH")).toEqual(move ? [] : patches);
 		if (!changed && operation === "edit") {
 			expect(discord.requests.at(-1)?.body).toMatchObject({description: definition.description});
 		}
@@ -347,6 +353,79 @@ it("does not transfer a dashboard confirmation to a replacement with the same de
 	expect(discord.routes("POST")).toEqual([]);
 	expect(discord.routes("PATCH")).toEqual([]);
 	expect(await run("commands", "list")).toEqual({});
+});
+
+it("never recreates a reviewed command by name if the approved Discord ID disappears", async (
+	{start, terminal, discord},
+) => {
+	const {send, run} = terminal(await start(), ADMIN);
+	const request = (replace: SaveDiscordCommandRequest["replace"]) => (
+		send(new SaveDiscordCommandRequest("reward", definition, null, replace))
+	);
+	discord.answer("GET", route, [stored]);
+	const {session, taken, identity} = await request(false) as Exclude<SaveDiscordCommandRequest["replace"], false>;
+	const approved = Routes.applicationGuildCommand("42", GUILD, stored.id);
+	discord.answer("PATCH", approved, new Reply(404, {code: 10063, message: "Unknown Application Command"}));
+	discord.answer("POST", route, {...stored, id: "333"});
+	await expect(request({session, taken, identity})).rejects.toThrow();
+	expect(discord.routes("PATCH")).toEqual([approved]);
+	expect(discord.routes("POST")).toEqual([]);
+	expect(await run("commands", "list")).toEqual({});
+});
+
+it.for([false, true])("does not delete a recreated command in a second cleanup (first failed %s)", async (
+	failed, {start, terminal, discord},
+) => {
+	const {run, send} = terminal(await start({[DISCORD_COMMANDS]: {reward: definition}}), ADMIN);
+	const draft = {...definition, description: "New wording"};
+	const published = {...stored, version: "10", description: draft.description};
+	const updated = Routes.applicationGuildCommand("42", GUILD, stored.id);
+	const recreated = {...stored, id: "333"};
+	discord.answerOnce("GET", route, [stored]);
+	if (!failed) { discord.answerOnce("GET", route, [published]); }
+	discord.answer("GET", route, [recreated]);
+	let deletion: Promise<unknown> | undefined;
+	const applying = () => {
+		deletion = send(new SaveDiscordCommandRequest("reward", null, definition, false));
+		return published;
+	};
+	discord.answer("PATCH", updated, applying);
+	discord.answer("POST", route, applying);
+	discord.answer("DELETE", updated, new Reply(204));
+	discord.answer("DELETE", Routes.applicationGuildCommand("42", GUILD, recreated.id), new Reply(204));
+	const result = await send(new SaveDiscordCommandRequest("reward", draft, definition, false));
+	expect(result).toMatchObject({saved: false, stored: null});
+	expect(await deletion).toMatchObject({saved: true, note: failed ? expect.stringContaining("/reward") : null});
+	expect(discord.routes("DELETE")).toEqual(failed ? [] : [updated]);
+	expect(await run("commands", "list")).toEqual({});
+});
+
+it("warns about an approved external listing lost during a stale move", async ({start, terminal, discord}) => {
+	const cluster = await start({[DISCORD_COMMANDS]: {reward: definition}});
+	const {send, run} = terminal(cluster, ADMIN);
+	const draft = {...definition, guild: OTHER};
+	const destination = Routes.applicationGuildCommands("42", OTHER);
+	const approved = Routes.applicationGuildCommand("42", OTHER, stored.id);
+	const request = (replace: SaveDiscordCommandRequest["replace"]) => (
+		send(new SaveDiscordCommandRequest("reward", draft, definition, replace))
+	);
+	discord.answer("GET", destination, [{...stored, description: "Other tool"}]);
+	const {session, taken, identity} = await request(false) as Exclude<SaveDiscordCommandRequest["replace"], false>;
+	const off = {...definition, enabled: false};
+	const published = {...stored, version: "10"};
+	const disable = () => {
+		cluster.controller.config.set(DISCORD_COMMANDS, {reward: off});
+		discord.answer("GET", destination, [published]);
+		return published;
+	};
+	discord.answer("PATCH", approved, disable);
+	discord.answer("POST", destination, disable);
+	discord.answer("DELETE", approved, new Reply(204));
+	expect(await request({session, taken, identity})).toMatchObject({
+		saved: false, stored: off, note: expect.stringContaining("previous Discord listing"),
+	});
+	expect(await run("commands", "get", "reward")).toEqual(off);
+	expect(discord.routes("DELETE")).toEqual([approved]);
 });
 
 it("keeps saved commands readable but prevents reviews during a bot change", async ({start, terminal, discord}) => {

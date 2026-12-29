@@ -125,11 +125,11 @@ export default async function(context: ControllerPluginContext) {
 		inspect: (guild, name, expected, signal) => bot.inspectCommand(
 			guild, name, expected && registration(name, expected, serverNames()), signal,
 		),
-		publish: (guild, wanted, removed, signal, restoreIf) => {
+		publish: (guild, wanted, removed, signal, guard) => {
 			const names = serverNames();
 			const commands = Object.entries(wanted).map(([name, command]) => registration(name, command, names));
 			const targets = removed.map(row => registration(row.name, row.command, names));
-			return bot.updateCommands(guild, commands, targets, signal, restoreIf);
+			return bot.updateCommands(guild, commands, targets, signal, guard);
 		},
 		logger,
 	});

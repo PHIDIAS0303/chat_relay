@@ -38,9 +38,11 @@ for (const [type, field] of [["RichEmbedAuthor", "name"], ["RichEmbedThumbnail",
 }
 // The preview uses an integer. Discord documents a decimal string for the permissions on a command.
 // https://docs.discord.com/developers/interactions/application-commands#specifying-permissions
-schemas["ApplicationCommandCreateRequest"]["properties"]["default_member_permissions"] = {
-	type: ["string", "null"], pattern: "^[0-9]+$",
-};
+for (const request of ["ApplicationCommandCreateRequest", "ApplicationCommandPatchRequestPartial"]) {
+	schemas[request]["properties"]["default_member_permissions"] = {
+		type: ["string", "null"], pattern: "^[0-9]+$",
+	};
+}
 // https://discord.com/developers/docs/resources/emoji#emoji-object-emoji-formats. The description allows any text.
 const digit = "[A-Za-z0-9+/]";
 const IMAGE_DATA = {

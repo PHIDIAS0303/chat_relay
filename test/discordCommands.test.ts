@@ -226,7 +226,7 @@ describe("saving a command", () => {
 const byId: DiscordCommand["parameters"] = [{name: "id", type: "number", description: ""}];
 
 describe("a name that the bot already uses for something else", () => {
-	const other = {entry: {taken: "Vote to kick somebody", matches: false, identity: "reviewed"}};
+	const other = {entry: {id: "7", taken: "Vote to kick somebody", matches: false, identity: "reviewed"}};
 
 	it("is not replaced until the admin agrees", async () => {
 		const {save, stored} = await setup();
@@ -275,7 +275,7 @@ describe("a name that the bot already uses for something else", () => {
 
 	it("is free for a change of our own command", async () => {
 		const {save} = await setup({kick});
-		existing.mockResolvedValue({entry: {taken: kick.description, matches: true, identity: "owned"}});
+		existing.mockResolvedValue({entry: {id: "7", taken: kick.description, matches: true, identity: "owned"}});
 		expect(await save({...kick, description: "Kick a player"}, kick)).toEqual({saved: true, note: null});
 	});
 

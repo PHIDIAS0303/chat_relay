@@ -7,6 +7,8 @@ import {isDiscordId} from "./channels.js";
 
 /** A reviewed removal also checks what Discord currently advertises under that name. */
 export type CommandRemoval = {name: string; command: DiscordCommand};
+/** Edit the ID we inspected, or undo only the exact registration Discord just acknowledged. */
+export type CommandGuard = {id: string} | {restoreIf: string};
 
 export const MAX_COMMANDS = 50;
 export const MAX_PARAMETERS = 10;

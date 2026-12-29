@@ -2,24 +2,32 @@
 
 ## Unreleased
 
-## v2.3.0
+## v2.3.1
+
+These notes cover the upgrade from 2.2.1, the previous public release.
 
 ### Before you upgrade
 
-- **Check your Atlas maps.** Upgrading from 2.2.0 or 2.2.1 with **Coordinates** and an authorized Atlas share can bring map images back to Discord. For coordinates alone, turn off **Map** under **Templates → Player chat → Pings**. #114
-- Update the controller, all hosts and the CLI together. Exports use version 2 for shared-layout message bodies, plugin template overrides and custom map or transfer options. Chat Relay still imports version 1. Keep a 2.2.1 export for rollback because older readers cannot use every new template, even in a version 1 file. #103 #142
+- **Back up the controller and instance configurations.** Keep a 2.2.1 export for comparison. An export omits some defaults, and importing it leaves unlisted settings in place. Update the controller, all hosts and the CLI together. #103 #187
+- If you use Discord emojis, stop the controller and back up the `chat-relay-icons-*.json` files in its database directory. Settings exports omit these links. #186
+- **Review plugin events after importing a 2.2.1 export.** The export can omit events you turned **Off**. Existing choices on the destination stay in place for omitted events. On a fresh controller, the plugin’s default can turn them on. Check **Settings → Notifications** before connecting the bot. #116 #119
+- Chat Relay still imports version 1 files. Exports use version 2 for shared-layout message bodies, plugin template overrides and custom map or transfer options. Older readers cannot use every new template, even in a version 1 file. #142
+- **Check your Atlas maps.** Upgrading from 2.2.0 or 2.2.1 with **Coordinates** and an authorized Atlas share can bring map images back to Discord. For coordinates alone, turn off **Map** under **Templates → Player chat → Pings**. The help is now beside that setting. #114 #180
 - Factorio artwork now comes from the optional Asset Library for the controller’s default mod pack. Chat Relay includes the optional 0.10.1 reader. If you use the former `graphics` plugin, update Chat Relay first, then switch to `asset_library`. Use the plugin and service from the same Asset Library v0.10.1 release. The Emojis tab stays hidden until the plugin is enabled. Chat and text notifications work without it. #128 #157 #158
 - **Review commands from development builds.** Saved commands keep their on/off state, roles and people. Discord administrators who relied on automatic access will need an explicit grant. Review each audience under **Commands → Edit access**. #167
 
 ### For operators
 
+- **Player chat** shows the direction of chat. The blue arrow points from Factorio to Discord and the yellow arrow points back. With **Separate maintenance channel** enabled, check **Regular**, **Maintenance** or both for each notification. Clear both to turn it off. Discord permissions control who can read each channel. #176 #181
+- In **Settings** and **Templates**, choose **Apply** to compare **Current** and **New** for each edit. The review summarizes notification destinations and flags missing channels. Choose **Back to editing** to check individual routes. #184
 - Edit the default wording for built-in and plugin notifications in **Templates**. Use a shared layout or a complete message, toggle variables, add inline code and check the highlighted preview. Autosave notices now say “Autosave complete” and let you place `{filename}` in the template. #142
 - When your bot has no servers, the dashboard shows how to invite it and refresh the list. Notification rows are more compact. Expand each plugin separately in Settings and Templates. The active template and search matches stay visible. #164 #165
 - Joins and leaves can combine into a single transfer or reconnect notice. Turn off detection under **Player joins and leaves** for separate notices. Rocket milestones now follow 1, 2, 5, 10, 20, 50 and so on for each force. #87 #104
-- Search the Factorio emoji grid and apply a batch of changes. Matching objects share a verified emoji within the same pack and destination. Remnants and explosions stay out of the picker. The slot meter separates pending changes from actual use. The toolbar shows progress and lets you stop after the current emoji. Applying removals deletes those Discord emojis across packs. #143 #145 #155 #166
+- Search the Factorio emoji grid and apply a batch of changes. Matching objects share a verified emoji within the same pack and destination. Remnants and explosions stay out of the picker. The grid appears while data loads and the slot meter distinguishes pending changes from actual use. #143 #145 #155 #185
+- **Apply in the grid permanently deletes all emojis marked for removal**, including hidden selections, without a second prompt. Deletions affect every pack using those Discord emojis. The toolbar shows progress and lets you stop after the current emoji. #166 #186
 - Research Complete uses native technology artwork below the title when available. #148
 - Use **Commands** to prepare Factorio commands with player, word or integer parameters and select the instances they may reach. New commands start off with no audience. Grant access by Discord role or user, or explicitly allow all Discord administrators on the selected server. The bot checks access for player suggestions and command execution. #135 #167
-- Manage saved commands, templates, plugin notification routes and Discord emojis with `clusterioctl chat-relay`. Preview edits before applying them. #146
+- Manage saved commands, templates, plugin notification routes and Discord emojis with `clusterioctl chat-relay`. Use `--dry-run` to preview `set` or `import`. The `token` command writes immediately. The CLI reference groups commands by task and shows required arguments. #146 #187
 
 ### For plugin authors
 
@@ -28,7 +36,12 @@
 
 ### Fixes
 
-- A conflicting settings save now identifies what changed and refreshes the review while retaining pending edits. Coordinate bot token changes separately because the token is write-only. The Commands picker preserves the draft if another operator deletes the command. #149 #154
+- A conflicting settings save identifies what changed and keeps pending edits. If another operator changes notification routing while you switch channel modes, review the new values before confirming again. Coordinate bot token changes separately because the token is write-only. #149 #184
+- The Commands picker keeps the draft if another operator deletes the command. **Edit access** keeps keyboard focus while opening, so pressing Space reaches the intended control. #154 #172
+- Chat Relay checks the Discord listing before changing or removing it. If another operator turns a command off while you edit the description, it stays off. If Discord cannot restore the previous listing, check the command in Discord before replacing it. #183
+- Retyping an event’s exact default wording with **Use shared layout** on restores inheritance. With that switch off, the same words still replace the entire message. #182
+- Chat and shouts containing GPS pings still reach Discord if Atlas fails to look up the world ID. #173
+- In the emoji list, **Show more** moves keyboard focus to the first new row. #174
 - The maintenance picker distinguishes an empty selection from an inaccessible channel or one that matches regular chat. An alert stops if its maintenance route changes during permission checks. #106 #159
 - The controller can start and retry after a Discord receiver startup failure. Rate limits use elapsed time. Logs report dropped events and renewed delivery failures while keeping incoming chat and invite links out of game delivery logs. #129 #136 #138 #139
 - Patched saves receive Discord text as a command parameter. Unpatched saves keep escaped input and report Factorio errors when delivering messages or invites. #125 #137
@@ -38,7 +51,11 @@
 ### Development
 
 - The package tests exercise the plugin with and without Asset Library. The dashboard suite checks concurrent saves in two tabs. Live Discord checks and demo uploads each require explicit opt-in. #147 #150 #151
-- Dependabot checks pnpm dependencies and GitHub Actions weekly. #75
+- The game tests remove their temporary Docker image tags after each run. CI reports coverage and dashboard bundle sizes to Codecov. Dependabot checks dependencies weekly and skips routine major updates to Node types and Undici. #75 #175 #177 #178
+
+## v2.3.0
+
+This build was never published to npm. Its changes and the fixes that followed are included in 2.3.1.
 
 ## v2.2.1
 

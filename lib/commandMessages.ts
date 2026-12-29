@@ -78,7 +78,7 @@ export class SaveDiscordCommandRequest {
 		public command: DiscordCommand | null,
 		/** The last version reviewed by the admin, or null when the name should be free. */
 		public expected: DiscordCommand | null,
-		/** The bot session and description the admin agreed to replace, or false for the initial check. */
+		/** The bot session and registration the admin agreed to replace, or false for the initial check. */
 		public replace: Replace,
 		public reviewedSession?: string,
 	) {}

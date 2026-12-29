@@ -145,6 +145,35 @@
 			}
 		},
 		"/applications/{application_id}/guilds/{guild_id}/commands/{command_id}": {
+			"patch": {
+				"parameters": [
+					{
+						"name": "application_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "guild_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					},
+					{
+						"name": "command_id",
+						"in": "path",
+						"schema": {"$ref": "#/components/schemas/SnowflakeType"},
+						"required": true
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {"$ref": "#/components/schemas/ApplicationCommandPatchRequestPartial"}
+						}
+					}
+				}
+			},
 			"delete": {
 				"parameters": [
 					{
@@ -1062,6 +1091,72 @@
 					{"title": "PRIMARY_ENTRY_POINT", "description": "A command that represents the primary way to use an application (e.g. launching an Activity)", "const": 4}
 				],
 				"format": "int32"
+			},
+			"ApplicationCommandPatchRequestPartial": {
+				"type": "object",
+				"properties": {
+					"name": {"type": "string", "minLength": 1, "maxLength": 32},
+					"name_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 32},
+						"maxProperties": 34
+					},
+					"description": {
+						"type": ["string", "null"],
+						"maxLength": 100
+					},
+					"description_localizations": {
+						"type": ["object", "null"],
+						"additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100},
+						"maxProperties": 34
+					},
+					"options": {
+						"type": ["array", "null"],
+						"items": {
+							"oneOf": [
+								{"$ref": "#/components/schemas/ApplicationCommandAttachmentOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandBooleanOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandChannelOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandIntegerOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandMentionableOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandNumberOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandRoleOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandStringOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandSubcommandGroupOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandSubcommandOption"},
+								{"$ref": "#/components/schemas/ApplicationCommandUserOption"}
+							]
+						},
+						"maxItems": 25
+					},
+					"default_member_permissions": {
+						"type": ["integer", "null"],
+						"minimum": 0,
+						"maximum": 18014398509481984
+					},
+					"dm_permission": {
+						"type": ["boolean", "null"]
+					},
+					"contexts": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/InteractionContextType"},
+						"minItems": 1,
+						"uniqueItems": true
+					},
+					"integration_types": {
+						"type": ["array", "null"],
+						"items": {"$ref": "#/components/schemas/ApplicationIntegrationType"},
+						"minItems": 1,
+						"uniqueItems": true
+					},
+					"handler": {
+						"description": "Determines whether the interaction is handled by the app's interactions handler or by Discord",
+						"oneOf": [
+							{"type": "null"},
+							{"$ref": "#/components/schemas/ApplicationCommandHandler"}
+						]
+					}
+				}
 			},
 			"MessageCreateRequest": {
 				"type": "object",

@@ -81,7 +81,7 @@ export function useCommands(active: boolean) {
 			let result = await send(false);
 			if (!result.saved && "taken" in result && draft) {
 				if (!await ask({kind: "replace", name, draft, taken: result.taken})) { return {kind: "cancelled"}; }
-				result = await send({session: result.session, taken: result.taken});
+				result = await send({session: result.session, taken: result.taken, identity: result.identity});
 			}
 			if (result.saved) {
 				update(name, draft);

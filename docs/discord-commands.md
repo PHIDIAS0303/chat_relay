@@ -94,5 +94,5 @@ People are listed with their Discord user ID and username. Access goes by the ID
 - Turning a command off, deleting it or changing grants on the same server takes effect even when Discord is unreachable. A deleted command can stay visible there, but the bot does not answer it. Other changes count once Discord has taken them.
 - After you rename a game server, save its commands again to show the new name in Discord.
 - Commands are not part of a settings export, so an import cannot change what people can run.
-- If you replace the bot with another one, save each command again. Do not delete one there whose name the new bot uses for something else, because Discord deletes by name.
-- Another tool can use the same bot. Chat Relay answers only its own commands. Before it saves one, it looks at what the bot already has on that Discord server. If the name is in use for something else, you can choose another name or replace it.
+- If you switch bots, save each command again. When a listing differs from the saved command, Chat Relay leaves it on Discord during a move or deletion. Check the original server if you see a removal warning.
+- Another tool can use the same bot. Chat Relay answers only its own commands. Before it saves one, it looks at what the bot already has on that Discord server. If the name is in use for something else, you can choose another name or replace it. If the listing changes while you review it, check it again before replacing it.

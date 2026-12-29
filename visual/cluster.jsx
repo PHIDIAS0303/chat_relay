@@ -599,7 +599,10 @@ function commandConflict(request, stored) {
 		return {saved: false, stored, ...failed && {note}};
 	}
 	if ((outage === "commands-taken" || failed) && !request.replace) {
-		return {saved: false, taken: failed ? "My description" : "Status of the shop", session: "bot"};
+		return {
+			saved: false, taken: failed ? "My description" : "Status of the shop",
+			session: "bot", identity: "registration",
+		};
 	}
 	return undefined;
 }

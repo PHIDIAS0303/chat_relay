@@ -77,6 +77,7 @@ export function checkRegistration(commands: Registered[], name: string, expected
 /** The part of the REST client that is used here. discord.js's own fits. */
 export interface CommandRest {
 	get(route: `/${string}`, options: {signal: AbortSignal}): Promise<unknown>;
+	patch(route: `/${string}`, options: {body: unknown, signal: AbortSignal}): Promise<unknown>;
 	post(route: `/${string}`, options: {body: unknown, signal: AbortSignal}): Promise<unknown>;
 	delete(route: `/${string}`, options: {signal: AbortSignal}): Promise<unknown>;
 }
@@ -93,14 +94,42 @@ export async function listCommands(rest: CommandRest, application: string, guild
  */
 export async function syncCommands(
 	rest: CommandRest, application: string, guild: string,
-	wanted: readonly Registration[], removed: readonly (string | Registration)[], signal: AbortSignal,
-): Promise<void> {
+	wanted: readonly Registration[], removed: readonly (string | Registration)[],
+	signal: AbortSignal, restoreIf?: string,
+): Promise<true | {identity: string}> {
+	// Undo one stale write only while the exact registration we just published still exists.
+	// Address that ID directly so a different command with the same name cannot be overwritten.
+	if (restoreIf !== undefined) {
+		if (wanted.length + removed.length !== 1) { throw new Error("Expected a single registration to restore"); }
+		const target = wanted[0] ?? removed[0];
+		const name = typeof target === "string" ? target : target.name;
+		const commands = await listCommands(rest, application, guild, signal);
+		signal.throwIfAborted();
+		const current = commands.find(row => row.name === name);
+		if (!current || checkRegistration([current], name).entry?.identity !== restoreIf) {
+			throw new Error("The Discord registration changed before it could be restored");
+		}
+		const route = Routes.applicationGuildCommand(application, guild, current.id);
+		if (wanted.length) {
+			const {description, options} = wanted[0];
+			await rest.patch(route, {body: {description, options}, signal});
+		} else {
+			await rest.delete(route, {signal});
+		}
+		return true;
+	}
+
 	const route = Routes.applicationGuildCommands(application, guild);
+	let receipt: {identity: string} | undefined;
 	for (const body of wanted) {
 		signal.throwIfAborted();
-		await rest.post(route, {body, signal});
+		const sent = await rest.post(route, {body, signal}) as Registered | null;
+		if (wanted.length === 1 && sent?.id && sent.version && sent.name === body.name) {
+			const {entry} = checkRegistration([sent], body.name, body);
+			if (entry?.matches) { receipt = {identity: entry.identity}; }
+		}
 	}
-	if (!removed.length) { return; }
+	if (!removed.length) { return receipt ?? true; }
 	for (const current of await listCommands(rest, application, guild, signal)) {
 		const {id, name} = current;
 		// Somebody can have added it again by the time a late list arrives.
@@ -113,6 +142,7 @@ export async function syncCommands(
 			await rest.delete(Routes.applicationGuildCommand(application, guild, id), {signal});
 		}
 	}
+	return true;
 }
 
 /** The roles somebody has now. Discord sends a list when discord.js does not know the server. */

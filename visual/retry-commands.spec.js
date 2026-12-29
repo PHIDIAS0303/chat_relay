@@ -66,7 +66,7 @@ test("a failed restore explains the listing and a retry keeps the command off", 
 	await expect(tab.getByRole("alert")).toBeHidden();
 	expect(await saved(page)).toMatchObject({
 		command: {enabled: false, description: "My description"},
-		replace: {taken: "My description", session: "bot"},
+		replace: {taken: "My description", session: "bot", identity: "registration"},
 	});
 });
 

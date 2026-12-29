@@ -208,26 +208,35 @@ it.for(["before apply", "while applying"])("refuses to delete a command if the b
 	expect(discord.routes("DELETE")).toEqual([]);
 });
 
-it.for(["delete", "move"])("leaves another tool's changed Discord registration alone on %s", async (
-	operation, {start, terminal, directory, discord},
-) => {
-	const {run} = terminal(await start({[DISCORD_COMMANDS]: {reward: definition}}), ADMIN);
-	const file = join(directory, "move.json");
-	const edit = operation === "move" ? ["commands", "save", "reward", file] : ["commands", "delete", "reward"];
-	const moved = {...definition, guild: OTHER};
-	await writeFile(file, JSON.stringify(moved));
-	const destination = Routes.applicationGuildCommands("42", OTHER);
-	discord.answer("GET", destination, []);
-	discord.answer("POST", destination, stored);
-	const {review} = await run(...edit);
-	discord.answer("GET", route, [{...stored, description: "Another tool"}]);
-	discord.answer("DELETE", Routes.applicationGuildCommand("42", GUILD, stored.id), new Reply(204));
-	const result = await run(...edit, "--apply", review);
-	expect(discord.routes("DELETE")).toEqual([]);
-	expect(result).toMatchObject({applied: true, note: expect.stringContaining("/reward")});
-	expect(process.exitCode).toBe(1);
-	expect(await run("commands", "list")).toEqual(operation === "move" ? {reward: moved} : {});
-});
+it.for(["delete", "move"].flatMap(operation => ["CLI", "dashboard"].map(client => ({client, operation}))))(
+	"leaves another tool's changed Discord registration alone on $client $operation", async (
+		{client, operation}, {start, terminal, directory, discord},
+	) => {
+		const {run, send} = terminal(await start({[DISCORD_COMMANDS]: {reward: definition}}), ADMIN);
+		const file = join(directory, "move.json");
+		const edit = operation === "move" ? ["commands", "save", "reward", file] : ["commands", "delete", "reward"];
+		const moved = {...definition, guild: OTHER};
+		await writeFile(file, JSON.stringify(moved));
+		const destination = Routes.applicationGuildCommands("42", OTHER);
+		discord.answer("GET", destination, []);
+		discord.answer("POST", destination, stored);
+		discord.answer("GET", route, [{...stored, description: "Another tool"}]);
+		discord.answer("DELETE", Routes.applicationGuildCommand("42", GUILD, stored.id), new Reply(204));
+		const note = expect.stringContaining("/reward");
+		if (client === "CLI") {
+			const {review} = await run(...edit);
+			const result = await run(...edit, "--apply", review);
+			expect(result).toMatchObject({applied: true, note});
+			expect(process.exitCode).toBe(1);
+		} else {
+			const value = operation === "move" ? moved : null;
+			const result = await send(new SaveDiscordCommandRequest("reward", value, definition, false));
+			expect(result).toMatchObject({saved: true, note});
+		}
+		expect(discord.routes("DELETE")).toEqual([]);
+		expect(await run("commands", "list")).toEqual(operation === "move" ? {reward: moved} : {});
+	},
+);
 
 it("accepts a slash to address a command that would otherwise be parsed as an option", async (
 	{start, terminal, directory, discord},
@@ -270,46 +279,75 @@ it("respects an immediate disable during Discord lookup, even with an approved r
 	expect(discord.routes("DELETE")).toEqual([]);
 });
 
-it.for(["move", "edit"].flatMap(operation => [false, true].map(changed => ({operation, changed}))))(
-	"restores only its own registration after a stale $operation (replaced $changed)", async (
-		{operation, changed}, {start, terminal, discord, directory},
+const clients = ["dashboard", "CLI"];
+const races = clients.flatMap(client => ["move", "edit"].flatMap(operation => (
+	["none", "description", "id", "version", "no receipt"].map(replaced => ({client, operation, replaced}))
+)));
+it.for(races)(
+	"restores only the listing it sent after a stale $client $operation (changed $replaced)", async (
+		{client, operation, replaced}, {start, terminal, discord, directory},
 	) => {
 		const cluster = await start({[DISCORD_COMMANDS]: {reward: definition}});
-		const {run} = terminal(cluster, ADMIN);
+		const {run, send} = terminal(cluster, ADMIN);
 		const file = join(directory, "changed.json");
 		const guild = operation === "move" ? OTHER : GUILD;
-		const published = {...stored, description: "Updated reward"};
-		await writeFile(file, JSON.stringify({...definition, guild, description: published.description}));
+		const published = {...stored, version: "10", description: "Updated reward"};
+		const draft = {...definition, guild, description: published.description};
+		await writeFile(file, JSON.stringify(draft));
 		const save = ["commands", "save", "reward", file];
 		const target = Routes.applicationGuildCommands("42", guild);
 		discord.answerOnce("GET", target, operation === "move" ? [] : [stored]);
-		const live = changed ? {...published, description: "Another tool", id: "999"} : published;
+		const changed = replaced !== "none";
+		const live = changed && replaced !== "no receipt" ? {...published, [replaced]: "999"} : published;
 		discord.answer("GET", target, [live]);
 		const off = {...definition, enabled: false};
 		discord.answerOnce("POST", target, () => {
 			cluster.controller.config.set(DISCORD_COMMANDS, {reward: off});
-			return published;
+			return replaced === "no receipt" ? {...published, version: undefined} : published;
 		});
 		discord.answer("POST", target, stored);
 		const remove = Routes.applicationGuildCommand("42", guild, live.id);
+		discord.answer("PATCH", remove, stored);
 		discord.answer("DELETE", remove, new Reply(204));
-		const warning = changed
-			? /changed\. Discord may still show your unsaved edit to \/reward/ : /changed\. Check Discord/;
-		await expect(run(...save, "--apply", (await run(...save)).review)).rejects.toThrow(warning);
-		expect(await run("commands", "get", "reward")).toEqual(off);
-		if (changed) {
-			expect(discord.routes("DELETE")).toEqual([]);
-			expect(discord.routes("POST")).toEqual([target]);
-		} else if (operation === "move") {
-			expect(discord.routes("DELETE")).toEqual([remove]);
-			expect(discord.routes("POST")).toEqual([target]);
+		if (client === "dashboard") {
+			const result = await send(new SaveDiscordCommandRequest("reward", draft, definition, false));
+			expect(result).toEqual({
+				saved: false, stored: off, ...changed && {note: expect.stringContaining("unsaved edit to /reward")},
+			});
 		} else {
-			expect(discord.routes("DELETE")).toEqual([]);
-			expect(discord.routes("POST")).toEqual([target, target]);
+			const warning = changed
+				? /changed\. Discord may still show your unsaved edit to \/reward/ : /changed\. Check Discord/;
+			await expect(run(...save, "--apply", (await run(...save)).review)).rejects.toThrow(warning);
+		}
+		expect(await run("commands", "get", "reward")).toEqual(off);
+		expect(discord.routes("POST")).toEqual([target]);
+		expect(discord.routes("DELETE")).toEqual(!changed && operation === "move" ? [remove] : []);
+		expect(discord.routes("PATCH")).toEqual(!changed && operation === "edit" ? [remove] : []);
+		if (!changed && operation === "edit") {
 			expect(discord.requests.at(-1)?.body).toMatchObject({description: definition.description});
 		}
 	},
 );
+
+it("does not transfer a dashboard confirmation to a replacement with the same description", async (
+	{start, terminal, discord},
+) => {
+	const {send, run} = terminal(await start(), ADMIN);
+	const request = (replace: SaveDiscordCommandRequest["replace"]) => (
+		send(new SaveDiscordCommandRequest("reward", definition, null, replace))
+	);
+	discord.answer("GET", route, [stored]);
+	const review = await request(false) as Exclude<SaveDiscordCommandRequest["replace"], false>;
+	const {session, taken, identity} = review;
+	expect(review).toMatchObject({saved: false, taken: stored.description, identity: expect.any(String)});
+	discord.answer("GET", route, [{...stored, id: "8"}]);
+	const changed = await request({session, taken, identity});
+	expect(changed).toMatchObject({saved: false, taken, identity: expect.any(String)});
+	expect(changed).not.toMatchObject({identity});
+	expect(discord.routes("POST")).toEqual([]);
+	expect(discord.routes("PATCH")).toEqual([]);
+	expect(await run("commands", "list")).toEqual({});
+});
 
 it("keeps saved commands readable but prevents reviews during a bot change", async ({start, terminal, discord}) => {
 	const {run} = terminal(await start({[DISCORD_COMMANDS]: {reward: definition}}), ADMIN);

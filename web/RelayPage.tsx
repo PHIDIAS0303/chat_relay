@@ -253,6 +253,7 @@ export default function RelayPage() {
 	const review = mayWrite && <SettingsReview
 		settings={settings}
 		events={events}
+		eventsReady={state === "ready"}
 		rows={channelRows}
 		lookups={lookups}
 		bot={bot}

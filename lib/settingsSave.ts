@@ -76,7 +76,7 @@ export function verifyExpected({fields, expected}: ControllerSettingsSaveRequest
 	// A dashboard through 2.2.1 never sends this request. Only a tab of a development build after it can leave out
 	// what was reviewed, and another review cannot help it. See docs/compatibility.md.
 	const modeChanged = Object.hasOwn(fields, SEPARATE_MAINTENANCE);
-	if ((modeChanged && !Object.hasOwn(expected, PLUGIN_NOTIFICATIONS))
+	if ((modeChanged && routingFields.some(field => !Object.hasOwn(expected, field)))
 		|| Object.keys(fields).some(field => field !== TOKEN && !Object.hasOwn(expected, field))) {
 		throw new ValidationError("This page is older than the controller. Nothing was saved. Reload the dashboard.");
 	}
@@ -208,7 +208,7 @@ export function affectedFields(owner: Owner, changed: (field: string) => boolean
 	if (owner !== null) { return edited; }
 	return [...new Set([
 		...routingFields.some(changed) ? [SEPARATE_MAINTENANCE] : [],
-		...changed(SEPARATE_MAINTENANCE) ? [PLUGIN_NOTIFICATIONS] : [],
+		...changed(SEPARATE_MAINTENANCE) ? [PLUGIN_NOTIFICATIONS, ...NOTICE_FIELDS] : [],
 		...templateFields.some(changed) ? [TEMPLATE] : [],
 		...groups.flatMap(({fields}) => (fields.some(changed) ? fields : [])),
 		...edited,
@@ -264,11 +264,15 @@ export function reviewedSettings({saved, edits, base}: ReviewState): ReviewedSet
  * an edit stays too. What is stored by now is no edit any more.
  */
 export function rebaseEdits(
-	edits: ReadonlyMap<string, Edit>, {pending, get, savedOf}: ReviewedSettings, latest: ReadonlyMap<string, Value>,
+	edits: ReadonlyMap<string, Edit>, {pending, get, savedOf, changed}: ReviewedSettings,
+	latest: ReadonlyMap<string, Value>,
 ) {
 	return pending.reduce((next, {owner, field}) => {
 		const key = keyOf(owner, field);
-		const shown = groups.some(({fields, keeps}) => fields.includes(field) && keeps(field, get));
+		// A mode change reviews every alert but must never reapply untouched alerts on retry.
+		const shown = groups.some(({fields, keeps}) => (
+			fields.includes(field) && fields.some(changed) && keeps(field, get)
+		));
 		const edit = edits.get(key) ?? (shown && {owner, field, value: savedOf(owner, field)});
 		return edit ? withEdit(next, latest.get(key) ?? null, edit) : next;
 	}, edits);
@@ -363,7 +367,8 @@ export function reviewScopes({changed, get}: ReviewedSettings, plugins?: Choices
 		scopes.set(scope, scopes.get(scope) === true || (separate && maintenance));
 	}
 	for (const item of Object.values(NOTICES)) {
-		if (routeFields(item).some(changed) && get(null, item.field)) {
+		const moved = changed(SEPARATE_MAINTENANCE) && get(null, item.maintenanceField);
+		if ((moved || routeFields(item).some(changed)) && get(null, item.field)) {
 			include(item === NOTICES.HOST ? "host" : "instance", get(null, item.maintenanceField) === true);
 		}
 	}

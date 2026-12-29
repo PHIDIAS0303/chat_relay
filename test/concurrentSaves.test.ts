@@ -74,6 +74,16 @@ describe("When two admins have the page open", () => {
 		expect(stored(PLUGIN_NOTIFICATIONS)).toEqual({...route, ...withPatch && {"other.notice": on}});
 	});
 
+	test("a switch to one channel cannot redirect a newly enabled built-in staff alert", async ({cluster}) => {
+		const {openPage, stored} = cluster;
+		await openPage()({[SEPARATE_MAINTENANCE]: "true"});
+		const [first, second] = [openPage(), openPage()];
+		await first({[AUTOSAVES]: "true"});
+		await expect(second({[SEPARATE_MAINTENANCE]: "false"})).rejects.toThrow("Changed since your review: Autosaves");
+		expect(stored(SEPARATE_MAINTENANCE)).toBe(true);
+		expect(stored(AUTOSAVES)).toBe(true);
+	});
+
 	test("an older tab cannot switch modes without reviewing the plugin choices", async ({cluster}) => {
 		const current = cluster.stored(SEPARATE_MAINTENANCE);
 		const old = new ControllerSettingsSaveRequest({[SEPARATE_MAINTENANCE]: String(!current)},

@@ -648,6 +648,7 @@ function saveController(request) {
 		throw new Error("Internal write failure");
 	}
 	if (outage === "provider-defaults-late") { saveModeratorRoute(); }
+	if (outage === "late-autosave-enabled") { config[NOTICES.AUTOSAVE.field] = true; }
 	if (outage === "late-prefix-conflict") { config[fields.GAME_PREFIX] = "[Theirs]"; }
 	for (const route of request.routes ?? []) {
 		verifyRoute(route, instances.get(route.instanceId).name, instanceConfig(route.instanceId));

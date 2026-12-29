@@ -855,16 +855,42 @@ test("a plugin's default turns its event on until an admin turns it off", async 
 	}
 });
 
-for (const timing of ["conflict", "late"]) {
+test("reviewing a mode change again keeps a newly enabled staff alert", async ({page}) => {
+	await openDashboard(page, "late-autosave-enabled");
+	await page.getByText("Single channel", {exact: true}).click();
+	const apply = page.getByRole("button", {name: "Apply"});
+	const dialog = page.getByRole("dialog");
+	const confirm = dialog.getByRole("button", {name: "Confirm save"});
+	await apply.click();
+	await expect(dialog).not.toContainText("Autosaves");
+	await confirm.click();
+	await expect(page.getByRole("alert")).toContainText("Changed since your review: Autosaves");
+	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
+	await apply.click();
+	await expect(dialog.getByRole("row", {name: /Separate maintenance channel/})).toContainText("Autosaves");
+	await expect(dialog.locator("tbody tr")).toHaveCount(1);
+	await confirm.click();
+	await expect(apply).toBeHidden();
+	expect(await page.evaluate(() => window.controllerWrites))
+		.toEqual({"chat_relay.separate_maintenance_channel": "false"});
+});
+
+for (const timing of ["conflict", "late", "offline"]) {
 	test(`switching to one channel rechecks a newly explicit maintenance alert ${timing}`, async ({page}) => {
-		await openDashboard(page, `provider-defaults-${timing}`);
+		const offline = timing === "offline";
+		if (offline) { await page.addInitScript(() => { window.pluginEventsOffline = true; }); }
+		await openDashboard(page, `provider-defaults-${offline ? "conflict" : timing}`);
 		await page.getByText("Single channel", {exact: true}).click();
 		const apply = page.getByRole("button", {name: "Apply"});
 		const dialog = page.getByRole("dialog");
 		const row = dialog.getByRole("row", {name: /Plugin notifications guard\.griefing/});
 		const confirm = dialog.getByRole("button", {name: "Confirm save"});
 		await apply.click();
-		await expect(row).toContainText("Waits for a maintenance channel");
+		if (offline) {
+			await expect(dialog).toContainText("Plugin list unavailable");
+		} else {
+			await expect(row).toContainText("Waits for a maintenance channel");
+		}
 		await page.evaluate(() => window.dispatchEvent(new Event("other-admin")));
 		await confirm.click();
 		await expect(page.getByRole("alert")).toContainText("Changed since your review: Plugin notifications.");

@@ -74,6 +74,7 @@ function reviewValue(field: string, value: Value, {channels, servers}: Lookups) 
 interface SettingsReviewProps extends Pick<SaveOptions, "onTokenStored" | "onAllStored"> {
 	settings: RelaySettings;
 	events: PluginTemplateNotice[];
+	eventsReady: boolean;
 	rows: readonly ChannelRow[];
 	lookups: Lookups;
 	bot: BotStatus | null;
@@ -105,6 +106,29 @@ function reviewChange({owner, field, value}: Edit, {settings, rows, lookups, bot
 	if (field === INVITE && previous && value) { after = "Replace invite"; }
 	if (field === TEMPLATE) { after = validateTemplate(value).effective; }
 	return {...change, before, after};
+}
+
+/** Keep the built-in effects of a mode change on the switch row, without repeating direct edits. */
+function modeChange(edit: Edit, props: SettingsReviewProps, separate: boolean) {
+	const {get, edits} = props.settings;
+	const moved = Object.values(NOTICES).filter(({field, maintenanceField, bothField}) => (
+		get(null, field) && get(null, maintenanceField)
+		&& ![field, maintenanceField, bothField].some(key => edits.has(keyOf(null, key)))
+	));
+	const notes = [];
+	if (moved.length) {
+		const destination = separate ? "maintenance" : "regular chat";
+		const names = moved.map(item => item.label).join(", ");
+		notes.push(`Routes ${names} to ${destination}.`);
+	}
+	if (!props.eventsReady) { notes.push("Plugin list unavailable. Only saved plugin routes are shown."); }
+	return {
+		...reviewChange(edit, props), detail: notes.join(" "),
+		delivery: moved.map(item => ({
+			host: item === NOTICES.HOST,
+			choice: {enabled: true, maintenance: true, both: get(null, item.bothField) === true},
+		})),
+	};
 }
 
 /** Recheck pending Discord answers on confirmation before writing any settings. */
@@ -151,7 +175,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 
 	const targets = edits.length ? noticeTargets(rows, lookups.channels) : [];
 	const separate = settings.get(null, SEPARATE_MAINTENANCE) === true;
-	const changes = edits.flatMap<Change & {delivery?: Delivery}>(edit => {
+	const changes = edits.flatMap<Change & {delivery?: Delivery | Delivery[]}>(edit => {
 		const notice = Object.values(NOTICES).find(item => (
 			item.field === edit.field || item.maintenanceField === edit.field || item.bothField === edit.field
 		));
@@ -204,8 +228,10 @@ export function SettingsReview(props: SettingsReviewProps) {
 			const listed = changedChoices(saved, draft);
 			const was = (key: string) => describeDelivery(key, saved, defaults, wasSeparate);
 			const now = (key: string) => describeDelivery(key, draft, defaults, separate);
-			const moved = props.events.filter(({key}) => !listed[key] && was(key) !== now(key));
-			return [reviewChange(edit, props), ...moved.map(({key}) => ({
+			// Even without plugin metadata, an explicit maintenance choice can move to regular chat.
+			const keys = props.eventsReady ? props.events.map(event => event.key) : Object.keys(saved);
+			const moved = keys.filter(key => !listed[key] && was(key) !== now(key));
+			return [modeChange(edit, props, separate), ...moved.map(key => ({
 				key, group: "Plugin notifications", label: key, before: was(key), after: now(key),
 				delivery: {choice: withDefaults(draft, defaults, separate)[key] ?? disabled},
 			}))];

@@ -2,7 +2,7 @@
 
 ## Checks
 
-See the [CI reference](ci.md) for workflows, triggers and job dependencies. The package job
+The [CI workflow](../.github/workflows/ci.yml) defines when each check runs. Its package job
 extracts the save module from the tested tarball and runs it under Lua 5.2. Syntax errors,
 runtime errors and failed assertions stop publication.
 
@@ -353,11 +353,11 @@ For example, install a candidate with `pnpm add @phidias0303/chat_relay@rc`.
 To promote it, release a new stable version without the suffix. Review the version and channel before
 approving the environment. A stable release moves `latest`.
 
-1. After the [required jobs](ci.md) pass, **CI → stage** submits the tested tarball to npm with provenance.
+1. After the required jobs pass, [**CI → stage**](../.github/workflows/ci.yml) submits the tested tarball to npm with provenance.
 2. Either npm maintainer can open [Staged Packages](https://docs.npmjs.com/staged-publishing/), compare
    the package, version, publisher, channel and SHASUM with the CI summary, and approve with 2FA.
-   Reject any unexpected submission. Allow time for publication before the [CI artifact expires](ci.md#ci).
-3. **Finalize npm release** checks on the [published schedule](ci.md#finalize-npm-release) on upstream `main`. It skips pending approvals,
+   Reject any unexpected submission. Allow time for publication before the release artifact expires.
+3. [**Finalize npm release**](../.github/workflows/finalize.yml) runs on a schedule on upstream `main`. It skips pending approvals,
    rehearsals, failed staging runs and versions that already have a GitHub release or draft. It verifies
    the tag commit, npm package identity, channel and SHA-512 before attaching the tested tarball and
    notes. When several approvals land between checks, earlier versions on the same channel require

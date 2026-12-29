@@ -82,8 +82,8 @@ See [Discord Web examples and the integration checklist](docs/discord-visual-rev
 - **Templates → Player chat → Pings** controls how Factorio GPS tags appear in Discord chat and `/shout`. The three text modes work without Atlas or save patching.
   - **Off** removes valid pings and sends the rest of the message. A line containing only pings sends nothing. Malformed tags and literal text stay visible.
   - **As typed** keeps the original GPS tags.
-  - **Coordinates** (default) displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18). A tag without a surface shows only the coordinates. **Map** is on by default. With an [Atlas share](docs/atlas.md) and Discord Attach Files permission, the first valid ping gets one 64 × 64 tile image.
-  - **Upgrading from 2.2.0 or 2.2.1?** If you selected **Coordinates** to stop maps and kept your share, maps will return. Turn off **Map** to keep coordinates only.
+  - **Coordinates** (default) displays `[gps=-23.5,18,nauvis]` as 📍 Nauvis (-23.5, 18). A tag without a surface shows only the coordinates.
+  - Turn **Map** off to send coordinates without a map. If you're upgrading from 2.2.0 or 2.2.1, check this switch even if you previously chose **Coordinates**. It defaults to on.
 - While an instance cannot reach the controller it keeps its last 200 lines, and sends them when it can.
 - When Discord closes the connection its messages arrive over, the bot asks for it again at once. When Discord will not open it, the bot asks again after 30 seconds, then twice as long each time, up to 15 minutes. A bot without the Message Content intent does not ask again until the Chat Relay page finds the intent turned on.
 
@@ -307,9 +307,9 @@ pnpm test
 pnpm run lint
 ```
 
-Run `pnpm run docs` after editing CLI definitions or GitHub workflows. It regenerates the
-[CLI](docs/cli.md) and [CI](docs/ci.md) references. Commit the results alongside the change.
-`pnpm run docs:check` checks both pages without rewriting them. Save documentation images in
+After editing CLI commands or the plugin API, run `pnpm run docs` and commit the updated
+[CLI reference](docs/cli.md), [plugin guide](docs/plugin-notifications.md) and [types](docs/plugin-api.d.ts).
+Use `pnpm run docs:check` to check them without rewriting them. Save documentation images in
 `docs/images/<source-directory>-<image-name>.<extension>`, for example `web-dashboard.png`.
 
 Run `pnpm run test:package` with Docker Compose to check the tarball in a clean Clusterio installation.

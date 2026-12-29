@@ -1,6 +1,24 @@
 import {test, expect} from "@playwright/test";
 import {editEvent, previewAll, openDashboard, openTemplates} from "./helpers.js";
 
+test("short Chat Relay tabs fill the space under the Clusterio header", async ({page}) => {
+	await page.setViewportSize({width: 1334, height: 1261});
+	await openDashboard(page, "commands");
+	const content = page.getByRole("main");
+	// Model the flex column Clusterio gives PageLayout.
+	await content.evaluate(node => {
+		node.classList.add("site-layout-content");
+		Object.assign(node.parentElement.style, {
+			display: "flex", flexDirection: "column", minHeight: "1000px", marginTop: "118px",
+		});
+	});
+	for (const name of ["Templates", "Commands", "Emojis", "Settings"]) {
+		await page.getByRole("tab", {name, exact: true}).click();
+		await expect(page.getByRole("tabpanel", {name, exact: true})).toBeVisible();
+		expect((await content.boundingBox()).height).toBeGreaterThanOrEqual(1000);
+	}
+});
+
 test("a template draft survives a trip to Emojis and back and stays in the review", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);

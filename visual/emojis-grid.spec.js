@@ -12,6 +12,29 @@ async function openGrid(page, outage = "synced") {
 
 const tile = (tab, name) => tab.getByRole("button", {name: new RegExp(`^${name} · `)});
 
+test("the first visit shows the grid frame while waiting for a confirmed inventory", async ({page}) => {
+	await page.setViewportSize({width: 390, height: 844});
+	await page.addInitScript(() => { window.gridFixture = true; window.holdInventory = true; });
+	await openDashboard(page);
+	expect(await page.evaluate(() => window.packReads)).toBeUndefined();
+	await page.getByRole("tab", {name: "Emojis"}).click();
+	const tab = page.getByRole("tabpanel", {name: "Emojis"});
+	await page.waitForFunction(() => Boolean(window.releaseInventory));
+	const status = tab.getByRole("status").filter({hasText: "Loading emojis"});
+	await expect(status).toBeVisible();
+	const frame = tab.locator(".eg-frame");
+	await expect(frame).toBeVisible();
+	const top = (await frame.boundingBox()).y;
+	await expect(tab.locator(".eg-slot button")).toHaveCount(0);
+	await expect(tab.getByRole("progressbar")).toHaveCount(0);
+	await expect(tab.getByRole("button", {name: "Apply", exact: true})).toHaveCount(0);
+	await page.evaluate(() => { window.holdInventory = false; window.releaseInventory(); });
+	await expect(tile(tab, "Iron plate")).toHaveAttribute("data-state", "On Discord");
+	await expect(status).toHaveCount(0);
+	expect(Math.abs((await frame.boundingBox()).y - top)).toBeLessThan(2);
+	expect(await page.evaluate(() => window.applied ?? window.review)).toBeUndefined();
+});
+
 test("a layout from an older inventory falls back to the list", async ({page}) => {
 	await page.addInitScript(() => {
 		window.gridFixture = true;
@@ -73,6 +96,18 @@ test("Remove all cancels green matches without touching selections in another ca
 	await footer.getByRole("button", {name: "Clear", exact: true}).click();
 	await expect(footer).not.toContainText("selected");
 	expect(await page.evaluate(() => window.removedIcons ?? window.review)).toBeUndefined();
+});
+
+test("an empty app shows the pending additions once without repeating the total", async ({page}) => {
+	const tab = await openGrid(page, "empty-app");
+	const stats = tab.locator(".ir-stats");
+	await expect(stats).toHaveText("0 of 2,000 slots used");
+	await tab.getByRole("button", {name: "Add all"}).click();
+	await expect(stats.locator("small")).toHaveText("+2 pending");
+	await expect(stats.getByRole("progressbar")).toHaveAttribute("value", "0");
+	await expect(stats.locator(".ir-pending")).toBeVisible();
+	await tab.getByRole("button", {name: "Clear", exact: true}).click();
+	await expect(stats).toHaveText("0 of 2,000 slots used");
 });
 
 test("a yellow delta previews both directions without changing the confirmed slot count", async ({page}) => {

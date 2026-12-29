@@ -1,7 +1,7 @@
 import {useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {ControlContext, useAccount} from "@clusterio/web_ui";
 import {RobotOutlined, ReloadOutlined} from "@ant-design/icons";
-import {Avatar, Button, Select, Spin} from "antd";
+import {Avatar, Button, Select} from "antd";
 import {
 	ApplyIconSyncRequest, botAvatarUrl, IconJobRequest, IconPacksRequest, MANAGE_ICONS_PERMISSION,
 	PackIconDoctorRequest, PlanIconSyncRequest, REMOVE_APP_ICON_PERMISSION, RemoveAppIconRequest,
@@ -9,6 +9,7 @@ import {
 	type BotStatus, type IconJob, type ServerEntry,
 } from "../index.js";
 import {layoutFor} from "./emojiLayout.js";
+import {LoadingEmojiGrid} from "./EmojiGrid.js";
 import type {View} from "./emojiCatalog.js";
 import {ICON_CAPACITY, type IconReport, type ReportRow} from "../lib/iconReport.js";
 import {planProblem, removalTarget, UNVERIFIED_SELECTION} from "../lib/iconReview.js";
@@ -55,6 +56,10 @@ interface ArtworkSource {
 	switching?: IconReport;
 	uploadId?: string;
 	keep?: {revision: string | null; keys: Set<string>};
+}
+
+function selectedPack(packs: {id: number; name: string}[], id?: number) {
+	return packs.find(pack => pack.id === id) ?? packs[0];
 }
 
 type InventoryResult = string | IconJob | {added: number; removed: number};
@@ -125,7 +130,7 @@ function useIconReport(mayManage: boolean, destination: Destination) {
 				const available = await control.send(new IconPacksRequest());
 				if (!active) { return; }
 				setPacks(available);
-				const pack = available.find(item => item.id === source.id) ?? available[0];
+				const pack = selectedPack(available, source.id);
 				if (!pack) { setReport(null); return; }
 				const data = await control.send(new PackIconDoctorRequest(pack.id, source.serverId));
 				if (data.packId !== pack.id || data.server?.id !== source.serverId) {
@@ -381,8 +386,8 @@ function SlotMeter({used, limit, projected, server}: {
 	};
 	return <div className="ir-stats" aria-live="polite" aria-atomic="true">
 		<div><strong>{used?.toLocaleString() ?? "Unknown"}</strong> of {limit.toLocaleString()} slots used</div>
-		{remaining !== 0 && <small>{change} pending {over > 0
-			? `· ${over.toLocaleString()} over` : `→ ${projected.toLocaleString()}`}</small>}
+		{remaining !== 0 && <small>{change} pending{over > 0
+			? ` · ${over.toLocaleString()} over` : used !== 0 && ` → ${projected.toLocaleString()}`}</small>}
 		{remaining === 0 && used !== null && over > 0 && <small>{over.toLocaleString()} over</small>}
 		<div className="ir-track">
 			<progress max={Math.max(1, limit)} value={used ?? undefined}
@@ -395,6 +400,19 @@ function SlotMeter({used, limit, projected, server}: {
 function pendingGrid({report, source, job, mixing}: ReturnType<typeof useInventory>) {
 	const previous = report === undefined ? source.switching : job && !mixing && report;
 	return previous && layoutFor(previous) ? previous : undefined;
+}
+
+function ArtworkSummary({inventory, artwork, delta}: {
+	inventory: ReturnType<typeof useInventory>; artwork?: IconReport; delta: number;
+}) {
+	const {packs, source, job, report} = inventory;
+	if (!artwork && (job || report !== undefined || source.switching)) { return null; }
+	return <>
+		{artwork ? <PackLink report={artwork} /> : <span className="ir-pack">
+			Mod pack <strong>{selectedPack(packs ?? [], source.id)?.name || "…"}</strong>
+		</span>}
+		<Capacity inventory={inventory} delta={delta} />
+	</>;
 }
 
 function Inventory({mayManage, destination, botProps}: {
@@ -430,8 +448,7 @@ function Inventory({mayManage, destination, botProps}: {
 				: "Available to this bot across Discord servers."}>
 				<DestinationHeading bot={bot} destination={destination} applying={applying} />
 			</div>
-			{artwork && <PackLink report={artwork} />}
-			{artwork && <Capacity inventory={inventory} delta={delta} />}
+			<ArtworkSummary inventory={inventory} artwork={artwork} delta={delta} />
 			<div className="ir-line ir-controls">
 				<Button title="Refresh" aria-label="Refresh" disabled={applying || report === undefined}
 					icon={<ReloadOutlined />} onClick={() => {
@@ -512,7 +529,7 @@ function InventoryContent({inventory, tokenDraft, destination, other, renaming, 
 		{!job && report === undefined && !pending && (source.switching
 			? <SwitchingInventory pack={source.switching} name={destination.name}
 				filter={filter} query={query} other={other} />
-			: <Spin />)}
+			: <LoadingEmojiGrid />)}
 		{report === null && <InventoryError {...inventory} />}
 		{report?.server && !report.server.canCreate
 			&& <p role="alert">The bot needs Create Expressions on {report.server.name} to add emojis.</p>}

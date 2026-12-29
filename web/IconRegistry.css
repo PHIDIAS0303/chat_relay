@@ -55,6 +55,7 @@
 .ir-stats { margin-left: auto; flex: 0 1 284px; display: flex; align-items: baseline; justify-content: space-between;
 	flex-wrap: wrap; gap: 6px; font-size: 13px; }
 .ir-stats strong { color: #78bcff; }
+.ir-stats[role=status] { min-height: calc(1lh + 11px); color: #adbccc; }
 .ir-stats small { color: #ffda62; font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums; }
 .ir-track { position: relative; width: 100%; height: 5px; border-radius: 6px; overflow: hidden; }
 .ir-track progress { display: block; width: 100%; height: 100%; border: none; accent-color: #60adff; }

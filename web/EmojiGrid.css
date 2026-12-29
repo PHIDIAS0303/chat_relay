@@ -11,6 +11,7 @@
 	background: transparent; border: 0; min-width: 0; color: #faf7ef; width: 100%; padding: 8px 0;
 }
 .eg-search input::placeholder { color: #c7c5c2; }
+.eg-loading { min-height: 36px; }
 .eg-tabs, .eg-well {
 	position: relative; background: #201e1e; margin-top: 11px;
 	box-shadow: 0 0 0 2px #131212, 0 2px 2px #656262;

@@ -687,12 +687,16 @@ test("checking Regular preserves mixed maintenance delivery for joins and leaves
 	await expect(maintenance).toHaveJSProperty("indeterminate", true);
 	await page.getByRole("button", {name: "Apply"}).click();
 	const review = page.getByRole("dialog");
-	await expect(review.getByRole("group", {name: "Player joins after saving"})).toContainText("#operations");
-	await expect(review.getByRole("group", {name: "Player leaves after saving"})).not.toContainText("#operations");
+	const values = name => review.getByRole("row")
+		.filter({has: page.getByRole("rowheader", {name})}).getByRole("cell");
+	await expect(values(/Player joins · Destination/)).toHaveText(["Maintenance", "Both"]);
+	await expect(values(/Player leaves/)).toHaveText(["Off", "On"]);
+	await expect(review.getByRole("rowheader")).toHaveCount(2);
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	await page.getByText("Confirm save").click();
-	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toMatchObject({
-		"chat_relay.notify_player_leaves": "true", "chat_relay.both_player_joins": "true",
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.notify_player_leaves": "true",
+		"chat_relay.maintenance_player_joins": "true", "chat_relay.both_player_joins": "true",
 	});
 });
 

@@ -1,107 +1,125 @@
-# Chat Relay examples and Docker seeding
+<!-- Preserve links to the original examples page. -->
+<a name="chat-relay-examples-and-docker-seeding"></a>
 
-Install the plugin on the controller and the machine running `clusterioctl`. Use the normal plugin list and an authenticated ctl config. Run `clusterioctl chat-relay --help` to check registration. See the [CLI reference](cli.md) for commands and arguments.
+# Copy Chat Relay settings between clusters
 
-For Discord lookups, plugin events, emojis and saved commands, see [remote administration](remote-administration.md). These edits preview by default. Use `--dry-run` to preview the `set` and `import` commands below.
-
-Use the [settings table](../README.md) without the `chat_relay.` prefix. Hyphens and underscores both work. Use `on` or `off` for booleans and `clear` to reset a text field. Channel IDs stay strings. Clearing an instance channel restores inheritance. Setting it to `off` disables the instance.
-
-```sh
-clusterioctl chat-relay set notify-autosaves on --dry-run
-clusterioctl chat-relay set in-game-prefix '[Discord]'
-clusterioctl chat-relay set ping-coordinates off
-clusterioctl chat-relay set message-template '[{instance_name}] {utctime:T} UTC {content}'
-clusterioctl chat-relay set template-research-finished '[{instance_name}] **{content}**'
-clusterioctl chat-relay set player-chat-template '[{host_name}] **{user}** > {content}'
-clusterioctl chat-relay set channel-id clear --instance "Dev One"
-clusterioctl chat-relay set maintenance-channel-id 123456789012345678 --instance "Dev Two"
-clusterioctl chat-relay export relay.json
-clusterioctl chat-relay import relay.json --dry-run
-clusterioctl chat-relay import relay.json
-```
-
-Use `set ping-coordinates off` to remove valid GPS tags and skip ping-only lines. Use `as-typed` to keep the original tags or `coordinates` to display readable locations.
-
-Use `set ping-maps off` to keep coordinates without requesting maps. An export with maps disabled uses version 2 and includes `"ping_maps": false`. The default is omitted. Use `set ping-maps on` to re-enable maps.
-
-The legacy `map-preview` mode works like `coordinates`. Older boolean configs and exports migrate from `true` to `coordinates` and `false` to `as-typed`. If a script used `off` to keep raw tags, change it to `as-typed`.
-
-Use up to 10 plain-text characters, including brackets. Use `set in-game-prefix clear` to hide the Discord label in Factorio, or `set in-game-prefix '[discord]'` to restore the default. In JSON, `null` hides the label. Omitting the key leaves the current setting alone.
-
-Remove `set show-quality-badges` and `set show-research-icons` from setup scripts.
-Items use the base icon for every quality. Research announcements include the technology
-icon when available. Imports skip both retired fields and new exports omit them.
-
-## Check the item icon registry
-
-```sh
-clusterioctl chat-relay icons doctor --instance 1782368304
-clusterioctl chat-relay icons doctor --instance 1782368304 --json
-```
-
-Replace the example with your numeric instance ID. This read-only check needs
-`core.controller.get_config`, `core.instance.get_config` and `chat_relay.channel.check`.
-It checks the instance's effective pack against the connected application's inventory.
-The export timestamp comes from the pack manifest. Unknown values are `null` in JSON.
-The JSON report includes prototype rows and sprite coordinates, without tokens or image bytes.
-
-| Exit | Meaning | Next step |
-| --- | --- | --- |
-| 0 | Inventory and export are usable. New and unused entries alone are informational. | Select icons to sync in **Chat Relay → Emojis**. |
-| 1 | Partial export, changed or missing binding, unresolved upload, conflict or insufficient slots for full coverage. | Follow the report's guidance. A smaller selection may still fit. |
-| 2 | No usable export, disconnected bot, unreadable registry or inaccessible inventory. | Check the instance ID, export, connection and access, then retry. |
-
-These codes apply when the controller returns a diagnostic report. Clusterio can also fail before
-a report is available. See [item icons](item-icons.md) for sync and recovery instructions.
-
-## Template overrides
-
-Use `clusterioctl chat-relay set template-player-joins 'body:Welcome {user}!'` for a message inside the shared layout. A plain value sets a full message. Use `clear` to restore inheritance. Use `set detect-transfers off` to announce joins and leaves immediately.
-
-A seed can use `"template_player_joins": {"body": "Welcome {user}!"}` or a plain string for a full message. Use the dashboard or the Chat Relay CLI so the mode and text are stored together. Version 2 exports include wrapped messages, plugin overrides or nondefault transfer options. Version 1 seeds still import. Default transfer options and empty new fields are omitted, so importing does not reset those settings on another installation. Set `detect_transfers` explicitly and use `null` to clear unwanted overrides when moving between clusters.
-
-Use the same version on the controller, hosts and CLI. Before downgrading, back up the controller and export settings with the current CLI. Older readers cannot import version 2. Convert custom bodies to full messages or clear them before rolling back. An older relay will fall back to the shared template for an encoded body.
+Use a JSON file (a *seed*) to repeat a setup or move settings to a new
+controller. For a single edit, [preview one setting](remote-administration.md#change-one-setting)
+instead.
 
 ## Export and import settings
 
-**Export** writes a new file or prints JSON to stdout if the file is omitted. Keep it private because it can include an invite. The bot token is excluded. To rotate it, use `clusterioctl chat-relay token --file /run/secrets/discord_token` or pass `--file -` to read stdin. Use `clusterioctl chat-relay token --clear` to disconnect.
+Export needs `core.instance.list` and read access to the controller and
+instance configurations. Import also needs `core.instance.list` if the
+file contains `instances`. To apply changes, grant [update access](../README.md#permissions)
+for the configurations you edit.
 
-For notifications alone, set `factorio_to_discord` and `discord_to_factorio` to false. For maintenance without a regular channel, set `default_server_id` and `default_maintenance_channel_id` to quoted Discord IDs, clear `default_channel_id` and enable separate maintenance. Set `maintenance_*` to true for each maintenance event. Set its matching `both_*` flag to true to also post to regular when available.
+**For a full rollback, back up the controller and instance configurations.**
+Exports omit some defaults. Import leaves unlisted settings and plugin
+events alone, so reimporting a previous export can leave new routes active.
 
-For each built-in notification, replace the `notify_` prefix with `template_` to set its message format. For example, `template_player_joins` and `template_player_leaves` are independent. Use `clear` in the CLI or `null` in a seed to restore the shared template. These fields leave the enable and maintenance switches untouched.
+1. On the source cluster, export to a **new file**. Keep it private because
+   it can contain an invite. Omit the filename to print JSON to standard output.
 
-**Import** accepts a full export or a partial version 1 document. Omitted settings are unchanged. In `plugin_notifications`, so is every plugin event that the seed does not mention. To turn one off, list it with `"enabled": false`. `chat-relay set plugin-notifications clear` forgets every saved choice, and each event then follows its plugin's default. `plugin_templates` is one setting, so a seed that includes it replaces the wording of all plugin events. Use JSON booleans, quoted IDs and `null` to clear optional text fields. Use `\n` inside a JSON message template for a line break. Resolve an instance by name or ID. When both are present, a unique name allows the ID to change across deployments. Unknown and ambiguous names fail validation. Instance templates are excluded.
+   ```sh
+   clusterioctl chat-relay export relay.json
+   ```
+
+2. Review the channel IDs and instance names. On the destination, use the
+   [same Chat Relay version and an authenticated CLI](remote-administration.md).
+   Export the destination settings for comparison, then preview the import.
+
+   ```sh
+   clusterioctl chat-relay export before.json
+   clusterioctl --output json chat-relay import relay.json --dry-run
+   ```
+
+3. Inspect `changes`. If the list matches your intended edits, **apply**
+   them once and repeat the preview. An empty list confirms that the settings
+   included in the file match.
+
+   ```sh
+   clusterioctl --output json chat-relay import relay.json
+   clusterioctl --output json chat-relay import relay.json --dry-run
+   ```
+
+The export covers [controller settings](../README.md#controller-config)
+and [instance routing](../README.md#instance-config). The [bot token](remote-administration.md#change-the-bot-token),
+[saved Discord commands](remote-administration.md#manage-a-saved-discord-command)
+and [emoji registry](item-icons.md#docker-storage-and-recovery) are separate.
+
+The CLI validates the file before writing. Each configuration saves separately.
+If a later write fails, earlier changes remain. Fix the problem, preview again
+and apply the remaining changes. Verify channel access once the bot connects.
+
+## Import only selected settings
+
+Both versions 1 and 2 accept partial files. Omitted settings keep their
+current values. This example routes autosaves to a maintenance channel
+and clears one instance’s routing overrides. Replace the sample IDs and
+instance name before previewing.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "controller": {
     "default_channel_id": "123456789012345678",
-    "in_game_prefix": "[Discord]",
-    "ping_coordinates": "coordinates",
-    "message_template": "{utctime} UTC - {datetime}\n[{instance_name}] {content}",
     "default_maintenance_channel_id": "234567890123456789",
     "separate_maintenance_channel": true,
-    "maintenance_instance_status": true,
-    "maintenance_host_connections": true,
+    "notify_autosaves": true,
     "maintenance_autosaves": true,
-    "notify_autosaves": false
+    "both_autosaves": false
   },
   "instances": [
-    {"name": "Dev One", "settings": {"channel_id": null, "maintenance_channel_id": null}}
+    {"name": "Vulcanus", "settings": {"channel_id": null, "maintenance_channel_id": null}}
   ]
 }
 ```
 
-Docker
-------
+- Quote Discord IDs. Use JSON booleans for switches and `null` to clear
+  optional text. For example, `"in_game_prefix": null` hides the label.
+- Use a Clusterio instance name or numeric ID. When both are present, a
+  unique name still works if the ID changed. Duplicate names need a matching
+  ID. Missing or ambiguous instances fail validation. Instance templates are excluded.
+- For notifications alone, turn off `factorio_to_discord` and `discord_to_factorio`.
+- For maintenance-only autosaves, keep the maintenance channel and switches
+  above. Set `default_server_id` to that channel’s server ID and set
+  `default_channel_id` to `null`. [Check every instance](../README.md#separate-maintenance-channel).
+  Clear both overrides to inherit these defaults. A regular override can
+  keep chat active and `"off"` blocks maintenance too.
+- [Plugin delivery choices](plugin-notifications.md#admin-controls) in
+  `plugin_notifications` update only the events listed. Including
+  `plugin_templates` replaces **all** plugin wording overrides. Use
+  [events set](remote-administration.md#edit-one-plugin-event) to edit just one.
 
-After the controller is ready and the named instances exist, run the import from a startup job. This example streams the file into the local development container. Adapt the container name and config path to your deployment.
+## Template overrides
+
+For a built-in event, replace `notify_` with `template_` in its setting name.
+Use `"template_player_joins": {"body": "Welcome {user}!"}` to keep the
+shared layout. A plain string supplies the full message. Use `\n` for a line
+break and `null` to restore the default. These edits leave delivery unchanged.
+
+Exports use version 2 for template bodies, plugin template overrides and
+newer settings such as disabled maps or transfer detection. Defaults for
+`ping_maps` and `detect_transfers` are omitted. Set them explicitly to
+restore them on another cluster. Older readers that only understand version
+1 cannot import version 2. Back up the controller before downgrading.
+
+## Docker
+
+After the controller and named instances are ready, stream the file into
+the container using `-` for standard input. Adapt the container name and
+paths to your installation. This POSIX shell example **previews** the import.
 
 ```sh
 docker exec -i surface-export-controller /clusterio/node_modules/.bin/clusterioctl \
   --config /clusterio/tokens/config-control.json --log-level error --output json \
-  chat-relay import - < relay.json
+  chat-relay import - --dry-run < relay.json
 ```
 
-Use `--dry-run` to list the keys that would change. Input validation runs before any write. Discord access and server membership are checked by the running relay, so a seed can be loaded before the bot connects. Each configuration is committed separately. If a later write fails, fix the error and rerun the import. Unchanged settings are skipped.
+Remove `--dry-run` only after reviewing the affected settings.
+
+## Check the item icon registry
+
+After moving clusters, [check each instance’s catalog and Discord inventory](item-icons.md#check-the-catalog).
+The diagnostic report includes an exit code for scripts.

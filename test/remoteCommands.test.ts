@@ -1,4 +1,4 @@
-import {writeFile} from "node:fs/promises";
+import {readFile, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {Readable} from "node:stream";
 import {Routes} from "discord.js";
@@ -46,6 +46,22 @@ it("lists only usable channels, ordinary roles and matching people with the dash
 	await expect(run("discord", "channels", "123")).rejects.toThrow(/server ID/);
 	discord.answer("GET", Routes.userGuilds(), new Error("unavailable"));
 	await expect(run("discord", "servers")).rejects.toThrow(/unavailable/i);
+	expect(discord.routes("POST")).toEqual([]);
+});
+
+it("previews the CLI guide's /online example disabled and without an audience", async (
+	{start, directory, terminal, discord},
+) => {
+	const guide = await readFile(new URL("../docs/remote-administration.md", import.meta.url), "utf8");
+	const example = guide.match(/```json\r?\n([^]*?)```/);
+	expect.assert(example);
+	const file = join(directory, "online.json");
+	await writeFile(file, example[1]);
+	const {run} = terminal(await start(), ADMIN);
+	expect(await run("commands", "save", "online", file)).toMatchObject({
+		applied: false, after: {enabled: false, allowDiscordAdmins: false, roles: [], people: []},
+	});
+	expect(await run("commands", "list")).toEqual({});
 	expect(discord.routes("POST")).toEqual([]);
 });
 

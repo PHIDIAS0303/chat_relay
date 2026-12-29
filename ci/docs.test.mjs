@@ -9,7 +9,7 @@ import {declaration, fill, options} from "../scripts/pluginApi.mjs";
 
 test("CLI reference follows nested help, aliases and required flags without running commands", () => {
 	const root = new CommandTree({name: "demo", alias: ["example"], description: "Demo"});
-	const group = new CommandTree({name: "icons", description: "Icon commands"});
+	const group = new CommandTree({name: "icons", alias: ["art"], description: "Icon commands"});
 	root.add(group);
 	group.add(new Command({
 		definition: [["show <item>", "view"], "Inspect an icon", y => {
@@ -21,11 +21,37 @@ test("CLI reference follows nested help, aliases and required flags without runn
 	}));
 	const page = cliPage(root);
 	assert.equal(page.match(/Inspect an icon/g).length, 1);
-	assert.ok(page.includes("clusterioctl demo icons show <item>"));
+	assert.ok(page.includes("`clusterioctl demo icons show <item> --id <number>`"));
+	assert.ok(page.includes("[show](#icons-show)"));
+	assert.ok(page.includes("### icons show\n"));
+	assert.ok(page.includes("`example`"));
+	assert.ok(page.includes("`art`"));
 	assert.ok(page.includes("`view`"));
 	assert.ok(page.includes("`item` — Prototype name"));
 	assert.ok(page.includes("`--id <number>` — Instance ID"));
 	assert.ok(page.includes("`[--json]` — Output JSON"));
+});
+
+test("CLI usage distinguishes required alternatives from optional arguments", () => {
+	const root = new CommandTree({name: "chat-relay", description: "Relay"});
+	root.add(new Command({
+		definition: ["token", "Change the token", y => {
+			y.option("file", {type: "string", describe: "File path"})
+				.option("clear", {type: "boolean", describe: "Remove it"});
+		}],
+		handler: () => assert.fail("must never run"),
+	}));
+	root.add(new Command({
+		definition: ["export [file]", "Export settings", y => {
+			y.positional("file", {type: "string", describe: "New file"});
+		}],
+		handler: () => assert.fail("must never run"),
+	}));
+	const page = cliPage(root);
+	assert.ok(page.includes("`clusterioctl chat-relay token (--file <string> | --clear)`"));
+	assert.ok(page.includes("`clusterioctl chat-relay export [file]`"));
+	assert.ok(page.includes("[export](#export)"));
+	assert.ok(!page.includes("`[--clear]`"));
 });
 
 test("check reports missing and stale pages without repairing them", async t => {

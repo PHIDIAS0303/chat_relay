@@ -598,16 +598,27 @@ function commandResponse(request) {
 			throw new Error("Discord did not answer in time");
 		}
 		const stored = Object.hasOwn(commands, request.name) ? commands[request.name] : null;
-		if (JSON.stringify(stored) !== JSON.stringify(request.expected)) {
-			return {saved: false, stored};
-		}
-		if (outage === "commands-taken" && !request.replace) {
-			return {saved: false, taken: "Status of the shop", session: "bot"};
-		}
+		const conflict = commandConflict(request, stored);
+		if (conflict) { return conflict; }
 		if (request.command) { commands[request.name] = request.command; } else { delete commands[request.name]; }
 		// The Discord server that no longer has the command was not told.
 		const offline = outage === "commands-offline" && request.command?.guild !== stored?.guild;
 		return {saved: true, note: offline ? "Saved. Discord could not be told." : null};
+	}
+	return undefined;
+}
+
+function commandConflict(request, stored) {
+	const failed = outage === "commands-restore-failed";
+	if (JSON.stringify(stored) !== JSON.stringify(request.expected)) {
+		const note = "Discord may still show your unsaved edit to /online.";
+		return {saved: false, stored, ...failed && {note}};
+	}
+	if ((outage === "commands-taken" || failed) && !request.replace) {
+		return {
+			saved: false, taken: failed ? "My description" : "Status of the shop",
+			session: "bot", identity: "registration",
+		};
 	}
 	return undefined;
 }

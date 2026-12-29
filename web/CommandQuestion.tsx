@@ -21,12 +21,16 @@ function details(question: Question, label: (guild: string) => string) {
 		default: return {
 			title: `Replace /${name}?`, accept: "Replace and save", cancel: "Go back",
 			body: <div className="cr-command-form">
-				<div>Another tool already uses this name for the bot on the Discord server{" "}
-					<b>{label(question.draft.guild)}</b>.</div>
-				<div><small>Existing command</small><div>{question.taken}</div></div>
-				<div><small>Your command</small><div>{question.draft.description}</div></div>
+				<div>Discord already lists /{name} for this bot.</div>
+				<div><small>Discord server</small><div>{label(question.draft.guild)}</div></div>
+				{question.taken === question.draft.description
+					? <div><small>Same description on Discord and in your draft</small><div>{question.taken}</div></div>
+					: <>
+						<div><small>On Discord</small><div>{question.taken}</div></div>
+						<div><small>Your draft</small><div>{question.draft.description}</div></div>
+					</>}
 				<Typography.Text type="warning">
-					Nothing has been saved. Replacing the existing command removes it from Discord.
+					Check the command and its options on Discord before replacing it.
 				</Typography.Text>
 			</div>,
 		};

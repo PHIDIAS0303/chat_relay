@@ -15,6 +15,7 @@ import {
 	ChannelInspector, channelFailure, checkChannel, hasMessageContentIntent, listServers,
 	type ChannelAccess, type ChannelCheck, type RestReader,
 } from "./access.js";
+import type {CommandGuard} from "../lib/discordCommands.js";
 import {checkInvite, type InviteCheck} from "./invites.js";
 import {applicationEmojis, type EmojiSession} from "./emojis.js";
 import {
@@ -239,7 +240,7 @@ export interface GatewayClient {
 
 /** Where the bot gets its two connections from. The tests hand it ones that do not reach Discord. */
 export interface DiscordConnections {
-	rest(token: string): RestClient & Pick<CommandRest, "delete">;
+	rest(token: string): RestClient & Pick<CommandRest, "delete" | "patch">;
 	/** Discord refuses one that reads messages to a bot without the Message Content intent. */
 	gateway(readsMessages: boolean): GatewayClient;
 }
@@ -258,7 +259,7 @@ export const DISCORD_JS: DiscordConnections = {
 
 export class DiscordBot {
 	private emojis?: EmojiSession;
-	private rest: RestClient & Pick<CommandRest, "delete"> | null = null;
+	private rest: RestClient & Pick<CommandRest, "delete" | "patch"> | null = null;
 	private client: GatewayClient | null = null;
 	private token: string | null = null;
 	private session = randomUUID();
@@ -498,14 +499,14 @@ export class DiscordBot {
 	/** Put commands on a Discord server, and take removed ones off it. False while the bot is not connected. */
 	async updateCommands(
 		guild: string, wanted: readonly Registration[], removed: readonly (string | Registration)[],
-		signal: AbortSignal,
-	): Promise<boolean> {
+		signal: AbortSignal, guard?: CommandGuard,
+	): Promise<boolean | {identity: string}> {
 		const discord = this.rest;
 		if (!discord || !this.botUserId || this.closed || this.current.state !== "connected") { return false; }
 		const live = AbortSignal.any([signal, this.commandLifetime.signal]);
-		await syncCommands(discord, this.botUserId, guild, wanted, removed, live);
+		const result = await syncCommands(discord, this.botUserId, guild, wanted, removed, live, guard);
 		live.throwIfAborted();
-		return true;
+		return result;
 	}
 
 	/**

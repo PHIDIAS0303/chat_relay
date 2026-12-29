@@ -86,7 +86,7 @@ describe("Relay: game to Discord", () => {
 		const bot = new DiscordBot(logger, vi.fn(), vi.fn(), {
 			gateway: vi.fn(),
 			rest: () => ({
-				delete: vi.fn(),
+				patch: vi.fn(), delete: vi.fn(),
 				get: async () => ({id: "42", username: "Relay", flags: 0}),
 				post: async (_, {body, files}) => {
 					if (files) {

@@ -202,6 +202,8 @@ for (const action of ["Edit command", "Edit access", "Turn on"]) {
 		await save();
 		const replace = page.getByRole("dialog", {name: /Replace/});
 		await expect(replace).toContainText("Status of the shop");
+		await expect(replace).toContainText("Discord already lists /");
+		await expect(replace).not.toContainText("Another tool");
 		expect((await saved(page)).replace).toBe(false);
 		await click(replace, "Go back");
 		if (action === "Edit command") { await tab.getByLabel("Description").fill("Who plays"); }
@@ -209,7 +211,7 @@ for (const action of ["Edit command", "Edit access", "Turn on"]) {
 		await click(replace, "Replace and save");
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 		const {command, replace: agreed} = await saved(page);
-		expect(agreed).toEqual({session: "bot", taken: "Status of the shop"});
+		expect(agreed).toEqual({session: "bot", taken: "Status of the shop", identity: "registration"});
 		if (action === "Edit command") { expect(command.description).toBe("Who plays"); }
 		if (action === "Edit access") { expect(command.roles).toContain("300000000000000002"); }
 		if (action === "Turn on") { expect(command.enabled).toBe(true); }

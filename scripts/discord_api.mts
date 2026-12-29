@@ -13,7 +13,7 @@ const OPERATIONS: Record<string, readonly string[]> = {
 	"/applications/{application_id}/emojis": ["get", "post"],
 	"/applications/{application_id}/emojis/{emoji_id}": ["patch", "delete"],
 	"/applications/{application_id}/guilds/{guild_id}/commands": ["get", "post"],
-	"/applications/{application_id}/guilds/{guild_id}/commands/{command_id}": ["delete"],
+	"/applications/{application_id}/guilds/{guild_id}/commands/{command_id}": ["patch", "delete"],
 	"/channels/{channel_id}": ["get"],
 	"/channels/{channel_id}/messages": ["post"],
 	"/guilds/{guild_id}": ["get"],

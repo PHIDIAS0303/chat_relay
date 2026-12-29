@@ -31,9 +31,12 @@ function summarize(targets: Target[], side: Side) {
 		missing.length > 0 && `No ${words} channel for ${missing.map(t => t.name).join(", ")}`,
 	].filter((text): text is string => Boolean(text));
 	// Use the first issue as the label when there's no channel name. Keep other instances' warnings.
-	const label = first ? (multiple ? "Multiple channels" : channelLabel(first.channelName, first.kind))
-		: issues.shift() ?? "No Channel Selected";
-	return {label, name, problem: issues.join(" · "), empty: !first};
+	if (!first) {
+		const [label = "No Channel Selected", ...rest] = issues;
+		return {label, name, problem: rest.join(" · "), empty: true};
+	}
+	const label = multiple ? "Multiple channels" : channelLabel(first.channelName, first.kind);
+	return {label, name, problem: issues.join(" · "), empty: false};
 }
 
 /** Read the pickers' existing lookups. Draft channel names never authorize a send. */

@@ -355,7 +355,9 @@ test("review distinguishes per-instance plugin routes, default host routes and d
 	expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 });
 
-for (const [scenario, label] of [["missing-regular", "Check maintenance channel access"], ["provider-defaults", "#operations"]]) {
+for (const [scenario, label] of [
+	["missing-regular", "Check maintenance channel access"], ["provider-defaults", "#operations"],
+]) {
 	test(`a skipped maintenance route remains visible and accessible alongside ${label}`, async ({page}) => {
 		await openDashboard(page, scenario);
 		const server = page.getByRole("combobox", {name: "Discord server for Dev Two"});
@@ -366,7 +368,7 @@ for (const [scenario, label] of [["missing-regular", "Check maintenance channel 
 		const row = page.locator(".cr-notice", {has: box});
 		await expect(row).toContainText(label);
 		await expect(row).toContainText("Maintenance channel skipped for Dev Two");
-		await expect(box).toHaveAccessibleDescription(new RegExp(label + ".*Maintenance channel skipped for Dev Two"));
+		await expect(box).toHaveAccessibleDescription(`${label} Maintenance channel skipped for Dev Two`);
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 	});
 }
@@ -409,7 +411,7 @@ test("a missing regular destination allows presets without a popup", async ({pag
 	await expect(host).toBeEnabled();
 	await expect(host).toHaveAccessibleDescription("No Channel Selected");
 	const regular = routeCheckbox(page, "Research Complete", "Regular");
-	await expect(regular).toHaveAccessibleDescription("#outpost");
+	await expect(regular).toHaveAccessibleDescription("#outpost No regular channel for Dev One");
 	await page.getByRole("button", {name: "Reset Dev Two to default"}).click();
 	for (const label of ["Research Complete", "Surface export finished"]) {
 		const preset = routeCheckbox(page, label, "Regular");

@@ -315,7 +315,7 @@ For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` a
 4. Test the beta build on your servers. When ready (within 30 days), open the same run and click **Review deployments → Approve and deploy** on `production`.
 5. `publish-production` runs the full **two-host game test**, packs and smoke-tests `X.Y.Z`, publishes `@latest` directly to npm with provenance, pushes tag `vX.Y.Z`, and creates the official GitHub release.
 
-*(Tag-push releases via `git tag` + `git push` also remain supported through the `publish` job in `ci.yml`.)*
+Direct tag pushes (`git tag` + `git push`) cannot bypass the two-button approval flow.
 
 To check a version without publishing anything, run `pnpm run release:status 2.1.0` with an authenticated
 GitHub CLI. It reports staging evidence, npm publication, the channel and the GitHub release separately.

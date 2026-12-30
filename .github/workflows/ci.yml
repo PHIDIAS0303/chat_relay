@@ -7,7 +7,6 @@ env:
 on:
   push:
     branches: [main]
-    tags: ['v[0-9]*', '[0-9]*.[0-9]*.[0-9]*']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -25,7 +24,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.release_version }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' && !(github.event_name == 'workflow_dispatch' && inputs.release_version != '') }}
+  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && inputs.release_version != '') }}
 
 jobs:
   lua:
@@ -165,17 +164,15 @@ jobs:
           if-no-files-found: error
 
       - name: Check identity, version and release notes
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch'
         id: release
         run: |
           node ci/release.mjs
           # Allow a rehearsal on main when its version is already public.
-          flags=()
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then flags+=(--force); fi
-          npm stage publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run "${flags[@]}"
+          npm stage publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run --force
 
       - uses: actions/upload-artifact@v7
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch'
         id: packed
         with:
           name: release-${{ github.run_attempt }}
@@ -306,47 +303,6 @@ jobs:
             exit 1
           fi
           echo "npm accepted the workflow identity. No package was published."
-
-  publish:
-    needs: [lua, test, package, visual]
-    if: >-
-      github.event_name == 'push' && github.ref_type == 'tag' && github.event.created &&
-      github.repository == 'PHIDIAS0303/chat_relay' && (vars.CHAT_RELAY_PUBLISH == github.ref_name || vars.CHAT_RELAY_PUBLISH == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment: npm-publish
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24.x
-      - uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.package.outputs.artifact-id }}
-          merge-multiple: true
-          path: release
-      - name: Publish the tested tarball directly to npm and create the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ needs.package.outputs.channel }}
-          ARTIFACT_ID: ${{ needs.package.outputs.artifact-id }}
-        run: |
-          npm publish ./release/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
-          flags=()
-          if [[ "$CHANNEL" != latest ]]; then
-            flags+=(--prerelease)
-          fi
-          gh release create "$GITHUB_REF_NAME" release/chat_relay.tgz --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "$GITHUB_REF_NAME" --notes-file release/release-notes.md "${flags[@]}"
-          {
-            echo "### Published $GITHUB_REF_NAME ($CHANNEL)"
-            echo
-            echo "    $(sha1sum release/chat_relay.tgz)"
-            echo
-            echo "Artifact ID: **$ARTIFACT_ID**."
-          } >> "$GITHUB_STEP_SUMMARY"
 
   approve-beta:
     needs: [lua, test, package, visual]

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import {createHash} from "node:crypto";
+import {readFile} from "node:fs/promises";
 import {test} from "node:test";
 import {promisify} from "node:util";
 import {checkPublished, checkSource, discover, status} from "./finalize.mjs";
@@ -191,4 +192,14 @@ test("promote helpers validate stable versions, increment beta numbers, extract 
 	const samplePkg = '{\n\t"name": "@phidias0303/chat_relay",\n\t"version": "2.3.1"\n}\n';
 	const stamped = stampPackageJson(samplePkg, "2.3.2-beta.1");
 	assert.equal(JSON.parse(stamped).version, "2.3.2-beta.1");
+});
+
+test("ci.yml enforces two-button beta -> production promotion with no direct tag-push publish bypass", async () => {
+	const ci = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+	assert.doesNotMatch(ci, /^\s+tags:/m);
+	assert.doesNotMatch(ci, /^  publish:/m);
+	assert.match(ci, /approve-beta:[\s\S]*environment:\s+beta/);
+	assert.match(ci, /publish-beta:[\s\S]*needs:\s*\[approve-beta\][\s\S]*environment:\s+npm-publish/);
+	assert.match(ci, /approve-production:[\s\S]*needs:\s*\[publish-beta\][\s\S]*environment:\s+production/);
+	assert.match(ci, /publish-production:[\s\S]*needs:\s*\[approve-production\][\s\S]*environment:\s+npm-publish/);
 });

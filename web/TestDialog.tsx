@@ -1,3 +1,4 @@
+import {descriptor} from "../lib/events/catalog.js";
 import {useContext, useState} from "react";
 import {ControlContext} from "@clusterio/web_ui";
 import {Button, Modal, Select, Typography, message} from "antd";
@@ -66,10 +67,11 @@ function TestForm(props: TestProps & {close: () => void}) {
 	const {channels} = useLookups();
 	const [sending, setSending] = useState(false);
 	const [kind, setKind] = useState<TestKind>(() => (
-		testEvents.find(item => item.value === props.event)?.value ?? "INSTANCE"
+		testEvents.find(item => item.value === props.event)?.value ?? testEvents[0].value
 	));
 	const [key, setKey] = useState(() => rows.find(row => row.owner !== null)?.key ?? rows[0]?.key);
-	const selected = rows.find(row => (kind === "HOST" ? row.owner === null : row.key === key));
+	const host = descriptor(kind).sourceKind === "host";
+	const selected = rows.find(row => (host ? row.owner === null : row.key === key));
 	const owner = selected?.owner ?? null;
 	const route = selected && sampleRoute(kind, field => savedOf(null, field), owner === null ? undefined : {
 		id: owner, name: selected.name, running: false,
@@ -133,7 +135,7 @@ function TestForm(props: TestProps & {close: () => void}) {
 				<Select id="cr-test-event" value={kind} disabled={sending} onChange={setKind}
 					options={testEvents} />
 			</div>
-			{kind !== "HOST" && <div className="cr-field">
+			{!host && <div className="cr-field">
 				<label htmlFor="cr-test-route">Use saved routing for</label>
 				<Select id="cr-test-route" value={selected?.key} disabled={sending} onChange={setKey}
 					options={rows.map(row => ({value: row.key, label: row.name}))} />

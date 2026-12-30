@@ -1,0 +1,152 @@
+import {describe, expect, it, vi} from "vitest";
+import {createCatalog} from "../../lib/events/catalog.js";
+import {join} from "../../lib/events/join.js";
+import {EventRegistry} from "../../lib/events/registry.js";
+import type {BuiltinData} from "../../lib/events/builtin.js";
+import {MessageTemplate} from "../../lib/messages.js";
+import {discoverNotices, type Emit} from "../../lib/pluginEvents.js";
+import type {Send} from "../../lib/pluginApi.js";
+import {encodeOverride} from "../../lib/templateMode.js";
+import {controllerContext, runningInstance} from "../fakes.js";
+import {mockLogger} from "../logger.js";
+import {instance, setup} from "../relay/setup.js";
+import {settled} from "../settled.js";
+import baseline from "../characterization/events-721e0bb.json" with {type: "json"};
+
+describe("event registration", () => {
+	it("projects frozen data, including independent sample strings for every built-in", () => {
+		const {registry} = createCatalog();
+		expect(registry.list().map(row => row.id)).toEqual(baseline.events.map(event => event.kind));
+		for (const {kind, placeholders, examples, body} of baseline.events) {
+			const row = registry.describe(kind)!;
+			expect(JSON.parse(JSON.stringify(row))).toStrictEqual(row);
+			expect(row.template).toBe(body);
+			expect(row.sample).toBeTruthy();
+			expect(Object.keys(row.fields)).toEqual(placeholders);
+			for (const [key, field] of Object.entries(row.fields)) {
+				expect(Object.isFrozen(field)).toBe(true);
+				expect(field).not.toHaveProperty("read");
+				expect(typeof field.example).toBe("string");
+				if (key in examples) { expect(field.example).toBe(Reflect.get(examples, key)); }
+			}
+		}
+	});
+
+	it("rejects invalid registrations atomically and releases the key only once", () => {
+		const registry = new EventRegistry();
+		const register = (spec: Parameters<typeof registry.register<BuiltinData>>[0]) => registry.register(spec);
+		expect(() => register({...join, template: "{user} {typo}"})).toThrow();
+		expect(() => register({...join, example: {...join.example, data: {}}})).toThrow();
+		expect(registry.list()).toEqual([]);
+		const old = register(join);
+		expect(() => register(join)).toThrow();
+		expect(() => register({...join, id: "DUPLICATE"})).toThrow();
+		old.dispose();
+		const current = register(join);
+		old.dispose();
+		expect(registry.describe(join.id)).toBe(current.descriptor);
+		expect(() => old.begin({...join.example, seconds: 0, mode: "delivery"})).toThrow();
+	});
+
+	it("refreshes existing handles on provider load and unload without ever reading live data in previews", () => {
+		const catalog = createCatalog();
+		const format = MessageTemplate.forEvent("JOIN", "{server_list.name}: {content}",
+			encodeOverride("{server_list.name} {server_list.name} {content}", true), {instance: {catalog, id: 1}});
+		const render = () => format.render("Hub", "original", 0);
+		expect(render()).toBe(":   original");
+		let reads = 0;
+		const remove = catalog.registry.registerServerVariables("server_list", {
+			name: {
+				kind: "pluginLabel", description: "Name", example: "Sample", missing: "blank",
+				read: () => { reads += 1; return {label: String(reads)}; },
+			},
+		});
+		const preview = MessageTemplate.forEvent("JOIN", "{server_list.name} {content}", null, {
+			instance: {catalog, id: 1}, mode: "preview",
+		});
+		expect(preview.render("Hub", "original", 0)).toBe("Sample original");
+		expect(render()).toBe("1: 1 1 original");
+		expect(render()).toBe("2: 2 2 original");
+		remove();
+		expect(render()).toBe(":   original");
+		expect(reads).toBe(2);
+	});
+});
+
+it("shares the controller registry, rendering and disposal across built-ins and both plugin forms", async () => {
+	const source = runningInstance();
+	const stop = new AbortController();
+	const cleanup = vi.fn();
+	let sendLegacy!: Emit;
+	const legacy = vi.fn((send: Emit) => { sendLegacy = send; return cleanup; });
+	const name = vi.fn(() => "A_b");
+	let score!: Send<{player: string, built: number, removed: number}>;
+	let arrival!: Send<{ship: string, from: string}>;
+	const plugins = {
+		stats: {chatRelay: {events: {score: {
+			subscribe(send: typeof score) { score = send; return cleanup; },
+			template: "{player} scored {score}", example: {player: "Ada", built: 3, removed: 2},
+			variables: {score: ({built, removed}: {built: number, removed: number}) => built - removed},
+			defaults: {enabled: true, channel: "maintenance"},
+		}}}},
+		ships: {
+			chatRelay: {events: {arrived: {
+				subscribe(send: typeof arrival) { arrival = send; return cleanup; },
+				template: "`{ship}` from {from}", example: {ship: "Odyssey", from: "Gleba"},
+			}}},
+			chatRelayV1: {events: [], subscribe: legacy},
+		},
+		old: {chatRelayV1: {
+			events: [{name: "sent", label: "Send", description: "Count", message: "Sent {count}", sample: {count: 0}}],
+			subscribe: legacy,
+		}},
+		server_list: {chatRelay: {serverVariables: {name}}},
+	};
+	const infos = Object.keys(plugins).map(owner => ({name: owner, controllerEntrypoint: "controller"}));
+	const game = instance(1, "Hub");
+	const on = {enabled: true, maintenance: false};
+	const {relay, bot} = setup([game], {
+		template: "{server_list.name}/{server_list.name} {content}",
+		pluginNotices: {"stats.score": on, "ships.arrived": on, "old.sent": on},
+	});
+	const notices = discoverNotices(controllerContext({
+		controller: {
+			pluginInfos: infos, loadedPlugins: new Set(infos), config: {get: () => true},
+			instances: new Map([[1, source]]),
+		},
+		plugins: {checkEnabled: () => true, waitFor: async (key: keyof typeof plugins) => plugins[key]},
+		logger: mockLogger(),
+	}), (_instance, key, message, active) => relay.pluginNotice(game, key, message, active), stop.signal);
+	await notices.ready;
+	const {catalog} = notices;
+	Object.assign(game, {details: {catalog, id: source.id}});
+	expect(catalog.registry.list()).toHaveLength(16);
+	expect(catalog.registry.describe("stats.score")?.sample).toBe("Ada scored 1");
+	expect(catalog.registry.describe("old.sent")?.fields["plugin.count"].example).toBe("0");
+	expect((await notices.templates()).find(row => row.key === "old.sent")?.fields.count).toBe(0);
+	expect(notices.defaults()["stats.score"]).toEqual({enabled: true, maintenance: true});
+	expect(legacy).toHaveBeenCalledOnce();
+	expect(name).not.toHaveBeenCalled();
+	await relay.chat(game, 0, "joined", "JOIN");
+	score(source, {player: "B_ob", built: 1200, removed: 1});
+	await settled();
+	arrival(source, {ship: "A_`1", from: "Gleba"});
+	await settled();
+	await sendLegacy(source, "sent", {count: 1250});
+	expect(bot.sent.map(row => row.message)).toEqual([
+		"A\\_b/A\\_b joined", "A\\_b/A\\_b B\\_ob scored 1,199", "A\\_b/A\\_b `A_1` from Gleba",
+		"A\\_b/A\\_b Sent 1250",
+	]);
+	expect(name).toHaveBeenCalledTimes(4);
+	expect(name).toHaveBeenCalledWith(source);
+	stop.abort();
+	expect(cleanup).toHaveBeenCalledTimes(3);
+	expect(catalog.registry.list()).toHaveLength(13);
+	expect(catalog.providers.size).toBe(0);
+	await sendLegacy(source, "sent", {count: 30});
+	score(source, {player: "Ada", built: 1, removed: 0});
+	await settled();
+	expect(bot.sent).toHaveLength(4);
+	await relay.chat(game, 0, "left", "LEAVE");
+	expect(bot.sent.at(-1)?.message).toBe("/ left");
+});

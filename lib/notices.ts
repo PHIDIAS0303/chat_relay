@@ -1,6 +1,7 @@
 import type * as lib from "@clusterio/lib";
 import {Type, type Static} from "@sinclair/typebox";
-import type {ChatKind} from "./chatMessages.js";
+import {catalog, type EventVariable, type NoticeKind, type NoticeSpec} from "./events/catalog.js";
+export type {EventVariable, NoticeKind} from "./events/catalog.js";
 import {CHECK_CHANNEL_PERMISSION} from "./permissions.js";
 import {Choice, MAX_PLUGIN_NOTICES} from "./pluginSettings.js";
 
@@ -80,12 +81,7 @@ export class PluginTemplateSourcesRequest {
 	};
 }
 
-export type NoticeKind = Exclude<ChatKind, "CHAT"> | "INSTANCE" | "HOST";
 export type TestKind = NoticeKind;
-
-/** What an event's own template can use beside `{content}`. `lib/templates.ts` reads each from the event. */
-export type EventVariable = "user" | "online" | "from_instance" | "to_instance" | "count" | "cause" | "technology"
-	| "achievement" | "filename" | "status" | "action" | "rocket_noun" | "research" | "death_action";
 
 /** `{content}, {user} or {online}`: the placeholders of which a template needs at least one. */
 export function requiredText(variables: readonly EventVariable[] = []) {
@@ -93,15 +89,9 @@ export function requiredText(variables: readonly EventVariable[] = []) {
 	return fields.length > 1 ? `${fields.slice(0, -1).join(", ")} or ${fields.at(-1)}` : fields[0];
 }
 
-interface NoticeOptions {
-	enabled?: boolean;
-	maintenance?: boolean;
-	variables?: readonly EventVariable[];
-}
-
 function notice<S extends string>(
-	suffix: S, label: string, description: string,
-	{enabled = true, maintenance = false, variables = []}: NoticeOptions = {},
+	suffix: S, label: string, description: string, enabled: boolean, maintenance: boolean,
+	variables: readonly EventVariable[],
 ) {
 	return {
 		label, description, enabled, maintenance, variables,
@@ -112,33 +102,14 @@ function notice<S extends string>(
 	};
 }
 
-/** The same events, in dashboard order, drive registration, settings, routing and tests. */
-export const NOTICES = {
-	INSTANCE: notice("instance_status", "Instance status", "Post starts, stops and failed starts.",
-		{maintenance: true, variables: ["status"]}),
-	JOIN: notice("player_joins", "Player joins", "Post who joined and the online count.",
-		{variables: ["user", "online", "action"]}),
-	HOST: notice("host_connections", "Host connections",
-		"Post connections and disconnections using the Default row.", {maintenance: true, variables: ["status"]}),
-	LEAVE: notice("player_leaves", "Player leaves", "Post who left and the online count.",
-		{variables: ["user", "online", "action"]}),
-	AUTOSAVE: notice("autosaves", "Autosaves", "Post the filename when an autosave finishes.",
-		{enabled: false, maintenance: true, variables: ["filename"]}),
-	KICK: notice("player_kicks", "Player kicks", "Post who was kicked and the reason given.",
-		{variables: ["user", "online", "action"]}),
-	DEATH: notice("player_deaths", "Player deaths", "Show who died and the cause when known. Requires save patching.",
-		{variables: ["user", "cause", "death_action"]}),
-	ACHIEVEMENT: notice("achievements", "Achievements",
-		"Show achievement unlocks reported by Factorio. Requires save patching and an eligible save.",
-		{variables: ["user", "achievement"]}),
-	ROCKET: notice("rocket_launched", "Rocket launched",
-		"Announce each milestone once per force at 1, 2, 5, 10, 20, 50, 100, 200, 500, 1,000, 2,000, 5,000 launches " +
-		"and so on. The 1, 2, 5 pattern repeats at each power of ten. Requires save patching.",
-		{variables: ["count", "rocket_noun"]}),
-	RESEARCH: notice("research_finished", "Research Complete",
-		"Announce completed research with its technology icon when available. Requires save patching.",
-		{variables: ["technology", "research"]}),
-} as const satisfies Record<NoticeKind, ReturnType<typeof notice>>;
+type NoticeRow = ReturnType<typeof notice<NoticeSpec["binding"]["suffix"]>>;
+
+export const NOTICES = Object.fromEntries(catalog.registry.list().flatMap(event => {
+	const {binding, label, description, fields} = event;
+	if (binding.type !== "notice") { return []; }
+	return [[event.id, notice(binding.suffix, label, description, binding.enabled,
+		binding.target !== "chat", Object.keys(fields) as EventVariable[])]];
+})) as Record<NoticeKind, NoticeRow>;
 
 type Notice = typeof NOTICES[NoticeKind];
 export const NOTICE_KINDS = Object.keys(NOTICES) as readonly NoticeKind[];

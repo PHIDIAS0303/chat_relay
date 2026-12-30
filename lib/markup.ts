@@ -53,6 +53,8 @@ function escapeExcept(kept: RegExp, text: string): string {
  */
 export const escapeMarkup = (text: string) => escapeExcept(LINK, text);
 
+export const pluginText = (value: string) => escapeMarkup(value).replaceAll("@", "@\u200b");
+
 /** The same for a name that an admin gave a server. It can also have custom Discord emojis. */
 export const escapeServerName = (text: string) => escapeExcept(LINK_OR_EMOJI, text);
 

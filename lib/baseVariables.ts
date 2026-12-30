@@ -1,7 +1,11 @@
+import type {Catalog} from "./events/catalog.js";
 import {clocks} from "./variables/clocks.js";
 import {server, slot} from "./variables/server.js";
 
 export interface InstanceDetails {
+	id?: number;
+	catalog?: Catalog;
+	examples?: Readonly<Record<string, string>>;
 	version?: string;
 	port?: number | null;
 	whitelist?: boolean;

@@ -23,6 +23,8 @@ export interface RenderInput<D> {
 export interface PluginLabel {
 	readonly label: string;
 	readonly ref?: PrototypeRef;
+	/** Already verified relay artwork in the existing internal preview API. */
+	readonly icon?: string;
 }
 
 export interface Values {

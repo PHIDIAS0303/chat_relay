@@ -1,20 +1,30 @@
 import type * as lib from "@clusterio/lib";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
-import {BASE_FIELDS, BASE_VARIABLES, type InstanceDetails} from "./baseVariables.js";
+import {BASE_FIELDS, type InstanceDetails} from "./baseVariables.js";
 import type {EventValues} from "./chatMessages.js";
 import {requiredText} from "./notices.js";
 import {
-	EVENT_PLACEHOLDERS, eventVariables, namesSource, requiredVariables, TEMPLATES, type TemplateKind,
+	EVENT_PLACEHOLDERS, requiredVariables, TEMPLATES, type TemplateKind,
 } from "./templates.js";
-import {ownVariables, pluginText, type PluginValue} from "./pluginTemplates.js";
+import {ownVariables} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
 import {
-	TIMESTAMP_STYLES, escapeLineStart, escapeMarkup, escapeServerName, type TimestampStyle,
+	TIMESTAMP_STYLES, escapeLineStart, escapeServerName,
 } from "./markup.js";
 import {oneLine} from "./oneLine.js";
-import {clockText, DEFAULT_TIMESTAMP_STYLE, type Clock} from "./variables/clocks.js";
-import {boldContent, inCode} from "./variables/spans.js";
+import {catalog, descriptor} from "./events/catalog.js";
+import {HOST_NOTICES, type HostEvent} from "./events/host.js";
+import {INSTANCE_NOTICES} from "./events/instance.js";
+import {namesSource, prepareBody, type BuiltinData} from "./events/builtin.js";
+import {providerFields, type ProviderData} from "./events/provider.js";
+import {accepts, type RegisteredEvent} from "./events/registry.js";
+import type {EmojiLookup} from "./items.js";
+import {formatFrame, formatters, sentence, type Fragment} from "./variables/format.js";
+import {variablesFor} from "./variables/context.js";
+import type {Formatters, RenderContext, RenderInput, Source} from "./variables/types.js";
+
+export type {HostEvent} from "./events/host.js";
 
 export {clockText, DATE_FORMATS, DEFAULT_TIMESTAMP_STYLE, type Clock} from "./variables/clocks.js";
 
@@ -61,7 +71,8 @@ export function validateTemplate(raw: unknown, kind?: TemplateKind) {
 		problem = "The message template must be text.";
 	} else if (text.length > MAX_TEMPLATE_LENGTH) {
 		problem = `Templates are limited to ${MAX_TEMPLATE_LENGTH} characters.`;
-	} else if (text && !["content", ...own].some(name => text.includes(`{${name}}`))) {
+	} else if (text && !(kind ? accepts(text, descriptor(kind).requirement, TEMPLATES[kind].placeholders)
+		: text.includes("{content}"))) {
 		problem = `Include ${requiredText(own)}${own.length ? "" : " in the message template"}.`;
 	}
 	return {text, problem, effective: problem || !text ? DEFAULT_TEMPLATE : text};
@@ -78,10 +89,6 @@ export function validateTemplateOverride(raw: unknown, kind?: TemplateKind) {
 // Action lines already start with a bold player, status or autosave label.
 // Keep code spans and escaped player text intact when the template bolds the entire line.
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
-// An admin chose these names, so they can have custom Discord emojis.
-const SERVER_NAMES = new Set(["instance_name", "host_name", "from_instance", "to_instance"]);
-type Variables = Readonly<Record<string, string | PluginValue>>;
-
 // Only link syntax written literally by the admin is trusted. Split it with a temporary separator that plugin
 // definitions and values cannot supply. Check all other links after substitution and bold unwrapping.
 const keepAdminLinks = (text: string) => text.replace(/:\/\/|www(?=\.)|\.gg|\/invite|\]\(/gi,
@@ -97,19 +104,7 @@ const withoutLinks = (text: string) => text.replace(
 export interface EventMessage {
 	readonly template: string;
 	readonly override?: string;
-	readonly values: Readonly<Record<string, PluginValue>>;
-}
-
-function variableText(value: string | PluginValue, code: boolean, name = "") {
-	if (name === "filename" && typeof value === "string") {
-		const filename = value.replace(/[`\r\n]/g, "") || " ";
-		return code ? filename : `\`${filename}\``;
-	}
-	// A blank would join the backticks around it, and the code would end somewhere else.
-	if (code) { return (typeof value === "string" ? value : value.label).replace(/`/g, "") || " "; }
-	if (typeof value === "string") { return SERVER_NAMES.has(name) ? escapeServerName(value) : escapeMarkup(value); }
-	const label = pluginText(value.label);
-	return value.icon ? `${value.icon} ${label}` : label;
+	readonly values: ProviderData;
 }
 
 // A moment as `Date.prototype.toISOString` writes it, or with an offset in place of the Z.
@@ -127,209 +122,176 @@ export function secondsOf(stamp: unknown): number | null {
 	return Number.isFinite(milliseconds) ? Math.floor(milliseconds / 1000) : null;
 }
 
-/** The template for one line. Has `{content}` in it, or a variable of its event. */
+interface Options {
+	hostName?: string;
+	instance?: InstanceDetails;
+	values?: EventValues;
+	mode?: RenderInput<unknown>["mode"];
+}
+
+interface Plan {
+	shared: string;
+	body?: string;
+	wrapped?: boolean;
+	kind?: TemplateKind;
+	provider?: ProviderData;
+	registration?: RegisteredEvent<ProviderData>;
+}
+
+const sharedContext = variablesFor<BuiltinData>({});
+
+/** Default, override and layout bind separate content slots on one destination's context. */
+function compose<D>(
+	ctx: RenderContext<D>, plan: Plan, original: Fragment, plugin: boolean, table: Formatters,
+) {
+	const apply = (template: string, scope: "body" | "layout", content: Fragment) => formatFrame(
+		plugin ? keepAdminLinks(template) : template, ctx.bind({scope, content}), table,
+	);
+	const body = plan.body ? apply(plan.body, "body", original) : undefined;
+	const content = body && plugin ? sentence(body.text, true) : body;
+	const result = body && !plan.wrapped ? body : apply(plan.shared, "layout", content ?? original)!;
+	return plugin ? withoutLinks(result.text) : result.text;
+}
+
 export class MessageTemplate {
 	private constructor(
-		private readonly text: string,
-		/** True when the configured template was unusable and the default stands in for it. */
-		readonly isFallback: boolean,
-		private readonly hostName: string | undefined,
-		private readonly playerChat: string,
-		private readonly instance?: InstanceDetails,
+		private readonly plan: Plan,
+		private readonly options: Options,
+		readonly isFallback = false,
 		readonly problem?: string,
-		private readonly variables?: Variables,
-		private readonly layout?: string,
 	) {}
 
-	static parse(raw: unknown, options: {hostName?: string, playerChat?: unknown, instance?: InstanceDetails} = {}) {
-		const {text, effective, problem} = validateTemplate(raw);
-		return new MessageTemplate(effective, !text || Boolean(problem), options.hostName,
-			validateTemplateOverride(options.playerChat).effective, options.instance, problem);
+	static parse(raw: unknown, options: Options & {playerChat?: unknown} = {}) {
+		const {text, effective: shared, problem} = validateTemplate(raw);
+		const own = validateTemplateOverride(options.playerChat);
+		const plan: Plan = {shared};
+		if (own.effective) {
+			plan.kind = "CHAT";
+			plan.body = own.text;
+			plan.wrapped = own.wrapped;
+		}
+		return new MessageTemplate(plan, options, !text || Boolean(problem), problem);
 	}
 
-	/**
-	 * An event's own template, or the shared one. An older host does not report every value. A
-	 * template that needs a missing one gives way to the shared template, which has the sentence.
-	 */
-	static forEvent(
-		kind: TemplateKind, shared: unknown, override: unknown,
-		options: {hostName?: string, instance?: InstanceDetails, values?: EventValues},
-	) {
-		// Only player chat needs to retain the shared format when the sender is missing.
-		if (kind === "CHAT") { return MessageTemplate.parse(shared, {...options, playerChat: override}); }
-
-		const {text, wrapped, problem} = validateTemplateOverride(override, kind);
-		const variables = eventVariables(kind, options.values);
-		const missing = TEMPLATES[kind].placeholders.some(name => (
-			text.includes(`{${name}}`) && name !== "status" && !Object.hasOwn(variables, name)
-		));
-		if (!text || problem || missing) { return MessageTemplate.parse(shared, options); }
-		const layout = wrapped ? validateTemplate(shared).effective : undefined;
-		let body = text;
-		// A layout can stop naming the source after someone has edited the default status wording.
-		if ((kind === "HOST" || kind === "INSTANCE") && !namesSource(kind, layout)
-			&& !namesSource(kind, text) && !text.includes("{content}")) {
-			const source = kind === "HOST" ? "{host_name}" : "{instance_name}";
-			const label = new RegExp(String.raw`(?<![\p{L}\p{N}_])${kind} \{status\}`, "u");
-			body = text.replace(label, `${kind} ${source} {status}`);
-		}
-		// A player's name has inline code in the death sentence. {cause} alone remains plain text.
-		if (kind === "DEATH" && options.values?.killedByPlayer && variables.cause) {
-			body = text.replace(/\{death_action\}/g, (word, at) => (
-				inCode(text, at) ? word : "was killed by `{cause}`"
-			));
-		}
-		return new MessageTemplate(body, false, options.hostName, "", options.instance, undefined, variables, layout);
+	static forEvent(kind: TemplateKind, shared: unknown, override: unknown, options: Options) {
+		const layout = validateTemplate(shared);
+		const own = validateTemplateOverride(override, kind);
+		const body = own.effective && prepareBody(own.text, descriptor(kind).sourceNaming,
+			own.wrapped ? layout.effective : undefined);
+		return new MessageTemplate({kind, shared: layout.effective, body, wrapped: own.wrapped}, options,
+			!body && (!layout.text || Boolean(layout.problem)), !body ? layout.problem : undefined);
 	}
 
 	static forPlugin(
-		shared: unknown, override: string | null,
-		options: {hostName?: string, instance?: InstanceDetails, values: Variables},
-	) {
-		const {text, wrapped} = decodeOverride(override);
-		if (!text || text.length > MAX_TEMPLATE_LENGTH) { return MessageTemplate.parse(shared, options); }
-		return new MessageTemplate(ownVariables(text, options.values), false, options.hostName, "", options.instance,
-			undefined, options.values, wrapped ? validateTemplate(shared).effective : undefined);
-	}
-
-	/** A plugin's event: its default wording is what `{content}` stands for, and the admin's wording may replace it. */
-	static renderEvent(
-		shared: unknown, {template, override, values}: EventMessage,
-		{instanceName, seconds, ...context}: {
-			instanceName: string, seconds: number, hostName?: string, instance?: InstanceDetails,
+		shared: unknown, override: string | null, options: Options & {
+			values: ProviderData, registration?: RegisteredEvent<ProviderData>,
 		},
 	) {
-		const options = {...context, values};
-		const content = MessageTemplate.forPlugin("{content}", template, options).render(instanceName, "", seconds);
-		const wording = MessageTemplate.forPlugin(shared, override ?? null, options);
-		return wording.renderPlugin(instanceName, content, seconds);
+		const {text, wrapped} = decodeOverride(override);
+		const body = text && text.length <= MAX_TEMPLATE_LENGTH ? ownVariables(text, options.values) : undefined;
+		const {values: provider, registration, ...source} = options;
+		return new MessageTemplate({
+			shared: validateTemplate(shared).effective, body, wrapped, provider, registration,
+		}, source);
 	}
 
-	/** Apply the admin's wording to a plugin's sentence, with the same code and link handling in the preview. */
-	renderPlugin(instanceName: string, content: string, seconds: number) {
-		const apply = (text: string, body: string, fields?: Variables) => this.interpolate(
-			keepAdminLinks(text), instanceName, body, seconds, fields, this.hostName, this.instance, true,
-		);
-		const body = apply(this.text, content, this.variables);
-		return withoutLinks(this.layout ? apply(this.layout, body, {}) : body);
+	static renderEvent(
+		shared: unknown, event: EventMessage, options: Options & {
+			instanceName: string, seconds: number, registration?: RegisteredEvent<ProviderData>,
+		},
+	) {
+		const model = MessageTemplate.forPlugin(shared, event.override ?? null, {...options, values: event.values});
+		const template = options.registration?.descriptor.template ?? event.template;
+		return model.renderPlugin(options.instanceName, "", options.seconds, undefined, template);
 	}
 
-	/** Annotate only actual substitutions in a preview copy, after validation and before interpolation. */
+	private input<D>(source: Source, seconds: number, data: RenderInput<D>["data"]): RenderInput<D> {
+		return {source, seconds, data, mode: this.options.mode ?? "delivery"};
+	}
+
+	private source(instanceName: string): Source {
+		const {hostName, instance} = this.options;
+		return {
+			kind: "instance", id: instance?.id ?? 0, instanceName, hostName,
+			version: instance?.version, port: instance?.port, whitelist: instance?.whitelist,
+			modPack: instance?.modPack,
+		};
+	}
+
+	private providerContext(name: string, seconds: number) {
+		const {provider = {}, registration} = this.plan;
+		const {instance} = this.options;
+		const begin = registration?.begin ?? variablesFor(providerFields(provider));
+		const input = this.input<ProviderData>(this.source(name), seconds, provider);
+		return begin(input, instance?.shared, instance?.examples);
+	}
+
+	renderPlugin(name: string, content: string, seconds: number, lookup?: EmojiLookup, template?: string) {
+		const ctx = this.providerContext(name, seconds);
+		const table = formatters(lookup);
+		const original = template === undefined ? content
+			: formatFrame(template, ctx.bind({scope: "default"}), table)!.text;
+		return compose(ctx, this.plan, sentence(original, true), true, table);
+	}
+
+	/** Annotate substitutions in a preview copy, after validation and before interpolation. */
 	markPreview(key: string, marker: string) {
 		const mark = (text: string) => text.replace(RENDER_PART, (part, name, clock) => {
 			const field = name ?? (clock === "utc" ? "utctime" : clock) ?? "content";
 			return field === key ? marker + part + marker : part;
 		});
-		const chat = decodeOverride(this.playerChat);
-		// The layout's content slot contains the entire event, not the original sentence inside it.
-		const layout = (text: string) => (key === "content" ? text : mark(text));
-		return new MessageTemplate(this.playerChat ? layout(this.text) : mark(this.text), this.isFallback,
-			this.hostName, encodeOverride(mark(chat.text), chat.wrapped), this.instance, this.problem,
-			this.variables, this.layout && layout(this.layout));
+		const {body, shared} = this.plan;
+		return new MessageTemplate({
+			...this.plan, body: body && mark(body), shared: body && key === "content" ? shared : mark(shared),
+		}, this.options, this.isFallback, this.problem);
 	}
 
-	/** The instance already escaped the body. Split only after item and GPS processing. */
-	renderChat(instanceName: string, line: string, seconds: number) {
-		const sender = this.playerChat && CHAT_PREFIX.exec(line);
-		if (!sender) { return this.render(instanceName, line, seconds); }
-		const {text, wrapped} = decodeOverride(this.playerChat);
-		// The host sees the whole line. What stood before the mark can be gone now, such as a map ping that is off.
-		const content = text.includes("{user}") ? escapeLineStart(line.slice(sender[0].length)) : line;
-		const body = this.interpolate(text, instanceName, content, seconds, {user: sender[1]});
-		return wrapped ? this.render(instanceName, body, seconds) : body;
+	/** Split only after item and GPS processing. Missing senders retain the full shared line. */
+	renderChat(name: string, line: string, seconds: number) {
+		const {body} = this.plan;
+		const sender = body && CHAT_PREFIX.exec(line);
+		const content = sender && body?.includes("{user}") ? escapeLineStart(line.slice(sender[0].length)) : line;
+		return this.builtin(this.source(name), content, seconds, {player: sender ? sender[1] : undefined},
+			sender ? this.plan : {...this.plan, body: undefined});
 	}
 
-	/**
-	 * `seconds` is when the line was said, in whole seconds since 1970. It is sent as a Discord
-	 * timestamp, which every reader sees in their own time zone and language.
-	 */
-	render(instanceName: string, content: string, seconds: number): string {
-		return this.compose(instanceName, content, seconds);
+	render(name: string, content: string, seconds: number): string {
+		if (this.plan.provider) {
+			return compose(this.providerContext(name, seconds), this.plan, sentence(content), false, formatters());
+		}
+		const plan = this.plan.kind && descriptor(this.plan.kind).binding.type === "chat"
+			? {...this.plan, body: undefined} : this.plan;
+		return this.builtin(this.source(name), content, seconds, this.options.values ?? {}, plan);
 	}
 
-	private compose(name: string, content: string, seconds: number, host = this.hostName,
-		instance: InstanceDetails | null | undefined = this.instance, values = this.variables) {
-		const body = this.interpolate(this.text, name, content, seconds, values, host, instance);
-		// Treat the result as an opaque value. The layout cannot read event-specific variables.
-		return this.layout ? this.interpolate(this.layout, name, body, seconds, {}, host, instance) : body;
+	private builtin(source: Source, content: string, seconds: number, values: EventValues, plan: Plan) {
+		const instance = source.kind === "instance" ? this.options.instance : undefined;
+		const event = plan.kind && (instance?.catalog ?? catalog).events[plan.kind];
+		const input = this.input<BuiltinData>(source, seconds, {...values, sentence: content});
+		const ctx = (event?.begin ?? sharedContext)(input, instance?.shared, instance?.examples);
+		return compose(ctx, plan, event?.spec.original?.(ctx) ?? sentence(content), false, formatters());
 	}
 
-	private interpolate(
-		template: string, instanceName: string, content: string, seconds: number,
-		values = this.variables, host = this.hostName,
-		instance: InstanceDetails | null | undefined = this.instance,
-		pluginEvent = false,
-	) {
-		// One pass with a replacer function: a `$&` typed by a player is not a pattern, and a
-		// `{content}` in a chat line or an instance name is not expanded again. Braces around
-		// any other word are left as they are.
-		return template.replace(RENDER_PART, (
-			match, name: string, clock: Clock, style: TimestampStyle | undefined, at: number,
-		) => {
-			if (name === "content" || match === "**{content}**") {
-				// An outer code span owns the backticks. Inner ones would turn its contents back into markup.
-				if (pluginEvent && inCode(template, at, true)) { return content.replace(/\\?`/g, "") || " "; }
-				return name === "content" ? content : boldContent(content);
-			}
-			if (name?.startsWith("plugin.") || EVENT_PLACEHOLDERS.has(name)) {
-				if (!values || !Object.hasOwn(values, name)) { return match; }
-				return variableText(values[name], inCode(template, at), name);
-			}
-			// A plugin that is gone or has nothing to say leaves a blank.
-			if (name?.includes(".")) {
-				return variableText({label: instance?.shared?.(name) ?? ""}, inCode(template, at));
-			}
-			const base = BASE_VARIABLES.get(name)?.text;
-			if (base) {
-				const text = base({instanceName, hostName: host, instance});
-				return variableText(text, inCode(template, at), name);
-			}
-			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);
-		});
-	}
-
-	/** Keep the source visible on shared channels even for a content-only template. */
-	private notice(kind: "HOST" | "INSTANCE", name: string, status: string, seconds: number) {
-		const named = namesSource(kind, this.text) || namesSource(kind, this.layout);
-		const source = named ? kind : `${kind} ${escapeServerName(oneLine(name))}`;
-		return this.compose(name, `**${source} ${status}**`, seconds,
-			kind === "HOST" ? name : this.hostName, kind === "HOST" ? null : this.instance,
-			this.variables && {...this.variables, status});
+	statusNotice(kind: TemplateKind, name: string, status: string, seconds: number) {
+		const rule = descriptor(kind).sourceNaming!;
+		const {shared, body, wrapped} = this.plan;
+		const named = namesSource(rule, body) || ((!body || wrapped) && namesSource(rule, shared));
+		const label = rule.label.split(" ")[0];
+		const source = descriptor(kind).sourceKind === "host"
+			? {kind: "host" as const, hostName: name} : this.source(name);
+		const shown = named ? label : `${label} ${escapeServerName(oneLine(name))}`;
+		return this.builtin(source, `**${shown} ${status}**`, seconds, {status}, {...this.plan, kind});
 	}
 
 	instanceNotice(
 		name: string, previous: lib.InstanceStatus | undefined, current: lib.InstanceStatus, seconds: number,
 	): string | null {
-		if (previous === undefined) { return null; }
-		const status = INSTANCE_NOTICES[`${previous}:${current}`];
-		return status ? this.notice("INSTANCE", name, status, seconds) : null;
+		const status = previous && INSTANCE_NOTICES[`${previous}:${current}`];
+		return status ? this.statusNotice("INSTANCE", name, status, seconds) : null;
 	}
 
 	hostNotice(name: string, event: HostEvent, seconds: number): string | null {
 		const status = HOST_NOTICES[event];
-		return status ? this.notice("HOST", name, status, seconds) : null;
+		return status ? this.statusNotice("HOST", name, status, seconds) : null;
 	}
 }
-
-type StatusChange = `${lib.InstanceStatus}:${lib.InstanceStatus}`;
-
-// Status changes worth a line. A controller or host restart moves instances through
-// `unknown`, which is deliberately not here.
-const INSTANCE_NOTICES: Partial<Record<StatusChange, string>> = {
-	"starting:running": "STARTED",
-	"starting:stopped": "FAILED TO START",
-	"stopping:stopped": "STOPPED",
-	// A crash and `instance kill` are the same status change, so the line claims neither.
-	"running:stopped": "STOPPED WITHOUT SHUTTING DOWN",
-};
-
-export type HostEvent = "connect" | "drop" | "resume" | "close";
-
-// Every event is decided here. A dropped connection is still a session that can resume,
-// so only the start and the end of one get a line.
-const HOST_NOTICES: Record<HostEvent, string | null> = {
-	connect: "CONNECTED",
-	drop: null,
-	resume: null,
-	close: "DISCONNECTED",
-};

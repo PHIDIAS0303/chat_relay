@@ -394,20 +394,21 @@ export class Relay {
 		switch (event.kind) {
 			case "PLUGIN": {
 				const {message, instance} = event;
-				if (typeof message === "string") { return format.renderPlugin(instance.name, message, seconds); }
-				if ("values" in message) {
+				const registration = instance.details?.catalog?.providers.get(event.key);
+				if (typeof message !== "string" && "values" in message) {
 					return MessageTemplate.renderEvent(template, message, {
-						...context, instanceName: instance.name, seconds,
+						...context, instanceName: instance.name, seconds, registration,
 					});
 				}
-				const {custom} = message;
+				const custom = typeof message !== "string" && message.custom;
+				const selected = MessageTemplate.forPlugin(template, custom ? custom.override : null, {
+					...context, registration, values: custom ? deliveryValues(custom) : {},
+				});
+				if (typeof message === "string") { return selected.renderPlugin(instance.name, message, seconds); }
 				const render = (lookup?: EmojiLookup) => {
-					const selected = custom ? MessageTemplate.forPlugin(template, custom.override, {
-						...context, values: deliveryValues(custom, lookup),
-					}) : format;
 					const original = !custom || custom.template.includes("{content}");
 					const content = lookup && original ? withIcons(message, lookup) : message.text;
-					return selected.renderPlugin(instance.name, content, seconds);
+					return selected.renderPlugin(instance.name, content, seconds, lookup);
 				};
 				const serverId = channel && this.serverIds.get(channel);
 				const text = render((category, id) => this.cluster.emoji(instance.id, category, id, serverId));

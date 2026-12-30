@@ -6,7 +6,7 @@ import type {
 } from "./types.js";
 
 /** Copy the adapter's data, never the provider's live objects. Reject accessors and mutable class instances. */
-function snapshot<T>(value: T, parents = new Set<object>()): T {
+export function snapshot<T>(value: T, parents = new Set<object>()): T {
 	if (value === null || ["undefined", "string", "number", "boolean"].includes(typeof value)) { return value; }
 	if (typeof value !== "object" || parents.has(value)) { throw new TypeError("Expected plain render data"); }
 	const array = Array.isArray(value);
@@ -68,9 +68,11 @@ export function variablesFor<D>(fields: Fields<D>, providers: ServerFields = {})
 		}, false);
 	}
 
-	return (input: RenderInput<D>): RenderContext<D> => {
+	return (input: RenderInput<D>, shared?: (name: string) => string | undefined,
+		examples?: Readonly<Record<string, string>>): RenderContext<D> => {
 		const state = snapshot(input);
 		const cache = new Map<Entry<D>, Resolved>();
+		const local = new Map<string, Entry<D>>();
 		function read(entry: Entry<D>) {
 			if (entry.info.kind !== "pluginLabel") { return entry.read(state); }
 			// Copy nested icon hints too. A bad provider result fails only this field, once.
@@ -89,7 +91,13 @@ export function variablesFor<D>(fields: Fields<D>, providers: ServerFields = {})
 			const content = frame.scope === "default"
 				? undefined : Object.freeze({...contentInfo, value: frame.content});
 			const lookup = (name: string) => {
-				const entry = names.get(name);
+				let entry = names.get(name) ?? local.get(name);
+				if (!entry && qualified.test(name) && (shared || examples)) {
+					entry = {info: unloaded, event: false, read: () => ({
+						label: (state.mode === "preview" ? examples?.[name] : shared?.(name)) ?? "",
+					})};
+					local.set(name, entry);
+				}
 				return layout && entry?.event ? undefined : entry;
 			};
 			return Object.freeze({

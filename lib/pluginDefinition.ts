@@ -1,6 +1,6 @@
 import type {InstanceRecord} from "@clusterio/controller";
 import {BASE_VARIABLES, isBaseVariable} from "./baseVariables.js";
-import {MessageTemplate, WHOLE_PLACEHOLDER, type EventMessage} from "./messages.js";
+import {WHOLE_PLACEHOLDER, type EventMessage} from "./messages.js";
 import {MAX_TEMPLATE_LENGTH} from "./notices.js";
 import {oneLine} from "./oneLine.js";
 import {formatCount} from "./outbound.js";
@@ -18,7 +18,6 @@ export const LIMITS = {
 } as const;
 // More than enough to fill a value after invisible characters are dropped.
 const MAX_READ = 1000;
-const MAX_EXAMPLE = 512;
 
 export interface PluginEvent {
 	subscribe: (send: Send<unknown>) => unknown;
@@ -28,8 +27,6 @@ export interface PluginEvent {
 	description: string;
 	/** Shown in the dashboard. */
 	examples: Readonly<Record<string, string>>;
-	/** The default sentence with the examples and the time now. */
-	sample: () => string;
 	/** The author's choice, or nothing when the event starts off. */
 	initial?: Choices[string];
 }
@@ -217,9 +214,7 @@ function define(name: string, definition: unknown, report: (problem: string) => 
 		: readVariables(event, example, key => {
 			throw new DefinitionError(`cannot work out {${key}} from its example`);
 		});
-	// One row over the limit would make Clusterio refuse them all. A date can be longer on another day, so the
-	// length cannot decide whether the event is accepted.
-	return {...event, examples, sample: () => cut(exampleText(event, examples), MAX_EXAMPLE)};
+	return {...event, examples};
 }
 
 /** Check one plugin's definition. A mistake in one event leaves its other events working. */
@@ -280,13 +275,4 @@ export function eventMessage(
 	event: Pick<PluginEvent, "template">, values: Record<string, string>, override?: string,
 ): EventMessage {
 	return {template: event.template, override, values: pluginValues(values)};
-}
-
-function exampleText(event: Pick<PluginEvent, "template">, examples: Record<string, string>) {
-	return MessageTemplate.renderEvent("{content}", eventMessage(event, examples), {
-		instanceName: BASE_VARIABLES.get("instance_name")!.example,
-		hostName: BASE_VARIABLES.get("host_name")!.example,
-		instance: {version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus"},
-		seconds: Math.floor(Date.now() / 1000),
-	});
 }

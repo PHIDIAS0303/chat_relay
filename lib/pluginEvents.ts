@@ -4,7 +4,7 @@ import {Check as matches} from "@sinclair/typebox/value";
 import {decodeOverride} from "./templateMode.js";
 import {MAX_TEMPLATE_LENGTH, type PluginNotice, type PluginTemplateNotice, type SharedVariable} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
-import {emojiText, type EmojiLookup} from "./items.js";
+import {emojiText, type EmojiLookup, type PrototypeRef} from "./items.js";
 import {
 	fitsEvent, pluginSchema, variableName, pluginText as escape, type PluginTemplates, type PluginValue,
 } from "./pluginTemplates.js";
@@ -23,11 +23,7 @@ const definition = Type.Object({
 }, {additionalProperties: false});
 type Definition = Static<typeof definition>;
 type Source = Readonly<InstanceRecord>;
-/** Optional hints for the v1 emitter. Only the relay chooses the pack, bot and destination. */
-export interface PrototypeRef {
-	readonly category: "item" | "quality";
-	readonly id: string;
-}
+export type {PrototypeRef} from "./items.js";
 type Icons = Readonly<Record<string, PrototypeRef>>;
 export type Emit = (instance: Source, name: string, payload: unknown, icons?: Icons) => Promise<void>;
 type InlineIcon = PrototypeRef & {offset: number};

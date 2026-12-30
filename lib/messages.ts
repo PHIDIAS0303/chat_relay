@@ -10,16 +10,17 @@ import {ownVariables, pluginText, type PluginValue} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {CHAT_PREFIX} from "./outbound.js";
 import {
-	TIMESTAMP_STYLES, discordTimestamp, escapeLineStart, escapeMarkup, escapeServerName, type TimestampStyle,
+	TIMESTAMP_STYLES, escapeLineStart, escapeMarkup, escapeServerName, type TimestampStyle,
 } from "./markup.js";
 import {oneLine} from "./oneLine.js";
+import {clockText, DEFAULT_TIMESTAMP_STYLE, type Clock} from "./variables/clocks.js";
+import {boldContent, inCode} from "./variables/spans.js";
+
+export {clockText, DATE_FORMATS, DEFAULT_TIMESTAMP_STYLE, type Clock} from "./variables/clocks.js";
 
 /* The text of what is sent to Discord: chat lines through the template, and notices. */
 
 export type {InstanceDetails} from "./baseVariables.js";
-
-/** How `{datetime}` is written without a style of its own: the time of day, `14:32`. */
-export const DEFAULT_TIMESTAMP_STYLE: TimestampStyle = "t";
 
 const STYLES = TIMESTAMP_STYLES.join("");
 const STYLE = `(?::[${STYLES}])?`;
@@ -43,28 +44,6 @@ export function normalizeTemplate(text: string) {
 	});
 }
 export const WHOLE_PLACEHOLDER = new RegExp(`^${PLACEHOLDER.source}$`);
-
-export type Clock = "datetime" | "utctime" | "utc";
-
-export const DATE_FORMATS: Record<Exclude<TimestampStyle, "R">, Intl.DateTimeFormatOptions> = {
-	t: {timeStyle: "short"},
-	T: {timeStyle: "medium"},
-	d: {dateStyle: "short"},
-	D: {dateStyle: "long"},
-	f: {dateStyle: "long", timeStyle: "short"},
-	F: {dateStyle: "full", timeStyle: "short"},
-	s: {dateStyle: "short", timeStyle: "short"},
-	S: {dateStyle: "short", timeStyle: "medium"},
-};
-
-/** Relative time is independent of the zone and stays live in Discord. */
-export function clockText(seconds: number, clock: Clock, style: TimestampStyle): string {
-	if (clock === "datetime" || style === "R") { return discordTimestamp(seconds, style); }
-	const format = new Intl.DateTimeFormat("en-GB", {
-		...DATE_FORMATS[style], timeZone: "UTC", hourCycle: "h23",
-	});
-	return format.format(seconds * 1000);
-}
 
 export function isPlaceholder(word: string): boolean {
 	return WHOLE_PLACEHOLDER.test(word);
@@ -99,18 +78,6 @@ export function validateTemplateOverride(raw: unknown, kind?: TemplateKind) {
 // Action lines already start with a bold player, status or autosave label.
 // Keep code spans and escaped player text intact when the template bolds the entire line.
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
-/**
- * Discord shows a backslash inside a code span, so nothing is escaped there. A backtick would end it. The message can
- * hold one, so from a span with `{content}` on, nobody knows where code ends and values are escaped all the same.
- */
-function inCode(template: string, at: number, stripInnerCode = false) {
-	const unescaped = (text: string) => text.replace(/\\[^]/g, "");
-	const before = unescaped(template.slice(0, at)).split("`");
-	const after = unescaped(template.slice(at)).split("`");
-	const spans = [...before.filter((_text, index) => index % 2), after[0]];
-	return before.length % 2 === 0 && after.length > 1
-		&& (stripInnerCode || !spans.some(text => text.includes("{content}")));
-}
 // An admin chose these names, so they can have custom Discord emojis.
 const SERVER_NAMES = new Set(["instance_name", "host_name", "from_instance", "to_instance"]);
 type Variables = Readonly<Record<string, string | PluginValue>>;
@@ -143,12 +110,6 @@ function variableText(value: string | PluginValue, code: boolean, name = "") {
 	if (typeof value === "string") { return SERVER_NAMES.has(name) ? escapeServerName(value) : escapeMarkup(value); }
 	const label = pluginText(value.label);
 	return value.icon ? `${value.icon} ${label}` : label;
-}
-
-function boldContent(content: string) {
-	// A body may emphasize more than the opening player name. Leave literal stars alone.
-	const unwrapped = content.replace(/\\.|`[^`]*`|\*\*/g, mark => (mark === "**" ? "" : mark));
-	return `**${unwrapped}**`;
 }
 
 // A moment as `Date.prototype.toISOString` writes it, or with an offset in place of the Z.
@@ -320,7 +281,7 @@ export class MessageTemplate {
 			}
 			const base = BASE_VARIABLES.get(name)?.text;
 			if (base) {
-				const text = oneLine(base({instanceName, hostName: host, instance}));
+				const text = base({instanceName, hostName: host, instance});
 				return variableText(text, inCode(template, at), name);
 			}
 			return clockText(seconds, clock, style ?? DEFAULT_TIMESTAMP_STYLE);

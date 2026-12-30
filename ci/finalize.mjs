@@ -35,8 +35,10 @@ async function listPages(path, field) {
 }
 
 function staged(run, jobs) {
-	return run.path === ".github/workflows/ci.yml" && run.event === "push" && run.conclusion === "success"
-		&& jobs.some(job => (job.name === "publish" || job.name === "stage") && job.conclusion === "success");
+	const publishJobs = new Set(["publish", "publish-beta", "publish-production", "stage"]);
+	return run.path === ".github/workflows/ci.yml" && (run.event === "push" || run.event === "workflow_dispatch")
+		&& run.conclusion === "success"
+		&& jobs.some(job => publishJobs.has(job.name) && job.conclusion === "success");
 }
 
 // Each package rerun uploads a new immutable artifact. A retry of just the stage

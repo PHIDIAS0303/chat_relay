@@ -11,17 +11,21 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      release_version:
+        type: string
+        default: ''
+        description: Stable version to release via beta → production approvals on main (e.g. 2.3.2). Leave blank for a check run.
       check_publisher:
         type: boolean
         default: false
-        description: Check npm trusted publishing from upstream main without staging
+        description: Check npm trusted publishing from upstream main without publishing
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.release_version }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && !(github.event_name == 'workflow_dispatch' && inputs.release_version != '') }}
 
 jobs:
   lua:
@@ -342,4 +346,122 @@ jobs:
             echo "    $(sha1sum release/chat_relay.tgz)"
             echo
             echo "Artifact ID: **$ARTIFACT_ID**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  approve-beta:
+    needs: [lua, test, package, visual]
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.release_version != '' &&
+      github.repository == 'PHIDIAS0303/chat_relay' && github.ref == 'refs/heads/main' &&
+      vars.CHAT_RELAY_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: beta
+    steps:
+      - name: Beta release approved
+        run: echo "Approved beta publish for v${{ inputs.release_version }} at $GITHUB_SHA"
+
+  publish-beta:
+    needs: [approve-beta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm-publish
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare next beta version and release notes
+        id: meta
+        env:
+          BASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          mkdir -p dist
+          node ci/promote.mjs beta "$BASE_VERSION"
+      - name: Pack and smoke-test the beta tarball
+        run: pnpm run test:package
+      - name: Publish beta to npm and create GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          npm publish ./dist/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$GITHUB_SHA" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"
+          gh release create "$TAG" dist/chat_relay.tgz --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "$TAG" --notes-file dist/release-notes.md
+          {
+            echo "### Published beta $TAG ($CHANNEL)"
+            echo
+            echo "    $(sha1sum dist/chat_relay.tgz)"
+            echo
+            echo "When beta testing looks good, approve **approve-production** in this workflow run to promote to **v${{ inputs.release_version }}**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  approve-production:
+    needs: [publish-beta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Production promotion approved
+        run: echo "Approved production promotion to v${{ inputs.release_version }} at $GITHUB_SHA"
+
+  publish-production:
+    needs: [approve-production]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm-publish
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare stable version and release notes
+        id: meta
+        env:
+          BASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          mkdir -p dist
+          node ci/promote.mjs production "$BASE_VERSION"
+      - name: Pack and smoke-test the stable tarball
+        run: pnpm run test:package
+      - name: Run two-host game test on the release build
+        run: pnpm run test:game
+      - name: Publish stable to npm and create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          npm publish ./dist/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$GITHUB_SHA" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"
+          gh release create "$TAG" dist/chat_relay.tgz --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$TAG" --notes-file dist/release-notes.md
+          {
+            echo "### Published production $TAG ($CHANNEL)"
+            echo
+            echo "    $(sha1sum dist/chat_relay.tgz)"
           } >> "$GITHUB_STEP_SUMMARY"

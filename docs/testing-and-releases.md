@@ -298,15 +298,24 @@ For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` a
 ## Enable releases upstream
 
 1. Confirm maintainer access to `@phidias0303/chat_relay` on npm. Reserve a new version for the release.
-2. The publish job targets the `npm-publish` GitHub environment. Restrict release tags to maintainers.
+2. In GitHub repository settings, configure three environments:
+   - `beta` — add maintainers as required reviewers for the **Approve beta** button.
+   - `production` — add maintainers as required reviewers for the **Approve production** button.
+   - `npm-publish` — leave without manual reviewers (gated by `beta` and `production` above) so the single Trusted Publisher entry handles both channels.
 3. In [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), authorize GitHub Actions for
-   `PHIDIAS0303/chat_relay`, workflow `ci.yml`, environment `npm-publish`, with direct publishing enabled.
+   `PHIDIAS0303/chat_relay`, workflow `ci.yml`, environment `npm-publish`, with **direct publishing** enabled.
    Publishing uses OIDC without a stored npm token. Use npm 11.15 or newer on Node 24.
-4. Set the upstream Actions repository variable `CHAT_RELAY_PUBLISH` to `true` for all supported new
-   release tags. Set an exact tag to restrict publication to one release, or remove the variable to pause new
-   releases.
+4. Set the upstream Actions repository variable `CHAT_RELAY_PUBLISH` to `true` to allow releases.
 
-## Ship a version
+## Ship a version (Beta → Production in GitHub Actions)
+
+1. Ensure `CHANGELOG.md` on `main` has a nonempty `## vX.Y.Z` section (e.g. `## v2.3.2`).
+2. Open **Actions → CI → Run workflow** on `main`, enter `release_version` (e.g. `2.3.2`), and click **Run workflow**.
+3. After `lua`, `test`, `package` and `visual` pass, the run pauses at **`approve-beta`**. Click **Review deployments → Approve and deploy** on `beta` to pack, smoke-test, publish `X.Y.Z-beta.N` to npm `@beta` with provenance, and create the GitHub pre-release.
+4. Test the beta build on your servers. When ready (within 30 days), open the same run and click **Review deployments → Approve and deploy** on `production`.
+5. `publish-production` runs the full **two-host game test**, packs and smoke-tests `X.Y.Z`, publishes `@latest` directly to npm with provenance, pushes tag `vX.Y.Z`, and creates the official GitHub release.
+
+*(Tag-push releases via `git tag` + `git push` also remain supported through the `publish` job in `ci.yml`.)*
 
 To check a version without publishing anything, run `pnpm run release:status 2.1.0` with an authenticated
 GitHub CLI. It reports staging evidence, npm publication, the channel and the GitHub release separately.

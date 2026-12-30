@@ -4,6 +4,7 @@ import {createHash} from "node:crypto";
 import {test} from "node:test";
 import {promisify} from "node:util";
 import {checkPublished, checkSource, discover, status} from "./finalize.mjs";
+import {extractReleaseNotes, nextBetaVersion, parseStableVersion, stampPackageJson} from "./promote.mjs";
 import {releaseInfo} from "./release.mjs";
 
 // Run the actual entry point with a fetch stub in the child only. Never pass GitHub credentials.
@@ -82,7 +83,7 @@ const jobs = [{name: "stage", conclusion: "success"}];
 test("only finalize a successful publish or staging run for the original tag", () => {
 	checkSource(artifact, run, jobs, "abc");
 	checkSource(artifact, run, [{name: "publish", conclusion: "success"}], "abc");
-	for (const change of [{event: "workflow_dispatch"}, {path: "other.yml"}, {conclusion: "failure"}]) {
+	for (const change of [{event: "pull_request"}, {path: "other.yml"}, {conclusion: "failure"}]) {
 		assert.throws(() => checkSource(artifact, {...run, ...change}, jobs, "abc"), /stage job/);
 	}
 	for (const otherJobs of [[], [{name: "stage", conclusion: "skipped"}]]) {
@@ -176,4 +177,18 @@ test("batch approval keeps an earlier stable release from replacing latest", asy
 	assert.throws(() => checkPublished(metadata, "2.0.0", Buffer.from("other")), /differs/);
 	metadata["dist-tags"].latest = "2.0.0";
 	assert.throws(() => checkPublished(metadata, "2.1.0", bytes), /channel/);
+});
+
+test("promote helpers validate stable versions, increment beta numbers, extract notes and stamp package.json", () => {
+	assert.equal(parseStableVersion("v2.3.2"), "2.3.2");
+	assert.throws(() => parseStableVersion("2.3.2-beta.1"), /stable semantic version/);
+	assert.equal(nextBetaVersion("2.3.2", [], []), "2.3.2-beta.1");
+	assert.equal(nextBetaVersion("2.3.2", ["2.3.2-beta.1"], ["v2.3.2-beta.2"]), "2.3.2-beta.3");
+	const betaNotes = extractReleaseNotes(changelog, "2.0.0-beta.1");
+	assert.match(betaNotes, /Pre-release `beta` build for \*\*v2\.0\.0\*\*[\s\S]*- Fixed/);
+	assert.equal(extractReleaseNotes(changelog, "2.0.0"), "### Fixes\n- Fixed");
+	assert.throws(() => extractReleaseNotes(changelog, "2.9.9"), /CHANGELOG/);
+	const samplePkg = '{\n\t"name": "@phidias0303/chat_relay",\n\t"version": "2.3.1"\n}\n';
+	const stamped = stampPackageJson(samplePkg, "2.3.2-beta.1");
+	assert.equal(JSON.parse(stamped).version, "2.3.2-beta.1");
 });

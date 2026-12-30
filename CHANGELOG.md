@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-## v2.3.1
+## v2.3.1-beta.1
 
-These notes cover the upgrade from 2.2.1, the previous public release.
+These notes cover the upgrade from 2.2.1. To test this build, review the upgrade steps below and install `@phidias0303/chat_relay@2.3.1-beta.1`. The `beta` channel is opt-in. The `latest` channel stays on the stable release.
 
 ### Before you upgrade
 
@@ -55,7 +55,7 @@ These notes cover the upgrade from 2.2.1, the previous public release.
 
 ## v2.3.0
 
-This build was never published to npm. Its changes and the fixes that followed are included in 2.3.1.
+This build was never published to npm. Its changes and the fixes that followed are included in 2.3.1-beta.1.
 
 ## v2.2.1
 

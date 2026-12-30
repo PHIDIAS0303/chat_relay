@@ -1,12 +1,15 @@
+import {Type} from "@sinclair/typebox";
 import {inlineCode, phrase, plainText} from "../variables/format.js";
 import {deathLine} from "../outbound.js";
-import {user} from "../variables/player.js";
-import {example, notice, original, type BuiltinData} from "./builtin.js";
-import type {EventSpec} from "./registry.js";
+import {playerWire, user} from "../variables/player.js";
+import {example, notice, original, type InstanceEvent} from "./builtin.js";
+
+const wire = {...playerWire, cause: Type.String(), killedByPlayer: Type.Boolean()};
 
 export const death = {
 	id: "DEATH", label: "Player deaths", group: "Players", icon: "minus",
 	description: "Show who died and the cause when known. Requires save patching.",
+	wire,
 	binding: notice("player_deaths"),
 	variables: {
 		user,
@@ -26,4 +29,4 @@ export const death = {
 	example: example("Nauvis Hub", deathLine("Ada", "big-biter")),
 	original,
 	capabilities: {test: "send"},
-} as const satisfies EventSpec<BuiltinData>;
+} as const satisfies InstanceEvent<typeof wire>;

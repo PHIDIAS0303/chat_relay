@@ -1,12 +1,15 @@
+import {Type} from "@sinclair/typebox";
 import {rocketLine} from "../outbound.js";
-import {example, notice, original, type BuiltinData} from "./builtin.js";
-import type {EventSpec} from "./registry.js";
+import {example, notice, original, type InstanceEvent} from "./builtin.js";
+
+const wire = {count: Type.Number()};
 
 export const rocket = {
 	id: "ROCKET", label: "Rocket launched", group: "Game events", icon: "rocket",
 	description: "Announce each milestone once per force at 1, 2, 5, 10, 20, 50, 100, 200, " +
 		"500, 1,000, 2,000, 5,000 launches and so on. The 1, 2, 5 pattern repeats at each power of ten. " +
 		"Requires save patching.",
+	wire,
 	binding: notice("rocket_launched"),
 	variables: {
 		count: {
@@ -26,4 +29,4 @@ export const rocket = {
 	example: example("Nauvis Hub", rocketLine(100)),
 	original,
 	capabilities: {test: "send", help: "description"},
-} as const satisfies EventSpec<BuiltinData>;
+} as const satisfies InstanceEvent<typeof wire>;

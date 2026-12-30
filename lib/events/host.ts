@@ -1,4 +1,4 @@
-import {notice, status, original, type BuiltinData} from "./builtin.js";
+import {notice, status, original, type ControllerData} from "./builtin.js";
 import type {EventSpec} from "./registry.js";
 
 export const host = {
@@ -18,7 +18,7 @@ export const host = {
 	},
 	original,
 	capabilities: {test: "send"},
-} as const satisfies EventSpec<BuiltinData>;
+} as const satisfies EventSpec<ControllerData>;
 
 export type HostEvent = "connect" | "drop" | "resume" | "close";
 

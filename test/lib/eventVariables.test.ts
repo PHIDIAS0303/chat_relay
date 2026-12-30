@@ -136,7 +136,7 @@ describe("the variables of deaths, achievements, rockets and research", () => {
 		achievementLine("Ada", {title: "Getting on track"}),
 		rocketLine(5),
 		researchLine("mining-productivity-4", 6),
-	])("preserves $kind template values from instance to controller", line => {
+	])("preserves $kind template values from instance to controller", (line: OutboundLine) => {
 		const event = new ChatEvent("Dev", "2026-12-22T00:00:00.000Z", line.message, line.kind,
 			line.achievement, line.technology, undefined, line.values);
 		const wire = JSON.parse(JSON.stringify(event));

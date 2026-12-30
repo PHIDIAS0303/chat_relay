@@ -1,34 +1,49 @@
+import type {Static, TObject, TProperties} from "@sinclair/typebox";
 import type {EventValues} from "../chatMessages.js";
-import {actionLine, type OutboundLine} from "../outbound.js";
+import type {Target} from "../sides.js";
+import {actionLine} from "../outbound.js";
 import {sentence} from "../variables/format.js";
 import type {TemplateVariable} from "../variables/types.js";
 import type {EventSpec, SourceNaming} from "./registry.js";
 
-export type BuiltinData = EventValues & {sentence?: string};
-type Example = EventSpec<BuiltinData>["example"];
-export type PairedSpec = EventSpec<BuiltinData> & {exampleAt: (name: string) => Example};
+export interface RenderedLine {
+	sentence?: string;
+	/** Already processed for Discord, without the trusted sender prefix. */
+	chatText?: string;
+}
+export type BuiltinData = EventValues & RenderedLine;
+export type InstanceEvent<P extends TProperties> = EventSpec<Partial<Static<TObject<P>>> & RenderedLine>
+	& {readonly wire: P};
+export interface ControllerValues {
+	status?: string;
+	fromInstance?: string;
+	toInstance?: string;
+}
+export type ControllerData = ControllerValues & {sentence?: string, player?: string, online?: number};
+type Example = EventSpec<ControllerData>["example"];
+export type PairedSpec = EventSpec<ControllerData> & {exampleAt: (name: string) => Example};
 
-export const original = ({data}: {data: BuiltinData}) => sentence(data.sentence ?? "");
-export function notice<S extends string>(suffix: S, target: "chat" | "maintenance" = "chat", enabled = true) {
+export const original = ({data}: {data: {sentence?: string}}) => sentence(data.sentence ?? "");
+export function notice<S extends string>(suffix: S, target: Target = "chat", enabled = true) {
 	return {type: "notice", suffix, target, enabled} as const;
 }
 
-export function example(instanceName: string, line: Pick<OutboundLine, "message" | "values">): Example {
+export function example<D extends object>(instanceName: string, line: {message: string, values?: D}) {
 	return {
-		source: {kind: "instance", id: 0, instanceName},
+		source: {kind: "instance" as const, id: 0, instanceName},
 		data: {...line.values, sentence: line.message},
 	};
 }
 
-export function playerExample(name: string, kind: string, message: string) {
+export function playerExample(name: string, kind: string, message: string): Example {
 	return example(name, actionLine(kind, message, new Set(["Ada", "Bob", "Charlie"]))!);
 }
 
-export const status: TemplateVariable<EventValues, "text"> = {
+export const status: TemplateVariable<ControllerValues, "text"> = {
 	kind: "text", description: "Status", missing: "original", read: ({data}) => data.status,
 };
 
-export const destination: TemplateVariable<EventValues, "serverName"> = {
+export const destination: TemplateVariable<ControllerValues, "serverName"> = {
 	kind: "serverName", description: "Destination", missing: "original", read: ({data}) => data.toInstance,
 };
 

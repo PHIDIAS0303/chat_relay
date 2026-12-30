@@ -1,8 +1,9 @@
 import type {EventValues} from "./chatMessages.js";
-import {requiredText, type EventVariable} from "./notices.js";
-import {catalog, descriptor, type TemplateKind, type Builtin, type NoticeSpec} from "./events/catalog.js";
+import {
+	catalog, descriptor, type TemplateKind, type Builtin, type NoticeSpec, type EventVariable,
+} from "./events/catalog.js";
 import {prepareBody} from "./events/builtin.js";
-import {exampleText} from "./events/registry.js";
+import {exampleText, requiredNames} from "./events/registry.js";
 import {visible} from "./variables/context.js";
 
 export type {TemplateKind} from "./events/catalog.js";
@@ -53,20 +54,32 @@ export function templateKind(field: string) {
 	return TEMPLATE_KINDS.find(kind => TEMPLATES[kind].field === field);
 }
 
-/** Chat must keep what was said. Another event may be described by its own variables alone. */
-export function requiredVariables(kind?: TemplateKind): readonly EventVariable[] {
-	return kind && descriptor(kind).requirement.rule === "content-or-event-field" ? TEMPLATES[kind].placeholders : [];
+/** Hints only advertise public choices. Saved templates still accept all declared fields. */
+export function requiredVariables(kind?: TemplateKind) {
+	if (!kind) { return ["content"]; }
+	const {requirement, fields} = descriptor(kind);
+	return requiredNames(requirement, pickerFields(kind)).filter(name => !fields[name] || visible(fields[name]));
+}
+
+export function requiredText(names: readonly string[]) {
+	const fields = names.map(name => `{${name}}`);
+	return fields.length > 1 ? `${fields.slice(0, -1).join(", ")} or ${fields.at(-1)}` : fields[0];
+}
+
+export function templateDescription(kind: TemplateKind, subject: string) {
+	const names = requiredVariables(kind);
+	const hint = names.length ? `Include ${requiredText(names)} or leave` : "Leave";
+	return `Format for ${subject}. ${hint} empty to use the shared template.`;
 }
 
 /** The settings of the combined messages. They have no notice, so no switch or route of their own. */
 export function transferFields() {
 	const paired = TEMPLATE_KINDS.filter(id => descriptor(id).binding.type === "paired");
 	return Object.fromEntries(paired.map(kind => {
-		const {label, field, placeholders} = TEMPLATES[kind];
+		const {label, field} = TEMPLATES[kind];
 		return [field, {
 			title: `${label} template`, type: "string" as const, optional: true, hidden: true,
-			description: `Format for a ${label.toLowerCase()}. Include ${requiredText(placeholders)} ` +
-				"or leave empty to use the shared template.",
+			description: templateDescription(kind, `a ${label.toLowerCase()}`),
 		}];
 	}));
 }

@@ -36,6 +36,7 @@ describe("event registration", () => {
 		const registry = new EventRegistry();
 		const register = (spec: Parameters<typeof registry.register<BuiltinData>>[0]) => registry.register(spec);
 		expect(() => register({...join, template: "{user} {typo}"})).toThrow();
+		expect(() => register({...join, template: "{user} {typo.name}"})).toThrow(/typo.name/);
 		expect(() => register({...join, example: {...join.example, data: {}}})).toThrow();
 		expect(registry.list()).toEqual([]);
 		const old = register(join);
@@ -61,6 +62,11 @@ describe("event registration", () => {
 				read: () => { reads += 1; return {label: String(reads)}; },
 			},
 		});
+		const registered = catalog.registry.register<BuiltinData>({
+			...join, id: "SERVER_JOIN", binding: {...join.binding, suffix: "server_join"},
+			template: "{user} joined {server_list.name}",
+		});
+		expect(registered.descriptor.id).toBe("SERVER_JOIN");
 		const preview = MessageTemplate.forEvent("JOIN", "{server_list.name} {content}", null, {
 			instance: {catalog, id: 1}, mode: "preview",
 		});

@@ -4,6 +4,7 @@ import {catalog, type EventVariable, type NoticeKind, type NoticeSpec} from "./e
 export type {EventVariable, NoticeKind} from "./events/catalog.js";
 import {CHECK_CHANNEL_PERMISSION} from "./permissions.js";
 import {Choice, MAX_PLUGIN_NOTICES} from "./pluginSettings.js";
+import {templateDescription} from "./templates.js";
 
 export const MAX_TEMPLATE_LENGTH = 200;
 
@@ -83,12 +84,6 @@ export class PluginTemplateSourcesRequest {
 
 export type TestKind = NoticeKind;
 
-/** `{content}, {user} or {online}`: the placeholders of which a template needs at least one. */
-export function requiredText(variables: readonly EventVariable[] = []) {
-	const fields = ["content", ...variables].map(name => `{${name}}`);
-	return fields.length > 1 ? `${fields.slice(0, -1).join(", ")} or ${fields.at(-1)}` : fields[0];
-}
-
 function notice<S extends string>(
 	suffix: S, label: string, description: string, enabled: boolean, maintenance: boolean,
 	variables: readonly EventVariable[],
@@ -129,16 +124,17 @@ export function noticeFields() {
 	});
 	return Object.fromEntries(NOTICE_KINDS.flatMap(kind => {
 		const item = NOTICES[kind];
+		const {binding} = catalog.events[kind].descriptor;
 		const name = item.label.toLowerCase();
 		return [
 			[item.templateField, {
 				title: `Template for ${name}`, type: "string", optional: true, hidden: true,
-				description: `Format for ${name}. Include ${requiredText(item.variables)} ` +
-					"or leave empty to use the shared template.",
+				description: templateDescription(kind, name),
 			}],
 			[item.field, flag(`Notify ${item.label}`, item.description, item.enabled)],
 			[item.bothField, flag(`Both channels for ${name}`,
-				`Also send ${name} to the regular channel when routed to maintenance.`, false)],
+				`Also send ${name} to the regular channel when routed to maintenance.`,
+				binding.type === "notice" && binding.target === "both")],
 			[item.maintenanceField, flag(`Maintenance channel for ${name}`,
 				`Route ${name} to the maintenance channel when separate routing is enabled.`, item.maintenance)],
 		] as const;

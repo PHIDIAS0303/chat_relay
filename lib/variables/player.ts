@@ -1,4 +1,8 @@
+import {Type} from "@sinclair/typebox";
 import type {TemplateVariable} from "./types.js";
+
+export const playerWire = {player: Type.String()};
+export const presenceWire = {...playerWire, online: Type.Number(), action: Type.String()};
 
 export const user: TemplateVariable<{player?: string}, "text"> = {
 	kind: "text", description: "Player name", missing: "original",

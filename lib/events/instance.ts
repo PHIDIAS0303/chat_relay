@@ -1,5 +1,5 @@
 import type * as lib from "@clusterio/lib";
-import {example, notice, status, original, type BuiltinData} from "./builtin.js";
+import {example, notice, status, original, type ControllerData} from "./builtin.js";
 import type {EventSpec} from "./registry.js";
 
 export const instance = {
@@ -16,7 +16,7 @@ export const instance = {
 	example: example("Vulcanus", {message: "**INSTANCE STARTED**", values: {status: "STARTED"}}),
 	original,
 	capabilities: {test: "send"},
-} as const satisfies EventSpec<BuiltinData>;
+} as const satisfies EventSpec<ControllerData>;
 
 type StatusChange = `${lib.InstanceStatus}:${lib.InstanceStatus}`;
 

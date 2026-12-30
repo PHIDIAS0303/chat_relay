@@ -103,7 +103,9 @@ export function variablesFor<D>(fields: Fields<D>, providers: ServerFields = {})
 			return Object.freeze({
 				describe(name: string) {
 					if (name === "content") { return content && contentInfo; }
-					return lookup(name)?.info ?? (qualified.test(name) ? unloaded : undefined);
+					// Only declared fields have metadata. Runtime resolution also tolerates unloaded providers.
+					const entry = names.get(name);
+					return layout && entry?.event ? undefined : entry?.info;
 				},
 				resolve(name: string) {
 					if (name === "content") { return content; }

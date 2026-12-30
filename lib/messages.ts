@@ -2,16 +2,13 @@ import type * as lib from "@clusterio/lib";
 import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH} from "../index.js";
 import {BASE_FIELDS, type InstanceDetails} from "./baseVariables.js";
 import type {EventValues} from "./chatMessages.js";
-import {requiredText} from "./notices.js";
 import {
-	EVENT_PLACEHOLDERS, requiredVariables, TEMPLATES, type TemplateKind,
+	EVENT_PLACEHOLDERS, requiredText, requiredVariables, TEMPLATES, type TemplateKind,
 } from "./templates.js";
 import {ownVariables} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
-import {CHAT_PREFIX} from "./outbound.js";
-import {
-	TIMESTAMP_STYLES, escapeLineStart, escapeServerName,
-} from "./markup.js";
+import {chatParts} from "./events/chat.js";
+import {TIMESTAMP_STYLES, escapeServerName} from "./markup.js";
 import {oneLine} from "./oneLine.js";
 import {catalog, descriptor} from "./events/catalog.js";
 import {HOST_NOTICES, type HostEvent} from "./events/host.js";
@@ -64,7 +61,6 @@ export function isPlaceholder(word: string): boolean {
  * `kind` is for an event's own template. The shared template always needs `{content}`.
  */
 export function validateTemplate(raw: unknown, kind?: TemplateKind) {
-	const own = requiredVariables(kind);
 	const text = typeof raw === "string" ? normalizeTemplate(raw) : "";
 	let problem: string | undefined;
 	if (raw !== null && raw !== undefined && typeof raw !== "string") {
@@ -73,7 +69,9 @@ export function validateTemplate(raw: unknown, kind?: TemplateKind) {
 		problem = `Templates are limited to ${MAX_TEMPLATE_LENGTH} characters.`;
 	} else if (text && !(kind ? accepts(text, descriptor(kind).requirement, TEMPLATES[kind].placeholders)
 		: text.includes("{content}"))) {
-		problem = `Include ${requiredText(own)}${own.length ? "" : " in the message template"}.`;
+		const names = requiredVariables(kind);
+		const suffix = names.length === 1 && names[0] === "content" ? " in the message template" : "";
+		problem = names.length ? `Include ${requiredText(names)}${suffix}.` : "Choose a supported template variable.";
 	}
 	return {text, problem, effective: problem || !text ? DEFAULT_TEMPLATE : text};
 }
@@ -163,7 +161,7 @@ export class MessageTemplate {
 
 	static parse(raw: unknown, options: Options & {playerChat?: unknown} = {}) {
 		const {text, effective: shared, problem} = validateTemplate(raw);
-		const own = validateTemplateOverride(options.playerChat);
+		const own = validateTemplateOverride(options.playerChat, "CHAT");
 		const plan: Plan = {shared};
 		if (own.effective) {
 			plan.kind = "CHAT";
@@ -248,11 +246,9 @@ export class MessageTemplate {
 
 	/** Split only after item and GPS processing. Missing senders retain the full shared line. */
 	renderChat(name: string, line: string, seconds: number) {
-		const {body} = this.plan;
-		const sender = body && CHAT_PREFIX.exec(line);
-		const content = sender && body?.includes("{user}") ? escapeLineStart(line.slice(sender[0].length)) : line;
-		return this.builtin(this.source(name), content, seconds, {player: sender ? sender[1] : undefined},
-			sender ? this.plan : {...this.plan, body: undefined});
+		const parts = chatParts(line, this.plan.body);
+		return this.builtin(this.source(name), parts?.content ?? line, seconds, parts?.values ?? {},
+			parts ? this.plan : {...this.plan, body: undefined});
 	}
 
 	render(name: string, content: string, seconds: number): string {
@@ -264,12 +260,15 @@ export class MessageTemplate {
 		return this.builtin(this.source(name), content, seconds, this.options.values ?? {}, plan);
 	}
 
-	private builtin(source: Source, content: string, seconds: number, values: EventValues, plan: Plan) {
+	private builtin(source: Source, content: string, seconds: number, values: BuiltinData, plan: Plan) {
 		const instance = source.kind === "instance" ? this.options.instance : undefined;
 		const event = plan.kind && (instance?.catalog ?? catalog).events[plan.kind];
 		const input = this.input<BuiltinData>(source, seconds, {...values, sentence: content});
 		const ctx = (event?.begin ?? sharedContext)(input, instance?.shared, instance?.examples);
-		return compose(ctx, plan, event?.spec.original?.(ctx) ?? sentence(content), false, formatters());
+		const table = formatters();
+		const original = event && (event.spec.original?.(ctx)
+			?? formatFrame(event.spec.template, ctx.bind({scope: "default"}), table));
+		return compose(ctx, plan, original ?? sentence(content), false, table);
 	}
 
 	statusNotice(kind: TemplateKind, name: string, status: string, seconds: number) {

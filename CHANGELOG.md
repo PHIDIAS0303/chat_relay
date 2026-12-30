@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-## v2.3.1-beta.1
+## v2.3.1
 
-These notes cover the upgrade from 2.2.1. To test this build, review the upgrade steps below and install `@phidias0303/chat_relay@2.3.1-beta.1`. The `beta` channel is opt-in. The `latest` channel stays on the stable release.
+These notes cover the upgrade from 2.2.1. The plugin code is unchanged from 2.3.1-beta.1.
 
 ### Before you upgrade
 
@@ -53,9 +53,13 @@ These notes cover the upgrade from 2.2.1. To test this build, review the upgrade
 - The package tests exercise the plugin with and without Asset Library. The dashboard suite checks concurrent saves in two tabs. Live Discord checks and demo uploads each require explicit opt-in. #147 #150 #151
 - The game tests remove their temporary Docker image tags after each run. CI reports coverage and dashboard bundle sizes to Codecov. Dependabot checks dependencies weekly and skips routine major updates to Node types and Undici. #75 #175 #177 #178
 
+## v2.3.1-beta.1
+
+See the [beta release notes](https://github.com/PHIDIAS0303/chat_relay/releases/tag/v2.3.1-beta.1) for the original test instructions and upgrade guide.
+
 ## v2.3.0
 
-This build was never published to npm. Its changes and the fixes that followed are included in 2.3.1-beta.1.
+This build was never published to npm. Its changes and the fixes that followed are included in 2.3.1.
 
 ## v2.2.1
 

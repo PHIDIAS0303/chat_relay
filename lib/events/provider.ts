@@ -1,9 +1,10 @@
 import {isBaseVariable} from "../baseVariables.js";
+import {withoutLinks} from "../markup.js";
 import type {PluginTemplateNotice} from "../notices.js";
 import {pluginSchema, pluginValues} from "../pluginTemplates.js";
 import {variablesFor} from "../variables/context.js";
-import {formatFrame, formatters} from "../variables/format.js";
-import type {Fields, PluginLabel, TemplateVariable} from "../variables/types.js";
+import {formatFrame, formatters, sentence} from "../variables/format.js";
+import type {Fields, PluginLabel, RenderContext, TemplateVariable} from "../variables/types.js";
 import type {Binding, Descriptor, EventSpec} from "./registry.js";
 
 export type ProviderData = Readonly<Record<string, PluginLabel>>;
@@ -27,8 +28,16 @@ const source = {
 	version: "2.0.77", port: 34200, whitelist: true, modPack: "Vanilla Plus",
 } as const;
 
+// A dashboard sample is a complete message. Apply the same final link check as delivery,
+// including links assembled across variable boundaries, before limiting its wire length.
+function providerSample(template: string, ctx: RenderContext<ProviderData>) {
+	const result = formatFrame(template, ctx.bind({scope: "default"}), formatters())!;
+	return sentence(withoutLinks(result.text));
+}
+
 export function providerSpec(
 	row: Omit<PluginTemplateNotice, "sample" | "template">, template: string,
+	api: "chatRelay" | "chatRelayV1" = "chatRelay",
 ): ProviderSpec {
 	const {key, owner, label, description, fields, initial} = row;
 	const data = pluginValues(fields);
@@ -40,6 +49,7 @@ export function providerSpec(
 			target: initial?.both ? "both" : target,
 		},
 		example: {source, data}, variables: providerFields(data), requirement: {rule: "fixed-text-allowed"},
+		...api === "chatRelay" && {original: ctx => providerSample(template, ctx)},
 		capabilities: {test: "preview"},
 	};
 }
@@ -65,7 +75,7 @@ export function providerRow(event: Descriptor): PluginTemplateNotice {
 		const ctx = variablesFor(providerFields(data))({
 			data, source, seconds: Math.floor(Date.now() / 1000), mode: "preview",
 		});
-		sample = formatFrame(template, ctx.bind({scope: "default"}), formatters())!.text;
+		sample = providerSample(template, ctx).text;
 	}
 	const initial = providerInitial(binding);
 	return {

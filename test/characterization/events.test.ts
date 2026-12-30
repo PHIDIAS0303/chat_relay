@@ -9,6 +9,7 @@ import {
 import {exportSettings, parseSettings} from "../../lib/transfer.js";
 import {fakeClock, instance, OTHER, setup, settle} from "../relay/setup.js";
 import baseline from "./events-721e0bb.json" with {type: "json"};
+import {expectedEvents} from "./expectedEvents.js";
 import sends from "./sends-721e0bb.json" with {type: "json"};
 
 fakeClock();
@@ -43,7 +44,7 @@ it("preserves settings order, test eligibility and all built-in previews", () =>
 			standalone: render(body), noSource: render(edited, "{content}"), oldHost: render(edited, shared, true),
 		};
 	});
-	expect({fields, defaults, previewEvents, testEvents, events}).toEqual(baseline);
+	expect({fields, defaults, previewEvents, testEvents, events}).toEqual({...baseline, events: expectedEvents});
 });
 
 it("records relay sends independently of preview samples, including both halves of moves", async () => {

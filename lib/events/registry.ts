@@ -47,11 +47,17 @@ export interface EventSpec<D, Id extends string = string> {
 	readonly sourceNaming?: SourceNaming;
 	readonly requirement: Requirement;
 	readonly example: {readonly source: Source, readonly data: Snapshot<D>};
-	readonly original?: (input: RenderInput<D>) => Fragment;
+	/** Additional cases to preview when an override uses an optional variable. */
+	readonly previews?: readonly {
+		readonly field: string;
+		readonly label: string;
+		readonly example: EventSpec<D>["example"];
+	}[];
+	readonly original?: (input: RenderContext<D>) => Fragment;
 	readonly capabilities: EventCapabilities;
 }
 
-export type Descriptor = Omit<EventSpec<never>, "example" | "variables" | "original"> & {
+export type Descriptor = Omit<EventSpec<never>, "example" | "previews" | "variables" | "original"> & {
 	readonly sourceKind: Source["kind"];
 	readonly sample: string;
 	readonly fields: Readonly<Record<string, FieldInfo & {readonly example: string}>>;

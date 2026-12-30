@@ -11,13 +11,13 @@ import {controllerContext, runningInstance} from "../fakes.js";
 import {mockLogger} from "../logger.js";
 import {instance, setup} from "../relay/setup.js";
 import {settled} from "../settled.js";
-import baseline from "../characterization/events-721e0bb.json" with {type: "json"};
+import {expectedEvents} from "../characterization/expectedEvents.js";
 
 describe("event registration", () => {
 	it("projects frozen data, including independent sample strings for every built-in", () => {
 		const {registry} = createCatalog();
-		expect(registry.list().map(row => row.id)).toEqual(baseline.events.map(event => event.kind));
-		for (const {kind, placeholders, examples, body} of baseline.events) {
+		expect(registry.list().map(row => row.id)).toEqual(expectedEvents.map(event => event.kind));
+		for (const {kind, placeholders, examples, body} of expectedEvents) {
 			const row = registry.describe(kind)!;
 			expect(JSON.parse(JSON.stringify(row))).toStrictEqual(row);
 			expect(row.template).toBe(body);

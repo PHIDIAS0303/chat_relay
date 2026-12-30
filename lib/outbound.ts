@@ -76,6 +76,7 @@ export function researchLine(technology: string, level?: number) {
 		values: {
 			research: name + (number ? ` at level ${number}` : ""),
 			technology: number ? `${name} ${number}` : name,
+			technologyName: name, technologyLevel: level ?? null,
 		},
 		message: `${escapeMarkup(name)}${number && ` at level ${number}`} has been researched`,
 	} as const;
@@ -86,7 +87,11 @@ export function presenceLine(
 ): OutboundLine {
 	return {
 		kind, message: `${nameSpan(player)} ${escapeMarkup(action)} · ${online} online`,
-		values: {player: playerName(player), online, action},
+		values: {
+			player: playerName(player), online, action,
+			// Only current hosts report a known absence. Preserve the complete action for old templates.
+			...kind === "KICK" && {reason: /(?:^|\s)Reason:\s*(.*)$/s.exec(action)?.[1].trim() || null},
+		},
 	};
 }
 

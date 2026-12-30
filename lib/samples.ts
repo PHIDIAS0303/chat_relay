@@ -1,6 +1,7 @@
 import {NOTICE_KINDS, NOTICES, type TestKind} from "../index.js";
 import {TEMPLATES, TEMPLATE_KINDS, type TemplateKind} from "./templates.js";
-import {descriptor, exampleFor} from "./events/catalog.js";
+import {catalog, descriptor, exampleFor} from "./events/catalog.js";
+import {decodeOverride} from "./templateMode.js";
 import {ChannelDirectory, type InstanceView} from "./channels.js";
 import {DEFAULT_PING_MODE, discordContent, type PingMode} from "./pings.js";
 import type {MessageTemplate} from "./messages.js";
@@ -17,9 +18,9 @@ export const previewEvents = TEMPLATE_KINDS.map(value => ({
 
 export function exampleMessage(
 	kind: TemplateKind, instance: string | undefined, format: MessageTemplate, seconds: number,
-	pingMode: PingMode = DEFAULT_PING_MODE,
+	pingMode: PingMode = DEFAULT_PING_MODE, example = exampleFor(kind, instance),
 ): string {
-	const {source, data} = exampleFor(kind, instance);
+	const {source, data} = example;
 	const name = source.kind === "host" ? source.hostName : instance ?? source.instanceName;
 	const spec = descriptor(kind);
 	const content = data.sentence ?? spec.sample;
@@ -32,13 +33,18 @@ export function exampleMessage(
 	} else {
 		result = format.render(name, content, seconds);
 	}
-	if (!result) { throw new Error(`Missing sample for ${kind}`); }
+	if (result === null) { throw new Error(`Missing sample for ${kind}`); }
 	return result.trim();
 }
 
-export function sampleValues(kind: TemplateKind, instance?: string) {
-	const {sentence: _sentence, ...values} = exampleFor(kind, instance).data;
+export function sampleValues(kind: TemplateKind, instance?: string, example = exampleFor(kind, instance)) {
+	const {sentence: _sentence, ...values} = example.data;
 	return Object.keys(values).length ? values : undefined;
+}
+
+export function previewCases(kind: TemplateKind, override?: string | null) {
+	const {text} = decodeOverride(override ?? null);
+	return catalog.events[kind].spec.previews?.filter(({field}) => text.includes(`{${field}}`)) ?? [];
 }
 
 type RouteReader = (field: typeof DEFAULT_SERVER | typeof DEFAULT_CHANNEL | typeof DEFAULT_MAINTENANCE

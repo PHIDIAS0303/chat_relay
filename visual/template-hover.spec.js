@@ -93,7 +93,9 @@ test("unused variables show examples and nested content highlights only the orig
 });
 
 for (const [label, name, value, template, custom = value] of [
-	["Research Complete", "technology", "Mining productivity", "{technology} is done", "Mining productivity 6"],
+	["Research Complete", "technology_name", "Mining productivity", "{technology_name} is done"],
+	["Research Complete", "technology_level", "6", "Level {technology_level}"],
+	["Player kicks", "reason", "Spamming", "{reason}"],
 	["Player deaths", "cause", "a big biter", "{user} lost to {cause}"],
 	["Rocket launched", "count", "100", "Launch number {count}!"],
 ]) {

@@ -234,7 +234,7 @@ function definitions(owner: string, raw: unknown, report: (problem: string) => v
 		const template = message.split(placeholder).map((part, i) => (
 			i % 2 ? `{${variableName(part)}}` : escape(part)
 		)).join("");
-		const spec = providerSpec({owner, key, label, description, fields: event.sample}, template);
+		const spec = providerSpec({owner, key, label, description, fields: event.sample}, template, "chatRelayV1");
 		const sample = sampleFields && render(spec, sampleFields);
 		if (!validName(name) || events.has(name) || ![label, description, message].every(plain)
 			|| /[{}]/.test(message.replace(placeholder, "")) || fields.length !== names.size

@@ -219,8 +219,7 @@ export const plugin: lib.PluginDeclaration = {
 		},
 		[chat.binding.field]: {
 			title: "Player chat template",
-			description: "For chat and /shout, use {user} for the sender and {content} for the message." +
-				" Leave empty to use the message template.",
+			description: `${chat.capabilities.help} Leave empty to use the message template.`,
 			type: "string",
 			optional: true,
 			hidden: true,

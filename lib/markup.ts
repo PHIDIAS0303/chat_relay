@@ -53,6 +53,16 @@ function escapeExcept(kept: RegExp, text: string): string {
  */
 export const escapeMarkup = (text: string) => escapeExcept(LINK, text);
 
+// Only link syntax written literally by the admin is trusted. Split it with a temporary separator that plugin
+// definitions and values cannot supply. Check all other links after substitution and bold unwrapping.
+export const keepAdminLinks = (text: string) => text.replace(/:\/\/|www(?=\.)|\.gg|\/invite|\]\(/gi,
+	part => `${part.slice(0, -1)}\0${part.slice(-1)}`);
+
+export const withoutLinks = (text: string) => text.replace(
+	/(\\.|`[^`]*`)|(?<=:\/)(?=\/)|(?<=www)(?=\.)|(?=\.gg)|(?=\/invite)|(?<=\])(?=\()/gi,
+	(_match, kept?: string) => kept ?? "\\",
+).replaceAll("\0", "");
+
 export const pluginText = (value: string) => escapeMarkup(value).replaceAll("@", "@\u200b");
 
 /** The same for a name that an admin gave a server. It can also have custom Discord emojis. */

@@ -22,6 +22,11 @@ export function sentence(text: string, strip = false): Fragment {
 
 const codeText = (text: string) => text.replace(/`/g, "") || " ";
 
+/** Discord displays escapes literally inside code. Unescape once, keeping ordinary chat markup intact. */
+export function processedChat(text: string) {
+	return formatted(text, codeText(text.replace(/\\(.)/g, "$1")));
+}
+
 /** A composed phrase can contain inline code and also be used inside a code span. */
 export function phrase(...parts: readonly Fragment[]): Fragment {
 	return formatted(parts.map(part => part.text).join(""), parts.map(part => part.code).join(""));

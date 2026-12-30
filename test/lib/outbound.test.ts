@@ -73,7 +73,7 @@ describe("actionLine", () => {
 		for (const roster of [new Set<string>(), new Set(["Ada"])]) {
 			expect(actionLine(kind, `Ada ${text}`, roster)).toEqual({
 				kind, message: `**\`Ada\`** ${text} · ${count} online`,
-				values: {player: "Ada", online: count, action: text},
+				values: {player: "Ada", online: count, action: text, ...kind === "KICK" && {reason: null}},
 			});
 		}
 	});

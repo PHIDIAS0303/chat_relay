@@ -8,7 +8,7 @@ import {showsCoordinates} from "../lib/pings.js";
 import {previewEvents, sampleAchievement} from "../lib/samples.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {DiscordLine} from "./DiscordLine.js";
-import {PreviewMessage, previewLine, type PreviewLine} from "./PreviewMessage.js";
+import {AdditionalPreviews, PreviewMessage, previewLine, type PreviewLine} from "./PreviewMessage.js";
 import type {EditorItem} from "./TemplatePicker.js";
 import {TestDialog, type PreviewProps} from "./TestDialog.js";
 
@@ -64,6 +64,7 @@ export function ExtendedPreview(props: Preview) {
 				<div className="cr-message" aria-live="polite">
 					{current.plugin ? <DiscordLine {...line} /> : sample(current.kind ?? "JOIN", line)}
 				</div>
+				{current.kind && <AdditionalPreviews kind={current.kind} samples={props} />}
 			</div>
 		</div>
 		<div className="cr-between">

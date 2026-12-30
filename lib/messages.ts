@@ -8,7 +8,7 @@ import {
 import {ownVariables} from "./pluginTemplates.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {chatParts} from "./events/chat.js";
-import {TIMESTAMP_STYLES, escapeServerName} from "./markup.js";
+import {TIMESTAMP_STYLES, escapeServerName, keepAdminLinks, withoutLinks} from "./markup.js";
 import {oneLine} from "./oneLine.js";
 import {catalog, descriptor} from "./events/catalog.js";
 import {HOST_NOTICES, type HostEvent} from "./events/host.js";
@@ -87,15 +87,6 @@ export function validateTemplateOverride(raw: unknown, kind?: TemplateKind) {
 // Action lines already start with a bold player, status or autosave label.
 // Keep code spans and escaped player text intact when the template bolds the entire line.
 const RENDER_PART = new RegExp(String.raw`\*\*\{content\}\*\*|${PLACEHOLDER.source}`, "g");
-// Only link syntax written literally by the admin is trusted. Split it with a temporary separator that plugin
-// definitions and values cannot supply. Check all other links after substitution and bold unwrapping.
-const keepAdminLinks = (text: string) => text.replace(/:\/\/|www(?=\.)|\.gg|\/invite|\]\(/gi,
-	part => `${part.slice(0, -1)}\0${part.slice(-1)}`);
-
-const withoutLinks = (text: string) => text.replace(
-	/(\\.|`[^`]*`)|(?<=:\/)(?=\/)|(?<=www)(?=\.)|(?=\.gg)|(?=\/invite)|(?<=\])(?=\()/gi,
-	(_match, kept?: string) => kept ?? "\\",
-).replaceAll("\0", "");
 
 /** An event of another plugin, ready to be worded. `values` are named `plugin.x`. */
 

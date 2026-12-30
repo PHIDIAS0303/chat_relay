@@ -1,6 +1,6 @@
 import {MessageTemplate} from "../lib/messages.js";
 import {fieldKey, fitsEvent, pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
-import {exampleMessage, sampleInstance, sampleValues} from "../lib/samples.js";
+import {exampleMessage, previewCases, sampleInstance, sampleValues} from "../lib/samples.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
 import {descriptor} from "../lib/events/catalog.js";
 import {editableBody, type TemplateKind} from "../lib/templates.js";
@@ -14,13 +14,15 @@ export type Samples = Pick<PreviewProps, Drafts> & {
 };
 export type SampleEvent = TemplateKind | PluginTemplateNotice;
 
-function sampleFormat(event: SampleEvent, props: Samples, shared: boolean) {
+function sampleFormat(
+	event: SampleEvent, props: Samples, shared: boolean, example?: ReturnType<typeof previewCases>[number]["example"],
+) {
 	const {template, templates, pluginOverrides, variables} = props;
 	const examples = Object.fromEntries(variables.map(item => [item.name, item.example]));
 	const options = {hostName: "Example host", instance: {...sampleInstance, examples}, mode: "preview" as const};
 	if (typeof event === "string") {
 		const format = MessageTemplate.forEvent(event, template, shared ? null : templates[event], {
-			...options, values: sampleValues(event),
+			...options, values: sampleValues(event, undefined, example),
 		});
 		return {format};
 	}
@@ -88,6 +90,18 @@ export function previewLine(event: SampleEvent, props: Samples, shared = false, 
 }
 
 export type PreviewLine = ReturnType<typeof previewLine>;
+
+export function AdditionalPreviews({kind, samples}: {kind: TemplateKind, samples: Samples}) {
+	const now = Math.floor(Date.now() / 1000);
+	return previewCases(kind, samples.templates[kind]).map(({label, example}) => {
+		const {format} = sampleFormat(kind, samples, false, example);
+		const text = exampleMessage(kind, undefined, format, now, samples.pingMode, example);
+		return <div key={label} className="cr-message" role="group" aria-label={label}>
+			<small className="cr-muted">{label}</small>
+			<div>{text ? <DiscordLine text={text} /> : <em>No message</em>}</div>
+		</div>;
+	});
+}
 
 export function PreviewMessage({event, samples}: {event: SampleEvent, samples: Samples}) {
 	return <DiscordLine {...previewLine(event, samples)} />;

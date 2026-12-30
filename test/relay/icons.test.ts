@@ -6,6 +6,16 @@ import {DEFAULT, fakeClock, instance, OTHER, settle, setup} from "./setup.js";
 fakeClock();
 
 describe("Relay: game to Discord", () => {
+	it.each(["{message}", "{user} > {message}"])("keeps destination icons and visible pings in %s", async body => {
+		const game = instance(1, "One");
+		const {relay, bot, cluster} = setup([game], {templates: {CHAT: body}});
+		cluster.emoji = (_, category) => (category === "item" ? {name: "gear", id: DEFAULT} : undefined);
+		const line = actionLine("SHOUT", "Ada: [item=gear] [gps=1,2,nauvis]", new Set())!;
+		await relay.chat(game, 100, line.message, line.kind);
+		const prefix = body.includes("{user}") ? "Ada > " : "";
+		expect(bot.sent[0].message).toBe(`${prefix}<:gear:${DEFAULT}> Gear 📍 Nauvis (1, 2)`);
+	});
+
 	it.each(["CHAT", "SHOUT"])("formats %s independently and keeps item and GPS rendering", async action => {
 		const game = {...instance(1, "One"), hostName: "East_1"};
 		const {relay, bot, cluster} = setup([game], {

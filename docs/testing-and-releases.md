@@ -293,21 +293,18 @@ also exits successfully. It never prints the verbose log. An exchange confirms t
 but only a live staging run can verify submission and provenance.
 
 For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` and inspect
-`dist/release-notes.md`. Use `npm stage publish ./dist/chat_relay.tgz --ignore-scripts --tag rehearsal --dry-run`.
-For an already published version, manual rehearsals add `--force` only alongside `--dry-run`.
+`dist/release-notes.md`. Use `npm publish ./dist/chat_relay.tgz --ignore-scripts --tag rehearsal --dry-run`.
 
 ## Enable releases upstream
 
 1. Confirm maintainer access to `@phidias0303/chat_relay` on npm. Reserve a new version for the release.
-2. The stage job targets the `npm-publish` GitHub environment. We recommend that the repository owner
-   configure required reviewers and restrict release tags to maintainers.
+2. The publish job targets the `npm-publish` GitHub environment. Restrict release tags to maintainers.
 3. In [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), authorize GitHub Actions for
-   `PHIDIAS0303/chat_relay`, workflow `ci.yml`, environment `npm-publish`. Leave direct publishing and
-   dist-tag management unchecked. Staging uses OIDC without a stored npm token. Use npm 11.15 or newer
-   on Node 24 and enable 2FA on the approving maintainer account.
+   `PHIDIAS0303/chat_relay`, workflow `ci.yml`, environment `npm-publish`, with direct publishing enabled.
+   Publishing uses OIDC without a stored npm token. Use npm 11.15 or newer on Node 24.
 4. Set the upstream Actions repository variable `CHAT_RELAY_PUBLISH` to `true` for all supported new
-   release tags. Set an exact tag to restrict staging to one release, or remove the variable to pause new
-   submissions. Changing this setting leaves previously staged packages available for approval.
+   release tags. Set an exact tag to restrict publication to one release, or remove the variable to pause new
+   releases.
 
 ## Ship a version
 
@@ -353,15 +350,8 @@ For example, install a candidate with `pnpm add @phidias0303/chat_relay@rc`.
 To promote it, release a new stable version without the suffix. Review the version and channel before
 approving the environment. A stable release moves `latest`.
 
-1. After the required jobs pass, [**CI → stage**](../.github/workflows/ci.yml) submits the tested tarball to npm with provenance.
-2. Either npm maintainer can open [Staged Packages](https://docs.npmjs.com/staged-publishing/), compare
-   the package, version, publisher, channel and SHASUM with the CI summary, and approve with 2FA.
-   Reject any unexpected submission. Allow time for publication before the release artifact expires.
-3. [**Finalize npm release**](../.github/workflows/finalize.yml) runs on a schedule on upstream `main`. It skips pending approvals,
-   rehearsals, failed staging runs and versions that already have a GitHub release or draft. It verifies
-   the tag commit, npm package identity, channel and SHA-512 before attaching the tested tarball and
-   notes. When several approvals land between checks, earlier versions on the same channel require
-   evidence of a later publication and cannot replace the newer GitHub release as latest.
+1. After the required jobs pass, [**CI → publish**](../.github/workflows/ci.yml) publishes the tested tarball directly to npm with provenance and creates the matching GitHub release with the tarball and notes attached.
+2. [**Finalize npm release**](../.github/workflows/finalize.yml) remains available on upstream `main` as automatic/manual recovery if a GitHub release was missed after an npm publication or for historical staged releases.
 
 GitHub can [delay scheduled runs or disable them after 60 days of repository inactivity](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 To check immediately, run **Actions → Finalize npm release → Run workflow** on `main`. Leave the ID blank

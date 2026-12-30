@@ -79,8 +79,9 @@ const run = {id: 42, event: "push", path: ".github/workflows/ci.yml", conclusion
 const artifact = {name: "release-1", expired: false, workflow_run: {id: 42, head_sha: "abc"}};
 const jobs = [{name: "stage", conclusion: "success"}];
 
-test("only finalize a successful staging run for the original tag", () => {
+test("only finalize a successful publish or staging run for the original tag", () => {
 	checkSource(artifact, run, jobs, "abc");
+	checkSource(artifact, run, [{name: "publish", conclusion: "success"}], "abc");
 	for (const change of [{event: "workflow_dispatch"}, {path: "other.yml"}, {conclusion: "failure"}]) {
 		assert.throws(() => checkSource(artifact, {...run, ...change}, jobs, "abc"), /stage job/);
 	}

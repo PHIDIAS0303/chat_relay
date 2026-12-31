@@ -55,6 +55,12 @@ Individual notifications
 
 Choose an event in **Templates**. Search by name or variable, or use the shortcut in **Settings → Notifications**. The preview updates as you type. **Preview all events** compares the result across the cluster. Editing wording leaves the notification switches and routes alone.
 
+The icon on the left follows your draft in **Settings**. A green check means **On**, an empty circle means **Off**, and an amber triangle flags a channel that is missing, skipped or could not be verified. Hover over a row or focus it with the keyboard for details. On a small screen, choose a template to see the details below the list.
+
+Even one missing destination triggers a warning. For example, if Dev One has a maintenance channel and Dev Two needs one, the warning names Dev Two. Instances set to **Off** are excluded. A transfer needs a channel shared across instances. A reconnect needs joins and leaves to reach the same channel on one instance.
+
+**Custom** marks saved wording. A yellow dot marks unsaved edits, including changes to player chat pings. Delivery changes take effect when you save.
+
 | Message field | Use shared layout | Result with the standard layout |
 | --- | --- | --- |
 | Inherited default | On | [Dev One] Ada joined the game · 5 online |

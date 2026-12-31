@@ -13,9 +13,9 @@ import {PluginGroup} from "./PluginGroup.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import type {RelaySettings} from "./useRelaySettings.js";
 import {useNoticeRoutes} from "./useNoticeRoutes.js";
+import {destinations, noticeChoice, type Pair} from "./noticeChoices.js";
 
 type Choice = Choices[string];
-type Pair = [regular: boolean, maintenance: boolean];
 const builtIns = Object.values(NOTICES).filter(item => item !== NOTICES.LEAVE);
 
 interface Props {
@@ -33,10 +33,6 @@ interface Notice {
 	event: string;
 	note?: ReactNode;
 	locked?: Pair;
-}
-
-function destinations({enabled, maintenance, both}: Choice, separate: boolean): Pair {
-	return [enabled && (!separate || !maintenance || Boolean(both)), enabled && separate && maintenance];
 }
 
 // An off → on → off round trip must not create a dormant route or take a plugin slot.
@@ -146,10 +142,7 @@ export function Notifications({settings, separate, canWriteController, events, r
 	function notice(item: typeof builtIns[number]) {
 		const paired = item === NOTICES.JOIN;
 		const fields = paired ? [item, NOTICES.LEAVE] : [item];
-		const read = (getValue: RelaySettings["get"]) => fields.map(f => ({
-			enabled: getValue(null, f.field) === true, maintenance: getValue(null, f.maintenanceField) === true,
-			both: getValue(null, f.bothField) === true,
-		}));
+		const read = (getValue: RelaySettings["get"]) => fields.map(f => noticeChoice(getValue, f));
 		const info = {field: item.field, label: paired ? "Player joins and leaves" : item.label,
 			event: templateKind(item.templateField)!};
 		return row(info, read(get), read(savedOf), next => setMany(null, Object.fromEntries(fields.flatMap((f, i) => [

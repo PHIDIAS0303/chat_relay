@@ -12,7 +12,10 @@ export type Binding =
 		readonly type: "chat", readonly field: "chat_relay.player_chat_template",
 		readonly direction: "chat_relay.factorio_to_discord",
 	}
-	| {readonly type: "paired", readonly field: `chat_relay.template_${string}`}
+	| {
+		readonly type: "paired", readonly field: `chat_relay.template_${string}`,
+		readonly instances: "same" | "different",
+	}
 	| {
 		readonly type: "provider", readonly owner: string, readonly schema: string,
 		readonly enabled: boolean, readonly target: Target,

@@ -23,12 +23,14 @@ import type {PreviewProps} from "./TestDialog.js";
 import {TimestampGuide} from "./TimestampGuide.js";
 import {PING_MAPS} from "../lib/settings.js";
 import type {RelaySettings} from "./useRelaySettings.js";
+import type {TemplateStatus} from "./useTemplateStatus.js";
 import {useTemplateEditor} from "./useTemplateEditor.js";
 import "./TemplateInput.css";
 
 const {Text} = Typography;
 interface TemplateFieldProps {
 	active: boolean;
+	statuses: ReadonlyMap<string, TemplateStatus>;
 	value: string;
 	event: string;
 	choose: (key: string) => void;
@@ -398,7 +400,7 @@ export function TemplateField(props: TemplateFieldProps) {
 	const pick = (key: string, focusField = false) => { setBack(""); setFocus(focusField); choose(key); };
 	return <div className="cr-template-grid">
 		{/* Returning from a notification pencil must not hide its event behind a prior search. */}
-		{props.active && <TemplatePicker items={items} current={current} choose={pick} />}
+		{props.active && <TemplatePicker items={items} current={current} choose={pick} statuses={props.statuses} />}
 		<div className="cr-template-stack">
 			{state === "failed" && <Text role="alert" type="warning">
 				Couldn’t load plugin events. Plugin templates are read-only until the controller responds.{" "}

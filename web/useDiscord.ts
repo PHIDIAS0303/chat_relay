@@ -22,7 +22,7 @@ function connectionOf(bot: BotStatus | null) {
 	return bot ? `${bot.state}/${bot.userId ?? bot.name ?? ""}` : null;
 }
 
-function visibleChannels(rows: readonly ChannelRow[]) {
+export function visibleChannels(rows: readonly ChannelRow[]) {
 	const channelIds = new Set<string>();
 	for (const row of rows) {
 		const {selection, maintenance, defaultServer} = row.cells;

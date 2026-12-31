@@ -4,6 +4,7 @@ import {choices, disabled, initialChoices, PLUGIN_NOTIFICATIONS, withDefaults} f
 import {DETECT_TRANSFERS} from "../lib/settings.js";
 import {TEMPLATE_KINDS} from "../lib/templates.js";
 import {destinations, noticeChoice, sharedChannels, type Pair} from "./noticeChoices.js";
+import {deliveryStatus, status, type TemplateStatus} from "./noticeStatus.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import {useNoticeRoutes} from "./useNoticeRoutes.js";
 import type {RelaySettings} from "./useRelaySettings.js";
@@ -15,15 +16,7 @@ export interface TemplateRouting {
 	canReadInstances: boolean;
 }
 
-export interface TemplateStatus {
-	icon: "on" | "off" | "warning" | "checking";
-	label: string;
-	description: string;
-}
-
-function status(icon: TemplateStatus["icon"], label: string, detail?: string): TemplateStatus {
-	return {icon, label, description: detail ? `${label} · ${detail}` : label};
-}
+export type {TemplateStatus} from "./noticeStatus.js";
 
 /** Read only the current draft. The test dialog still sends to the saved channels. */
 export function useTemplateStatus(settings: RelaySettings, events: PluginTemplateNotice[], routing: TemplateRouting,
@@ -31,23 +24,14 @@ export function useTemplateStatus(settings: RelaySettings, events: PluginTemplat
 	const {rows, separate, canAskBot, canReadInstances} = routing;
 	const routes = useNoticeRoutes(rows, active && canAskBot);
 	const result = new Map<string, TemplateStatus>();
-	const off = status("off", "Off");
 
 	function delivery(pair: Pair, host = false): TemplateStatus {
 		const selected = (host ? routes.host : routes.instances).filter((_, i) => pair[i]);
-		if (!selected.length) { return off; }
-		if (!host && !canReadInstances) { return status("warning", "Check access", "Instance routes are hidden"); }
-		if (!host && rows.length === 1) { return status("warning", "No instance routes to preview"); }
-		const checks = selected.map(side => side.status);
-		const details = [...new Set(checks.map(check => check.detail).filter(Boolean))].join(" · ");
-		if (checks.every(check => check.off)) { return status("off", "Off", details); }
-		if (checks.some(check => check.missing)) { return status("warning", "Needs a channel", details); }
-		if (!canAskBot) { return status("warning", "Check access", "Cannot verify Discord channels"); }
-		if (checks.some(check => check.unavailable)) {
-			return {icon: "warning", label: "Check access", description: details};
+		if (!host && selected.length) {
+			if (!canReadInstances) { return status("warning", "Check access", "Instance routes are hidden"); }
+			if (rows.length === 1) { return status("warning", "No instance routes to preview"); }
 		}
-		if (checks.some(check => check.checking)) { return status("checking", "Checking channels…"); }
-		return status("on", "On", selected.map(side => side.name).join(" and "));
+		return deliveryStatus(selected.map(side => side.status), canAskBot);
 	}
 
 	const selected = (notice: typeof NOTICES[NoticeKind]) => (

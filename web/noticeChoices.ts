@@ -1,12 +1,23 @@
 import type {NOTICES, NoticeKind} from "../index.js";
+import type {ChannelPlace} from "../lib/lookupMessages.js";
 import type {Choices} from "../lib/pluginSettings.js";
+import type {Owner} from "../lib/settings.js";
+import type {ReviewedSettings} from "../lib/settingsSave.js";
 import {SIDES} from "../lib/sides.js";
-import type {noticeTargets} from "./useNoticeRoutes.js";
-import type {RelaySettings} from "./useRelaySettings.js";
 
 export type Pair = [regular: boolean, maintenance: boolean];
+export type Route = (ChannelPlace & {channelId: string}) | "missing" | "checking" | "unavailable";
 
-export function noticeChoice(get: RelaySettings["get"], notice: typeof NOTICES[NoticeKind]) {
+export interface NoticeTarget {
+	owner: Owner;
+	name: string;
+	chat: Route;
+	maintenance: Route;
+	skipped: boolean;
+	off: boolean;
+}
+
+export function noticeChoice(get: ReviewedSettings["get"], notice: typeof NOTICES[NoticeKind]) {
 	return {
 		enabled: get(null, notice.field) === true,
 		maintenance: get(null, notice.maintenanceField) === true,
@@ -21,7 +32,7 @@ export function destinations({enabled, maintenance, both}: Choices[string], sepa
 
 // PresenceDelivery combines a join and leave only where both can post to the same channel ID.
 // Compare each row to itself and to earlier rows, without enumerating every pair of instances.
-export function sharedChannels(targets: ReturnType<typeof noticeTargets>, join: Pair, leave: Pair) {
+export function sharedChannels(targets: readonly NoticeTarget[], join: Pair, leave: Pair) {
 	const joins = new Set<string>();
 	const leaves = new Set<string>();
 	let same = false;

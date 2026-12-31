@@ -1,8 +1,7 @@
 import type {Choices} from "../lib/pluginSettings.js";
 import {SIDES, SIDE_NAMES, type Side} from "../lib/sides.js";
 import {channelLabel} from "./ChannelLabel.js";
-import {destinations} from "./noticeChoices.js";
-import type {noticeTargets, Route} from "./useNoticeRoutes.js";
+import {destinations, type NoticeTarget, type Route} from "./noticeChoices.js";
 
 export interface Delivery {
 	choice: Choices[string];
@@ -12,7 +11,7 @@ export interface Delivery {
 interface Props {
 	deliveries: Delivery[];
 	separate: boolean;
-	targets: ReturnType<typeof noticeTargets>;
+	targets: NoticeTarget[];
 }
 
 /** Host alerts use the default row. All other alerts follow the individual instances. */

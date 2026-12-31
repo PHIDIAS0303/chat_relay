@@ -1,39 +1,19 @@
 import {useEffect, useSyncExternalStore} from "react";
 import {maintenanceRow, rowChannel, type RowChannel} from "../lib/places.js";
-import {SIDE_NAMES, type Side} from "../lib/sides.js";
+import type {Side} from "../lib/sides.js";
 import {channelLabel} from "./ChannelLabel.js";
 import {useLookups, type Lookups} from "./DiscordLookupContext.js";
+import type {NoticeTarget, Route} from "./noticeChoices.js";
+import {channelStatus} from "./noticeStatus.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 import {visibleChannels} from "./useDiscord.js";
 
-export type Route = (NonNullable<RowChannel["place"]> & {channelId: string}) | "missing" | "checking" | "unavailable";
-type Target = ReturnType<typeof noticeTargets>[number];
-
-function summarize(targets: Target[], side: Side) {
-	const name = SIDE_NAMES[side];
-	const words = name.toLowerCase();
-	const routes = targets.map(target => target[side]);
-	const isSkipped = (target: Target) => side === "maintenance" && target.skipped;
-	const skipped = targets.filter(isSkipped);
-	const warning = skipped.length ? `Maintenance channel skipped for ${skipped.map(t => t.name).join(", ")}` : "";
+function summarize(targets: NoticeTarget[], side: Side) {
+	const status = channelStatus(targets, side);
+	const {name, warning, issues, routes} = status;
 	const active = routes.filter(route => typeof route !== "string");
 	const first = active[0];
 	const multiple = active.some(place => place.channelId !== first.channelId);
-	const missing = targets.filter(target => target[side] === "missing" && !isSkipped(target));
-	const unavailable = routes.includes("unavailable");
-	const checking = routes.includes("checking");
-	const issues = [
-		!targets.length && "All instances are off",
-		unavailable && `Check ${words} channel access`,
-		checking && "Checking channels…",
-		warning,
-		missing.length > 0 && `No ${words} channel for ${missing.map(t => t.name).join(", ")}`,
-	].filter((text): text is string => Boolean(text));
-	// Templates needs the affected names even when Settings uses one short label for the column.
-	const status = {
-		off: !targets.length, missing: Boolean(missing.length || skipped.length),
-		checking, unavailable, detail: issues.join(" · "),
-	};
 	if (routes.length && routes.every(route => route === "missing")) {
 		const label = warning ? "Channel skipped" : "No Channel Selected";
 		return {name, label, empty: true, problem: warning, status};
@@ -48,7 +28,7 @@ function summarize(targets: Target[], side: Side) {
 }
 
 /** Read the pickers' existing lookups. Draft channel names never authorize a send. */
-export function noticeTargets(rows: readonly ChannelRow[], channels: Lookups["channels"]) {
+export function noticeTargets(rows: readonly ChannelRow[], channels: Lookups["channels"]): NoticeTarget[] {
 	function verified(row: RowChannel): Route {
 		if (!row.channel) { return "missing"; }
 		const lookup = channels.get(row.channel);

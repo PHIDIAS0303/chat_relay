@@ -80,6 +80,7 @@ if (outage === "provider-conflict") {
 }
 if (outage === "same-name") { remote.name = server.name; }
 if (outage === "no-instances") { instances.clear(); }
+if (outage === "no-channel-check-missing") { delete config[fields.DEFAULT_CHANNEL]; }
 if (outage === "new-bot") {
 	delete config[fields.DEFAULT_CHANNEL];
 	delete config[fields.DEFAULT_MAINTENANCE];
@@ -95,6 +96,7 @@ if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
 	config[NOTICES.JOIN.maintenanceField] = true;
 }
+if (outage === "split-presence") { config[NOTICES.LEAVE.maintenanceField] = true; }
 const pack = {id: 7, updatedAtMs: 1};
 export const useDefaultModPack = () => pack;
 export const useModPacks = () => [new Map([[pack.id, pack]])];
@@ -768,7 +770,7 @@ const settingsAccess = permission => (
 	!(outage === "controller-reader" && permission === "core.controller.update_config")
 		&& !(outage === "no-controller" && permission === "core.controller.get_config")
 		&& !(outage === "hidden-instances" && permission === "core.instance.get_config")
-		&& !(outage === "no-channel-check" && permission === "chat_relay.channel.check")
+		&& !(outage?.startsWith("no-channel-check") && permission === "chat_relay.channel.check")
 );
 export function useAccount() {
 	const [canRemove, setCanRemove] = useState(outage !== "no-remove");

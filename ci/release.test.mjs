@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
-import {createHash} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {createHash, hash} from "node:crypto";
+import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {test} from "node:test";
 import {promisify} from "node:util";
 import {checkPublished, checkSource, discover, status} from "./finalize.mjs";
-import {extractReleaseNotes, nextBetaVersion, parseStableVersion, stampPackageJson} from "./promote.mjs";
+import {extractReleaseNotes, nextBetaVersion, parseStableVersion, repack, stampPackageJson} from "./promote.mjs";
 import {releaseInfo} from "./release.mjs";
 
 // Run the actual entry point with a fetch stub in the child only. Never pass GitHub credentials.
@@ -194,12 +196,82 @@ test("promote helpers validate stable versions, increment beta numbers, extract 
 	assert.equal(JSON.parse(stamped).version, "2.3.2-beta.1");
 });
 
+test("beta and stable preserve every file hash except the exact manifest version edit", async t => {
+	const root = await mkdtemp(join(tmpdir(), "relay-promotion-test-"));
+	t.after(() => rm(root, {recursive: true, force: true}));
+	const files = new Map([
+		["package/package.json", Buffer.from(`${JSON.stringify({...pkg, description: "2.0.0"}, null, "\t")}\n`)],
+		["package/module/events.lua", Buffer.from("-- 2.0.0\n")],
+		["package/dist/binary", Buffer.from([0, 255, 128, 10, 13, 0])],
+	]);
+	for (const dir of ["package/module", "package/dist"]) { await mkdir(join(root, dir), {recursive: true}); }
+	for (const [name, data] of files) { await writeFile(join(root, name), data); }
+	const tar = async (...args) => (await promisify(execFile)("tar", args, {encoding: "buffer"})).stdout;
+	const pack = () => tar("-czf", "-", "-C", root, ...files.keys());
+	const candidate = await pack();
+	const digest = hash("sha512", candidate);
+	const version = "2.1.0-beta.3";
+	const beta = await repack(candidate, digest, version);
+	const metadata = registry(version, "beta");
+	const published = metadata.versions[version].dist;
+	published.integrity = `sha512-${hash("sha512", beta, "base64")}`;
+	const reference = {version, metadata, bytes: beta};
+	const stable = await repack(candidate, digest, "2.1.0", reference);
+	for (const [target, input] of [[version, beta], ["2.1.0", stable]]) {
+		const archive = join(root, `${target}.tgz`);
+		await writeFile(archive, input);
+		const paths = (await tar("-tzf", archive)).toString().trimEnd().split(/\r?\n/);
+		assert.deepEqual(paths.sort(), [...files.keys()].sort());
+		for (const [path, original] of files) {
+			const contents = await tar("-xOzf", archive, path);
+			if (path === "package/package.json") {
+				const expected = original.toString().replace('"version": "2.0.0"', `"version": "${target}"`);
+				assert.equal(contents.toString(), expected);
+			} else {
+				assert.equal(hash("sha512", contents), hash("sha512", original), path);
+			}
+		}
+	}
+	await writeFile(join(root, "package/dist/binary"), "tampered");
+	const changed = await pack();
+	await assert.rejects(repack(changed, digest, version), /SHA-512 mismatch/);
+	await assert.rejects(repack(candidate, digest, "2.1.0"), /approved beta/);
+	await assert.rejects(repack(candidate, digest, "2.2.0", reference), /approved beta/);
+	await assert.rejects(repack(candidate, digest, "2.1.0", {...reference, bytes: changed}), /differs/);
+	// Even a valid archive with a matching new digest must match the beta's actual files.
+	await assert.rejects(repack(changed, hash("sha512", changed), "2.1.0", reference), /files differ/);
+});
+
+test("CI tests a single candidate before approval and neither publisher rebuilds it", async () => {
+	const ci = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+	const job = name => ci.replaceAll("\r\n", "\n").split(`\n  ${name}:\n`)[1].split(/\n  [\w-]+:\n/)[0];
+	const candidate = job("package");
+	assert.equal(candidate.match(/pnpm pack /g)?.length, 1);
+	assert.equal(candidate.match(/pnpm run build/g)?.length, 1);
+	assert.match(candidate, /pnpm install --frozen-lockfile --ignore-scripts/);
+	assert.match(candidate, /pnpm pack --ignore-scripts/);
+	assert.doesNotMatch(candidate, /pnpm run test:(game|package)/);
+	assert.match(candidate, /pnpm pack .*chat_relay\.tgz[\s\S]*node ci\/package\.mjs/);
+	assert.match(candidate, /node ci\/package\.mjs[\s\S]*node ci\/game\/test\.mjs/);
+	assert.match(candidate, /node ci\/game\/test\.mjs[\s\S]*sha512sum --check[\s\S]*id: packed/);
+	for (const mode of ["beta", "production"]) {
+		const publish = job(`publish-${mode}`);
+		assert.doesNotMatch(publish, /pnpm|npm (?:ci|install|pack)|test:game|test:package/);
+		assert.match(publish, /artifact-ids: \$\{\{ needs\.package\.outputs\.artifact-id \}\}/);
+		assert.match(publish, /needs\.package\.outputs\.sha512/);
+		assert.ok(publish.includes(`node ci/promote.mjs ${mode} `));
+		assert.match(publish, /npm publish \.\/dist\/chat_relay\.tgz --ignore-scripts/);
+	}
+	assert.match(job("publish-production"), /needs\.publish-beta\.outputs\.artifact-id/);
+});
+
 test("ci.yml enforces two-button beta -> production promotion with no direct tag-push publish bypass", async () => {
 	const ci = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 	assert.doesNotMatch(ci, /^\s+tags:/m);
 	assert.doesNotMatch(ci, /^  publish:/m);
 	assert.match(ci, /approve-beta:[\s\S]*environment:\s+beta/);
-	assert.match(ci, /publish-beta:[\s\S]*needs:\s*\[approve-beta\][\s\S]*environment:\s+npm-publish/);
+	assert.match(ci, /publish-beta:[\s\S]*needs:\s*\[approve-beta, package\][\s\S]*environment:\s+npm-publish/);
 	assert.match(ci, /approve-production:[\s\S]*needs:\s*\[publish-beta\][\s\S]*environment:\s+production/);
-	assert.match(ci, /publish-production:[\s\S]*needs:\s*\[approve-production\][\s\S]*environment:\s+npm-publish/);
+	assert.match(ci, /publish-production:[\s\S]*needs:\s*\[approve-production, package, publish-beta\]/);
+	assert.match(ci, /publish-production:[\s\S]*environment:\s+npm-publish/);
 });

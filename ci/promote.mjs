@@ -1,6 +1,11 @@
+import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
-import {appendFile, readFile, writeFile} from "node:fs/promises";
+import {hash} from "node:crypto";
+import {appendFile, mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {promisify} from "node:util";
+import {checkPublished} from "./finalize.mjs";
 import {packageName, parseReleaseTag} from "./release.mjs";
 
 const exec = promisify(execFile);
@@ -63,12 +68,78 @@ export function stampPackageJson(text, version) {
 	return updated;
 }
 
-async function fetchNpmVersions() {
-	const res = await fetch(`https://registry.npmjs.org/${packageName.replace("/", "%2F")}`);
-	if (res.status === 404) { return []; }
+const manifest = "package/package.json";
+
+// Only extract regular files under package/. Do not let tar follow links,
+// overwrite duplicate entries or interpret a file name as an option.
+async function unpack(bytes, directory) {
+	const archive = `${directory}.tgz`;
+	await writeFile(archive, bytes);
+	const list = async flags => (await exec("tar", [flags, archive])).stdout.trimEnd().split(/\r?\n/);
+	const paths = await list("-tzf");
+	const details = await list("-tvzf");
+	assert.equal(paths.length, details.length);
+	assert.equal(new Set(paths).size, paths.length, "Duplicate tar entry");
+	for (const [i, path] of paths.entries()) {
+		assert.ok(details[i].startsWith("-") && /^package\/[\w./-]+$/.test(path)
+			&& !path.split("/").some(part => !part || part === "." || part === ".."), `Unsafe tar entry: ${path}`);
+	}
+	assert.ok(paths.includes(manifest), "Missing package.json");
+	await mkdir(directory);
+	await exec("tar", ["-xzf", archive, "-C", directory]);
+	const files = new Map();
+	for (const path of paths) {
+		const contents = await readFile(join(directory, path));
+		files.set(path, hash("sha512", contents));
+	}
+	const text = await readFile(join(directory, manifest), "utf8");
+	return {paths, files, text};
+}
+
+// Compare the contents of the actual archives, including the exact expected
+// package.json bytes. Compression and tar headers may differ across runners.
+function verifyFiles(source, stamped, version) {
+	const expected = new Map(source.files);
+	expected.set(manifest, hash("sha512", stampPackageJson(source.text, version)));
+	assert.deepEqual(stamped.files, expected, "Release files differ from the verified candidate");
+}
+
+export async function repack(candidate, sha512, version, beta) {
+	assert.equal(hash("sha512", candidate), sha512, "Candidate SHA-512 mismatch");
+	const {channel} = parseReleaseTag(version);
+	assert.ok(channel === "beta" || channel === "latest", "Unsupported release channel");
+	const work = await mkdtemp(join(tmpdir(), "chat-relay-repack-"));
+	try {
+		const directory = join(work, "source");
+		const source = await unpack(candidate, directory);
+		const pkg = JSON.parse(source.text);
+		assert.ok(pkg.name === packageName && !pkg.private, "Expected the public Chat Relay package");
+		if (channel === "latest") {
+			assert.ok(beta?.version?.startsWith(`${version}-beta.`)
+				&& parseReleaseTag(beta.version).channel === "beta", "Expected the approved beta for this version");
+			checkPublished(beta.metadata, beta.version, beta.bytes);
+			verifyFiles(source, await unpack(beta.bytes, join(work, "beta")), beta.version);
+		}
+		const text = stampPackageJson(source.text, version);
+		assert.deepEqual(JSON.parse(text), {...pkg, version}, "Only the package version may change");
+		await writeFile(join(directory, manifest), text);
+		const {stdout: result} = await exec("tar", ["-czf", "-", "-C", directory, ...source.paths], {
+			encoding: "buffer", maxBuffer: 32 * 1024 * 1024,
+		});
+		verifyFiles(source, await unpack(result, join(work, "result")), version);
+		return result;
+	} finally {
+		await rm(work, {recursive: true, force: true});
+	}
+}
+
+async function fetchMetadata() {
+	const res = await fetch(`https://registry.npmjs.org/${packageName.replace("/", "%2F")}`, {
+		signal: AbortSignal.timeout(15000), headers: {"Cache-Control": "no-cache"},
+	});
+	if (res.status === 404) { return {versions: {}}; }
 	if (!res.ok) { throw new Error(`npm registry returned HTTP ${res.status}`); }
-	const data = await res.json();
-	return Object.keys(data.versions ?? {});
+	return res.json();
 }
 
 async function listGitTags() {
@@ -76,17 +147,23 @@ async function listGitTags() {
 	return stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 }
 
-if (import.meta.main) {
+async function main() {
 	const [mode, rawBase] = process.argv.slice(2);
 	const base = parseStableVersion(rawBase);
 	const changelog = await readFile("CHANGELOG.md", "utf8");
-	const npmVersions = await fetchNpmVersions();
+	const metadata = await fetchMetadata();
+	const npmVersions = Object.keys(metadata.versions);
 	if (npmVersions.includes(base)) {
 		throw new Error(`${packageName}@${base} is already published on npm`);
+	}
+	if (mode === "candidate") {
+		await writeFile("dist/release-notes.md", `${extractReleaseNotes(changelog, base)}\n`);
+		return;
 	}
 
 	let version;
 	let channel;
+	let beta;
 	if (mode === "beta") {
 		const tags = await listGitTags();
 		version = nextBetaVersion(base, npmVersions, tags);
@@ -94,13 +171,16 @@ if (import.meta.main) {
 	} else if (mode === "production") {
 		version = base;
 		channel = "latest";
+		beta = {metadata, version: process.env.BETA_VERSION, bytes: await readFile("beta/chat_relay.tgz")};
 	} else {
-		throw new Error("Usage: node ci/promote.mjs <beta|production> <X.Y.Z>");
+		throw new Error("Usage: node ci/promote.mjs <candidate|beta|production> <X.Y.Z>");
 	}
 
 	const notes = extractReleaseNotes(changelog, version);
-	const pkgText = await readFile("package.json", "utf8");
-	await writeFile("package.json", stampPackageJson(pkgText, version));
+	const candidate = await readFile("candidate/chat_relay.tgz");
+	const result = await repack(candidate, process.env.CANDIDATE_SHA512, version, beta);
+	await mkdir("dist", {recursive: true});
+	await writeFile("dist/chat_relay.tgz", result, {flag: "wx"});
 	await writeFile("dist/release-notes.md", `${notes}\n`);
 
 	const tag = `v${version}`;
@@ -109,3 +189,5 @@ if (import.meta.main) {
 	}
 	process.stdout.write(`Prepared ${packageName}@${version} (${channel}, tag ${tag})\n`);
 }
+
+if (import.meta.main) { await main(); }

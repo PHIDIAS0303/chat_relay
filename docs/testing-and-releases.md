@@ -285,12 +285,13 @@ See [local operations](local.md) for deployment, verification and recovery.
 
 ## Rehearse a release
 
-Run **CI → Run workflow** in Actions. This runs all checks, validates the version and notes and uploads
-the tarball and `release-notes.md` together. A rehearsal never stages a package, even on a tag.
+Run **CI → Run workflow** in Actions with the release version blank. This runs the regular CI checks,
+validates the version and notes and uploads the tarball and `release-notes.md` together.
+It skips the release-only game test and both approval gates.
 Select **Check npm trusted publishing** on upstream `main` to also test the OIDC exchange in
 `npm-publish`. The check uses the npm CLI's verbose success message because an anonymous dry run
 also exits successfully. It never prints the verbose log. An exchange confirms the workflow identity,
-but only a live staging run can verify submission and provenance.
+but only a live release can verify publication and provenance.
 
 For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` and inspect
 `dist/release-notes.md`. Use `npm publish ./dist/chat_relay.tgz --ignore-scripts --tag rehearsal --dry-run`.
@@ -309,63 +310,39 @@ For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` a
 
 ## Ship a version (Beta → Production in GitHub Actions)
 
-1. Ensure `CHANGELOG.md` on `main` has a nonempty `## vX.Y.Z` section (e.g. `## v2.3.2`).
-2. Open **Actions → CI → Run workflow** on `main`, enter `release_version` (e.g. `2.3.2`), and click **Run workflow**.
-3. After `lua`, `test`, `package` and `visual` pass, the run pauses at **`approve-beta`**. Click **Review deployments → Approve and deploy** on `beta` to pack, smoke-test, publish `X.Y.Z-beta.N` to npm `@beta` with provenance, and create the GitHub pre-release.
-4. Test the beta build on your servers. When ready (within 30 days), open the same run and click **Review deployments → Approve and deploy** on `production`.
-5. `publish-production` runs the full **two-host game test**, packs and smoke-tests `X.Y.Z`, publishes `@latest` directly to npm with provenance, pushes tag `vX.Y.Z`, and creates the official GitHub release.
+1. Merge the release changes and a nonempty `## vX.Y.Z` section in `CHANGELOG.md` into `main`.
+   The checked-in version can still be the previous release. The workflow stamps versions inside the archives.
+2. In **Actions → CI → Run workflow** select `main` and enter `release_version`, for example `2.3.2`.
+   Leave the input empty for a rehearsal. Pushing a tag cannot publish a package.
+3. Wait for Lua, workspace, package and visual checks. For a release, the package job builds once and packs
+   `dist/chat_relay.tgz` with lifecycle scripts disabled. It records the SHA-512 digest, runs the package
+   smoke checks, two-host Factorio game and Lua checks on that file, then rechecks the digest before upload.
+   The standalone `pnpm run test:package` and `pnpm run test:game` commands each pack their own copy.
+   CI calls the test runners directly so neither replaces the candidate.
+4. Approve **beta**. The job downloads the candidate by artifact ID and verifies its digest. It selects
+   the next unused `X.Y.Z-beta.N` above npm versions and Git tags, changes only `package/package.json`'s
+   version, and checks the repacked file list and SHA-512 of every file. It saves the beta archive,
+   publishes it to npm under `beta` and attaches it to the matching GitHub prerelease.
+5. Install and test that **exact beta version** on your servers. If a fix is needed, leave production
+   unapproved, cancel the run, merge the fix and start a new run with the same base version.
+6. Within the approval window, approve **production** in the same run. Production downloads the original
+   candidate and that run's beta by their artifact IDs. It verifies the candidate digest and the beta
+   against the published version's npm integrity. It compares both the beta and stable repacks with the
+   candidate, allowing only the expected version edit. On success it publishes `X.Y.Z` under `latest`
+   and attaches the stable archive to the GitHub release. Neither publisher installs dependencies or builds.
 
-Direct tag pushes (`git tag` + `git push`) cannot bypass the two-button approval flow.
+The three archives have different version metadata, so their compressed digests can differ. Every file
+other than `package/package.json` must match byte for byte. The manifest must also match byte for byte
+apart from the version edit. Missing evidence, unexpected files or changed bytes stop publication.
+The workflow requests 60 days of retention for the release archives to cover the 30-day approval window.
 
-To check a version without publishing anything, run `pnpm run release:status 2.1.0` with an authenticated
-GitHub CLI. It reports staging evidence, npm publication, the channel and the GitHub release separately.
-Only npm can confirm an unpublished submission is still awaiting approval. Scheduled checks can be delayed.
+### Recover an interrupted release
 
-Before a major release, or when raising a Clusterio peer version, check which
-[compatibility code](compatibility.md) can go.
+Check the run, npm version and channel, Git tag and GitHub release before retrying. Compare npm's
+`dist.integrity` for the exact version with the archived `beta-<attempt>` or `production-<attempt>`
+tarball. If publication succeeded, use that original verified archive, release notes and commit to
+complete a missing GitHub release. Never rebuild a published version or move its tag.
 
-Merge the version bump and a matching, nonempty `## v2.0.0` section in `CHANGELOG.md` into main,
-substituting the release version.
-
-Before tagging, run the two-host game test on that commit. Select **Actions → Two-host game test →
-Run workflow** on `main`, or run
-
-```sh
-gh workflow run game.yml --repo PHIDIAS0303/chat_relay --ref main
-```
-
-It passes when all three hold.
-
-- The `game` job succeeds. A skipped job is not a pass.
-- Its `pnpm run test:game` step logs
-  `Verified two-host routing, hostile messages, gateway recovery and autosave filename`.
-- The run's commit is the one you will tag. The workflow always tests the tip of `main`, so run it
-  before merging anything else.
-
-If it fails, fix the cause on main and repeat it before tagging. Tag CI neither runs nor checks this
-test, so the maintainer confirms it.
-
-Create and push **one** matching tag on that commit. Both `v2.0.0` and the historical `2.0.0` spelling
-work. Only a newly created upstream tag can stage a release.
-
-| Example tag | npm channel | GitHub release |
-| --- | --- | --- |
-| `v2.0.0` | `latest` | Stable |
-| `v2.1.0-alpha.1` | `alpha` | Prerelease |
-| `v2.1.0-beta.1` | `beta` | Prerelease |
-| `v2.1.0-rc.1` | `rc` | Prerelease |
-
-For example, install a candidate with `pnpm add @phidias0303/chat_relay@rc`.
-To promote it, release a new stable version without the suffix. Review the version and channel before
-approving the environment. A stable release moves `latest`.
-
-1. After the required jobs pass, [**CI → publish**](../.github/workflows/ci.yml) publishes the tested tarball directly to npm with provenance and creates the matching GitHub release with the tarball and notes attached.
-2. [**Finalize npm release**](../.github/workflows/finalize.yml) remains available on upstream `main` as automatic/manual recovery if a GitHub release was missed after an npm publication or for historical staged releases.
-
-GitHub can [delay scheduled runs or disable them after 60 days of repository inactivity](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
-To check immediately, run **Actions → Finalize npm release → Run workflow** on `main`. Leave the ID blank
-to check all pending releases or enter the artifact ID from the stage summary. This workflow has no npm
-publishing permission. Re-enable the schedule if GitHub disabled it.
-If staging was interrupted, first check Staged Packages and the public registry for an existing submission.
-If a partial GitHub release already exists, inspect it and attach any missing asset from the original
-run. Never rebuild a published version or move its tag.
+`pnpm run release:status X.Y.Z` reports registry and GitHub state. The
+[historical finalizer](../.github/workflows/finalize.yml) looks for tag-based staging artifacts.
+It cannot recover a missing candidate or substitute a different beta for a manual two-button run.

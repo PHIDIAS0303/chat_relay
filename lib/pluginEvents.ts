@@ -1,12 +1,17 @@
+import {createCatalog} from "./events/catalog.js";
+import {providerInitial, providerRow, providerSpec, type ProviderData, type ProviderSpec} from "./events/provider.js";
+import type {EventSpec, RegisteredEvent} from "./events/registry.js";
+import {variablesFor} from "./variables/context.js";
+import {formatFrame, formatters} from "./variables/format.js";
 import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controller";
 import {Type, type Static} from "@sinclair/typebox";
 import {Check as matches} from "@sinclair/typebox/value";
 import {decodeOverride} from "./templateMode.js";
-import {MAX_TEMPLATE_LENGTH, type PluginNotice, type PluginTemplateNotice, type SharedVariable} from "./notices.js";
+import {MAX_TEMPLATE_LENGTH, type PluginNotice, type SharedVariable} from "./notices.js";
 import {TokenBuckets} from "./buckets.js";
-import {emojiText, type EmojiLookup} from "./items.js";
+import {emojiText, type EmojiLookup, type PrototypeRef} from "./items.js";
 import {
-	fitsEvent, pluginSchema, variableName, pluginText as escape, type PluginTemplates, type PluginValue,
+	fitsEvent, variableName, pluginText as escape, type PluginTemplates, type PluginValue,
 } from "./pluginTemplates.js";
 import type {ChatRelay} from "./pluginApi.js";
 import {initialChoices, INVALID_PLUGIN_NAME, MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
@@ -23,15 +28,11 @@ const definition = Type.Object({
 }, {additionalProperties: false});
 type Definition = Static<typeof definition>;
 type Source = Readonly<InstanceRecord>;
-/** Optional hints for the v1 emitter. Only the relay chooses the pack, bot and destination. */
-export interface PrototypeRef {
-	readonly category: "item" | "quality";
-	readonly id: string;
-}
+export type {PrototypeRef} from "./items.js";
 type Icons = Readonly<Record<string, PrototypeRef>>;
 export type Emit = (instance: Source, name: string, payload: unknown, icons?: Icons) => Promise<void>;
 type InlineIcon = PrototypeRef & {offset: number};
-type Field = {label: string, raw: string, ref?: PrototypeRef};
+type Field = {raw: string, ref?: PrototypeRef};
 type Custom = {override: string, template: string, fields: ReadonlyMap<string, Field>};
 export type PluginMessage = string | EventMessage | {
 	text: string;
@@ -44,13 +45,9 @@ interface Provider {
 }
 /** One event, whichever form its plugin offers it in. */
 interface Offer {
-	key: string;
-	schema: string;
-	/** The author's choice. It is read for every message, so it is apart from the preview. */
-	initial?: PluginTemplateNotice["initial"];
-	template: string;
-	preview: () => PluginTemplateNotice;
-	message: (data: unknown, override?: string, icons?: Icons) => PluginMessage | undefined;
+	spec: ProviderSpec;
+	message: (data: unknown, override?: string, icons?: Icons,
+		handle?: RegisteredEvent<ProviderData>) => PluginMessage | undefined;
 }
 interface Offers {
 	events: ReadonlyMap<string, Offer>;
@@ -88,40 +85,32 @@ function readFields(event: Definition, payload: unknown, hints?: Icons): Custom[
 			// A provider may compute its optional icon lazily. Keep the label if that fails.
 			try { ref = reference(hints, key); } catch { ref = undefined; }
 		}
-		fields.set(key, {label: escape(String(value)), raw: String(value), ref});
+		fields.set(key, {raw: String(value), ref});
 	}
 	return fields;
 }
 
-/** Undefined when the text is over the limit. */
-function render(event: Definition, fields: Custom["fields"], override?: string): PluginMessage | undefined {
-	// Keep positions in escaped text. A literal label or provider-supplied tag cannot claim a slot.
+/** The v1 boundary retains text and icon offsets. Interpolate only validated fields, never provider markup. */
+function render(
+	spec: EventSpec<ProviderData>, fields: Custom["fields"], override?: string, handle?: RegisteredEvent<ProviderData>,
+): PluginMessage | undefined {
+	const data = deliveryValues({fields});
+	const begin = handle?.begin ?? variablesFor(spec.variables);
+	const ctx = begin({source: spec.example.source, data, seconds: 0, mode: handle ? "delivery" : "preview"});
 	const icons: InlineIcon[] = [];
-	let text = "";
-	let end = 0;
-	for (const match of event.message.matchAll(placeholder)) {
-		const {label, ref} = fields.get(match[1])!;
-		text += escape(event.message.slice(end, match.index));
-		if (ref) { icons.push({...ref, offset: text.length}); }
-		text += label;
-		end = match.index + match[0].length;
-	}
-	text += escape(event.message.slice(end));
-	if (text.length > MAX_CONTENT) { return; }
+	const result = formatFrame(spec.template, ctx.bind({scope: "default"}), formatters(), (field, offset) => {
+		if (field.kind === "pluginLabel" && field.value?.ref) { icons.push({...field.value.ref, offset}); }
+	});
+	if (!result || result.text.length > MAX_CONTENT) { return; }
+	const {text} = result;
 	if (override) { return {text, icons, custom: {override, template: decodeOverride(override).text, fields}}; }
 	return icons.length ? {text, icons} : text;
 }
 
-/** Reuse the validated snapshots. A provider's hints can change after emit returns. */
-export function deliveryValues({fields}: Custom, lookup?: EmojiLookup) {
+/** Snapshot references before delivery. Only the destination formatter can turn them into emoji. */
+export function deliveryValues({fields}: Pick<Custom, "fields">) {
 	const values: Record<string, PluginValue> = {};
-	for (const [name, {raw, ref}] of fields) {
-		let icon: string | undefined;
-		if (ref && lookup) {
-			try { icon = emojiText(lookup(ref.category, ref.id)); } catch { /* Keep the label. */ }
-		}
-		values[`plugin.${name}`] = {label: raw, icon};
-	}
+	for (const [name, {raw, ref}] of fields) { values[`plugin.${name}`] = {label: raw, ref}; }
 	return values;
 }
 
@@ -184,11 +173,10 @@ export function readOffers(owner: string, raw: unknown, report: (problem: string
 		}
 	} catch { report("chatRelay could not be read"); }
 	const offer = (name: string, event: PluginEvent): Offer => ({
-		key: `${owner}.${name}`, schema: pluginSchema(event.examples), template: event.template, initial: event.initial,
-		preview: () => ({
+		spec: providerSpec({
 			owner, key: `${owner}.${name}`, label: event.label, description: event.description,
-			sample: event.sample(), fields: event.examples, ...event.initial && {initial: event.initial},
-		}),
+			fields: event.examples, initial: event.initial,
+		}, event.template),
 		message: (data, override) => eventMessage(event, readVariables(event, data, variable => (
 			report(`${name} has no usable value for {${variable}}, so it was left blank`)
 		)), override),
@@ -242,27 +230,27 @@ function definitions(owner: string, raw: unknown, report: (problem: string) => v
 		const names = new Set(Array.from(message.matchAll(placeholder), match => match[1]));
 		const fields = Object.keys(event.sample);
 		const sampleFields = readFields(event, event.sample);
-		const sample = sampleFields && render(event, sampleFields);
+		const key = `${owner}.${name}`;
+		const template = message.split(placeholder).map((part, i) => (
+			i % 2 ? `{${variableName(part)}}` : escape(part)
+		)).join("");
+		const spec = providerSpec({owner, key, label, description, fields: event.sample}, template, "chatRelayV1");
+		const sample = sampleFields && render(spec, sampleFields);
 		if (!validName(name) || events.has(name) || ![label, description, message].every(plain)
 			|| /[{}]/.test(message.replace(placeholder, "")) || fields.length !== names.size
-			|| fields.some(key => !validName(key) || !names.has(key)) || !sample || typeof sample !== "string") {
+			|| fields.some(id => !validName(id) || !names.has(id)) || !sample || typeof sample !== "string") {
 			throw new Error("Invalid or duplicate event");
 		}
 		events.set(name, {
-			key: `${owner}.${name}`, schema: pluginSchema(event.sample),
-			// V1 literals are plain text. Escape the same fragments as render(), keeping placeholders intact.
-			template: message.split(placeholder).map((part, i) => (
-				i % 2 ? `{${variableName(part)}}` : escape(part)
-			)).join(""),
-			preview: () => ({owner, key: `${owner}.${name}`, label, description, sample, fields: event.sample}),
-			message: (data, override, icons) => {
+			spec,
+			message: (data, override, icons, handle) => {
 				const values = readFields(event, data, icons);
 				if (!values) {
 					report(`${name} was not posted, because its data needs the fields of its sample, each with a ` +
 						`whole number or 1 to ${LIMITS.value} characters of plain text without slashes or links`);
 					return;
 				}
-				const text = render(event, values, override);
+				const text = render(spec, values, override, handle);
 				if (!text) {
 					report(`${name} was not posted, because its own wording is over ${MAX_CONTENT} characters ` +
 						"after Discord formatting is escaped");
@@ -280,6 +268,7 @@ export function discoverNotices(
 	getTemplates: () => PluginTemplates = () => ({}), isOn: (key: string) => boolean = () => true,
 ) {
 	const {controller, plugins, logger} = context;
+	const catalog = createCatalog();
 	const groups = new Map<string, {
 		active: () => boolean;
 		/** Active, or about to be. Clusterio marks plugins as loaded only when all of them are. */
@@ -318,12 +307,15 @@ export function discoverNotices(
 			}
 			let offers = offered === undefined ? undefined
 				: readOffers(owner, offered, problem => report(owner, problem));
-			failure = "chatRelayV1 cannot be used";
-			if (!offers?.events.size && api?.chatRelayV1) {
-				offers = {
-					...firstForm(owner, api.chatRelayV1, problem => report(owner, problem)),
-					...offers && {variables: offers.variables},
-				};
+			if (!offers?.events.size) {
+				failure = "chatRelayV1 cannot be used";
+				const legacy = api?.chatRelayV1;
+				if (legacy) {
+					offers = {
+						...firstForm(owner, legacy, problem => report(owner, problem)),
+						...offers && {variables: offers.variables},
+					};
+				}
 			}
 			if (!offers || !(offers.events.size || offers.variables.size)) { return; }
 			const {events, variables, start} = offers;
@@ -347,18 +339,47 @@ export function discoverNotices(
 					const current = () => active() && controller.instances.get(instance.id) === instance
 						&& instance.status === "running" && !instance.config.get("instance.is_template")
 						&& (!info.instanceEntrypoint || instance.config.get(field) === true);
-					const key = `${owner}.${name}`;
+					const key = event.spec.id;
 					if (!instance || !current() || !isOn(key) || !limit.take(owner)) { return; }
 					const saved = getTemplates()[key];
 					const message = event.message(
-						payload, saved && fitsEvent(saved, event.schema) ? saved.override : undefined, icons,
+						payload, saved && fitsEvent(saved, event.spec.binding.schema) ? saved.override : undefined,
+						icons, catalog.providers.get(key),
 					);
 					if (message) { await deliver(instance, key, message, current); }
 				} catch { report(owner, `a message of ${name} could not be prepared or sent`); }
 			});
+			const dispose: (() => void)[] = [];
+			try {
+				for (const event of events.values()) {
+					failure = `could not register event ${event.spec.id}`;
+					const handle = catalog.registry.register(event.spec);
+					catalog.providers.set(event.spec.id, handle);
+					dispose.push(() => {
+						catalog.providers.delete(event.spec.id);
+						handle.dispose();
+					});
+				}
+				failure = "could not register server variables";
+				dispose.push(catalog.registry.registerServerVariables(owner, Object.fromEntries(
+					[...variables].map(([name, read]) => [name, {
+						kind: "pluginLabel", description: name, example: name.replaceAll("_", " "), missing: "blank",
+						read: ({source}) => {
+							if (!active() || source.kind !== "instance") { return undefined; }
+							const instance = controller.instances.get(source.id);
+							return instance ? {label: read(instance)} : undefined;
+						},
+					}]),
+				)));
+			} catch (error) {
+				for (const remove of dispose) { remove(); }
+				await Promise.resolve((stop as () => unknown)()).catch(() => {});
+				throw error;
+			}
 			total += events.size;
 			groups.set(owner, {active, offering, events: [...events.values()], variables});
 			signal.addEventListener("abort", () => {
+				for (const remove of dispose) { remove(); }
 				const failed = () => report(owner, "its cleanup failed");
 				try { void Promise.resolve((stop as () => unknown)()).catch(failed); } catch { failed(); }
 			}, {once: true});
@@ -368,9 +389,11 @@ export function discoverNotices(
 		await ready;
 		return [...groups.values()].filter(group => group.active())
 			.flatMap(group => group.events.map(event => {
-				if (!sources) { return event.preview(); }
-				const template = event.template.length <= MAX_TEMPLATE_LENGTH ? event.template : "{content}";
-				return {...event.preview(), template};
+				const descriptor = catalog.providers.get(event.spec.id)!.descriptor;
+				const row = providerRow(descriptor);
+				if (!sources) { return row; }
+				const template = descriptor.template.length <= MAX_TEMPLATE_LENGTH ? descriptor.template : "{content}";
+				return {...row, template};
 			}))
 			.sort((a, b) => a.key.localeCompare(b.key));
 	};
@@ -388,12 +411,6 @@ export function discoverNotices(
 	};
 	/** What the authors chose, for events that no admin has decided about. */
 	const defaults = () => initialChoices([...groups.values()].filter(group => group.offering())
-		.flatMap(group => group.events));
-	/** The value of `{owner.name}` for one server. */
-	const shared = (name: string, instance: Source) => {
-		const [owner, variable] = name.split(".");
-		const group = groups.get(owner);
-		return group?.active() ? group.variables.get(variable)?.(instance) : undefined;
-	};
-	return Object.assign(list, {ready, templates, offers, defaults, shared});
+		.flatMap(group => group.events.map(({spec}) => ({key: spec.id, initial: providerInitial(spec.binding)}))));
+	return Object.assign(list, {ready, templates, offers, defaults, catalog});
 }

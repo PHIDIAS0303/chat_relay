@@ -1,4 +1,3 @@
-import type {ApplicationEmoji} from "../discord/index.js";
 import {ICON_TYPES, type IconCategory} from "./iconReport.js";
 import {escapeMarkup} from "./markup.js";
 
@@ -7,9 +6,16 @@ export interface ItemAssets {
 	names: ReadonlyMap<string, string>;
 }
 
-export type EmojiLookup = (category: IconCategory, id: string) => ApplicationEmoji | undefined;
+/** Optional hints for the v1 emitter. Only the relay chooses the pack, bot and destination. */
+export interface PrototypeRef {
+	readonly category: "item" | "quality";
+	readonly id: string;
+}
 
-export function emojiText(emoji?: ApplicationEmoji) {
+type Emoji = {readonly name: string, readonly id: string};
+export type EmojiLookup = (category: IconCategory, id: string) => Emoji | undefined;
+
+export function emojiText(emoji?: Emoji) {
 	return emoji ? `<:${emoji.name}:${emoji.id}>` : "";
 }
 

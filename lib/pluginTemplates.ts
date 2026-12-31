@@ -1,5 +1,5 @@
 import {isBaseVariable} from "./baseVariables.js";
-import {escapeMarkup} from "./markup.js";
+export {pluginText} from "./markup.js";
 import {MAX_TEMPLATE_LENGTH} from "./notices.js";
 import {MAX_PLUGIN_NOTICES, validName} from "./pluginSettings.js";
 import {decodeOverride, encodeOverride} from "./templateMode.js";
@@ -31,13 +31,8 @@ function isEventKey(key: string) {
 	return parts.length === 2 && parts.every(validName);
 }
 
-export const pluginText = (value: string) => escapeMarkup(value).replaceAll("@", "@\u200b");
-
 /** The label as the provider sent it. The renderer escapes it. Only the relay may add verified emoji markup. */
-export interface PluginValue {
-	readonly label: string;
-	readonly icon?: string;
-}
+export type PluginValue = import("./variables/types.js").PluginLabel;
 
 export function pluginValues(fields: Fields): Record<string, PluginValue> {
 	return Object.fromEntries(Object.entries(fields).map(([key, value]) => [`plugin.${key}`, {label: String(value)}]));

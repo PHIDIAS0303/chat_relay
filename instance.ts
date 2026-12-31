@@ -30,7 +30,9 @@ const playerEvent = Type.Union([
 		reasonCode: Type.Optional(Type.String({maxLength: 64})),
 	}),
 	Type.Object({kind: Type.Literal("ROCKET"), count: positiveCount}),
-	Type.Object({kind: Type.Literal("RESEARCH"), technology: eventText, level: Type.Optional(positiveCount)}),
+	Type.Object({
+		kind: Type.Literal("RESEARCH"), technology: eventText, level: Type.Optional(Type.Integer({minimum: 0})),
+	}),
 	Type.Object({
 		kind: Type.Literal("DEATH"), player: eventText,
 		killer: Type.Optional(eventText), cause: Type.Optional(eventText),

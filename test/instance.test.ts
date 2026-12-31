@@ -326,7 +326,7 @@ describe("patched player events", () => {
 		]);
 		expect(sendTo.mock.calls.map(([, e]) => e.values)).toEqual([
 			{player: "Ada", online: 1, action: "joined the game"}, {player: "Ada", online: 0, action: "was afk"},
-			{player: "Ada", online: 0, action: "was kicked. Reason: spam"},
+			{player: "Ada", online: 0, action: "was kicked. Reason: spam", reason: "spam"},
 		]);
 	});
 
@@ -362,11 +362,26 @@ describe("patched player events", () => {
 			["RESEARCH", "Mining productivity at level 6 has been researched"],
 		]);
 		expect(sendTo.mock.calls.map(([, e]) => e.values)).toEqual([
-			{count: 1}, {count: 500}, {technology: "Automation 2", research: "Automation 2"},
-			{technology: "Mining productivity 6", research: "Mining productivity at level 6"},
+			{count: 1}, {count: 500},
+			{
+				technology: "Automation 2", research: "Automation 2",
+				technologyName: "Automation 2", technologyLevel: null,
+			},
+			{
+				technology: "Mining productivity 6", research: "Mining productivity at level 6",
+				technologyName: "Mining productivity", technologyLevel: 6,
+			},
 		]);
 		const event = ChatEvent.fromJSON(JSON.parse(JSON.stringify(sendTo.mock.calls[3][1])));
 		expect(event.technology).toBe("mining-productivity-4");
+	});
+
+	it("accepts a zero level and rejects negative or fractional levels before sending", async () => {
+		const {sendTo, playerEvent} = await setup();
+		for (const level of [-1, 1.5, 0]) {
+			await playerEvent({kind: "RESEARCH", technology: "mining-productivity-4", level});
+		}
+		expect(sendTo.mock.calls.map(([, event]) => event.values?.technologyLevel)).toEqual([0]);
 	});
 
 	it("reports each death and falls back cleanly when the cause is gone", async () => {

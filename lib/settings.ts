@@ -1,5 +1,6 @@
 import {PLUGIN_TEMPLATES, pluginTemplates} from "./pluginTemplates.js";
 import {DEFAULT_PING_MODE, parsePingMode, PING_LABELS} from "./pings.js";
+import {chat} from "./events/chat.js";
 import {validateTemplateOverride, validateTemplate} from "./messages.js";
 import {decodeOverride} from "./templateMode.js";
 import {TEMPLATES, templateForField, templateKind} from "./templates.js";
@@ -15,7 +16,7 @@ import {choices, describeChoices, PLUGIN_NOTIFICATIONS, storedChoices} from "./p
 export const TOKEN = "chat_relay.discord_bot_token";
 export const DEFAULT_SERVER = "chat_relay.default_server_id";
 export const TO_GAME = "chat_relay.discord_to_factorio";
-export const TO_DISCORD = "chat_relay.factorio_to_discord";
+export const TO_DISCORD = chat.binding.direction;
 export const DEFAULT_CHANNEL = "chat_relay.default_channel_id";
 export const INSTANCE_CHANNEL = "chat_relay.channel_id";
 export const SEPARATE_MAINTENANCE = "chat_relay.separate_maintenance_channel";
@@ -26,7 +27,7 @@ export const INVITE = "chat_relay.discord_invite";
 export const GAME_PREFIX = "chat_relay.in_game_prefix";
 export const PING_MAPS = "chat_relay.ping_maps";
 export const PING_COORDINATES = "chat_relay.ping_coordinates";
-export const PLAYER_CHAT = TEMPLATES.CHAT.field;
+export const PLAYER_CHAT = chat.binding.field;
 export const DETECT_TRANSFERS = "chat_relay.detect_transfers";
 export const TEMPLATE = "chat_relay.message_template";
 export const INSTANCE_NOTICES = NOTICES.INSTANCE.field;

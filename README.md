@@ -111,7 +111,7 @@ Controller config
 | `chat_relay.template_<event>` | Empty | Optional format for the matching built-in notification, such as `template_research_finished`. See [event templates](docs/message-template.md#individual-notifications). |
 | `chat_relay.detect_transfers` | On | Combine quick moves or reconnects for channels that would receive both the departure and arrival. |
 | `chat_relay.plugin_templates` | Empty | Plugin template overrides, keyed by provider and event. Edit these in **Templates**. |
-| `chat_relay.player_chat_template` | Empty | Override chat and `/shout` under **Templates → Player chat**. Use `{user}` for the sender and `{content}` for the message. |
+| `chat_relay.player_chat_template` | Empty | Override chat and `/shout` under **Templates → Player chat**. Use `{user}` for the sender and `{message}` for the text. Existing `{content}` templates keep their sender rules. |
 | `chat_relay.notify_instance_status` | `true` | Post a line when an instance starts, stops or fails to start. |
 | `chat_relay.notify_host_connections` | `true` | Post a line when a host connects or disconnects. |
 | `chat_relay.notify_autosaves` | `false` | Post the filename when an autosave finishes. Game saves continue either way. |

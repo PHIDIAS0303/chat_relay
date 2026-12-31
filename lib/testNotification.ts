@@ -1,4 +1,5 @@
 import {encodeOverride} from "./templateMode.js";
+import {descriptor} from "./events/catalog.js";
 import {ValidationError} from "@clusterio/lib";
 import {MAX_MESSAGE_LENGTH, refusalCodes, type DiscordBot, type SendOutcome} from "../discord/index.js";
 import type {NotificationCard, TestNotificationRequest, TestKind} from "../index.js";
@@ -10,11 +11,12 @@ import {exampleMessage, sampleAchievement, sampleValues, type sampleRoute} from 
 type SampleIcon = () => Promise<string | undefined>;
 
 async function sampleCard(kind: TestKind, load?: SampleIcon): Promise<NotificationCard | undefined> {
-	if (kind === "ACHIEVEMENT") {
+	const media = descriptor(kind).capabilities.presentation?.media;
+	if (media === "achievement") {
 		const icon = await load?.();
 		return icon ? {...sampleAchievement, icon} : sampleAchievement;
 	}
-	if (kind === "RESEARCH") {
+	if (media === "research") {
 		const researchIcon = await load?.();
 		if (researchIcon) { return {researchIcon}; }
 	}
@@ -57,7 +59,7 @@ export async function sendTestNotification(
 		throw new ValidationError(shown ? `${text} Reason: ${shown}.` : text);
 	};
 	const {chat, maintenance, server, kind, template, custom} = request;
-	if (kind === "HOST" && request.instanceId !== null) {
+	if (descriptor(kind).sourceKind === "host" && request.instanceId !== null) {
 		throw new ValidationError("Host tests use the Default row.");
 	}
 	const targets = testTargets(request);
@@ -68,7 +70,7 @@ export async function sendTestNotification(
 	}
 	const own = custom ? encodeOverride(template, request.layout !== undefined) : null;
 	const format = MessageTemplate.forEvent(kind, request.layout ?? template, own, {
-		hostName, instance, values: sampleValues(kind, name),
+		hostName, instance, values: sampleValues(kind, name), mode: "test",
 	});
 	const verifyRoute = () => {
 		const route = savedRoute();

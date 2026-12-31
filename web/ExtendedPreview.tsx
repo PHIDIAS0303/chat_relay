@@ -2,12 +2,13 @@ import {useState} from "react";
 import {RobotOutlined} from "@ant-design/icons";
 import {Avatar, Button} from "antd";
 import atlasExample from "./atlas-sample.jpg";
-import {botAvatarUrl, NOTICES, type BotStatus} from "../index.js";
+import {botAvatarUrl, type BotStatus} from "../index.js";
+import {descriptor} from "../lib/events/catalog.js";
 import {showsCoordinates} from "../lib/pings.js";
 import {previewEvents, sampleAchievement} from "../lib/samples.js";
 import type {TemplateKind} from "../lib/templates.js";
 import {DiscordLine} from "./DiscordLine.js";
-import {PreviewMessage, previewLine, type PreviewLine} from "./PreviewMessage.js";
+import {AdditionalPreviews, PreviewMessage, previewLine, type PreviewLine} from "./PreviewMessage.js";
 import type {EditorItem} from "./TemplatePicker.js";
 import {TestDialog, type PreviewProps} from "./TestDialog.js";
 
@@ -37,15 +38,16 @@ export function ExtendedPreview(props: Preview) {
 	const {images, events, current, bot, line} = props;
 	const [compare, setCompare] = useState(false);
 	function sample(kind: TemplateKind, message = previewLine(kind, props)) {
+		const media = descriptor(kind).capabilities.presentation?.media;
 		return <>
 			<DiscordLine {...message} />
-			{kind === "CHAT" && showsCoordinates(props.pingMode) && props.pingMaps && props.atlasShare
+			{media === "map" && showsCoordinates(props.pingMode) && props.pingMaps && props.atlasShare
 				&& <div className="cr-atlas-example"><img className="cr-map-preview" src={atlasExample}
 					alt="Sample Atlas map centered on the first ping" /><small>Example with Atlas</small></div>}
-			{kind === "ACHIEVEMENT" && images !== undefined
+			{media === "achievement" && images !== undefined
 				&& <AchievementPreview icon={images?.achievementIcon} light={message.attachment} />}
-			{kind === "RESEARCH" && images?.researchIcon && <div className="cr-research">
-				<strong>{NOTICES.RESEARCH.label}</strong>
+			{media === "research" && images?.researchIcon && <div className="cr-research">
+				<strong>{descriptor(kind).label}</strong>
 				<img src={`data:image/png;base64,${images.researchIcon}`} alt="Mining productivity" />
 			</div>}
 		</>;
@@ -62,6 +64,7 @@ export function ExtendedPreview(props: Preview) {
 				<div className="cr-message" aria-live="polite">
 					{current.plugin ? <DiscordLine {...line} /> : sample(current.kind ?? "JOIN", line)}
 				</div>
+				{current.kind && <AdditionalPreviews kind={current.kind} samples={props} />}
 			</div>
 		</div>
 		<div className="cr-between">

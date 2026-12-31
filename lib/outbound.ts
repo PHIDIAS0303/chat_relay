@@ -41,7 +41,7 @@ export function transferLine(actor: string, online: number, to: string, from?: s
 	};
 }
 
-export function deathLine(player: string, cause?: string, killer?: string): OutboundLine {
+export function deathLine(player: string, cause?: string, killer?: string) {
 	const entity = (cause ?? "").replace(/[-_\r\n]+/g, " ").trim();
 	const article = /^[aeiou]/i.test(entity) ? "an" : "a";
 	const by = killer ? playerName(killer) : entity && `${article} ${entity}`;
@@ -49,24 +49,24 @@ export function deathLine(player: string, cause?: string, killer?: string): Outb
 	return {
 		kind: "DEATH", values: {player: playerName(player), ...by && {cause: by}, ...killer && {killedByPlayer: true}},
 		message: `${nameSpan(player)} ${message} 💀`,
-	};
+	} as const;
 }
 
-export function achievementLine(player: string, achievement: Achievement): OutboundLine {
+export function achievementLine(player: string, achievement: Achievement) {
 	return {
 		kind: "ACHIEVEMENT", message: `${nameSpan(player)} unlocked an achievement! 🏆`,
 		achievement, values: {player: playerName(player), achievement: achievement.title},
-	};
+	} as const;
 }
 
-export function rocketLine(count: number): OutboundLine {
+export function rocketLine(count: number) {
 	return {
 		kind: "ROCKET", values: {count},
 		message: `${formatCount.format(count)} ${count === 1 ? "rocket" : "rockets"} launched`,
-	};
+	} as const;
 }
 
-export function researchLine(technology: string, level?: number): OutboundLine {
+export function researchLine(technology: string, level?: number) {
 	// Prototype names are stable strings. LocalisedString values can be Lua tables.
 	const base = level === undefined ? oneLine(technology) : oneLine(technology).replace(/-\d+$/, "");
 	const name = base.replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase());
@@ -76,9 +76,16 @@ export function researchLine(technology: string, level?: number): OutboundLine {
 		values: {
 			research: name + (number ? ` at level ${number}` : ""),
 			technology: number ? `${name} ${number}` : name,
+			technologyName: name, technologyLevel: level ?? null,
 		},
 		message: `${escapeMarkup(name)}${number && ` at level ${number}`} has been researched`,
-	};
+	} as const;
+}
+
+function kickReason(action: string) {
+	// Factorio appends one full stop, even after punctuation supplied by the moderator.
+	const reason = /(?:^|\s)Reason:\s*(.*)$/s.exec(action)?.[1].trim().replace(/\.$/, "").trimEnd();
+	return reason && reason !== "unspecified" ? reason : null;
 }
 
 export function presenceLine(
@@ -86,7 +93,11 @@ export function presenceLine(
 ): OutboundLine {
 	return {
 		kind, message: `${nameSpan(player)} ${escapeMarkup(action)} · ${online} online`,
-		values: {player: playerName(player), online, action},
+		values: {
+			player: playerName(player), online, action,
+			// Only current hosts report a known absence. Preserve the complete action for old templates.
+			...kind === "KICK" && {reason: kickReason(action)},
+		},
 	};
 }
 

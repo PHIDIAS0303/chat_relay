@@ -1,4 +1,6 @@
-import {Type, type Static} from "@sinclair/typebox";
+import {Type, type Static, type TProperties, type TSchema} from "@sinclair/typebox";
+import {definitions} from "./events/definitions.js";
+import type {ControllerValues} from "./events/builtin.js";
 
 // `sanitiseForFactorio` is run by the instance, the process that calls game.print: whatever
 // publishes a line from Discord, it is cleaned where it is printed.
@@ -75,10 +77,9 @@ export function sanitiseForFactorio(text: string, limit = MAX_INBOUND_LENGTH): s
 	return clean;
 }
 
-const ChatKindSchema = Type.Union([
-	Type.Literal("CHAT"), Type.Literal("JOIN"), Type.Literal("LEAVE"), Type.Literal("KICK"), Type.Literal("AUTOSAVE"),
-	Type.Literal("DEATH"), Type.Literal("ACHIEVEMENT"), Type.Literal("ROCKET"), Type.Literal("RESEARCH"),
-]);
+type InstanceDefinition = Extract<typeof definitions[number], {wire: object}>;
+const instanceEvents = definitions.filter((event): event is InstanceDefinition => "wire" in event);
+const ChatKindSchema = Type.Union(instanceEvents.map(event => Type.Literal(event.id)));
 export type ChatKind = Static<typeof ChatKindSchema>;
 
 // Hosts up to 2.2 also send their own `icon`. Accept and ignore it so a host that updates later
@@ -128,23 +129,26 @@ export class ActiveModPackEvent {
 	}
 }
 
-/** What an event is about, beside its sentence. An older host does not send it. See docs/compatibility.md. */
-export interface EventValues {
-	status?: string;
-	filename?: string;
-	action?: string;
-	research?: string;
-	player?: string;
-	online?: number;
-	fromInstance?: string;
-	toInstance?: string;
-	cause?: string;
-	killedByPlayer?: boolean;
-	achievement?: string;
-	count?: number;
-	/** With its level when it has several, such as `Mining productivity 6`. */
-	technology?: string;
+// ChatEvent has one flat, optional values object across all kinds. Shared fields must reuse their
+// schema so a new registration cannot silently replace an existing field's validation.
+type UnionToIntersection<U> = (
+	U extends unknown ? (fields: U) => void : never
+) extends (fields: infer P extends TProperties) => void ? P : never;
+
+export function instanceValues<E extends {wire: TProperties}>(events: readonly E[]) {
+	const fields = new Map<string, TSchema>();
+	for (const {wire} of events) {
+		for (const [key, schema] of Object.entries(wire)) {
+			if (fields.has(key) && fields.get(key) !== schema) { throw new Error(`Conflicting wire field: ${key}`); }
+			fields.set(key, schema);
+		}
+	}
+	return Type.Partial(Type.Object(Object.fromEntries(fields) as UnionToIntersection<E["wire"]>));
 }
+const ValuesSchema = instanceValues(instanceEvents);
+
+/** What an event is about, beside its sentence. An older host does not send it. See docs/compatibility.md. */
+export type EventValues = Static<typeof ValuesSchema> & ControllerValues;
 
 // Keep the original actor separate from the display name and formatted Discord text.
 // Older hosts do not send it. See docs/compatibility.md.
@@ -185,18 +189,7 @@ export class ChatEvent {
 		"technology": Type.Optional(Type.String({minLength: 1, maxLength: 200})),
 		"atlasWorld": Type.Optional(Type.String({maxLength: 36})),
 		"actor": Type.Optional(ActorSchema),
-		"values": Type.Optional(Type.Object({
-			"filename": Type.Optional(Type.String()),
-			"action": Type.Optional(Type.String()),
-			"research": Type.Optional(Type.String()),
-			"player": Type.Optional(Type.String()),
-			"online": Type.Optional(Type.Number()),
-			"cause": Type.Optional(Type.String()),
-			"killedByPlayer": Type.Optional(Type.Boolean()),
-			"achievement": Type.Optional(Type.String()),
-			"technology": Type.Optional(Type.String()),
-			"count": Type.Optional(Type.Number()),
-		})),
+		"values": Type.Optional(ValuesSchema),
 	});
 
 	static fromJSON(json: Static<typeof ChatEvent.jsonSchema>) {

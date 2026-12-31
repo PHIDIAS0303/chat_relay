@@ -1,5 +1,6 @@
 import {decodeOverride, encodeOverride} from "./templateMode.js";
 import {templateKind} from "./templates.js";
+import {descriptor} from "./events/catalog.js";
 import {PLUGIN_TEMPLATES} from "./pluginTemplates.js";
 import {parsePingMode, PING_MODES} from "./pings.js";
 import {CommandError} from "@clusterio/lib";
@@ -31,8 +32,9 @@ export function seedVersion(settings: Settings): 1 | 2 {
 }
 
 function newField(field: string) {
+	const kind = templateKind(field);
 	return field === PING_MAPS || field === PLUGIN_TEMPLATES || field === DETECT_TRANSFERS
-		|| field === "chat_relay.template_player_transfers" || field === "chat_relay.template_player_reconnects";
+		|| Boolean(kind && descriptor(kind).binding.type === "paired");
 }
 
 /** Only plugin settings that are safe to read. The token is write-only. */

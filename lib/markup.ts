@@ -53,6 +53,18 @@ function escapeExcept(kept: RegExp, text: string): string {
  */
 export const escapeMarkup = (text: string) => escapeExcept(LINK, text);
 
+// Only link syntax written literally by the admin is trusted. Split it with a temporary separator that plugin
+// definitions and values cannot supply. Check all other links after substitution and bold unwrapping.
+export const keepAdminLinks = (text: string) => text.replace(/:\/\/|www(?=\.)|\.gg|\/invite|\]\(/gi,
+	part => `${part.slice(0, -1)}\0${part.slice(-1)}`);
+
+export const withoutLinks = (text: string) => text.replace(
+	/(\\.|`[^`]*`)|(?<=:\/)(?=\/)|(?<=www)(?=\.)|(?=\.gg)|(?=\/invite)|(?<=\])(?=\()/gi,
+	(_match, kept?: string) => kept ?? "\\",
+).replaceAll("\0", "");
+
+export const pluginText = (value: string) => escapeMarkup(value).replaceAll("@", "@\u200b");
+
 /** The same for a name that an admin gave a server. It can also have custom Discord emojis. */
 export const escapeServerName = (text: string) => escapeExcept(LINK_OR_EMOJI, text);
 
@@ -88,8 +100,9 @@ const PAIRED: readonly (readonly [string, MarkupStyle])[] = [
 ];
 
 type Annotate = (text: string, start: number) => string;
+type Emphasis = (from: number, to: number, width: number) => void;
 
-function span(part: string, annotate: Annotate | undefined, start: number): Markup {
+function span(part: string, annotate: Annotate | undefined, start: number, emphasis?: Emphasis): Markup {
 	if (part.startsWith("`")) {
 		const text = part.slice(1, -1);
 		return {style: "code", text: annotate ? annotate(text, start + 1) : text};
@@ -101,17 +114,21 @@ function span(part: string, annotate: Annotate | undefined, start: number): Mark
 		return {style: "timestamp", seconds: Number(timestamp[1]), format};
 	}
 
-	if (part.startsWith("***") && ITALIC_WITH_BOLD.test(part)) {
-		return {style: "italic", children: parseMarkup(part.slice(1, -1), annotate, start + 1)};
+	function wrap(style: MarkupStyle, width: number) {
+		const children = parseMarkup(part.slice(width, -width), annotate, start + width, emphasis);
+		if (style === "bold" || style === "italic") { emphasis?.(start + width, start + part.length - width, width); }
+		return {style, children};
 	}
+
+	if (part.startsWith("***") && ITALIC_WITH_BOLD.test(part)) { return wrap("italic", 1); }
 	for (const [mark, style] of PAIRED) {
-		if (part.startsWith(mark)) { return {style, children: parseMarkup(part.slice(2, -2), annotate, start + 2)}; }
+		if (part.startsWith(mark)) { return wrap(style, mark.length); }
 	}
-	return {style: "italic", children: parseMarkup(part.slice(1, -1), annotate, start + 1)};
+	return wrap("italic", 1);
 }
 
-/** Split a line into plain text and formatted spans. Spans nest, except inside code. */
-export function parseMarkup(text: string, annotate?: Annotate, offset = 0): Markup[] {
+/** Split a line into plain text and formatted spans. Report emphasis from the inside out, never inside code. */
+export function parseMarkup(text: string, annotate?: Annotate, offset = 0, emphasis?: Emphasis): Markup[] {
 	const nodes: Markup[] = [];
 
 	// Mask escaped marks without changing offsets. Decode only plain text, never code or the outer template.
@@ -124,7 +141,7 @@ export function parseMarkup(text: string, annotate?: Annotate, offset = 0): Mark
 		const part = text.slice(start, start + piece.length);
 		// Keep preview boundaries out of the syntax match, even for adjacent formatted spans.
 		if (index % 2) {
-			nodes.push(span(part, annotate, offset + start));
+			nodes.push(span(part, annotate, offset + start, emphasis));
 		} else {
 			const plain = annotate ? annotate(part, offset + start) : part;
 			if (plain) { nodes.push(plain.replace(ESCAPED_MARK, "$1")); }

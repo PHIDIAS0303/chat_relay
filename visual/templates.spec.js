@@ -2,6 +2,35 @@ import {test, expect} from "@playwright/test";
 import {encodeOverride} from "../lib/templateMode.ts";
 import {editEvent, previewCount, openDashboard, openTemplates, previewAll, pluginToggle} from "./helpers.js";
 
+for (const width of [1040, 390]) {
+	test(`optional fields keep the draft visible and show old-host fallback at ${width}px`, async ({page}) => {
+		await page.setViewportSize({width, height: 900});
+		await openDashboard(page);
+		await openTemplates(page);
+		const card = page.locator(".cr-preview-card");
+		const chat = await editEvent(page, "Player chat");
+		await chat.fill("{user}");
+		await expect(page.getByRole("alert")).toContainText("Include {content} or {message}.");
+		await chat.fill("Said {message}");
+		await expect(card).toContainText("Said Copper is running low");
+		await expect(card).not.toContainText("Ada");
+		const kick = await editEvent(page, "Player kicks");
+		await kick.fill("Removed {user} [{reason}]");
+		await expect(card).toContainText("Removed Ada [Spamming]");
+		await expect(card.getByRole("group", {name: "No reason"})).toContainText("Removed Ada []");
+		await expect(card.getByRole("group", {name: "Older host"})).toContainText("Ada was kicked. Reason: Spamming");
+		await kick.fill("{action}");
+		await expect(card.getByRole("group")).toHaveCount(0);
+		const research = await editEvent(page, "Research Complete");
+		await expect(page.getByRole("button", {name: /Insert \{technology\}/})).toHaveCount(0);
+		await research.fill("{technology} / {technology_name} [{technology_level}]");
+		await expect(card).toContainText("Mining productivity 6 / Mining productivity [6]");
+		await expect(card.getByRole("group", {name: "No level"})).toContainText("Automation 2 / Automation 2 []");
+		await expect(page.getByText(/Unknown placeholders appear/)).toHaveCount(0);
+		await expect.poll(() => page.evaluate(() => window.controllerWrites ?? {})).toEqual({});
+	});
+}
+
 test("the sender fills in the Chat row and stays as typed for an event without it", async ({page}) => {
 	await openDashboard(page);
 	await openTemplates(page);

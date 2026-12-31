@@ -5,7 +5,8 @@ import {
 	SaveOutlined, SearchOutlined, SwapOutlined, TrophyOutlined, UserAddOutlined, UserDeleteOutlined,
 } from "@ant-design/icons";
 import {Button, Input} from "antd";
-import {TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "../lib/templates.js";
+import {catalog, descriptor} from "../lib/events/catalog.js";
+import {pickerFields, TEMPLATE_KINDS, TEMPLATES, type TemplateKind} from "../lib/templates.js";
 import {PING_COORDINATES, PING_MAPS, TEMPLATE, keyOf} from "../lib/settings.js";
 import {PLUGIN_TEMPLATES, storedTemplates, variableName} from "../lib/pluginTemplates.js";
 import {PluginGroup} from "./PluginGroup.js";
@@ -13,12 +14,11 @@ import type {RelaySettings} from "./useRelaySettings.js";
 import type {PreviewProps} from "./TestDialog.js";
 
 const groups = ["", "Players", "Game events", "Maintenance"];
-const categories: Record<string, [number, typeof MessageOutlined]> = {
-	CHAT: [1, MessageOutlined], JOIN: [1, UserAddOutlined], LEAVE: [1, UserDeleteOutlined],
-	TRANSFER: [1, SwapOutlined], RECONNECT: [1, ReloadOutlined], KICK: [1, LogoutOutlined],
-	DEATH: [1, MinusCircleOutlined], ACHIEVEMENT: [2, TrophyOutlined], ROCKET: [2, RocketOutlined],
-	RESEARCH: [2, ExperimentOutlined], INSTANCE: [3, DatabaseOutlined], HOST: [3, CloudServerOutlined],
-	AUTOSAVE: [3, SaveOutlined],
+const icons: Record<string, typeof MessageOutlined> = {
+	message: MessageOutlined, add: UserAddOutlined, remove: UserDeleteOutlined, swap: SwapOutlined,
+	reload: ReloadOutlined, logout: LogoutOutlined, minus: MinusCircleOutlined, trophy: TrophyOutlined,
+	rocket: RocketOutlined, experiment: ExperimentOutlined, database: DatabaseOutlined,
+	cloud: CloudServerOutlined, save: SaveOutlined,
 };
 
 export interface EditorItem {
@@ -47,10 +47,11 @@ export function editorItems(settings: RelaySettings, preview: PreviewProps): Edi
 	for (const kind of TEMPLATE_KINDS) {
 		const item = TEMPLATES[kind];
 		items.push({
-			id: kind, kind, label: item.label, group: groups[categories[kind]?.[0] ?? 2],
-			fields: item.placeholders, custom: Boolean(preview.templates[kind]),
+			id: kind, kind, label: item.label, group: descriptor(kind).group,
+			fields: pickerFields(kind), custom: Boolean(preview.templates[kind]),
 			edited: changed(item.field), saved: Boolean(settings.savedOf(null, item.field)),
-			dirty: changed(item.field) || (kind === "CHAT" && (changed(PING_COORDINATES) || changed(PING_MAPS))),
+			dirty: changed(item.field) || (descriptor(kind).binding.type === "chat"
+				&& (changed(PING_COORDINATES) || changed(PING_MAPS))),
 		});
 	}
 	items.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));
@@ -69,7 +70,7 @@ export function editorItems(settings: RelaySettings, preview: PreviewProps): Edi
 }
 
 export function TemplateIcon({id}: {id: string}) {
-	const Icon = id ? categories[id]?.[1] ?? ExportOutlined : ReconciliationOutlined;
+	const Icon = id ? icons[catalog.registry.describe(id)?.icon ?? ""] ?? ExportOutlined : ReconciliationOutlined;
 	return <Icon />;
 }
 

@@ -3,9 +3,10 @@ import {
 	ArrowLeftOutlined, BoldOutlined, CodeOutlined, InfoCircleOutlined, ItalicOutlined, UndoOutlined,
 } from "@ant-design/icons";
 import {Button, Flex, Input, Modal, Radio, Switch, Tooltip, Typography} from "antd";
-import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, NOTICES, type BotStatus} from "../index.js";
+import {DEFAULT_TEMPLATE, MAX_TEMPLATE_LENGTH, type BotStatus} from "../index.js";
 import {GuidePopup} from "./ImageExport.js";
 import {PING_LABELS, PING_MODES, showsCoordinates, type PingMode} from "../lib/pings.js";
+import {catalog} from "../lib/events/catalog.js";
 import {BASE_VARIABLES} from "../lib/baseVariables.js";
 import {variableKey} from "../lib/templateEditor.js";
 import {validateTemplate} from "../lib/messages.js";
@@ -264,13 +265,11 @@ function EditorWarnings({editor, current, problem, shared}: {
 }
 
 function TemplateHelp({id}: {id: string}) {
-	return <>
-		{id === "ROCKET" && <span className="cr-muted">{NOTICES.ROCKET.description}</span>}
-		{!id && <span className="cr-muted">Changes apply to every event using this layout.</span>}
-		{id === "CHAT" && <span className="cr-muted">
-			Applies to chat and /shout. Use {"{user}"} to separate the sender from the chat text.
-		</span>}
-	</>;
+	const event = catalog.registry.describe(id);
+	const help = event?.capabilities.help;
+	const text = help === "description" ? event?.description : help;
+	if (id && !text) { return null; }
+	return <span className="cr-muted">{text ?? "Changes apply to every event using this layout."}</span>;
 }
 
 /**
@@ -357,7 +356,9 @@ function MessageEditor({current, props, editLayout, back, focus, highlight, unus
 		<TemplateHelp id={id} />
 		{!id && <div className="cr-modes"><TimestampGuide disabled={disabled} insert={editor.insert}
 			mode={clocks.custom ? null : clocks.mode} change={editor.changeClock} /></div>}
-		{id === "CHAT" && <div className="cr-modes cr-ping-options"><ChatPings {...props} /></div>}
+		{catalog.registry.describe(id)?.binding.type === "chat" && <div className="cr-modes cr-ping-options">
+			<ChatPings {...props} />
+		</div>}
 	</section>;
 }
 

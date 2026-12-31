@@ -15,6 +15,8 @@ import {
 } from "./lib/lookupMessages.js";
 import {pluginTemplates} from "./lib/pluginTemplates.js";
 import {transferFields} from "./lib/templates.js";
+import {chat} from "./lib/events/chat.js";
+import type {Builtin} from "./lib/events/catalog.js";
 import {ControllerSettingsSaveRequest, InstanceSettingsSaveRequest} from "./lib/settingsMessages.js";
 import {
 	noticeFields, LayeredTestRequest, PluginTemplatesRequest,
@@ -70,14 +72,16 @@ export {
 	checkEmojiRemove, checkEmojiRename, checkIconManager, checkIconPlanner,
 } from "./lib/permissions.js";
 
+type PairedFields = Record<Extract<Builtin, {binding: {type: "paired"}}>["binding"]["field"], string | null>;
+
 declare module "@clusterio/lib" {
-	interface ControllerConfigFields extends NoticeFields {
+	interface ControllerConfigFields extends NoticeFields, PairedFields {
 		[PLUGIN_NOTIFICATIONS]: Choices;
 		[DISCORD_COMMANDS]: Commands;
 		"chat_relay.discord_bot_token": string | null;
 		"chat_relay.default_channel_id": string | null;
 		"chat_relay.default_server_id": string | null;
-		"chat_relay.factorio_to_discord": boolean;
+		[chat.binding.direction]: boolean;
 		"chat_relay.discord_to_factorio": boolean;
 		"chat_relay.separate_maintenance_channel": boolean;
 		"chat_relay.default_maintenance_channel_id": string | null;
@@ -86,10 +90,8 @@ declare module "@clusterio/lib" {
 		"chat_relay.ping_coordinates": PingMode;
 		"chat_relay.ping_maps": boolean;
 		"chat_relay.message_template": string;
-		"chat_relay.player_chat_template": string | null;
+		[chat.binding.field]: string | null;
 		"chat_relay.plugin_templates": string | null;
-		"chat_relay.template_player_transfers": string | null;
-		"chat_relay.template_player_reconnects": string | null;
 		"chat_relay.detect_transfers": boolean;
 	}
 
@@ -163,7 +165,7 @@ export const plugin: lib.PluginDeclaration = {
 			title: "Default Discord server", type: "string", optional: true, hidden: true,
 			description: "Server ID for the channel picker and maintenance routing without a regular channel.",
 		},
-		"chat_relay.factorio_to_discord": {
+		[chat.binding.direction]: {
 			title: "Factorio to Discord", type: "boolean", initialValue: true, hidden: true,
 			description: "Relay player chat and shouts to Discord.",
 		},
@@ -215,10 +217,9 @@ export const plugin: lib.PluginDeclaration = {
 			initialValue: DEFAULT_TEMPLATE,
 			hidden: true,
 		},
-		"chat_relay.player_chat_template": {
+		[chat.binding.field]: {
 			title: "Player chat template",
-			description: "For chat and /shout, use {user} for the sender and {content} for the message." +
-				" Leave empty to use the message template.",
+			description: `${chat.capabilities.help} Leave empty to use the message template.`,
 			type: "string",
 			optional: true,
 			hidden: true,

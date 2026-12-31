@@ -19,7 +19,7 @@ Message template
 | `{datetime:<style>}` | The same, in one of Discord's styles. |
 | `{utctime:T}` | UTC clock, including seconds. `{utc:T}` also works. |
 
-Include `{content}` in the shared layout and player chat. Clearing the field restores the default on save. If an older configuration contains a template without `{content}` or longer than 200 characters, the relay and CLI export use the default. Unknown placeholders appear as typed, including `{user}` and `{online}` in the shared template or for an event that does not offer them.
+Include `{content}` in the shared layout. Clearing the field restores the default on save. If an older configuration contains a shared layout without `{content}` or longer than 200 characters, the relay and CLI export use the default. Unknown placeholders appear as typed, including `{user}` and `{online}` in the shared template or for an event that does not offer them.
 
 Select text or place the cursor inside a variable and choose **Inline code** beside Bold and Italic. The button adds a backtick on each side. For example, `` `{ship_name}` arrived at {destination_instance} `` shades just the ship name. Click inside the code and choose **Inline code** again to remove the backticks. Style individual fields when possible. The full `{content}` message may already contain backticks that end the code span early.
 
@@ -44,7 +44,9 @@ Player chat and /shout
 
 In the **Templates** tab, choose **Player chat** and enter a template. Turn off **Use shared layout** to write the entire message yourself. For example, `[{host_name}] **{user}** › {content}` shows **Ada** in bold before her message. The preview uses a sample host. The live relay reads the assigned host from Clusterio.
 
-When the override includes `{user}`, `{content}` contains only the message body. Without `{user}`, it includes the usual formatted sender and message. Item icons and GPS settings work in both cases. The override has the same 200-character limit and requires `{content}`.
+For chat and `/shout`, include `{message}` or `{content}` within the 200-character limit. `{message}` always gives you the text alone, including item icons and any visible GPS coordinates. For example, `Radio · {message}` leaves out the sender. Use `{user}` to place the sender yourself.
+
+Existing `{content}` templates keep their behavior. When the override includes `{user}`, `{content}` contains only the message body. Without `{user}`, it includes the usual formatted sender and message.
 
 Choose **Restore default** and save to clear the override. An empty or invalid stored override and older chat lines without a recognized sender use the shared template. Built-in notifications can use their own event templates.
 
@@ -65,19 +67,24 @@ New edits start with **Use shared layout** on. To inherit future updates, choose
 
 **Edit layout** changes the prefix and clock for every inherited or wrapped message. **Back to event** returns to the previous draft. Use **Apply** to review changes from both Settings and Templates.
 
-Each layer accepts up to 200 characters. Use `{content}` for the original sentence, including any leave or kick reason. A built-in event can omit it if the template uses at least one variable from its row below. Player chat always needs `{content}`. If a required value is missing, such as the cause of an unexplained death or a count from an older host, Chat Relay uses the shared layout with the original sentence.
+Each layer accepts up to 200 characters. Use `{content}` for the original sentence, including any leave or kick reason. A built-in notice can omit it if the template uses at least one variable from its row below. If an older host did not send a field the template needs, Chat Relay uses the shared layout with the original sentence.
 
 | Event | Additional variables |
 | --- | --- |
-| Joins, leaves, kicks | `{user}`, `{online}`, `{action}` including any reason |
+| Joins and leaves | `{user}`, `{online}`, `{action}` including any reason |
+| Kicks | `{user}`, `{online}`, `{action}` including any reason, or `{reason}` for just the reason |
 | Instance status, host connections | `{status}` |
 | Autosaves | `{filename}`, the completed save name without its folder |
 | Player deaths | `{user}`, `{cause}`, `{death_action}` including the cause when known |
 | Achievements | `{user}`, `{achievement}` |
 | Rocket launched | `{count}`, `{rocket_noun}` for rocket or rockets |
-| Research Complete | `{technology}`, with the level when it has several, or `{research}` for the name and “at level” wording |
+| Research Complete | `{technology_name}` for the base name, `{technology_level}` for the completed level, or `{research}` for the name and “at level” wording |
 | Player transfer | `{user}`, `{from_instance}`, `{to_instance}`, `{online}` |
 | Player reconnect | `{user}`, `{to_instance}`, `{online}` |
+
+If a kick has no reason or a technology has no level, the corresponding field is blank and the rest of your wording stays. The preview shows these cases when you use the field. Level zero displays as `0`. A numbered name such as “Automation 2” keeps its number when the technology has no separate level.
+
+Saved `{technology}` templates still show “Mining productivity 6” for level 6. The picker offers `{technology_name}` (“Mining productivity”) and `{technology_level}` (“6”) separately.
 
 For plugin events, **Custom variables** lists fields supplied by that event. **Variables** and **More variables** hold the shared choices. An event without variables can use fixed text. A saved template with the longer spelling, such as `{plugin.item}`, keeps working. See [Connect a plugin to Chat Relay](plugin-notifications.md).
 

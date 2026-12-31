@@ -145,9 +145,9 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const {settings, rows, lookups, tab, openTab, onTokenStored, onAllStored, onDiscard} = props;
 	useSyncExternalStore(lookups.channels.subscribe, lookups.channels.getVersion);
 	useSyncExternalStore(lookups.invites.subscribe, lookups.invites.getVersion);
-	// Stop waiting for a Discord answer if access changes before the first write.
+	// Cancel a pending check on an access change. Leaving the page alone does not undo confirmation.
 	const cancelChecks = useRef<() => void>();
-	useLayoutEffect(() => () => cancelChecks.current?.(), [lookups]);
+	useLayoutEffect(() => { cancelChecks.current?.(); }, [lookups]);
 	if (!props.active) { return null; }
 
 	const edits = [...settings.edits.values()];

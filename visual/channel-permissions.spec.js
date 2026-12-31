@@ -140,6 +140,23 @@ async function backDuringSave(page) {
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
+test("leaving Chat Relay for Instances lets an already confirmed invite save finish", async ({page}) => {
+	await openDashboard(page, "commands-sidebar");
+	await page.getByRole("link", {name: "Instances", exact: true}).click();
+	await page.getByRole("link", {name: "Chat Relay", exact: true}).click();
+	await confirmWhileChecking(page, "welcome");
+	await page.goBack();
+	await expect(page).toHaveURL(/\/instances$/);
+	await expect(invite(page)).toHaveCount(0);
+	await page.evaluate(() => window.finishInvite());
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.discord_invite": "welcome",
+	});
+	await page.goForward();
+	await expect(invite(page)).toHaveValue("welcome");
+	expect(await page.evaluate(() => window.saveAttempts)).toBe(1);
+});
+
 test("Back leaves a confirmed invite save running while access is unchanged", async ({page}) => {
 	await backDuringSave(page);
 	await page.evaluate(() => window.finishInvite());

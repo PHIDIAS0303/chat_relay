@@ -1,6 +1,6 @@
 import {writeFile} from "node:fs/promises";
 import {join} from "node:path";
-import {CtlHooks, initialize, runCommand, type Ctl} from "@clusterio/ctl";
+import * as ctl from "@clusterio/ctl";
 import * as lib from "@clusterio/lib";
 import {Check as matches} from "@sinclair/typebox/value";
 import {expect, vi} from "vitest";
@@ -20,12 +20,28 @@ export const it = base.extend("terminal", async ({directory}, {onCleanup}) => {
 	const logging = lib as {logger: lib.Logger} | {createLogger(): lib.Logger};
 	const shared = "logger" in logging;
 	const logger = shared ? logging.logger : logging.createLogger();
-	const hooks = new CtlHooks(logger);
+	const hooks = new ctl.CtlHooks(logger);
 	hooks.addCommands.attach("chat_relay", async root => { root.add(commands); });
 	vi.spyOn(logger, "verbose").mockReturnThis();
 	const print = vi.spyOn(console, "log").mockImplementation(() => {});
 	const originalExit = process.exitCode;
 	onCleanup(() => { process.exitCode = originalExit; });
+
+	async function parse(flags: string[]) {
+		// Newer Clusterio loads plugins from disk in initialize(). Use its public
+		// parser with our in-memory commands, as in @clusterio/ctl/testing.
+		if ("createParser" in ctl && typeof ctl.createParser === "function") {
+			const rootCommands = new lib.CommandTree({name: "clusterioctl", description: "Manage cluster"});
+			await hooks.addCommands.invoke(rootCommands);
+			const parser = ctl.createParser().strict().exitProcess(false).fail(false);
+			commands.register(parser);
+			const args = await parser.parseAsync(flags) as Parameters<typeof ctl.runCommand>[0];
+			const ctlConfig = await lib.CtlConfig.fromFile("control", file);
+			return {args, rootCommands, ctlConfig};
+		}
+		const argv = shared ? [flags, hooks, true] : [logger, flags, hooks, true];
+		return ctl.initialize(...argv as Parameters<typeof ctl.initialize>);
+	}
 
 	return ({controller, call}: Cluster, permissions: string[] = [read, write], id = "operator") => {
 		const user = operator(id, permissions);
@@ -55,12 +71,11 @@ export const it = base.extend("terminal", async ({directory}, {onCleanup}) => {
 				const child = commands.get(args[0]);
 				expect(child instanceof lib.CommandTree ? child.get(args[1]) : child).toBeDefined();
 				const flags = ["--config", file, "--output", "json", "chat-relay", ...args];
-				const argv = shared ? [flags, hooks, true] : [logger, flags, hooks, true];
-				const parsed = await initialize(...argv as Parameters<typeof initialize>);
-				const link = {send, config: parsed.ctlConfig} as unknown as Ctl;
+				const parsed = await parse(flags);
+				const link = {send, config: parsed.ctlConfig} as unknown as ctl.Ctl;
 				process.exitCode = 0;
 				print.mockClear();
-				await runCommand(parsed.args, parsed.rootCommands!, link);
+				await ctl.runCommand(parsed.args, parsed.rootCommands!, link);
 				expect(print).toHaveBeenCalledOnce();
 				return JSON.parse(print.mock.calls[0][0] as string);
 			},

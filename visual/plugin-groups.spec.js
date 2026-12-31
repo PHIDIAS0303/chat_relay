@@ -90,6 +90,8 @@ test("keyboard selection in a plugin search keeps focus on the matching template
 	const picker = page.getByRole("complementary");
 	const event = picker.getByRole("button", {name: "Griefing found"});
 	await picker.getByRole("searchbox").fill("guard");
+	// The group expands after the search renders. Start tabbing once its results are in the tab order.
+	await expect(event).toBeVisible();
 	await page.keyboard.press("Tab");
 	await expect(pluginToggle(picker, "guard")).toBeFocused();
 	await page.keyboard.press("Tab");

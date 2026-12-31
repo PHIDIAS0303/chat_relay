@@ -10,10 +10,15 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      release_bump:
+        type: choice
+        default: none
+        options: [none, patch, minor, major]
+        description: Choose a release bump on main, or none for checks only
       release_version:
         type: string
         default: ''
-        description: Stable version to release via beta → production approvals on main (e.g. 2.3.2). Leave blank for a check run.
+        description: Optional stable version (e.g. 2.3.2) that overrides the bump, including none
       check_publisher:
         type: boolean
         default: false
@@ -23,8 +28,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.release_version }}
-  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && inputs.release_version != '') }}
+  # A bump and an override can select the same version. Serialize releases through both approvals.
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{
+      (inputs.release_version != '' || (inputs.release_bump || 'none') != 'none') && 'release' || 'check' }}
+  cancel-in-progress: ${{ inputs.release_version == '' && (inputs.release_bump || 'none') == 'none' }}
 
 jobs:
   lua:
@@ -93,11 +101,12 @@ jobs:
       artifact-id: ${{ steps.packed.outputs.artifact-id }}
       reports-id: ${{ steps.reports.outputs.artifact-id }}
       sha512: ${{ steps.candidate.outputs.sha512 }}
+      release-version: ${{ steps.release.outputs.version }}
 
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+          fetch-depth: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
           persist-credentials: false
 
       - name: Require release commits to be on main
@@ -127,8 +136,18 @@ jobs:
       - name: Smoke-test the candidate in an isolated Clusterio installation
         run: node ci/package.mjs
 
+      - name: Select the stable version and check release notes before approval
+        id: release
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          (inputs.release_version != '' || (inputs.release_bump || 'none') != 'none')
+        env:
+          BASE_VERSION: ${{ inputs.release_version }}
+          RELEASE_BUMP: ${{ inputs.release_bump }}
+        run: node ci/promote.mjs candidate "$BASE_VERSION" "$RELEASE_BUMP"
+
       - name: Run the two-host game test on the same release candidate
-        if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
+        if: steps.release.outputs.version != ''
         run: node ci/game/test.mjs
 
       - name: Exercise the packed save module with Lua 5.2
@@ -175,17 +194,11 @@ jobs:
           if-no-files-found: error
 
       - name: Rehearse the current package without publishing
-        if: github.event_name == 'workflow_dispatch' && inputs.release_version == ''
+        if: github.event_name == 'workflow_dispatch' && steps.release.outputs.version == ''
         run: |
           node ci/release.mjs
           # Allow a rehearsal on main when its version is already public.
           npm stage publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run --force
-
-      - name: Check the requested release notes before approval
-        if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
-        env:
-          BASE_VERSION: ${{ inputs.release_version }}
-        run: node ci/promote.mjs candidate "$BASE_VERSION"
 
       - name: Verify the tested candidate has not changed
         env:
@@ -328,7 +341,7 @@ jobs:
   approve-beta:
     needs: [lua, test, package, visual]
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.release_version != '' &&
+      github.event_name == 'workflow_dispatch' && needs.package.outputs.release-version != '' &&
       github.repository == 'PHIDIAS0303/chat_relay' && github.ref == 'refs/heads/main' &&
       vars.CHAT_RELAY_PUBLISH == 'true'
     runs-on: ubuntu-latest
@@ -364,7 +377,7 @@ jobs:
       - name: Stamp the next beta version and verify the repacked files
         id: meta
         env:
-          BASE_VERSION: ${{ inputs.release_version }}
+          BASE_VERSION: ${{ needs.package.outputs.release-version }}
           CANDIDATE_SHA512: ${{ needs.package.outputs.sha512 }}
         run: node ci/promote.mjs beta "$BASE_VERSION"
       - uses: actions/upload-artifact@v7
@@ -434,7 +447,7 @@ jobs:
       - name: Verify the published beta and stamp the stable version from the candidate
         id: meta
         env:
-          BASE_VERSION: ${{ inputs.release_version }}
+          BASE_VERSION: ${{ needs.package.outputs.release-version }}
           BETA_VERSION: ${{ needs.publish-beta.outputs.version }}
           CANDIDATE_SHA512: ${{ needs.package.outputs.sha512 }}
         run: node ci/promote.mjs production "$BASE_VERSION"

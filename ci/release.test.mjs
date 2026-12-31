@@ -7,7 +7,9 @@ import {join} from "node:path";
 import {test} from "node:test";
 import {promisify} from "node:util";
 import {checkPublished, checkSource, discover, status} from "./finalize.mjs";
-import {extractReleaseNotes, nextBetaVersion, parseStableVersion, repack, stampPackageJson} from "./promote.mjs";
+import {
+	extractReleaseNotes, nextBetaVersion, parseStableVersion, repack, resolveStableVersion, stampPackageJson,
+} from "./promote.mjs";
 import {releaseInfo} from "./release.mjs";
 
 // Run the actual entry point with a fetch stub in the child only. Never pass GitHub credentials.
@@ -196,6 +198,32 @@ test("promote helpers validate stable versions, increment beta numbers, extract 
 	assert.equal(JSON.parse(stamped).version, "2.3.2-beta.1");
 });
 
+test("release bumps use the highest numeric stable version from either source", () => {
+	const npm = ["2.9.99", "2.10.3", "3.0.0-beta.2"];
+	const tags = ["v2.10.12", "2.10.9", "v2.10.13-beta.3", "v4.0.0-rc.1", "other", "v02.11.0"];
+	assert.equal(resolveStableVersion("patch", "", npm, tags), "2.10.13");
+	assert.equal(resolveStableVersion("minor", "", npm, tags), "2.11.0");
+	assert.equal(resolveStableVersion("major", "", npm, tags), "3.0.0");
+	assert.equal(resolveStableVersion("patch", "", npm, ["v2.9.99"]), "2.10.4");
+	assert.equal(resolveStableVersion("patch", "", [], ["2.1.9"]), "2.1.10");
+});
+
+test("an explicit stable version takes precedence and a check run cannot silently become a release", () => {
+	assert.equal(resolveStableVersion("none", "v2.3.2"), "2.3.2");
+	assert.equal(resolveStableVersion("major", "2.3.2", ["2.3.1"]), "2.3.2");
+	assert.throws(() => resolveStableVersion("minor", "2.4.0-beta.1"), /stable semantic version/);
+	assert.throws(() => resolveStableVersion("none", "", ["2.3.1"]), /release bump/);
+	assert.throws(() => resolveStableVersion("patch", "", ["2.0.0-beta.1"]), /release_version/);
+});
+
+test("beta retries advance only the chosen stable version across npm and Git tags", () => {
+	const npm = ["2.3.2-beta.10", "2.3.3-beta.99", "2.3.2-rc.15"];
+	const tags = ["v2.3.2-beta.9", "2.3.2-beta.11", "v2.3.2-beta.012", "v2.3.2-beta.12.old"];
+	assert.equal(nextBetaVersion("2.3.2", npm, tags), "2.3.2-beta.12");
+	assert.equal(nextBetaVersion("2.3.2", npm, tags.slice(0, 1)), "2.3.2-beta.11");
+	assert.equal(nextBetaVersion("2.3.2", [], ["v2.3.2-beta.9007199254740992"]), "2.3.2-beta.9007199254740993");
+});
+
 test("beta and stable preserve every file hash except the exact manifest version edit", async t => {
 	const root = await mkdtemp(join(tmpdir(), "relay-promotion-test-"));
 	t.after(() => rm(root, {recursive: true, force: true}));
@@ -246,6 +274,7 @@ test("CI tests a single candidate before approval and neither publisher rebuilds
 	const ci = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 	const job = name => ci.replaceAll("\r\n", "\n").split(`\n  ${name}:\n`)[1].split(/\n  [\w-]+:\n/)[0];
 	const candidate = job("package");
+	assert.match(candidate, /release-version: \$\{\{ steps\.release\.outputs\.version \}\}/);
 	assert.equal(candidate.match(/pnpm pack /g)?.length, 1);
 	assert.equal(candidate.match(/pnpm run build/g)?.length, 1);
 	assert.match(candidate, /pnpm install --frozen-lockfile --ignore-scripts/);
@@ -256,6 +285,8 @@ test("CI tests a single candidate before approval and neither publisher rebuilds
 	assert.match(candidate, /node ci\/game\/test\.mjs[\s\S]*sha512sum --check[\s\S]*id: packed/);
 	for (const mode of ["beta", "production"]) {
 		const publish = job(`publish-${mode}`);
+		assert.match(publish, /BASE_VERSION: \$\{\{ needs\.package\.outputs\.release-version \}\}/);
+		assert.doesNotMatch(publish, /inputs\.release_(?:version|bump)/);
 		assert.doesNotMatch(publish, /pnpm|npm (?:ci|install|pack)|test:game|test:package/);
 		assert.match(publish, /artifact-ids: \$\{\{ needs\.package\.outputs\.artifact-id \}\}/);
 		assert.match(publish, /needs\.package\.outputs\.sha512/);
@@ -267,6 +298,10 @@ test("CI tests a single candidate before approval and neither publisher rebuilds
 
 test("ci.yml enforces two-button beta -> production promotion with no direct tag-push publish bypass", async () => {
 	const ci = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+	assert.match(ci, /release_bump:\s+type: choice\s+default: none\s+options: \[none, patch, minor, major\]/);
+	// A bump and an explicit version can select the same release. Only checks get a separate group.
+	assert.match(ci.split("cancel-in-progress:")[0], /&& 'release' \|\| 'check'/);
+	assert.match(ci, /approve-beta:[\s\S]*needs\.package\.outputs\.release-version != ''/);
 	assert.doesNotMatch(ci, /^\s+tags:/m);
 	assert.doesNotMatch(ci, /^  publish:/m);
 	assert.match(ci, /approve-beta:[\s\S]*environment:\s+beta/);

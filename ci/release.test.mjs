@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import {execFile} from "node:child_process";
+import {exec as execCommand, execFile} from "node:child_process";
 import {createHash, hash} from "node:crypto";
+import {once} from "node:events";
 import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from "node:fs/promises";
+import {createServer} from "node:http";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
@@ -225,18 +227,57 @@ test("beta retries advance only the chosen stable version across npm and Git tag
 	assert.equal(nextBetaVersion("2.3.2", [], ["v2.3.2-beta.9007199254740992"]), "2.3.2-beta.9007199254740993");
 });
 
-test("canaries follow the next stable patch and never roll back the channel on a retry", () => {
-	const npm = ["2.3.1", "2.4.0-beta.9", "2.3.2-canary.9"];
-	const tags = ["v2.3.8", "v3.0.0-beta.2"];
-	assert.equal(nextCanaryVersion("10", npm, tags), "2.3.9-canary.10");
-	assert.equal(nextCanaryVersion("10", npm, []), "2.3.2-canary.10");
-	assert.equal(nextCanaryVersion("9", npm, tags), undefined);
-	assert.equal(nextCanaryVersion("8", npm, tags), undefined);
+test("canaries reserve their own version and never roll back the channel on a retry", () => {
+	const npm = ["0.0.0-stage", "2.3.1", "2.4.0-beta.9", "0.0.1-canary.9"];
+	assert.equal(nextCanaryVersion("10", npm), "0.0.1-canary.10");
+	assert.equal(nextCanaryVersion("9", npm), undefined);
+	assert.equal(nextCanaryVersion("8", npm), undefined);
 	for (const invalid of [undefined, "0", "01", "4.1", "12-beta.1"]) {
-		assert.throws(() => nextCanaryVersion(invalid, npm, tags), /run number/);
+		assert.throws(() => nextCanaryVersion(invalid, npm), /run number/);
 	}
-	assert.equal(nextBetaVersion("2.3.2", npm, tags), "2.3.2-beta.1");
-	assert.throws(() => releaseInfo({...pkg, version: "2.3.2-canary.10"}, "v2.3.2-canary.10", ""), /Invalid version/);
+	assert.equal(resolveStableVersion("patch", "", npm), "2.3.2");
+	assert.equal(nextBetaVersion("2.3.2", npm), "2.3.2-beta.1");
+	assert.throws(() => releaseInfo({...pkg, version: "0.0.1-canary.10"}, "v0.0.1-canary.10", ""), /Invalid version/);
+	for (const invalid of ["2.3.2-canary.10", "0.0.0-canary.10", "0.0.1-canary.01", "0.0.1-canary.0"]) {
+		assert.throws(() => stampPackageJson(JSON.stringify(pkg), invalid), /Invalid version/);
+	}
+});
+
+test("npm update isolates canaries from beta and stable installs", async t => {
+	const cwd = await mkdtemp(join(tmpdir(), "relay-npm-update-"));
+	t.after(() => rm(cwd, {recursive: true, force: true}));
+	const {name} = pkg;
+	const published = ["0.0.0-stage", "2.3.1", "2.3.2-beta.1", "2.3.2-beta.2"];
+	const first = nextCanaryVersion("41", published);
+	const next = nextCanaryVersion("42", [...published, first]);
+	const tags = {latest: "2.3.1", beta: "2.3.2-beta.2", canary: next};
+	// One local registry, three aliases for the ranges npm saved when each channel was installed.
+	const server = createServer((request, response) => {
+		if (decodeURIComponent(request.url) !== `/${name}`) { response.writeHead(404).end(); return; }
+		const versions = Object.fromEntries([...published, first, next].map(version => [
+			version, {name, version, dist: {tarball: `${url}${version}.tgz`}},
+		]));
+		response.setHeader("Content-Type", "application/json");
+		response.end(JSON.stringify({name, versions, "dist-tags": tags}));
+	});
+	t.after(() => server.close());
+	await once(server.listen(0, "127.0.0.1"), "listening");
+	const url = `http://127.0.0.1:${server.address().port}/`;
+	const alias = version => `npm:${name}@^${version}`;
+	const dependencies = {latest: alias("2.3.1"), beta: alias("2.3.2-beta.1"), canary: alias(first)};
+	await writeFile(join(cwd, "package.json"), JSON.stringify({private: true, dependencies}));
+	await promisify(execCommand)("npm update --save --package-lock-only --ignore-scripts --no-audit --no-fund", {
+		cwd, timeout: 15000,
+		env: {
+			PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, npm_config_registry: url,
+			npm_config_cache: join(cwd, "cache"), npm_config_userconfig: join(cwd, "empty.npmrc"),
+		},
+	});
+	const {packages} = JSON.parse(await readFile(join(cwd, "package-lock.json"), "utf8"));
+	for (const [channel, expected] of Object.entries(tags)) {
+		assert.equal(packages[`node_modules/${channel}`].version, expected, channel);
+		assert.equal(packages[""].dependencies[channel], alias(expected), channel);
+	}
 });
 
 // Exercise the actual publisher input and outputs in a clean checkout with no release notes or credentials.
@@ -255,7 +296,7 @@ async function prepareCanary(root, candidate, digest) {
 	await exec(process.execPath, [
 		"--import", `data:text/javascript,${stub}`, join(import.meta.dirname, "promote.mjs"), "canary",
 	], {cwd, env});
-	assert.equal(await readFile(output, "utf8"), "version=2.0.1-canary.42\n");
+	assert.equal(await readFile(output, "utf8"), "version=0.0.1-canary.42\n");
 	assert.deepEqual(await readdir(join(cwd, "dist")), ["chat_relay.tgz"]);
 	assert.equal((await exec("git", ["tag", "--list"], {cwd, env})).stdout, "");
 	return readFile(join(cwd, "dist/chat_relay.tgz"));
@@ -283,7 +324,7 @@ test("canary, beta and stable preserve every file hash except the exact manifest
 	const reference = {version, metadata, bytes: beta};
 	const stable = await repack(candidate, digest, "2.1.0", reference);
 	const canary = await prepareCanary(root, candidate, digest);
-	for (const [target, input] of [["2.0.1-canary.42", canary], [version, beta], ["2.1.0", stable]]) {
+	for (const [target, input] of [["0.0.1-canary.42", canary], [version, beta], ["2.1.0", stable]]) {
 		const archive = join(root, `${target}.tgz`);
 		await writeFile(archive, input);
 		const paths = (await tar("-tzf", archive)).toString().trimEnd().split(/\r?\n/);
@@ -300,8 +341,8 @@ test("canary, beta and stable preserve every file hash except the exact manifest
 	}
 	await writeFile(join(root, "package/dist/binary"), "tampered");
 	const changed = await pack();
-	await assert.rejects(repack(changed, digest, "2.0.1-canary.42"), /SHA-512 mismatch/);
-	await assert.rejects(repack(candidate, digest, "2.0.1", {...reference, version: "2.0.1-canary.42", bytes: canary}),
+	await assert.rejects(repack(changed, digest, "0.0.1-canary.42"), /SHA-512 mismatch/);
+	await assert.rejects(repack(candidate, digest, "2.0.1", {...reference, version: "0.0.1-canary.42", bytes: canary}),
 		/approved beta/);
 	await assert.rejects(repack(changed, digest, version), /SHA-512 mismatch/);
 	await assert.rejects(repack(candidate, digest, "2.1.0"), /approved beta/);
@@ -359,7 +400,7 @@ test("only a green enabled upstream main push publishes a canary, with no GitHub
 	assert.match(job("package"), /steps\.game\.outcome == 'success'[\s\S]*id: packed/);
 	assert.match(canary, /environment: npm-publish/);
 	assert.match(canary, /permissions:\s+contents: read\s+id-token: write\s+steps:/);
-	assert.match(canary, /fetch-depth: 0\s+persist-credentials: false/);
+	assert.match(canary, /persist-credentials: false/);
 	assert.match(canary, /if: steps\.meta\.outputs\.version != ''/);
 	assert.match(canary, /npm publish .*--provenance --tag canary/);
 	assert.doesNotMatch(canary, /git (?:tag|push)|gh release|GH_TOKEN|release-notes|contents: write/);

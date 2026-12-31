@@ -359,7 +359,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -369,7 +368,7 @@ jobs:
           artifact-ids: ${{ needs.package.outputs.artifact-id }}
           merge-multiple: true
           path: candidate
-      - name: Stamp the next patch canary and verify the repacked files
+      - name: Stamp the canary version and verify the repacked files
         id: meta
         env:
           CANDIDATE_SHA512: ${{ needs.package.outputs.sha512 }}

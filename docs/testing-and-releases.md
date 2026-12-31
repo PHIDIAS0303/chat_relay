@@ -319,9 +319,13 @@ checks and coverage upload pass, `publish-canary` downloads that artifact by ID,
 and changes only the package version. It publishes to npm with provenance under `canary`.
 It leaves `beta` and `latest` alone and creates no Git tag or GitHub release.
 
-The version combines the next patch above the highest stable npm version or Git tag with the
-[workflow run number](https://docs.github.com/en/actions/reference/workflows-and-actions/variables).
-For example, run 42 after `2.3.1` produces `2.3.2-canary.42` without requiring release notes.
+Canaries use `0.0.1-canary.<run_number>`. For example, a
+[workflow run number](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
+of 42 produces `0.0.1-canary.42`. This keeps `npm update` from selecting a canary for a beta install such as
+`^2.3.2-beta.1`. The older `0.0.0-stage` package also falls outside the canary range.
+To leave the canary channel, install `@phidias0303/chat_relay@beta` or `@phidias0303/chat_relay@latest`.
+
+Canaries require no release notes.
 Retrying a run skips publication if npm already has a canary from that run or a newer one.
 Pull requests and manual runs never publish canaries.
 

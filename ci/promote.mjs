@@ -53,19 +53,23 @@ export function nextBetaVersion(baseVersion, publishedVersions = [], existingTag
 	return `${base}-beta.${max + 1n}`;
 }
 
-// Canaries are npm packages only. Keep them out of the Git tag and release-note parsers.
+// A canary on the next patch outranks beta in npm's saved caret range.
+// Reserve a separate version below our releases. 0.0.0 already has a stage build.
+const canaryPrefix = "0.0.1-canary.";
+const runNumber = /^[1-9]\d*$/;
+
 function canaryRun(version) {
-	const match = /^(.+)-canary\.([1-9]\d*)$/.exec(version);
-	return match && stableVersion.test(match[1]) ? BigInt(match[2]) : 0n;
+	if (!version.startsWith(canaryPrefix)) { return 0n; }
+	const run = version.slice(canaryPrefix.length);
+	return runNumber.test(run) ? BigInt(run) : 0n;
 }
 
-export function nextCanaryVersion(run, publishedVersions, existingTags) {
-	assert.match(run ?? "", /^[1-9]\d*$/, "Expected a positive workflow run number");
+export function nextCanaryVersion(run, publishedVersions) {
+	assert.match(run ?? "", runNumber, "Expected a positive workflow run number");
 	const number = BigInt(run);
-	// GitHub retries keep their run number, even if a stable release has since advanced the base.
+	// GitHub retries keep their run number. Never move the canary tag backwards.
 	if (publishedVersions.some(version => canaryRun(version) >= number)) { return; }
-	const base = resolveStableVersion("patch", "", publishedVersions, existingTags);
-	return `${base}-canary.${run}`;
+	return canaryPrefix + run;
 }
 
 function packageChannel(version) {
@@ -197,9 +201,8 @@ async function main() {
 	const [mode, rawBase, bump] = process.argv.slice(2);
 	const metadata = await fetchMetadata();
 	const npmVersions = Object.keys(metadata.versions);
-	const tags = await listGitTags();
 	if (mode === "canary") {
-		const version = nextCanaryVersion(process.env.GITHUB_RUN_NUMBER, npmVersions, tags);
+		const version = nextCanaryVersion(process.env.GITHUB_RUN_NUMBER, npmVersions);
 		if (!version) {
 			process.stdout.write("This run or a newer canary is already published. Skipping publication.\n");
 			return;
@@ -210,6 +213,7 @@ async function main() {
 		return;
 	}
 
+	const tags = await listGitTags();
 	const changelog = await readFile("CHANGELOG.md", "utf8");
 	const base = mode === "candidate"
 		? resolveStableVersion(bump, rawBase, npmVersions, tags) : parseStableVersion(rawBase);

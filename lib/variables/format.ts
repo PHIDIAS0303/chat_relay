@@ -2,7 +2,7 @@ import {emojiText, type EmojiLookup} from "../items.js";
 import {escapeMarkup, escapeServerName, pluginText, TIMESTAMP_STYLES, type TimestampStyle} from "../markup.js";
 import {formatCount} from "../outbound.js";
 import {clockText, DEFAULT_TIMESTAMP_STYLE} from "./clocks.js";
-import {boldContent, emptyEmphasis, inCode} from "./spans.js";
+import {boldContent, emptyStyleWidth, inCode} from "./spans.js";
 import type {Formatters, Resolved, VariableKind, VariableResolver, VariableUse} from "./types.js";
 
 const fragment = Symbol("relay fragment");
@@ -43,7 +43,7 @@ export function inlineCode(value: string) {
 }
 
 function select(value: Fragment, use: VariableUse) {
-	if (use.inCode) { return formatted(value.code); }
+	if (use.inCode) { return formatted(value.code || " "); }
 	return use.bold ? formatted(boldContent(value.text)) : value;
 }
 
@@ -98,7 +98,7 @@ export function formatFrame(
 		if (!field) { continue; }
 		const end = match.index + word.length;
 		const part = field.kind === "fragment" ? field.value : undefined;
-		const code = inCode(template, match.index, part?.strip);
+		const code = inCode(template, match.index, part?.strip || part?.text === "");
 		const bold = Boolean(part && (!code || part.strip)
 			&& match.index >= last + 2
 			&& template.startsWith("**", match.index - 2) && template.startsWith("**", end));
@@ -106,7 +106,7 @@ export function formatFrame(
 		const replacement = substitute(field, use, table, word);
 		if (replacement === undefined) { return; }
 		let trim = bold ? 2 : 0;
-		if (field.value === null && !code) { trim = emptyEmphasis(template, match.index, end); }
+		if (replacement === "" && !code) { trim = emptyStyleWidth(template, match.index, end); }
 		text += template.slice(last, match.index - trim);
 		position?.(field, text.length);
 		text += replacement;

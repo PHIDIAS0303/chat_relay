@@ -307,12 +307,15 @@ export function discoverNotices(
 			}
 			let offers = offered === undefined ? undefined
 				: readOffers(owner, offered, problem => report(owner, problem));
-			failure = "chatRelayV1 cannot be used";
-			if (!offers?.events.size && api?.chatRelayV1) {
-				offers = {
-					...firstForm(owner, api.chatRelayV1, problem => report(owner, problem)),
-					...offers && {variables: offers.variables},
-				};
+			if (!offers?.events.size) {
+				failure = "chatRelayV1 cannot be used";
+				const legacy = api?.chatRelayV1;
+				if (legacy) {
+					offers = {
+						...firstForm(owner, legacy, problem => report(owner, problem)),
+						...offers && {variables: offers.variables},
+					};
+				}
 			}
 			if (!offers || !(offers.events.size || offers.variables.size)) { return; }
 			const {events, variables, start} = offers;
@@ -349,6 +352,7 @@ export function discoverNotices(
 			const dispose: (() => void)[] = [];
 			try {
 				for (const event of events.values()) {
+					failure = `could not register event ${event.spec.id}`;
 					const handle = catalog.registry.register(event.spec);
 					catalog.providers.set(event.spec.id, handle);
 					dispose.push(() => {
@@ -356,6 +360,7 @@ export function discoverNotices(
 						handle.dispose();
 					});
 				}
+				failure = "could not register server variables";
 				dispose.push(catalog.registry.registerServerVariables(owner, Object.fromEntries(
 					[...variables].map(([name, read]) => [name, {
 						kind: "pluginLabel", description: name, example: name.replaceAll("_", " "), missing: "blank",
@@ -407,11 +412,5 @@ export function discoverNotices(
 	/** What the authors chose, for events that no admin has decided about. */
 	const defaults = () => initialChoices([...groups.values()].filter(group => group.offering())
 		.flatMap(group => group.events.map(({spec}) => ({key: spec.id, initial: providerInitial(spec.binding)}))));
-	/** The value of `{owner.name}` for one server. */
-	const shared = (name: string, instance: Source) => {
-		const [owner, variable] = name.split(".");
-		const group = groups.get(owner);
-		return group?.active() ? group.variables.get(variable)?.(instance) : undefined;
-	};
-	return Object.assign(list, {ready, templates, offers, defaults, shared, catalog});
+	return Object.assign(list, {ready, templates, offers, defaults, catalog});
 }

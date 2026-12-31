@@ -66,8 +66,7 @@ export type Descriptor = Omit<EventSpec<never>, "example" | "previews" | "variab
 export interface RegisteredEvent<D> {
 	readonly spec: EventSpec<D>;
 	readonly descriptor: Descriptor;
-	readonly begin: (input: RenderInput<D>, shared?: (name: string) => string | undefined,
-		examples?: Readonly<Record<string, string>>) => RenderContext<D>;
+	readonly begin: (input: RenderInput<D>, examples?: Readonly<Record<string, string>>) => RenderContext<D>;
 	readonly dispose: () => void;
 }
 
@@ -127,13 +126,13 @@ export class EventRegistry {
 		let active = true;
 		let revision = -1;
 		let compiled: ReturnType<typeof variablesFor<D>>;
-		const begin: RegisteredEvent<D>["begin"] = (input, shared, examples) => {
+		const begin: RegisteredEvent<D>["begin"] = (input, examples) => {
 			if (!active) { throw new Error(`Disposed event: ${id}`); }
 			if (revision !== this.revision) {
 				compiled = variablesFor(spec.variables, Object.fromEntries(this.providers));
 				revision = this.revision;
 			}
-			return compiled(input, shared, examples);
+			return compiled(input, examples);
 		};
 		const preview = begin({...spec.example, mode: "preview", seconds: 0});
 		const resolver = preview.bind({scope: "default"});

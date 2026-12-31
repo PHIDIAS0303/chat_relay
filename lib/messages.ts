@@ -212,7 +212,7 @@ export class MessageTemplate {
 		const {instance} = this.options;
 		const begin = registration?.begin ?? variablesFor(providerFields(provider));
 		const input = this.input<ProviderData>(this.source(name), seconds, provider);
-		return begin(input, instance?.shared, instance?.examples);
+		return begin(input, instance?.examples);
 	}
 
 	renderPlugin(name: string, content: string, seconds: number, lookup?: EmojiLookup, template?: string) {
@@ -255,7 +255,7 @@ export class MessageTemplate {
 		const instance = source.kind === "instance" ? this.options.instance : undefined;
 		const event = plan.kind && (instance?.catalog ?? catalog).events[plan.kind];
 		const input = this.input<BuiltinData>(source, seconds, {...values, sentence: content});
-		const ctx = (event?.begin ?? sharedContext)(input, instance?.shared, instance?.examples);
+		const ctx = (event?.begin ?? sharedContext)(input, instance?.examples);
 		const table = formatters();
 		const original = event && (event.spec.original?.(ctx)
 			?? formatFrame(event.spec.template, ctx.bind({scope: "default"}), table));

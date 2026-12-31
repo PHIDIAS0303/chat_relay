@@ -21,16 +21,17 @@ async function offer(chatRelay: unknown, name = "demo") {
 	const logger = mockLogger();
 	const warn = vi.spyOn(logger, "warn");
 	const loaded = new Set([plugin]);
+	const instances = new Map([[1, instanceRecord({id: 1})]]);
 	let enabled = true;
 	const notices = discoverNotices(controllerContext({
-		controller: {config: {get: () => enabled}, pluginInfos: [plugin], loadedPlugins: loaded, instances: new Map()},
+		controller: {config: {get: () => enabled}, pluginInfos: [plugin], loadedPlugins: loaded, instances},
 		plugins: {checkEnabled: () => true, waitFor: async () => ({chatRelay})}, logger,
 	}), async () => {}, new AbortController().signal);
 	const offers = await notices.offers();
 	expect(matches(PluginTemplatesRequest.Response.jsonSchema, offers)).toBe(true);
 	expect(matches(PluginNoticesRequest.Response.jsonSchema, await notices())).toBe(true);
 	const warnings = () => warn.mock.calls.map(([text]) => String(text));
-	return {notices, offers, unload: () => loaded.clear(), turnOff: () => { enabled = false; }, warnings};
+	return {notices, offers, instances, unload: () => loaded.clear(), turnOff: () => { enabled = false; }, warnings};
 }
 const event = (defaults?: unknown) => ({events: {found: {subscribe: () => {}, template: "Found it", defaults}}});
 
@@ -143,39 +144,55 @@ describe("a variable that a plugin offers to every template", () => {
 		display_name: (instance: {id: number}) => (instance.id === 1 ? "Main *server*" : ""),
 		resets: () => 1250, broken: () => { throw new Error("private"); }, link: () => "https://example.com",
 	}};
-	const one = instanceRecord({id: 1});
 
 	it("works in chat, built-in events, plugin events and the shared layout", async () => {
-		const {notices} = await offer(servers);
-		const instance = {shared: (name: string) => notices.shared(name, one)};
+		const {notices} = await offer({...servers, ...event()});
+		const instance = {id: 1, catalog: notices.catalog};
 		const layout = "[{demo.display_name}] {content} {demo.resets}";
-		const text = "[Main \\*server\\*] hi 1,250";
-		expect(MessageTemplate.parse(layout, {instance}).render("Nauvis", "hi", 0)).toBe(text);
+		expect(MessageTemplate.forEvent("CHAT", layout, null, {instance}).renderChat("Nauvis", "hi", 0))
+			.toBe("[Main \\*server\\*] hi 1,250");
 		expect(MessageTemplate.forEvent("JOIN", "{content}", "{demo.display_name}: {user}", {
 			instance, values: sampleValues("JOIN"),
 		}).render("Nauvis", "", 0)).toBe("Main \\*server\\*: Ada");
 		expect(MessageTemplate.renderEvent(layout, {template: "hi", values: {}}, {
-			instance, instanceName: "Nauvis", seconds: 0,
-		})).toBe(text);
+			instance, instanceName: "Nauvis", seconds: 0, registration: notices.catalog.providers.get("demo.found"),
+		})).toBe("[Main \\*server\\*] Found it 1,250");
+	});
+
+	it("stops calling a server variable as soon as the instance disappears or the plugin is disabled", async () => {
+		const name = vi.fn(() => "Hub");
+		const {notices, instances, turnOff} = await offer({serverVariables: {name}});
+		const format = MessageTemplate.forEvent("JOIN", "<{demo.name}> {content}", null, {
+			instance: {catalog: notices.catalog, id: 1},
+		});
+		const render = () => format.render("Nauvis", "hi", 0);
+		expect(render()).toBe("<Hub> hi");
+		instances.clear();
+		expect(render()).toBe("<> hi");
+		instances.set(1, instanceRecord({id: 1}));
+		turnOff();
+		expect(render()).toBe("<> hi");
+		expect(name).toHaveBeenCalledOnce();
 	});
 
 	it("leaves a blank without its plugin, for a host and when its function fails", async () => {
 		const {notices, warnings, unload} = await offer(servers);
-		const render = (name: string, instance?: object) => (
-			MessageTemplate.parse(`<{${name}}> {content}`, {instance}).render("Nauvis", "hi", 0)
+		const instance = {id: 1, catalog: notices.catalog};
+		const render = (name: string) => (
+			MessageTemplate.forEvent("JOIN", `<{${name}}> {content}`, null, {instance}).render("Nauvis", "hi", 0)
 		);
-		const instance = {shared: (name: string) => notices.shared(name, one)};
 		for (const name of ["demo.broken", "demo.broken", "demo.link", "demo.gone", "other.name"]) {
-			expect(render(name, instance)).toBe("<> hi");
+			expect(render(name)).toBe("<> hi");
 		}
-		expect(render("demo.display_name")).toBe("<> hi");
+		const host = MessageTemplate.forEvent("HOST", "<{demo.display_name}> {content}", null, {});
+		expect(host.hostNotice("East", "connect", 0)).toBe("<> **HOST East CONNECTED**");
 		expect(warnings()).toEqual([
 			expect.stringContaining("demo: the variable broken has no usable value"),
 			expect.stringContaining("demo: the variable link has no usable value"),
 		]);
 		expect(warnings().join()).not.toContain("private");
 		unload();
-		expect(render("demo.display_name", instance)).toBe("<> hi");
+		expect(render("demo.display_name")).toBe("<> hi");
 	});
 
 	it("is offered to the dashboard by its full name", async () => {

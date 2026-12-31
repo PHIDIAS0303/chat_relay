@@ -68,9 +68,9 @@ export function variablesFor<D>(fields: Fields<D>, providers: ServerFields = {})
 		}, false);
 	}
 
-	return (input: RenderInput<D>, shared?: (name: string) => string | undefined,
-		examples?: Readonly<Record<string, string>>): RenderContext<D> => {
+	return (input: RenderInput<D>, examples?: Readonly<Record<string, string>>): RenderContext<D> => {
 		const state = snapshot(input);
+		const samples = state.mode === "preview" ? examples : undefined;
 		const cache = new Map<Entry<D>, Resolved>();
 		const local = new Map<string, Entry<D>>();
 		function read(entry: Entry<D>) {
@@ -92,10 +92,8 @@ export function variablesFor<D>(fields: Fields<D>, providers: ServerFields = {})
 				? undefined : Object.freeze({...contentInfo, value: frame.content});
 			const lookup = (name: string) => {
 				let entry = names.get(name) ?? local.get(name);
-				if (!entry && qualified.test(name) && (shared || examples)) {
-					entry = {info: unloaded, event: false, read: () => ({
-						label: (state.mode === "preview" ? examples?.[name] : shared?.(name)) ?? "",
-					})};
+				if (!entry && samples && qualified.test(name) && Object.hasOwn(samples, name)) {
+					entry = {info: unloaded, event: false, read: () => ({label: samples[name]})};
 					local.set(name, entry);
 				}
 				return layout && entry?.event ? undefined : entry;

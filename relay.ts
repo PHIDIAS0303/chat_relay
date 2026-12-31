@@ -386,34 +386,33 @@ export class Relay {
 			instance: event.kind === "HOST" ? undefined : event.instance.details,
 			hostName: event.kind === "HOST" ? event.hostName : event.instance.hostName,
 		};
-		const format = event.kind === "PLUGIN" ? MessageTemplate.parse(template, context)
-			: MessageTemplate.forEvent(event.kind, template, config.templates?.[event.kind], {
-				...context, values: "values" in event ? event.values : undefined,
-			});
 		const {seconds} = event;
-		switch (event.kind) {
-			case "PLUGIN": {
-				const {message, instance} = event;
-				const registration = instance.details?.catalog?.providers.get(event.key);
-				if (typeof message !== "string" && "values" in message) {
-					return MessageTemplate.renderEvent(template, message, {
-						...context, instanceName: instance.name, seconds, registration,
-					});
-				}
-				const custom = typeof message !== "string" && message.custom;
-				const selected = MessageTemplate.forPlugin(template, custom ? custom.override : null, {
-					...context, registration, values: custom ? deliveryValues(custom) : {},
+		if (event.kind === "PLUGIN") {
+			const {message, instance} = event;
+			const registration = instance.details?.catalog?.providers.get(event.key);
+			if (typeof message !== "string" && "values" in message) {
+				return MessageTemplate.renderEvent(template, message, {
+					...context, instanceName: instance.name, seconds, registration,
 				});
-				if (typeof message === "string") { return selected.renderPlugin(instance.name, message, seconds); }
-				const render = (lookup?: EmojiLookup) => {
-					const original = !custom || custom.template.includes("{content}");
-					const content = lookup && original ? withIcons(message, lookup) : message.text;
-					return selected.renderPlugin(instance.name, content, seconds, lookup);
-				};
-				const serverId = channel && this.serverIds.get(channel);
-				const text = render((category, id) => this.cluster.emoji(instance.id, category, id, serverId));
-				return text.length > MAX_MESSAGE_LENGTH ? render() : text;
 			}
+			const custom = typeof message !== "string" && message.custom;
+			const selected = MessageTemplate.forPlugin(template, custom ? custom.override : null, {
+				...context, registration, values: custom ? deliveryValues(custom) : {},
+			});
+			if (typeof message === "string") { return selected.renderPlugin(instance.name, message, seconds); }
+			const render = (lookup?: EmojiLookup) => {
+				const original = !custom || custom.template.includes("{content}");
+				const content = lookup && original ? withIcons(message, lookup) : message.text;
+				return selected.renderPlugin(instance.name, content, seconds, lookup);
+			};
+			const serverId = channel && this.serverIds.get(channel);
+			const text = render((category, id) => this.cluster.emoji(instance.id, category, id, serverId));
+			return text.length > MAX_MESSAGE_LENGTH ? render() : text;
+		}
+		const format = MessageTemplate.forEvent(event.kind, template, config.templates?.[event.kind], {
+			...context, values: "values" in event ? event.values : undefined,
+		});
+		switch (event.kind) {
 			case "HOST":
 				return format.hostNotice(event.hostName, event.event, seconds);
 			case "INSTANCE":

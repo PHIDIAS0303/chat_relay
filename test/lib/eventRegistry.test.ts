@@ -1,6 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {createCatalog} from "../../lib/events/catalog.js";
 import {join} from "../../lib/events/join.js";
+import {providerSpec} from "../../lib/events/provider.js";
 import {EventRegistry} from "../../lib/events/registry.js";
 import type {BuiltinData} from "../../lib/events/builtin.js";
 import {MessageTemplate} from "../../lib/messages.js";
@@ -49,6 +50,27 @@ describe("event registration", () => {
 		expect(() => old.begin({...join.example, seconds: 0, mode: "delivery"})).toThrow();
 	});
 
+	it("rejects unusable defaults and undeclared alternatives before claiming the settings key", () => {
+		const registry = new EventRegistry();
+		for (const template of ["  ", "Joined {instance_name}"]) {
+			expect(() => registry.register<BuiltinData>({...join, template})).toThrow("Invalid default: JOIN");
+		}
+		expect(() => registry.register<BuiltinData>({
+			...join, requirement: {rule: "one-of", names: ["user", "typo"]},
+		})).toThrow("Unknown requirement: typo");
+		expect(registry.register<BuiltinData>(join).descriptor.id).toBe("JOIN");
+	});
+
+	it("does not treat a picker hint as a working sample message", () => {
+		const registry = new EventRegistry();
+		expect(() => registry.register<BuiltinData>({
+			...join, template: "Welcome {user}", original: undefined,
+			variables: {user: {...join.variables.user, example: "Ada"}},
+			example: {...join.example, data: {}},
+		})).toThrow("Invalid example: JOIN");
+		expect(registry.describe("JOIN")).toBeUndefined();
+	});
+
 	it("refreshes existing handles on provider load and unload without ever reading live data in previews", () => {
 		const catalog = createCatalog();
 		const format = MessageTemplate.forEvent("JOIN", "{server_list.name}: {content}",
@@ -76,7 +98,66 @@ describe("event registration", () => {
 		remove();
 		expect(render()).toBe(":   original");
 		expect(reads).toBe(2);
+		catalog.registry.registerServerVariables("server_list", {
+			name: {kind: "pluginLabel", description: "Name", missing: "blank", read: () => ({label: "New"})},
+		});
+		remove();
+		expect(render()).toBe("New: New New original");
 	});
+});
+
+function discoverStats(chatRelay: unknown) {
+	const plugin = {name: "stats", controllerEntrypoint: "controller"};
+	const logger = mockLogger();
+	const warn = vi.spyOn(logger, "warn");
+	const stop = new AbortController();
+	const notices = discoverNotices(controllerContext({
+		controller: {pluginInfos: [plugin], loadedPlugins: new Set([plugin]), config: {get: () => true}},
+		plugins: {checkEnabled: () => true, waitFor: async () => ({chatRelay})}, logger,
+	}), async () => {}, stop.signal);
+	// The controller can still register other definitions while waiting for the plugin.
+	return {notices, catalog: notices.catalog, stop, warn};
+}
+
+it("names the conflicting event and rolls back only the new registrations", async () => {
+	const first = vi.fn();
+	const second = vi.fn();
+	const {notices, catalog, stop, warn} = discoverStats({events: {
+		goal: {subscribe: () => first, template: "Goal!"},
+		score: {subscribe: () => second, template: "New score"},
+	}});
+	const original = catalog.registry.register(providerSpec({
+		owner: "stats", key: "stats.score", label: "Score", description: "Team score", fields: {},
+	}, "Existing score"));
+	catalog.providers.set("stats.score", original);
+	await notices.ready;
+	expect(catalog.registry.describe("stats.goal")).toBeUndefined();
+	expect(catalog.providers.has("stats.goal")).toBe(false);
+	expect(catalog.registry.describe("stats.score")?.sample).toBe("Existing score");
+	expect(catalog.providers.get("stats.score")).toBe(original);
+	stop.abort();
+	expect(first).toHaveBeenCalledOnce();
+	expect(second).toHaveBeenCalledOnce();
+	expect(warn).toHaveBeenCalledExactlyOnceWith("[Chat Relay] stats: could not register event stats.score.");
+});
+
+it("rolls back a subscribed event when a server variable collides, even if cleanup rejects", async () => {
+	const cleanup = vi.fn(async () => { throw new Error("private"); });
+	const {notices, catalog, stop, warn} = discoverStats({
+		events: {score: {subscribe: () => cleanup, template: "Goal!"}},
+		serverVariables: {name: () => "Replacement"},
+	});
+	catalog.registry.registerServerVariables("stats", {
+		name: {kind: "pluginLabel", description: "Name", missing: "blank", read: () => ({label: "Original"})},
+	});
+	expect(await notices.offers()).toEqual({events: [], variables: []});
+	expect(catalog.registry.describe("stats.score")).toBeUndefined();
+	expect(catalog.providers.has("stats.score")).toBe(false);
+	const format = MessageTemplate.forEvent("JOIN", "{stats.name} {content}", null, {instance: {catalog, id: 1}});
+	expect(format.render("Hub", "hello", 0)).toBe("Original hello");
+	stop.abort();
+	expect(cleanup).toHaveBeenCalledOnce();
+	expect(warn).toHaveBeenCalledExactlyOnceWith("[Chat Relay] stats: could not register server variables.");
 });
 
 it("shares the controller registry, rendering and disposal across built-ins and both plugin forms", async () => {

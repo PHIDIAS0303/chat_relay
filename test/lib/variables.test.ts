@@ -30,6 +30,7 @@ describe("one render across frames", () => {
 			expect(first.describe("content")).toBeUndefined();
 			const content = formatFrame("{user} {server_list.name}", first, table)!;
 			const body = ctx.bind({scope: "body", content});
+			expect(body.describe("content")?.kind).toBe("fragment");
 			const edited = formatFrame("{server_list.name} {server_list.name} {content}", body, table)!;
 			const layout = ctx.bind({scope: "layout", content: edited});
 			expect(layout.describe("user")).toBeUndefined();
@@ -50,13 +51,14 @@ describe("one render across frames", () => {
 		const invalid = vi.fn(() => ({get label() { return getter(); }}));
 		const begin = variablesFor({}, {
 			"server_list.name": {...serverName, read: failed},
-			"server_list.mode": {...serverName, read: missing},
+			"server_list.mode": {...serverName, example: undefined, read: missing},
 			"server_list.invalid": {...serverName, read: invalid},
 		});
 		const preview = begin({...input, mode: "preview"}).bind({scope: "default"});
 		const live = begin(input).bind({scope: "default"});
 		expect(live.describe("server_list.name")).not.toHaveProperty("read");
 		expect(formatFrame("{server_list.name}", preview, table)?.text).toBe("Example");
+		expect(formatFrame("<{server_list.mode}>", preview, table)?.text).toBe("<>");
 		expect(failed).not.toHaveBeenCalled();
 		expect(missing).not.toHaveBeenCalled();
 		const template = "{server_list.name}{server_list.mode} {gone.name} {plugin.gone} {other} `{gone.x}`";

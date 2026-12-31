@@ -7,7 +7,7 @@ export const reconnectExample = (name: string) => example(name, transferLine("Ad
 export const reconnect = {
 	id: "RECONNECT", label: "Player reconnect", group: "Players", icon: "reload",
 	description: "Describe a player reconnect.",
-	binding: {type: "paired", field: "chat_relay.template_player_reconnects"},
+	binding: {type: "paired", field: "chat_relay.template_player_reconnects", instances: "same"},
 	variables: {user, online, to_instance: destination},
 	template: "**`{user}`** reconnected to {to_instance} · {online} online",
 	requirement: {rule: "content-or-event-field"},

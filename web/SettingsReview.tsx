@@ -19,6 +19,7 @@ import {
 } from "../lib/settings.js";
 import {NoticeDelivery, type Delivery} from "./NoticeDelivery.js";
 import {noticeTargets} from "./useNoticeRoutes.js";
+import {noticeChoice} from "./noticeChoices.js";
 import {ChangeReview, type Change} from "./ChangeReview.js";
 import {ALL_SERVERS, type Lookups} from "./DiscordLookupContext.js";
 import type {ChannelRow} from "./useChannelRouting.js";
@@ -191,11 +192,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 			if (edit.field === bothField && changed(maintenanceField)) { return []; }
 			const delivery = {
 				host: notice === NOTICES.HOST,
-				choice: {
-					enabled: settings.get(null, field) === true,
-					maintenance: settings.get(null, maintenanceField) === true,
-					both: settings.get(null, bothField) === true,
-				},
+				choice: noticeChoice(settings.get, notice),
 			};
 			if (edit.field === field) {
 				const routeChanged = changed(maintenanceField) || changed(bothField);

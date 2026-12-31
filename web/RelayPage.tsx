@@ -26,6 +26,7 @@ import {isDiscordId} from "../lib/channels.js";
 import {useLookup} from "./SelectById.js";
 import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
+import {useTemplateStatus, type TemplateRouting} from "./useTemplateStatus.js";
 import {Channels} from "./Channels.js";
 import {SettingsReview} from "./SettingsReview.js";
 import {useDiscord} from "./useDiscord.js";
@@ -313,7 +314,7 @@ export default function RelayPage() {
 	);
 	const editor = <LookupContext.Provider value={lookups}>
 		<Templates active={tab === "templates"} settings={settings} disabled={!canWriteController || settings.saving}
-			preview={preview}
+			preview={preview} routing={{rows: channelRows, separate, canAskBot, canReadInstances}}
 			bot={bot} state={state} retry={retry} event={event} choose={key => setTab("templates", key)} />
 	</LookupContext.Provider>;
 	const emojis = <LookupContext.Provider value={lookups}>
@@ -372,16 +373,18 @@ function useAtlasShare(tab: Tab, shown: boolean, saving: boolean) {
 	return configured;
 }
 
-function Templates({active, settings, disabled, preview, event, choose, bot, state, retry}: {
+function Templates({active, settings, disabled, preview, event, choose, bot, state, retry, routing}: {
 	active: boolean;
+	routing: TemplateRouting;
 	settings: RelaySettings, disabled: boolean, preview: PreviewProps, bot: BotRowProps["bot"],
 	retry: () => void,
 	event: string, choose: (key: string) => void, state: ReturnType<typeof usePluginNotices>["state"],
 }) {
 	const {text, set} = settings;
 	const savedPings = settings.savedOf(null, PING_COORDINATES);
+	const statuses = useTemplateStatus(settings, preview.events, routing, active, state === "ready");
 	return <div className="cr-dashboard">
-		<TemplateField active={active}
+		<TemplateField active={active} statuses={statuses}
 			event={event} choose={choose} bot={bot} settings={settings} state={state} retry={retry}
 			value={text(null, TEMPLATE) ?? ""}
 			onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}

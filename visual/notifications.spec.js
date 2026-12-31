@@ -446,6 +446,30 @@ for (const [scenario, label] of [
 	});
 }
 
+test("choosing a new server without a channel marks inherited maintenance as skipped", async ({page}) => {
+	await openDashboard(page);
+	const maintenance = routeCheckbox(page, "Instance status", "Maintenance");
+	await expect(maintenance).toHaveAccessibleDescription("#operations");
+	await page.getByRole("combobox", {name: "Discord server for Dev Two"}).press("ArrowDown");
+	await page.locator(".ant-select-item-option").filter({hasText: "Lunar"}).click();
+	const warning = "Maintenance channel skipped for Dev Two";
+	const row = page.locator(".cr-notice", {has: maintenance});
+	await expect(row.getByText(warning, {exact: true})).toBeVisible();
+	await expect(maintenance).toHaveAccessibleDescription(`#operations ${warning}`);
+});
+
+test("clearing maintenance shows an empty picker even when Discord refused the regular channel", async ({page}) => {
+	await openDashboard(page, "missing-regular");
+	const maintenance = routeCheckbox(page, "Instance status", "Maintenance");
+	await expect(maintenance).toHaveAccessibleDescription("#operations Check maintenance channel access");
+	await clearPicker(page, "Maintenance channel for Default");
+	const row = page.locator(".cr-notice", {has: maintenance});
+	await expect(row.getByText("No Channel Selected", {exact: true})).toBeVisible();
+	await expect(maintenance).toHaveAccessibleDescription("No Channel Selected");
+	await expect(routeCheckbox(page, "Research Complete", "Regular"))
+		.toHaveAccessibleDescription("#outpost Check regular channel access");
+});
+
 test("review shows a stale override as skipped when the default server changes", async ({page}) => {
 	await openDashboard(page, "move");
 	const server = page.getByRole("combobox", {name: "Discord server for Default"});

@@ -55,6 +55,14 @@ Individual notifications
 
 Choose an event in **Templates**. Search by name or variable, or use the shortcut in **Settings → Notifications**. The preview updates as you type. **Preview all events** compares the result across the cluster. Editing wording leaves the notification switches and routes alone.
 
+The icon on the left follows your draft in **Settings**. A green check means **On**, an empty circle means **Off**, and an amber triangle flags a channel that is missing, skipped or could not be verified. Hover over a row or focus it with the keyboard for details. On a small screen, choose a template to see the details below the list.
+
+An event warns if even one of its selected destinations is missing. For example, if Dev One has a maintenance channel and Dev Two needs one, the warning names Dev Two. Instances set to **Off** are excluded.
+
+With detection enabled, **Player transfer** shows **On** when joins and leaves share a verified channel across different instances. **Player reconnect** needs a verified channel in common on the same instance. If joins use Regular and leaves use both channels, a missing maintenance channel warns on **Player leaves**. Both paired events can still work through Regular.
+
+**Custom** marks saved wording. A yellow dot marks unsaved edits, including changes to player chat pings. Delivery changes take effect when you save.
+
 | Message field | Use shared layout | Result with the standard layout |
 | --- | --- | --- |
 | Inherited default | On | [Dev One] Ada joined the game · 5 online |

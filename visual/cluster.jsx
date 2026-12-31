@@ -80,6 +80,7 @@ if (outage === "provider-conflict") {
 }
 if (outage === "same-name") { remote.name = server.name; }
 if (outage === "no-instances") { instances.clear(); }
+if (outage === "no-channel-check-missing") { delete config[fields.DEFAULT_CHANNEL]; }
 if (outage === "new-bot") {
 	delete config[fields.DEFAULT_CHANNEL];
 	delete config[fields.DEFAULT_MAINTENANCE];
@@ -94,6 +95,12 @@ if (outage === "legacy-pings") { config[fields.PING_COORDINATES] = "map-preview"
 if (outage === "mixed") {
 	config[NOTICES.LEAVE.field] = false;
 	config[NOTICES.JOIN.maintenanceField] = true;
+}
+if (outage === "split-presence") { config[NOTICES.LEAVE.maintenanceField] = true; }
+if (outage === "leave-both") {
+	config[NOTICES.LEAVE.maintenanceField] = true;
+	config[NOTICES.LEAVE.bothField] = true;
+	instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: maintenance.id});
 }
 const pack = {id: 7, updatedAtMs: 1};
 export const useDefaultModPack = () => pack;
@@ -129,6 +136,11 @@ function channelCheck(id) {
 	const channel = [...channels, ...remoteChannels].find(item => item.id === id);
 	const count = (checks.get(id) ?? 0) + 1;
 	checks.set(id, count);
+	if (outage === "template-checks" && channel === second && count === 1) {
+		return new Promise(resolve => {
+			window.finishCheck = () => resolve(new ChannelCheckResult("refused", "no access", null, [], null));
+		});
+	}
 	const missing = outage === "missing-both" && (channel === chat || channel === maintenance);
 	if (missing || (outage === "missing-regular" && channel === chat) || (outage === channel.name && count === 2)) {
 		return new ChannelCheckResult("refused", "no access", null, ["Missing View Channel"], null);
@@ -752,10 +764,19 @@ export const ControlContext = createContext({
 			}
 			return {listed: true, channels: request.server === remote.id ? remoteChannels : channels};
 		}
-		if (request instanceof CheckChannelRequest) { return channelCheck(request.channel); }
+		if (request instanceof CheckChannelRequest) {
+			window.channelChecks = (window.channelChecks ?? 0) + 1;
+			return channelCheck(request.channel);
+		}
 		throw new Error("Unexpected request in dashboard fixture");
 	},
 });
+const settingsAccess = permission => (
+	!(outage === "controller-reader" && permission === "core.controller.update_config")
+		&& !(outage === "no-controller" && permission === "core.controller.get_config")
+		&& !(outage === "hidden-instances" && permission === "core.instance.get_config")
+		&& !(outage?.startsWith("no-channel-check") && permission === "chat_relay.channel.check")
+);
 export function useAccount() {
 	const [canRemove, setCanRemove] = useState(outage !== "no-remove");
 	useEffect(() => {
@@ -772,9 +793,7 @@ export function useAccount() {
 			&& ((canRemove && outage !== "no-app-remove") || permission !== "chat_relay.icons.remove")
 			&& ((canRemove && outage !== "no-server-remove") || permission !== "chat_relay.server_emojis.remove")
 			&& !(outage === "app-only" && permission === "chat_relay.server_emojis.manage")
-			&& !(outage === "controller-reader" && permission === "core.controller.update_config")
-			&& !(outage === "no-controller" && permission === "core.controller.get_config")
-			&& !(outage === "hidden-instances" && permission === "core.instance.get_config")
+			&& settingsAccess(permission)
 			&& !(outage === "no-subscribe" && permission === "core.mod_pack.subscribe")
 			&& !(outage === "no-access" && permission === "core.mod_pack.list"),
 	};

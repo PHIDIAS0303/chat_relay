@@ -5,9 +5,9 @@ import {MessageTemplate} from "../../lib/messages.js";
 import {
 	achievementLine, actionLine, deathLine, researchLine, rocketLine, type OutboundLine,
 } from "../../lib/outbound.js";
-import {eventVariables, TEMPLATE_KINDS, TEMPLATES} from "../../lib/templates.js";
+import {eventVariables, pickerFields, TEMPLATE_KINDS, TEMPLATES} from "../../lib/templates.js";
 import {exampleMessage, sampleValues} from "../../lib/samples.js";
-import {messageSetting} from "../../lib/settings.js";
+import {CONTROLLER_FIELDS, messageSetting} from "../../lib/settings.js";
 import {exportSettings, parseSeed} from "../../lib/transfer.js";
 import {analyzeTemplate} from "../../lib/templateEditor.js";
 import {sendTestNotification} from "../../lib/testNotification.js";
@@ -21,6 +21,43 @@ const joined = (template: string | null, known?: typeof values | {player: string
 );
 
 describe("event variables", () => {
+	it.each([
+		["CHAT", "{message}", "Copper is running low 📍 Nauvis (-23.5, 18)"],
+		["KICK", "{user} · {reason}", "Ada · Spamming"],
+		["RESEARCH", "{technology_name} · {technology_level}", "Mining productivity · 6"],
+	] as const)("uses the %s fields in the editor, saved settings and preview", (kind, text, expected) => {
+		expect(analyzeTemplate(text, kind)).toMatchObject({problem: undefined, unknown: []});
+		const {field} = TEMPLATES[kind];
+		const defaults = Object.fromEntries(CONTROLLER_FIELDS.map(key => (
+			[key, plugin.controllerConfigFields![key].initialValue ?? null]
+		)));
+		const saved = exportSettings(null, {...defaults, [field]: text});
+		expect(parseSeed({version: 1, controller: saved}, [])).toContainEqual({owner: null, field, value: text});
+		const format = MessageTemplate.forEvent(kind, shared, text, {values: sampleValues(kind)});
+		expect(exampleMessage(kind, undefined, format, 0)).toBe(expected);
+	});
+
+	it("keeps chat text distinct from the complete line and rejects sender-only templates", () => {
+		const line = "**`Ada`**: hi";
+		const chat = (text: string) => MessageTemplate.forEvent("CHAT", shared, text, {});
+		expect(chat("{message} | {content}").renderChat("One", line, 0)).toBe(`hi | ${line}`);
+		expect(chat("{user} {message} | {content}").renderChat("One", line, 0)).toBe("Ada hi | hi");
+		expect(chat("{message}").renderChat("One", "legacy", 0)).toBe("[One] legacy");
+		expect(analyzeTemplate("{user}", "CHAT").problem).toBeDefined();
+		expect(analyzeTemplate("{message}").problem).toBeDefined();
+	});
+
+	it("takes just the kick reason, escapes it once and leaves a known absence blank", () => {
+		const kick = (action: string) => {
+			const line = actionLine("KICK", `Ada ${action}`, new Set())!;
+			return MessageTemplate.forEvent("KICK", shared, "{reason}", {values: line.values})
+				.render("One", line.message, 0);
+		};
+		expect(kick("was kicked by Bob. Reason: *spam* {user}")).toBe("\\*spam\\* {user}");
+		expect(kick("was kicked by Bob.")).toBe("");
+		expect(kick("was kicked. Reason: ")).toBe("");
+	});
+
 	it.each(["JOIN", "LEAVE", "KICK"])("reports the player and count of %s beside the sentence", kind => {
 		const line = actionLine(kind, "Ada did something", new Set(["Bob", "Ada"]));
 		expect(line).toMatchObject({values: {player: "Ada", online: kind === "JOIN" ? 2 : 1}});
@@ -136,7 +173,7 @@ describe("the variables of deaths, achievements, rockets and research", () => {
 		achievementLine("Ada", {title: "Getting on track"}),
 		rocketLine(5),
 		researchLine("mining-productivity-4", 6),
-	])("preserves $kind template values from instance to controller", line => {
+	])("preserves $kind template values from instance to controller", (line: OutboundLine) => {
 		const event = new ChatEvent("Dev", "2026-12-22T00:00:00.000Z", line.message, line.kind,
 			line.achievement, line.technology, undefined, line.values);
 		const wire = JSON.parse(JSON.stringify(event));
@@ -171,7 +208,18 @@ describe("the variables of deaths, achievements, rockets and research", () => {
 		expect(post(researchLine("mining-productivity-4", 6), "{technology}, level {level}"))
 			.toBe("Mining productivity 6, level {level}");
 		expect(analyzeTemplate("Level {level}", "RESEARCH").problem)
-			.toBe("Include {content}, {technology} or {research}.");
+			.toBe("Include {content}, {technology_name}, {technology_level} or {research}.");
+	});
+
+	it("separates the research name and completed level without inventing missing levels", () => {
+		const pair = "{technology_name} · {technology_level}";
+		expect(post(researchLine("mining-productivity-4", 1006), pair)).toBe("Mining productivity · 1,006");
+		const single = researchLine("automation-2");
+		expect(post(single, "{technology_name}")).toBe("Automation 2");
+		expect(post(single, pair)).toBe("Automation 2 · ");
+		expect(post(researchLine("mining-productivity-4", 0), pair)).toBe("Mining productivity · 0");
+		expect(post({kind: "RESEARCH", message: "Old notice", values: {technology: "Old 2"}}, pair))
+			.toBe("[Dev One] Old notice");
 	});
 
 	it("keeps the original sentence when the game gives no usable value", () => {
@@ -193,9 +241,9 @@ describe("the variables of deaths, achievements, rockets and research", () => {
 
 describe("the list of variables", () => {
 	it.each(TEMPLATE_KINDS.filter(kind => kind !== "CHAT"))("appears in the description of the %s setting", kind => {
-		const {field, placeholders} = TEMPLATES[kind];
+		const {field} = TEMPLATES[kind];
 		const {description} = plugin.controllerConfigFields![field];
-		for (const name of ["content", ...placeholders]) { expect(description).toContain(`{${name}}`); }
+		for (const name of ["content", ...pickerFields(kind)]) { expect(description).toContain(`{${name}}`); }
 	});
 
 	it.each(TEMPLATE_KINDS.filter(kind => kind !== "CHAT"))("has a sample of every variable of %s", kind => {

@@ -167,11 +167,11 @@ export default async function(context: ControllerPluginContext) {
 		const runtime = instance.status === "running" ? instance : undefined;
 		const session = runtime || ending || instance.status === "stopping" ? sessions.get(instance.id) : undefined;
 		const details = {
+			id: instance.id, catalog: notices?.catalog,
 			version: runtime?.factorioVersion || session?.version || instance.config.get("factorio.version"),
 			port: runtime?.gamePort ?? session?.port ?? instance.config.get("factorio.game_port"),
 			whitelist: instance.config.get("factorio.enable_whitelist"),
 			modPack: session?.modPack ?? packLabel(configuredPack(instance)?.name),
-			shared: (name: string) => notices?.shared(name, instance),
 		};
 		return {...routeOf(instance), details};
 	};

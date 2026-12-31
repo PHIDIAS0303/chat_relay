@@ -33,6 +33,14 @@ const wording = (text: string, wrapped = true) => ({"demo.session_ended": {
 }});
 
 describe("The chatRelay definition", () => {
+	it.each(["", "{datetime} "])("escapes links across sample fields just as in delivery with %s", async prefix => {
+		const example = {a: "www", b: ".example"};
+		const {rows, send, sent} = await load(event({template: `${prefix}{a}{b}`, example, variables: {}}));
+		await send(example);
+		expect(sent[0]).toMatch(/www\\\.example$/);
+		expect(rows[0].sample).toMatch(/www\\\.example$/);
+	});
+
 	it("calculates the variables and fills in base variables, with nothing else from the author", async () => {
 		const {rows, send, sent, warnings} = await load(event());
 		expect(rows).toEqual([{

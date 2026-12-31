@@ -6,6 +6,13 @@ import {DEFAULT, fakeClock, instance, OTHER, settle, setup} from "./setup.js";
 fakeClock();
 
 describe("Relay: game to Discord", () => {
+	it.each(["CHAT", "SHOUT"])("formats {message} after item and GPS processing for %s", async action => {
+		const {bot, relay, world} = setup(undefined, {pingMode: "off", templates: {CHAT: "{message}"}});
+		const line = actionLine(action, "Ada: *hi* {user} [item=iron-plate] [gps=1,2]", new Set())!;
+		await relay.chat(world.instances[0], 100, line.message, line.kind);
+		expect(bot.sent.map(row => row.message)).toEqual(["\\*hi\\* {user} Iron plate"]);
+	});
+
 	it("limits the chat that waits while Discord is slow, but still sends a notice", async () => {
 		const {relay, world, bot, logged} = setup();
 		const send = vi.spyOn(bot, "send").mockReturnValue(new Promise(() => {}));

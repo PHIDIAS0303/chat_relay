@@ -1,0 +1,622 @@
+{
+	"fields": [
+		"chat_relay.plugin_notifications",
+		"chat_relay.discord_commands",
+		"chat_relay.discord_bot_token",
+		"chat_relay.default_channel_id",
+		"chat_relay.default_server_id",
+		"chat_relay.factorio_to_discord",
+		"chat_relay.discord_to_factorio",
+		"chat_relay.separate_maintenance_channel",
+		"chat_relay.default_maintenance_channel_id",
+		"chat_relay.discord_invite",
+		"chat_relay.in_game_prefix",
+		"chat_relay.message_template",
+		"chat_relay.player_chat_template",
+		"chat_relay.ping_coordinates",
+		"chat_relay.ping_maps",
+		"chat_relay.plugin_templates",
+		"chat_relay.detect_transfers",
+		"chat_relay.template_player_transfers",
+		"chat_relay.template_player_reconnects",
+		"chat_relay.template_instance_status",
+		"chat_relay.notify_instance_status",
+		"chat_relay.both_instance_status",
+		"chat_relay.maintenance_instance_status",
+		"chat_relay.template_player_joins",
+		"chat_relay.notify_player_joins",
+		"chat_relay.both_player_joins",
+		"chat_relay.maintenance_player_joins",
+		"chat_relay.template_host_connections",
+		"chat_relay.notify_host_connections",
+		"chat_relay.both_host_connections",
+		"chat_relay.maintenance_host_connections",
+		"chat_relay.template_player_leaves",
+		"chat_relay.notify_player_leaves",
+		"chat_relay.both_player_leaves",
+		"chat_relay.maintenance_player_leaves",
+		"chat_relay.template_autosaves",
+		"chat_relay.notify_autosaves",
+		"chat_relay.both_autosaves",
+		"chat_relay.maintenance_autosaves",
+		"chat_relay.template_player_kicks",
+		"chat_relay.notify_player_kicks",
+		"chat_relay.both_player_kicks",
+		"chat_relay.maintenance_player_kicks",
+		"chat_relay.template_player_deaths",
+		"chat_relay.notify_player_deaths",
+		"chat_relay.both_player_deaths",
+		"chat_relay.maintenance_player_deaths",
+		"chat_relay.template_achievements",
+		"chat_relay.notify_achievements",
+		"chat_relay.both_achievements",
+		"chat_relay.maintenance_achievements",
+		"chat_relay.template_rocket_launched",
+		"chat_relay.notify_rocket_launched",
+		"chat_relay.both_rocket_launched",
+		"chat_relay.maintenance_rocket_launched",
+		"chat_relay.template_research_finished",
+		"chat_relay.notify_research_finished",
+		"chat_relay.both_research_finished",
+		"chat_relay.maintenance_research_finished"
+	],
+	"defaults": [
+		[
+			"default_server_id",
+			null
+		],
+		[
+			"discord_to_factorio",
+			true
+		],
+		[
+			"factorio_to_discord",
+			true
+		],
+		[
+			"default_channel_id",
+			null
+		],
+		[
+			"discord_invite",
+			null
+		],
+		[
+			"in_game_prefix",
+			"[discord]"
+		],
+		[
+			"message_template",
+			"[{instance_name}] {content}"
+		],
+		[
+			"player_chat_template",
+			null
+		],
+		[
+			"ping_coordinates",
+			"coordinates"
+		],
+		[
+			"separate_maintenance_channel",
+			null
+		],
+		[
+			"default_maintenance_channel_id",
+			null
+		],
+		[
+			"plugin_notifications",
+			{}
+		],
+		[
+			"notify_instance_status",
+			null
+		],
+		[
+			"maintenance_instance_status",
+			null
+		],
+		[
+			"both_instance_status",
+			false
+		],
+		[
+			"notify_player_joins",
+			null
+		],
+		[
+			"maintenance_player_joins",
+			null
+		],
+		[
+			"both_player_joins",
+			false
+		],
+		[
+			"notify_host_connections",
+			null
+		],
+		[
+			"maintenance_host_connections",
+			null
+		],
+		[
+			"both_host_connections",
+			false
+		],
+		[
+			"notify_player_leaves",
+			null
+		],
+		[
+			"maintenance_player_leaves",
+			null
+		],
+		[
+			"both_player_leaves",
+			false
+		],
+		[
+			"notify_autosaves",
+			null
+		],
+		[
+			"maintenance_autosaves",
+			null
+		],
+		[
+			"both_autosaves",
+			false
+		],
+		[
+			"notify_player_kicks",
+			null
+		],
+		[
+			"maintenance_player_kicks",
+			null
+		],
+		[
+			"both_player_kicks",
+			false
+		],
+		[
+			"notify_player_deaths",
+			null
+		],
+		[
+			"maintenance_player_deaths",
+			null
+		],
+		[
+			"both_player_deaths",
+			false
+		],
+		[
+			"notify_achievements",
+			null
+		],
+		[
+			"maintenance_achievements",
+			null
+		],
+		[
+			"both_achievements",
+			false
+		],
+		[
+			"notify_rocket_launched",
+			null
+		],
+		[
+			"maintenance_rocket_launched",
+			null
+		],
+		[
+			"both_rocket_launched",
+			false
+		],
+		[
+			"notify_research_finished",
+			null
+		],
+		[
+			"maintenance_research_finished",
+			null
+		],
+		[
+			"both_research_finished",
+			false
+		],
+		[
+			"template_instance_status",
+			null
+		],
+		[
+			"template_player_joins",
+			null
+		],
+		[
+			"template_host_connections",
+			null
+		],
+		[
+			"template_player_leaves",
+			null
+		],
+		[
+			"template_autosaves",
+			null
+		],
+		[
+			"template_player_kicks",
+			null
+		],
+		[
+			"template_player_deaths",
+			null
+		],
+		[
+			"template_achievements",
+			null
+		],
+		[
+			"template_rocket_launched",
+			null
+		],
+		[
+			"template_research_finished",
+			null
+		]
+	],
+	"previewEvents": [
+		{
+			"value": "CHAT",
+			"label": "Chat"
+		},
+		{
+			"value": "INSTANCE",
+			"label": "Instance status"
+		},
+		{
+			"value": "JOIN",
+			"label": "Player joins"
+		},
+		{
+			"value": "HOST",
+			"label": "Host connections"
+		},
+		{
+			"value": "LEAVE",
+			"label": "Player leaves"
+		},
+		{
+			"value": "AUTOSAVE",
+			"label": "Autosaves"
+		},
+		{
+			"value": "KICK",
+			"label": "Player kicks"
+		},
+		{
+			"value": "DEATH",
+			"label": "Player deaths"
+		},
+		{
+			"value": "ACHIEVEMENT",
+			"label": "Achievements"
+		},
+		{
+			"value": "ROCKET",
+			"label": "Rocket launched"
+		},
+		{
+			"value": "RESEARCH",
+			"label": "Research Complete"
+		},
+		{
+			"value": "TRANSFER",
+			"label": "Player transfer"
+		},
+		{
+			"value": "RECONNECT",
+			"label": "Player reconnect"
+		}
+	],
+	"testEvents": [
+		{
+			"value": "INSTANCE",
+			"label": "Instance status"
+		},
+		{
+			"value": "JOIN",
+			"label": "Player joins"
+		},
+		{
+			"value": "HOST",
+			"label": "Host connections"
+		},
+		{
+			"value": "LEAVE",
+			"label": "Player leaves"
+		},
+		{
+			"value": "AUTOSAVE",
+			"label": "Autosaves"
+		},
+		{
+			"value": "KICK",
+			"label": "Player kicks"
+		},
+		{
+			"value": "DEATH",
+			"label": "Player deaths"
+		},
+		{
+			"value": "ACHIEVEMENT",
+			"label": "Achievements"
+		},
+		{
+			"value": "ROCKET",
+			"label": "Rocket launched"
+		},
+		{
+			"value": "RESEARCH",
+			"label": "Research Complete"
+		}
+	],
+	"events": [
+		{
+			"kind": "CHAT",
+			"field": "chat_relay.player_chat_template",
+			"placeholders": [
+				"user"
+			],
+			"examples": {},
+			"body": "**`{user}`**: {content}",
+			"unnamed": "**`{user}`**: {content}",
+			"inherited": "[Nauvis Hub] **`Ada`**: Copper is running low 📍 Nauvis (-23.5, 18)",
+			"edited": "[Nauvis Hub] Edited **`Ada`**: Copper is running low 📍 Nauvis (-23.5, 18)",
+			"standalone": "**`Ada`**: Copper is running low 📍 Nauvis (-23.5, 18)",
+			"noSource": "Edited **`Ada`**: Copper is running low 📍 Nauvis (-23.5, 18)",
+			"oldHost": "[Nauvis Hub] Edited **`Ada`**: Copper is running low 📍 Nauvis (-23.5, 18)"
+		},
+		{
+			"kind": "INSTANCE",
+			"field": "chat_relay.template_instance_status",
+			"placeholders": [
+				"status"
+			],
+			"examples": {
+				"status": "STARTED"
+			},
+			"body": "**INSTANCE {status}**",
+			"unnamed": "**INSTANCE {instance_name} {status}**",
+			"inherited": "[Vulcanus] **INSTANCE STARTED**",
+			"edited": "[Vulcanus] Edited **INSTANCE STARTED**",
+			"standalone": "**INSTANCE Vulcanus STARTED**",
+			"noSource": "Edited **INSTANCE Vulcanus STARTED**",
+			"oldHost": "[Vulcanus] Edited **INSTANCE STARTED**"
+		},
+		{
+			"kind": "JOIN",
+			"field": "chat_relay.template_player_joins",
+			"placeholders": [
+				"user",
+				"online",
+				"action"
+			],
+			"examples": {
+				"user": "Ada",
+				"online": "3",
+				"action": "joined the game"
+			},
+			"body": "**`{user}`** {action} · {online} online",
+			"unnamed": "**`{user}`** {action} · {online} online",
+			"inherited": "[Nauvis Hub] **`Ada`** joined the game · 3 online",
+			"edited": "[Nauvis Hub] Edited **`Ada`** joined the game · 3 online",
+			"standalone": "**`Ada`** joined the game · 3 online",
+			"noSource": "Edited **`Ada`** joined the game · 3 online",
+			"oldHost": "[Nauvis Hub] **`Ada`** joined the game · 3 online"
+		},
+		{
+			"kind": "HOST",
+			"field": "chat_relay.template_host_connections",
+			"placeholders": [
+				"status"
+			],
+			"examples": {
+				"status": "CONNECTED"
+			},
+			"body": "**HOST {status}**",
+			"unnamed": "**HOST {host_name} {status}**",
+			"inherited": "[Example host] **HOST CONNECTED**",
+			"edited": "[Example host] Edited **HOST CONNECTED**",
+			"standalone": "**HOST Example host CONNECTED**",
+			"noSource": "Edited **HOST Example host CONNECTED**",
+			"oldHost": "[Example host] Edited **HOST CONNECTED**"
+		},
+		{
+			"kind": "LEAVE",
+			"field": "chat_relay.template_player_leaves",
+			"placeholders": [
+				"user",
+				"online",
+				"action"
+			],
+			"examples": {
+				"user": "Ada",
+				"online": "2",
+				"action": "left the game"
+			},
+			"body": "**`{user}`** {action} · {online} online",
+			"unnamed": "**`{user}`** {action} · {online} online",
+			"inherited": "[Fulgora] **`Ada`** left the game · 2 online",
+			"edited": "[Fulgora] Edited **`Ada`** left the game · 2 online",
+			"standalone": "**`Ada`** left the game · 2 online",
+			"noSource": "Edited **`Ada`** left the game · 2 online",
+			"oldHost": "[Fulgora] **`Ada`** left the game · 2 online"
+		},
+		{
+			"kind": "AUTOSAVE",
+			"field": "chat_relay.template_autosaves",
+			"placeholders": [
+				"filename"
+			],
+			"examples": {
+				"filename": "_autosave2.zip"
+			},
+			"body": "Autosave complete · {filename}",
+			"unnamed": "Autosave complete · {filename}",
+			"inherited": "[Gleba] Autosave complete · `_autosave2.zip`",
+			"edited": "[Gleba] Edited Autosave complete · `_autosave2.zip`",
+			"standalone": "Autosave complete · `_autosave2.zip`",
+			"noSource": "Edited Autosave complete · `_autosave2.zip`",
+			"oldHost": "[Gleba] Autosave complete · `_autosave2.zip`"
+		},
+		{
+			"kind": "KICK",
+			"field": "chat_relay.template_player_kicks",
+			"placeholders": [
+				"user",
+				"online",
+				"action"
+			],
+			"examples": {
+				"user": "Ada",
+				"online": "2",
+				"action": "was kicked. Reason: Spamming"
+			},
+			"body": "**`{user}`** {action} · {online} online",
+			"unnamed": "**`{user}`** {action} · {online} online",
+			"inherited": "[Gleba] **`Ada`** was kicked. Reason: Spamming · 2 online",
+			"edited": "[Gleba] Edited **`Ada`** was kicked. Reason: Spamming · 2 online",
+			"standalone": "**`Ada`** was kicked. Reason: Spamming · 2 online",
+			"noSource": "Edited **`Ada`** was kicked. Reason: Spamming · 2 online",
+			"oldHost": "[Gleba] **`Ada`** was kicked. Reason: Spamming · 2 online"
+		},
+		{
+			"kind": "DEATH",
+			"field": "chat_relay.template_player_deaths",
+			"placeholders": [
+				"user",
+				"cause",
+				"death_action"
+			],
+			"examples": {
+				"user": "Ada",
+				"cause": "a big biter",
+				"death_action": "was killed by a big biter"
+			},
+			"body": "**`{user}`** {death_action}. 💀",
+			"unnamed": "**`{user}`** {death_action}. 💀",
+			"inherited": "[Nauvis Hub] **`Ada`** was killed by a big biter. 💀",
+			"edited": "[Nauvis Hub] Edited **`Ada`** was killed by a big biter. 💀",
+			"standalone": "**`Ada`** was killed by a big biter. 💀",
+			"noSource": "Edited **`Ada`** was killed by a big biter. 💀",
+			"oldHost": "[Nauvis Hub] **`Ada`** was killed by a big biter. 💀"
+		},
+		{
+			"kind": "ACHIEVEMENT",
+			"field": "chat_relay.template_achievements",
+			"placeholders": [
+				"user",
+				"achievement"
+			],
+			"examples": {
+				"user": "Ada",
+				"achievement": "Getting on track"
+			},
+			"body": "**`{user}`** unlocked an achievement! 🏆",
+			"unnamed": "**`{user}`** unlocked an achievement! 🏆",
+			"inherited": "[Nauvis Hub] **`Ada`** unlocked an achievement! 🏆",
+			"edited": "[Nauvis Hub] Edited **`Ada`** unlocked an achievement! 🏆",
+			"standalone": "**`Ada`** unlocked an achievement! 🏆",
+			"noSource": "Edited **`Ada`** unlocked an achievement! 🏆",
+			"oldHost": "[Nauvis Hub] **`Ada`** unlocked an achievement! 🏆"
+		},
+		{
+			"kind": "ROCKET",
+			"field": "chat_relay.template_rocket_launched",
+			"placeholders": [
+				"count",
+				"rocket_noun"
+			],
+			"examples": {
+				"count": "100",
+				"rocket_noun": "rockets"
+			},
+			"body": "{count} {rocket_noun} launched",
+			"unnamed": "{count} {rocket_noun} launched",
+			"inherited": "[Nauvis Hub] 100 rockets launched",
+			"edited": "[Nauvis Hub] Edited 100 rockets launched",
+			"standalone": "100 rockets launched",
+			"noSource": "Edited 100 rockets launched",
+			"oldHost": "[Nauvis Hub] 100 rockets launched"
+		},
+		{
+			"kind": "RESEARCH",
+			"field": "chat_relay.template_research_finished",
+			"placeholders": [
+				"technology",
+				"research"
+			],
+			"examples": {
+				"technology": "Mining productivity 6",
+				"research": "Mining productivity at level 6"
+			},
+			"body": "{research} has been researched",
+			"unnamed": "{research} has been researched",
+			"inherited": "[Nauvis Hub] Mining productivity at level 6 has been researched",
+			"edited": "[Nauvis Hub] Edited Mining productivity at level 6 has been researched",
+			"standalone": "Mining productivity at level 6 has been researched",
+			"noSource": "Edited Mining productivity at level 6 has been researched",
+			"oldHost": "[Nauvis Hub] Mining productivity at level 6 has been researched"
+		},
+		{
+			"kind": "TRANSFER",
+			"field": "chat_relay.template_player_transfers",
+			"placeholders": [
+				"user",
+				"from_instance",
+				"to_instance",
+				"online"
+			],
+			"examples": {
+				"user": "Ada",
+				"from_instance": "Nauvis Hub",
+				"to_instance": "Fulgora",
+				"online": "3"
+			},
+			"body": "**`{user}`** moved from {from_instance} to {to_instance} · {online} online",
+			"unnamed": "**`{user}`** moved from {from_instance} to {to_instance} · {online} online",
+			"inherited": "[Fulgora] **`Ada`** moved from Nauvis Hub to Fulgora · 3 online",
+			"edited": "[Fulgora] Edited **`Ada`** moved from Nauvis Hub to Fulgora · 3 online",
+			"standalone": "**`Ada`** moved from Nauvis Hub to Fulgora · 3 online",
+			"noSource": "Edited **`Ada`** moved from Nauvis Hub to Fulgora · 3 online",
+			"oldHost": "[Fulgora] **`Ada`** moved from Nauvis Hub to Fulgora · 3 online"
+		},
+		{
+			"kind": "RECONNECT",
+			"field": "chat_relay.template_player_reconnects",
+			"placeholders": [
+				"user",
+				"online",
+				"to_instance"
+			],
+			"examples": {
+				"user": "Ada",
+				"online": "3",
+				"to_instance": "Fulgora"
+			},
+			"body": "**`{user}`** reconnected to {to_instance} · {online} online",
+			"unnamed": "**`{user}`** reconnected to {to_instance} · {online} online",
+			"inherited": "[Fulgora] **`Ada`** reconnected to Fulgora · 3 online",
+			"edited": "[Fulgora] Edited **`Ada`** reconnected to Fulgora · 3 online",
+			"standalone": "**`Ada`** reconnected to Fulgora · 3 online",
+			"noSource": "Edited **`Ada`** reconnected to Fulgora · 3 online",
+			"oldHost": "[Fulgora] **`Ada`** reconnected to Fulgora · 3 online"
+		}
+	]
+}

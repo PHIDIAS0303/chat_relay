@@ -1,8 +1,9 @@
 import {MessageTemplate} from "../lib/messages.js";
 import {fieldKey, fitsEvent, pluginSchema, pluginValues, validatePluginTemplate} from "../lib/pluginTemplates.js";
-import {exampleMessage, sampleInstance, sampleValues} from "../lib/samples.js";
+import {exampleMessage, previewCases, sampleInstance, sampleValues} from "../lib/samples.js";
 import {decodeOverride, encodeOverride} from "../lib/templateMode.js";
-import {editableBody, eventVariables, type TemplateKind} from "../lib/templates.js";
+import {descriptor} from "../lib/events/catalog.js";
+import {editableBody, type TemplateKind} from "../lib/templates.js";
 import type {PluginTemplateNotice} from "../index.js";
 import {DiscordLine} from "./DiscordLine.js";
 import type {PreviewProps} from "./TestDialog.js";
@@ -13,13 +14,15 @@ export type Samples = Pick<PreviewProps, Drafts> & {
 };
 export type SampleEvent = TemplateKind | PluginTemplateNotice;
 
-function sampleFormat(event: SampleEvent, props: Samples, shared: boolean) {
+function sampleFormat(
+	event: SampleEvent, props: Samples, shared: boolean, example?: ReturnType<typeof previewCases>[number]["example"],
+) {
 	const {template, templates, pluginOverrides, variables} = props;
-	const example = (name: string) => variables.find(item => item.name === name)?.example;
-	const options = {hostName: "Example host", instance: {...sampleInstance, shared: example}};
+	const examples = Object.fromEntries(variables.map(item => [item.name, item.example]));
+	const options = {hostName: "Example host", instance: {...sampleInstance, examples}, mode: "preview" as const};
 	if (typeof event === "string") {
 		const format = MessageTemplate.forEvent(event, template, shared ? null : templates[event], {
-			...options, values: sampleValues(event),
+			...options, values: sampleValues(event, undefined, example),
 		});
 		return {format};
 	}
@@ -39,8 +42,7 @@ export function sampleValue(event: SampleEvent, key: string) {
 		const values = pluginValues(event.fields);
 		return values[fieldKey(key, values)]?.label;
 	}
-	if (event === "CHAT" && key === "user") { return "Ada"; }
-	return eventVariables(event, sampleValues(event))[key];
+	return descriptor(event).fields[key]?.example;
 }
 
 /** Settings and Templates share the same drafts and sample data, without provider calls. */
@@ -61,7 +63,8 @@ export function previewLine(event: SampleEvent, props: Samples, shared = false, 
 	const field = typeof event === "string" ? key : fieldKey(key, pluginValues(event.fields));
 	let tagged = render(format.markPreview(field, marker), inherited ? source?.markPreview(field, marker) : source);
 	// Mark substitutions in inherited wording without ever changing a saved template.
-	if (typeof event === "string" && !shared && !props.templates[event] && (key !== "content" || event === "CHAT")) {
+	if (typeof event === "string" && !shared && !props.templates[event]
+		&& (key !== "content" || descriptor(event).binding.type === "chat")) {
 		const override = encodeOverride(editableBody(event, props.template), true);
 		const body = sampleFormat(event, {...props, templates: {...props.templates, [event]: override}}, false).format;
 		const marked = render(body.markPreview(field, marker));
@@ -80,12 +83,25 @@ export function previewLine(event: SampleEvent, props: Samples, shared = false, 
 		}
 	}
 	if (!tagged.includes(marker) || tagged.replaceAll(marker, "") !== text) {
-		return {text, attachment: event === "ACHIEVEMENT" && key === "achievement" && props.images !== undefined};
+		const media = typeof event === "string" && descriptor(event).capabilities.presentation;
+		return {text, attachment: Boolean(media && key === media.field && props.images !== undefined)};
 	}
 	return {text: tagged, marker};
 }
 
 export type PreviewLine = ReturnType<typeof previewLine>;
+
+export function AdditionalPreviews({kind, samples}: {kind: TemplateKind, samples: Samples}) {
+	const now = Math.floor(Date.now() / 1000);
+	return previewCases(kind, samples.templates[kind]).map(({label, example}) => {
+		const {format} = sampleFormat(kind, samples, false, example);
+		const text = exampleMessage(kind, undefined, format, now, samples.pingMode, example);
+		return <div key={label} className="cr-message" role="group" aria-label={label}>
+			<small className="cr-muted">{label}</small>
+			<div>{text ? <DiscordLine text={text} /> : <em>No message</em>}</div>
+		</div>;
+	});
+}
 
 export function PreviewMessage({event, samples}: {event: SampleEvent, samples: Samples}) {
 	return <DiscordLine {...previewLine(event, samples)} />;

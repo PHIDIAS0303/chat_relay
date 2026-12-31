@@ -20,6 +20,17 @@ function controller() {
 }
 
 describe("LookupCache", () => {
+	it("a missing permission skips field, timer and save checks without blocking a config edit", async () => {
+		const {asked, ask} = controller();
+		const cache = new LookupCache(ask, false);
+		cache.request("field");
+		expect(cache.get("field")).toEqual({state: "denied"});
+		await cache.refresh("timer");
+		cache.clear();
+		expect(saveable(await cache.settled("review"))).toBe("yes");
+		expect(asked).toEqual([]);
+	});
+
 	it("invalidates failed lists without fetching hidden lists or interrupting active requests", async () => {
 		const {asked, ask, answer} = controller();
 		const cache = new LookupCache(ask);

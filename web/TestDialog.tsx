@@ -1,5 +1,5 @@
 import {descriptor} from "../lib/events/catalog.js";
-import {useContext, useState} from "react";
+import {useContext, useLayoutEffect, useRef, useState} from "react";
 import {ControlContext} from "@clusterio/web_ui";
 import {Button, Modal, Select, Typography, message} from "antd";
 import {SendOutlined} from "@ant-design/icons";
@@ -44,8 +44,12 @@ export interface TestProps extends PreviewProps {
 
 /** Only a deliberate test needs a real route. Opening the dialog never posts to Discord. */
 export function TestDialog(props: TestProps) {
-	const [open, setOpen] = useState(false);
 	if (!props.allowed || (!props.shared && !testEvents.some(item => item.value === props.event))) { return null; }
+	return <TestButton {...props} />;
+}
+
+function TestButton(props: TestProps) {
+	const [open, setOpen] = useState(false);
 	const waiting = !props.connected || props.tokenChanged;
 	return <>
 		<Button icon={<SendOutlined />} disabled={props.invalid || waiting}
@@ -66,6 +70,9 @@ function TestForm(props: TestProps & {close: () => void}) {
 	const control = useContext(ControlContext);
 	const {channels} = useLookups();
 	const [sending, setSending] = useState(false);
+	// Losing access while sending must not reveal the destination or trigger another channel check.
+	const pending = useRef(false);
+	useLayoutEffect(() => () => { pending.current = false; }, [channels]);
 	const [kind, setKind] = useState<TestKind>(() => (
 		testEvents.find(item => item.value === props.event)?.value ?? testEvents[0].value
 	));
@@ -98,6 +105,7 @@ function TestForm(props: TestProps & {close: () => void}) {
 	const blocked = reason();
 	const send = async () => {
 		if (blocked || !route || !place || sending) { return; }
+		pending.current = true;
 		setSending(true);
 		const own = validateTemplateOverride(props.shared ? null : props.templates[kind], kind);
 		const layout = validateTemplate(template).effective;
@@ -107,14 +115,17 @@ function TestForm(props: TestProps & {close: () => void}) {
 				own.text || layout, route.both, own.text ? true : undefined,
 				own.text && own.wrapped ? layout : undefined,
 			));
+			if (!pending.current) { return; }
 			close();
 			message.success(route.both
 				? "Test sent to both channels" : `Test sent to ${place.guildName} / #${place.channelName}`);
 		} catch (err) {
+			if (!pending.current) { return; }
 			if (route.chat) { void channels.refresh(route.chat); }
 			if (route.maintenance) { void channels.refresh(route.maintenance); }
 			message.error(err instanceof Error ? err.message : "Check Discord before retrying.");
 		} finally {
+			pending.current = false;
 			setSending(false);
 		}
 	};

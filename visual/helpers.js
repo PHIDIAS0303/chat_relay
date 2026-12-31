@@ -28,6 +28,10 @@ export async function openDashboard(page, outage = "", options = {}) {
 	if (!realTime) { await page.clock.install({time: new Date("2026-12-09T08:05:03Z")}); }
 	const motion = process.env.COMMANDS_MOTION === "on" ? "&motion=on" : "";
 	await page.goto(`/?outage=${outage}${motion}`);
+	if (outage.startsWith("no-channel-check")) {
+		await expect(routingTable(page).getByRole("row", {name: /Dev Two/})).toBeVisible();
+		return;
+	}
 	if (outage === "new-bot") {
 		await expect(page.getByText("Connected", {exact: true})).toBeVisible();
 		await page.waitForFunction(() => Boolean(window.replyServers));

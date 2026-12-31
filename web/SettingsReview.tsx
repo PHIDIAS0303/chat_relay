@@ -1,4 +1,5 @@
-import {useSyncExternalStore} from "react";
+import {useLayoutEffect, useRef, useSyncExternalStore} from "react";
+import {ValidationError} from "@clusterio/lib";
 import {Button} from "antd";
 import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
 import {templateForField} from "../lib/templates.js";
@@ -143,6 +144,9 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const {settings, rows, lookups, tab, openTab, onTokenStored, onAllStored, onDiscard} = props;
 	useSyncExternalStore(lookups.channels.subscribe, lookups.channels.getVersion);
 	useSyncExternalStore(lookups.invites.subscribe, lookups.invites.getVersion);
+	// Stop waiting for a Discord answer if access changes before the first write.
+	const cancelChecks = useRef<() => void>();
+	useLayoutEffect(() => () => cancelChecks.current?.(), [lookups]);
 
 	const edits = [...settings.edits.values()];
 	const incomplete = rows.filter(row => row.cells.selection.assignment === "incomplete");
@@ -168,16 +172,25 @@ export function SettingsReview(props: SettingsReviewProps) {
 
 	const save = async () => {
 		if (problem) { return; }
+		const cancelled = new Promise<null>(resolve => { cancelChecks.current = () => resolve(null); });
 		await settings.save({
 			isRefused: async edit => {
 				const lookup = lookupOf(edit, lookups);
-				if (lookup?.key) { await lookup.cache.settled(lookup.key); }
+				if (lookup?.key) {
+					const answer = await Promise.race([lookup.cache.settled(lookup.key), cancelled]);
+					if (answer === null) {
+						throw new ValidationError(
+							"Discord lookup access changed. Nothing was saved. Review your edits again.",
+						);
+					}
+				}
 				return isRefused(lookup);
 			},
 			nameOf: owner => rowName(rows, owner),
 			onTokenStored,
 			onAllStored,
 		});
+		cancelChecks.current = undefined;
 	};
 
 	const targets = edits.length ? noticeTargets(rows, lookups.channels) : [];

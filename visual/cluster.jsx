@@ -9,7 +9,7 @@ import {
 	ApplyIconSyncRequest, IconJobRequest, IconThumbnailsRequest, IconPacksRequest,
 	PackIconDoctorRequest,
 	PluginNoticesRequest, PluginTemplatesRequest, PluginTemplateSourcesRequest, TestNotificationRequest,
-	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, DEFAULT_TEMPLATE,
+	BotStatus, BotStatusRequest, ChannelCheckResult, CheckChannelRequest, CHECK_CHANNEL_PERMISSION, DEFAULT_TEMPLATE,
 	CheckInviteRequest, ImageExportRequest, InviteCheckResult, ListChannelsRequest, ListServersRequest, NOTICES,
 } from "../index";
 import {AtlasShareRequest} from "../lib/pings";
@@ -52,6 +52,17 @@ for (const item of Object.values(NOTICES)) {
 }
 
 const outage = new URLSearchParams(location.search).get("outage");
+let canCheck = !outage?.startsWith("no-channel-check");
+window.deniedLookups = 0;
+window.setChannelAccess = allowed => {
+	canCheck = allowed;
+	window.dispatchEvent(new Event("channel-access"));
+};
+if (outage === "no-channel-check-server") {
+	delete config[fields.DEFAULT_CHANNEL];
+	config[fields.DEFAULT_SERVER] = server.id;
+	config[fields.INVITE] = "welcome";
+}
 if (outage === "provider-schema") {
 	config["chat_relay.plugin_templates"] = JSON.stringify({
 		"statistics.session_ended": {
@@ -130,12 +141,36 @@ function imageExport() {
 	return {achievements: 0, research: 0};
 }
 
+function checkLookupAccess(request) {
+	if (request instanceof CheckChannelRequest) { window.channelChecks = (window.channelChecks ?? 0) + 1; }
+	if (!canCheck && request.constructor.permission === CHECK_CHANNEL_PERMISSION) {
+		window.deniedLookups += 1;
+		throw new Error("Permission denied");
+	}
+}
+
+function inviteCheck(invite) {
+	const place = invite === "welcome" ? {
+		guildId: remote.id, guildName: remote.name, guildIcon: null, channelName: "welcome",
+	} : null;
+	const result = invite === "expired"
+		? new InviteCheckResult("refused", "Expired", ["Expired"], null, null, null, null)
+		: new InviteCheckResult("ok", null, [], place, null, null, null);
+	if (window.holdInvite) {
+		return new Promise(resolve => { window.finishInvite = () => resolve(result); });
+	}
+	return result;
+}
+
 const checks = new Map();
 function channelCheck(id) {
 	const guild = remoteChannels.some(item => item.id === id) ? remote : server;
 	const channel = [...channels, ...remoteChannels].find(item => item.id === id);
 	const count = (checks.get(id) ?? 0) + 1;
 	checks.set(id, count);
+	if (outage === "lookup-interrupted" && channel === chat && count === 2) {
+		throw new Error("Channel lookup interrupted");
+	}
 	if (outage === "template-checks" && channel === second && count === 1) {
 		return new Promise(resolve => {
 			window.finishCheck = () => resolve(new ChannelCheckResult("refused", "no access", null, [], null));
@@ -714,6 +749,7 @@ export const ControlContext = createContext({
 		return "Online players (1):\n  Ada (online)\n";
 	},
 	async send(request) {
+		checkLookupAccess(request);
 		const response = previewResponse(request);
 		if (response !== undefined) { return response; }
 		if (request instanceof ControllerConfigGetRequest) {
@@ -739,14 +775,16 @@ export const ControlContext = createContext({
 		if (request instanceof InstanceSettingsSaveRequest) { return saveInstance(request); }
 		if (request instanceof TestNotificationRequest) {
 			window.testNotice = request;
+			if (window.holdTest) {
+				return new Promise((resolve, reject) => {
+					window.finishTest = ok => {
+						if (ok) { resolve(); } else { reject(new Error("Test failed in #chat")); }
+					};
+				});
+			}
 			return undefined;
 		}
-		if (request instanceof CheckInviteRequest) {
-			if (request.invite === "expired") {
-				return new InviteCheckResult("refused", "Expired", ["Expired"], null, null, null, null);
-			}
-			return new InviteCheckResult("ok", null, [], null, null, null, null);
-		}
+		if (request instanceof CheckInviteRequest) { return inviteCheck(request.invite); }
 		if (request instanceof ListServersRequest) {
 			if (outage === "new-bot" && !window.joinedServer) {
 				return new Promise(resolve => { window.replyServers = resolve; });
@@ -764,10 +802,7 @@ export const ControlContext = createContext({
 			}
 			return {listed: true, channels: request.server === remote.id ? remoteChannels : channels};
 		}
-		if (request instanceof CheckChannelRequest) {
-			window.channelChecks = (window.channelChecks ?? 0) + 1;
-			return channelCheck(request.channel);
-		}
+		if (request instanceof CheckChannelRequest) { return channelCheck(request.channel); }
 		throw new Error("Unexpected request in dashboard fixture");
 	},
 });
@@ -775,10 +810,15 @@ const settingsAccess = permission => (
 	!(outage === "controller-reader" && permission === "core.controller.update_config")
 		&& !(outage === "no-controller" && permission === "core.controller.get_config")
 		&& !(outage === "hidden-instances" && permission === "core.instance.get_config")
-		&& !(outage?.startsWith("no-channel-check") && permission === "chat_relay.channel.check")
 );
 export function useAccount() {
 	const [canRemove, setCanRemove] = useState(outage !== "no-remove");
+	const [channelAccess, setChannelAccess] = useState(canCheck);
+	useEffect(() => {
+		const change = () => setChannelAccess(canCheck);
+		window.addEventListener("channel-access", change);
+		return () => window.removeEventListener("channel-access", change);
+	}, []);
 	useEffect(() => {
 		if (outage !== "remove-revoked") { return; }
 		const change = event => setCanRemove(event.detail);
@@ -787,6 +827,7 @@ export function useAccount() {
 	}, []);
 	return {
 		hasPermission: permission => commandAccess(permission)
+			&& (channelAccess || permission !== CHECK_CHANNEL_PERMISSION)
 			&& !(outage === "reader" && permission === "chat_relay.icons.manage")
 			&& !(outage === "no-rename" && permission === "chat_relay.emojis.rename")
 			&& (canRemove || permission !== "chat_relay.emojis.remove")

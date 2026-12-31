@@ -25,7 +25,7 @@ function Identity({id, person, children}: {id: string, person?: Person, children
 export function Member({guild, id}: {guild: string, id: string}) {
 	const answer = useLookup(useLookups().people, `${guild}/${id}`);
 	if (!answer || answer.state === "asking") { return <Identity id={id}>Loading…</Identity>; }
-	if (answer.state === "failed" || !answer.result.listed) {
+	if (answer.state !== "answered" || !answer.result.listed) {
 		return <Identity id={id}>Discord did not answer</Identity>;
 	}
 	const person = answer.result.people.find(one => one.id === id);
@@ -64,7 +64,7 @@ export function People({guild, query, selected, onChange, matchingRoles}: {
 		</>;
 	}
 	if (!answer || answer.state === "asking") { return <span role="status">Searching…</span>; }
-	if (answer.state === "failed" || !answer.result.listed) {
+	if (answer.state !== "answered" || !answer.result.listed) {
 		return <span role="status">Discord did not answer. Try again later.</span>;
 	}
 	if (!answer.result.people.length) { return matchingRoles ? null : <span role="status">Nobody found</span>; }

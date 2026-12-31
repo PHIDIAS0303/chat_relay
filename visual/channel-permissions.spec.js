@@ -212,15 +212,53 @@ test("Commands can still list roles when the server name cannot be checked", asy
 	await expect(tab.getByText("Solar", {exact: true})).toBeVisible();
 });
 
+async function holdTestReply(page) {
+	await openTemplates(page);
+	await editEvent(page, "Player joins");
+	await page.evaluate(() => { window.holdTest = true; });
+	await page.getByRole("button", {name: /Send test/}).click();
+	await button(page, "Send to #chat").click();
+	await page.waitForFunction(() => Boolean(window.finishTest));
+}
+
+test("a successful test names the destination while the form still has access", async ({page}) => {
+	await openDashboard(page);
+	await holdTestReply(page);
+	await page.evaluate(() => window.finishTest(true));
+	await expect(page.getByText("Test sent to Solar / #chat", {exact: true})).toBeVisible();
+});
+
+test("a failed test rechecks the channel for a retry while the form still has access", async ({page}) => {
+	await openDashboard(page);
+	await holdTestReply(page);
+	const before = await page.evaluate(() => window.channelChecks);
+	await page.evaluate(() => window.finishTest(false));
+	await expect(page.getByText("Test failed in #chat", {exact: true})).toBeVisible();
+	expect(await page.evaluate(() => window.channelChecks)).toBe(before + 1);
+	await expect(button(page, "Send to #chat")).toBeEnabled();
+});
+
 for (const ok of [false, true]) {
+	test(`leaving Chat Relay still reports test ${ok ? "success" : "failure"} without a lookup`, async ({page}) => {
+		await openDashboard(page, "commands-sidebar");
+		await page.getByRole("link", {name: "Instances", exact: true}).click();
+		await expect(page).toHaveURL(/\/instances$/);
+		const backToInstances = await page.evaluate(() => history.length);
+		await page.getByRole("link", {name: "Chat Relay", exact: true}).click();
+		await holdTestReply(page);
+		await page.evaluate(length => history.go(length - history.length), backToInstances);
+		await expect(page).toHaveURL(/\/instances$/);
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		const before = await page.evaluate(() => window.channelChecks);
+		await page.evaluate(result => window.finishTest(result), ok);
+		const outcome = ok ? "Test sent" : "Test failed. Check Discord before retrying.";
+		await expect(page.getByText(outcome, {exact: true})).toBeVisible();
+		expect(await page.evaluate(() => window.channelChecks)).toBe(before);
+	});
+
 	test(`a late test ${ok ? "success" : "failure"} cannot reveal or recheck a revoked channel`, async ({page}) => {
 		await openDashboard(page);
-		await openTemplates(page);
-		await editEvent(page, "Player joins");
-		await page.evaluate(() => { window.holdTest = true; });
-		await page.getByRole("button", {name: /Send test/}).click();
-		await button(page, "Send to #chat").click();
-		await page.waitForFunction(() => Boolean(window.finishTest));
+		await holdTestReply(page);
 		await access(page, false);
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 		await page.evaluate(result => window.finishTest(result), ok);

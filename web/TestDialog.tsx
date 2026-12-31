@@ -70,7 +70,7 @@ function TestForm(props: TestProps & {close: () => void}) {
 	const control = useContext(ControlContext);
 	const {channels} = useLookups();
 	const [sending, setSending] = useState(false);
-	// Losing access while sending must not reveal the destination or trigger another channel check.
+	// Once the form closes we can report the outcome, but cannot assume access to the destination.
 	const pending = useRef(false);
 	useLayoutEffect(() => () => { pending.current = false; }, [channels]);
 	const [kind, setKind] = useState<TestKind>(() => (
@@ -115,12 +115,12 @@ function TestForm(props: TestProps & {close: () => void}) {
 				own.text || layout, route.both, own.text ? true : undefined,
 				own.text && own.wrapped ? layout : undefined,
 			));
-			if (!pending.current) { return; }
+			if (!pending.current) { message.success("Test sent"); return; }
 			close();
 			message.success(route.both
 				? "Test sent to both channels" : `Test sent to ${place.guildName} / #${place.channelName}`);
 		} catch (err) {
-			if (!pending.current) { return; }
+			if (!pending.current) { message.error("Test failed. Check Discord before retrying."); return; }
 			if (route.chat) { void channels.refresh(route.chat); }
 			if (route.maintenance) { void channels.refresh(route.maintenance); }
 			message.error(err instanceof Error ? err.message : "Check Discord before retrying.");

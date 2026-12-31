@@ -192,6 +192,29 @@ test("an event sent to both channels names Regular and Maintenance", async ({pag
 
 const pairedOn = "On · Only in channels that receive both joins and leaves";
 
+for (const name of ["Player transfer", "Player reconnect"]) {
+	test(`${name} stays on through Regular when Player leaves lacks a maintenance channel`, async ({page}) => {
+		await openDashboard(page, "leave-both");
+		await page.getByRole("button", {name: "Reset Dev Two to default"}).click();
+		await openTemplates(page);
+		const paired = entry(page, name);
+		const leaves = entry(page, "Player leaves");
+		await expect(leaves).toHaveAccessibleDescription("On · Regular and Maintenance");
+		await expect(paired).toHaveAccessibleDescription(pairedOn);
+
+		// Both instances share #chat. Only Dev One has its own maintenance channel.
+		await settings(page);
+		await clearPicker(page, "Maintenance channel for Default");
+		await openTemplates(page);
+		await expect(entry(page, "Player joins")).toHaveAccessibleDescription("On · Regular");
+		await expect(leaves).toHaveAccessibleDescription(missingDevTwo);
+		await expectIcon(leaves, "warning");
+		await expect(paired).toHaveAccessibleDescription(pairedOn);
+		await expectIcon(paired, "on");
+		expect(await writes(page)).toEqual([undefined, undefined]);
+	});
+}
+
 test("joins and leaves must both be enabled before either paired event is on", async ({page}) => {
 	await openDashboard(page, "mixed");
 	await openTemplates(page);
@@ -330,6 +353,17 @@ test("a direct link replaces the pending spinner with a warning when Discord ref
 	await expectIcon(chat, "warning");
 });
 
+test("one verified instance can reconnect while a second is pending or refused", async ({page}) => {
+	await pendingChat(page);
+	const transfer = entry(page, "Player transfer");
+	const reconnect = entry(page, "Player reconnect");
+	await expect(reconnect).toHaveAccessibleDescription(pairedOn);
+	await expect(transfer).toHaveAccessibleDescription("Checking channels…");
+	await page.evaluate(() => window.finishCheck());
+	await expect(transfer).toHaveAccessibleDescription("Check regular channel access");
+	await expect(reconnect).toHaveAccessibleDescription(pairedOn);
+});
+
 test("an empty maintenance picker stays missing while the regular check resolves", async ({page}) => {
 	const chat = await pendingChat(page);
 	await settings(page);
@@ -370,6 +404,16 @@ test("a direct link reports denied access without requesting channel checks", as
 		.toHaveAccessibleDescription("Check access · Cannot verify Discord channels");
 	await expect(entry(page, "Autosaves")).toHaveAccessibleDescription("Off");
 	expect(await page.evaluate(() => window.channelChecks)).toBeUndefined();
+});
+
+test("visiting Settings first cannot turn on pairing without lookup permission", async ({page}) => {
+	await openDashboard(page);
+	await page.goto("/?outage=no-channel-check");
+	await page.getByRole("button", {name: "Reset Dev Two to default"}).click();
+	await openTemplates(page);
+	for (const name of ["Player transfer", "Player reconnect"]) {
+		await expect(entry(page, name)).toHaveAccessibleDescription("Check access · Cannot verify Discord channels");
+	}
 });
 
 test("a direct link names a missing channel without promising checks the reader cannot run", async ({page}) => {

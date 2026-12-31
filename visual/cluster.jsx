@@ -97,6 +97,11 @@ if (outage === "mixed") {
 	config[NOTICES.JOIN.maintenanceField] = true;
 }
 if (outage === "split-presence") { config[NOTICES.LEAVE.maintenanceField] = true; }
+if (outage === "leave-both") {
+	config[NOTICES.LEAVE.maintenanceField] = true;
+	config[NOTICES.LEAVE.bothField] = true;
+	instanceOverrides.set(1, {[fields.INSTANCE_MAINTENANCE]: maintenance.id});
+}
 const pack = {id: 7, updatedAtMs: 1};
 export const useDefaultModPack = () => pack;
 export const useModPacks = () => [new Map([[pack.id, pack]])];

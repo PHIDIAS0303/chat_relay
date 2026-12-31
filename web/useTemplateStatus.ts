@@ -51,9 +51,12 @@ export function useTemplateStatus(settings: RelaySettings, events: PluginTemplat
 		if (!join.some(Boolean) || !leave.some(Boolean)) {
 			return status("off", "Off", "Requires both joins and leaves");
 		}
+		// PresenceDelivery pairs per channel. Extra destinations belong to the individual notices.
+		if (canReadInstances && canAskBot && shared[instances]) {
+			return status("on", "On", "Only in channels that receive both joins and leaves");
+		}
 		const route = delivery([join[0] || leave[0], join[1] || leave[1]]);
 		if (route.icon !== "on") { return route; }
-		if (shared[instances]) { return status("on", "On", "Only in channels that receive both joins and leaves"); }
 		const where = instances === "same" ? "on the same instance" : "across different instances";
 		return status("warning", "Needs a shared channel", `Use a common channel for joins and leaves ${where}`);
 	}

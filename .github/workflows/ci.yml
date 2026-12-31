@@ -7,21 +7,24 @@ env:
 on:
   push:
     branches: [main]
-    tags: ['v[0-9]*', '[0-9]*.[0-9]*.[0-9]*']
   pull_request:
   workflow_dispatch:
     inputs:
+      release_version:
+        type: string
+        default: ''
+        description: Stable version to release via beta → production approvals on main (e.g. 2.3.2). Leave blank for a check run.
       check_publisher:
         type: boolean
         default: false
-        description: Check npm trusted publishing from upstream main without staging
+        description: Check npm trusted publishing from upstream main without publishing
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.release_version }}
+  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && inputs.release_version != '') }}
 
 jobs:
   lua:
@@ -85,11 +88,11 @@ jobs:
 
   package:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     outputs:
       artifact-id: ${{ steps.packed.outputs.artifact-id }}
       reports-id: ${{ steps.reports.outputs.artifact-id }}
-      channel: ${{ steps.release.outputs.channel }}
+      sha512: ${{ steps.candidate.outputs.sha512 }}
 
     steps:
       - uses: actions/checkout@v7
@@ -107,15 +110,26 @@ jobs:
           node-version: 24.x
           cache: pnpm
 
+      # Both prepare and prepack invoke build. Run it explicitly once instead.
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build and pack the candidate once
+        id: candidate
+        run: |
+          pnpm run build
+          pnpm pack --ignore-scripts --out dist/chat_relay.tgz
+          echo "sha512=$(sha512sum dist/chat_relay.tgz | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Check CLI and plugin API documentation
-        run: pnpm run docs:check
+        run: node scripts/docs.mjs --check
 
-      # prepack builds and type-checks the plugin and dashboard once.
-      - name: Build, pack and load in an isolated Clusterio installation
-        run: pnpm run test:package
+      - name: Smoke-test the candidate in an isolated Clusterio installation
+        run: node ci/package.mjs
+
+      - name: Run the two-host game test on the same release candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
+        run: node ci/game/test.mjs
 
       - name: Exercise the packed save module with Lua 5.2
         run: |
@@ -160,18 +174,26 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Check identity, version and release notes
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-        id: release
+      - name: Rehearse the current package without publishing
+        if: github.event_name == 'workflow_dispatch' && inputs.release_version == ''
         run: |
           node ci/release.mjs
           # Allow a rehearsal on main when its version is already public.
-          flags=()
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then flags+=(--force); fi
-          npm stage publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run "${flags[@]}"
+          npm stage publish ./dist/chat_relay.tgz --ignore-scripts --access public --tag rehearsal --dry-run --force
+
+      - name: Check the requested release notes before approval
+        if: github.event_name == 'workflow_dispatch' && inputs.release_version != ''
+        env:
+          BASE_VERSION: ${{ inputs.release_version }}
+        run: node ci/promote.mjs candidate "$BASE_VERSION"
+
+      - name: Verify the tested candidate has not changed
+        env:
+          CANDIDATE_SHA512: ${{ steps.candidate.outputs.sha512 }}
+        run: echo "$CANDIDATE_SHA512  dist/chat_relay.tgz" | sha512sum --check
 
       - uses: actions/upload-artifact@v7
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch'
         id: packed
         with:
           name: release-${{ github.run_attempt }}
@@ -179,7 +201,7 @@ jobs:
             dist/chat_relay.tgz
             dist/release-notes.md
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 60
 
   # Only this job uses the Codecov environment. Never run the project's install,
   # build or test scripts with the upload token.
@@ -296,25 +318,41 @@ jobs:
         run: |
           # npm exits successfully on an anonymous dry run. Require a positive
           # exchange result and keep all verbose output out of the job log.
-          if ! npm stage publish ./release/chat_relay.tgz --dry-run --force --ignore-scripts \
+          if ! npm publish ./release/chat_relay.tgz --dry-run --ignore-scripts \
             --access public --tag rehearsal --loglevel verbose 2>&1 | grep -F 'oidc Successfully retrieved and set token' >/dev/null; then
             echo "::error::Could not confirm npm OIDC. Check the trusted publisher for ci.yml and npm-publish."
             exit 1
           fi
-          echo "npm accepted the workflow identity. No package was staged."
+          echo "npm accepted the workflow identity. No package was published."
 
-  stage:
+  approve-beta:
     needs: [lua, test, package, visual]
     if: >-
-      github.event_name == 'push' && github.ref_type == 'tag' && github.event.created &&
-      github.repository == 'PHIDIAS0303/chat_relay' && (vars.CHAT_RELAY_PUBLISH == github.ref_name || vars.CHAT_RELAY_PUBLISH == 'true')
+      github.event_name == 'workflow_dispatch' && inputs.release_version != '' &&
+      github.repository == 'PHIDIAS0303/chat_relay' && github.ref == 'refs/heads/main' &&
+      vars.CHAT_RELAY_PUBLISH == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: beta
+    steps:
+      - name: Beta release approved
+        run: echo "Approved beta publish at $GITHUB_SHA"
+
+  publish-beta:
+    needs: [approve-beta, package]
+    outputs:
+      artifact-id: ${{ steps.beta.outputs.artifact-id }}
+      version: ${{ steps.meta.outputs.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: npm-publish
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24.x
@@ -322,20 +360,107 @@ jobs:
         with:
           artifact-ids: ${{ needs.package.outputs.artifact-id }}
           merge-multiple: true
-          path: release
-      - name: Stage the tested tarball for maintainer approval
+          path: candidate
+      - name: Stamp the next beta version and verify the repacked files
+        id: meta
         env:
-          CHANNEL: ${{ needs.package.outputs.channel }}
-          ARTIFACT_ID: ${{ needs.package.outputs.artifact-id }}
+          BASE_VERSION: ${{ inputs.release_version }}
+          CANDIDATE_SHA512: ${{ needs.package.outputs.sha512 }}
+        run: node ci/promote.mjs beta "$BASE_VERSION"
+      - uses: actions/upload-artifact@v7
+        id: beta
+        with:
+          name: beta-${{ github.run_attempt }}
+          path: |
+            dist/chat_relay.tgz
+            dist/release-notes.md
+          if-no-files-found: error
+          retention-days: 60
+      - name: Publish beta to npm and create GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
         run: |
-          npm stage publish ./release/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
+          npm publish ./dist/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$GITHUB_SHA" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"
+          gh release create "$TAG" dist/chat_relay.tgz --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "$TAG" --notes-file dist/release-notes.md
           {
-            echo "### Awaiting npm approval for $GITHUB_REF_NAME ($CHANNEL)"
-            echo "Compare the SHASUM in npm's Staged Packages before approving with 2FA."
+            echo "### Published beta $TAG ($CHANNEL)"
             echo
-            echo "    $(sha1sum release/chat_relay.tgz)"
+            echo "    $(sha512sum dist/chat_relay.tgz)"
             echo
-            echo "GitHub schedules checks every 15 minutes. Delays are possible."
-            echo "Check publication from the checkout with \`pnpm run release:status $GITHUB_REF_NAME\`."
-            echo "For an immediate retry, run [Finalize npm release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/finalize.yml) on main with artifact ID **$ARTIFACT_ID**."
+            echo "When beta testing looks good, approve **approve-production** in this workflow run."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  approve-production:
+    needs: [publish-beta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Production promotion approved
+        run: echo "Approved production promotion at $GITHUB_SHA"
+
+  publish-production:
+    needs: [approve-production, package, publish-beta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm-publish
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+          path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.publish-beta.outputs.artifact-id }}
+          merge-multiple: true
+          path: beta
+      - name: Verify the published beta and stamp the stable version from the candidate
+        id: meta
+        env:
+          BASE_VERSION: ${{ inputs.release_version }}
+          BETA_VERSION: ${{ needs.publish-beta.outputs.version }}
+          CANDIDATE_SHA512: ${{ needs.package.outputs.sha512 }}
+        run: node ci/promote.mjs production "$BASE_VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: production-${{ github.run_attempt }}
+          path: |
+            dist/chat_relay.tgz
+            dist/release-notes.md
+          if-no-files-found: error
+          retention-days: 60
+      - name: Publish stable to npm and create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          npm publish ./dist/chat_relay.tgz --ignore-scripts --access public --provenance --tag "$CHANNEL"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$GITHUB_SHA" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"
+          gh release create "$TAG" dist/chat_relay.tgz --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$TAG" --notes-file dist/release-notes.md
+          {
+            echo "### Published production $TAG ($CHANNEL)"
+            echo
+            echo "    $(sha512sum dist/chat_relay.tgz)"
           } >> "$GITHUB_STEP_SUMMARY"

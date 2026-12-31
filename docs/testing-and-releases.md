@@ -285,8 +285,8 @@ See [local operations](local.md) for deployment, verification and recovery.
 
 ## Rehearse a release
 
-Run **CI → Run workflow** in Actions with the release version blank. This runs the regular CI checks,
-validates the version and notes and uploads the tarball and `release-notes.md` together.
+Run **CI → Run workflow** with `release_bump` set to `none` and `release_version` blank.
+This runs the regular CI checks, validates the version and notes and uploads the tarball and `release-notes.md` together.
 It skips the release-only game test and both approval gates.
 Select **Check npm trusted publishing** on upstream `main` to also test the OIDC exchange in
 `npm-publish`. The check uses the npm CLI's verbose success message because an anonymous dry run
@@ -312,8 +312,12 @@ For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` a
 
 1. Merge the release changes and a nonempty `## vX.Y.Z` section in `CHANGELOG.md` into `main`.
    The checked-in version can still be the previous release. The workflow stamps versions inside the archives.
-2. In **Actions → CI → Run workflow** select `main` and enter `release_version`, for example `2.3.2`.
-   Leave the input empty for a rehearsal. Pushing a tag cannot publish a package.
+2. In **Actions → CI → Run workflow** select `main` and choose `patch`, `minor` or `major` for `release_bump`.
+   CI selects the highest stable version across npm and Git tags, ignores prereleases and applies the bump once.
+   Both approvals use that same target. Optional `release_version` overrides any choice, including `none`.
+   With `2.3.1` stable and `2.3.2-beta.1` already tested, another patch run targets `2.3.2-beta.2` then `2.3.2`.
+   Each ref has one active release. GitHub [keeps only the newest waiting request](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+   Check runs are independent. Pushing a tag cannot publish a package.
 3. Wait for Lua, workspace, package and visual checks. For a release, the package job builds once and packs
    `dist/chat_relay.tgz` with lifecycle scripts disabled. It records the SHA-512 digest, runs the package
    smoke checks, two-host Factorio game and Lua checks on that file, then rechecks the digest before upload.

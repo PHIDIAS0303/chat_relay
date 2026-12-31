@@ -19,18 +19,38 @@ export function parseStableVersion(raw) {
 	return version;
 }
 
+function knownVersions(publishedVersions, existingTags) {
+	return [...publishedVersions, ...existingTags.map(tag => tag.replace(/^v/, ""))];
+}
+
+export function resolveStableVersion(bump, override, publishedVersions = [], existingTags = []) {
+	if (override) { return parseStableVersion(override); }
+	if (!["patch", "minor", "major"].includes(bump)) {
+		throw new Error("Expected a patch, minor or major release bump");
+	}
+	const latest = knownVersions(publishedVersions, existingTags)
+		.filter(version => stableVersion.test(version))
+		.sort(new Intl.Collator("en", {numeric: true}).compare).at(-1);
+	if (!latest) { throw new Error("No stable version found on npm or Git. Set release_version explicitly."); }
+	const [major, minor, patch] = latest.split(".").map(BigInt);
+	if (bump === "major") { return `${major + 1n}.0.0`; }
+	if (bump === "minor") { return `${major}.${minor + 1n}.0`; }
+	return `${major}.${minor}.${patch + 1n}`;
+}
+
 export function nextBetaVersion(baseVersion, publishedVersions = [], existingTags = []) {
 	const base = parseStableVersion(baseVersion);
 	const prefix = `${base}-beta.`;
-	let max = 0;
-	for (const entry of [...publishedVersions, ...existingTags.map(t => t.replace(/^v/, ""))]) {
+	let max = 0n;
+	for (const entry of knownVersions(publishedVersions, existingTags)) {
 		if (!entry.startsWith(prefix)) { continue; }
 		const rest = entry.slice(prefix.length);
 		if (/^[1-9]\d*$/.test(rest)) {
-			max = Math.max(max, Number(rest));
+			const number = BigInt(rest);
+			if (number > max) { max = number; }
 		}
 	}
-	return `${base}-beta.${max + 1}`;
+	return `${base}-beta.${max + 1n}`;
 }
 
 export function extractReleaseNotes(changelog, version) {
@@ -148,16 +168,23 @@ async function listGitTags() {
 }
 
 async function main() {
-	const [mode, rawBase] = process.argv.slice(2);
-	const base = parseStableVersion(rawBase);
+	const [mode, rawBase, bump] = process.argv.slice(2);
 	const changelog = await readFile("CHANGELOG.md", "utf8");
 	const metadata = await fetchMetadata();
 	const npmVersions = Object.keys(metadata.versions);
+	const tags = await listGitTags();
+	const base = mode === "candidate"
+		? resolveStableVersion(bump, rawBase, npmVersions, tags) : parseStableVersion(rawBase);
 	if (npmVersions.includes(base)) {
 		throw new Error(`${packageName}@${base} is already published on npm`);
 	}
+	if (tags.includes(base) || tags.includes(`v${base}`)) {
+		throw new Error(`A Git tag already exists for ${base}`);
+	}
 	if (mode === "candidate") {
 		await writeFile("dist/release-notes.md", `${extractReleaseNotes(changelog, base)}\n`);
+		if (process.env.GITHUB_OUTPUT) { await appendFile(process.env.GITHUB_OUTPUT, `version=${base}\n`); }
+		process.stdout.write(`Selected ${packageName}@${base} for beta and production\n`);
 		return;
 	}
 
@@ -165,7 +192,6 @@ async function main() {
 	let channel;
 	let beta;
 	if (mode === "beta") {
-		const tags = await listGitTags();
 		version = nextBetaVersion(base, npmVersions, tags);
 		channel = "beta";
 	} else if (mode === "production") {
@@ -173,7 +199,7 @@ async function main() {
 		channel = "latest";
 		beta = {metadata, version: process.env.BETA_VERSION, bytes: await readFile("beta/chat_relay.tgz")};
 	} else {
-		throw new Error("Usage: node ci/promote.mjs <candidate|beta|production> <X.Y.Z>");
+		throw new Error("Usage: node ci/promote.mjs <candidate|beta|production> <X.Y.Z> [patch|minor|major]");
 	}
 
 	const notes = extractReleaseNotes(changelog, version);

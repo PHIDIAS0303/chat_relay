@@ -66,6 +66,18 @@ describe("actionLine", () => {
 	});
 
 	it.each([
+		["spam.", "spam"],
+		["unspecified.", null],
+		["Stop!.", "Stop!"],
+		["See rule 3..", "See rule 3."],
+	] as const)("extracts a kick reason ending in %s without changing the action", (ending, reason) => {
+		const action = `was kicked by Bob. Reason: ${ending}`;
+		const line = actionLine("KICK", `Ada ${action}`, new Set())!;
+		expect(line.values).toMatchObject({reason, action});
+		expect(line.message).toBe(`**\`Ada\`** ${action} · 0 online`);
+	});
+
+	it.each([
 		["JOIN", "joined the game", 1],
 		["LEAVE", "left the game", 0],
 		["KICK", "was kicked by Bob.", 0],

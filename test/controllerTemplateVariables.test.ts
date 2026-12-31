@@ -27,6 +27,10 @@ it("keeps saved overrides through restart and distinguishes missing, null and ze
 	expect(await send(actionLine("CHAT", "Ada: hello", players)!)).toBe("hello");
 	expect(await send(actionLine("KICK", "Ada was kicked. Reason: spam", players)!))
 		.toBe("Shared [Removed Ada [spam]]");
+	expect(await send(actionLine("KICK", "Ada was kicked by Bob. Reason: spam.", players)!))
+		.toBe("Shared [Removed Ada [spam]]");
+	expect(await send(actionLine("KICK", "Ada was kicked by Bob. Reason: unspecified.", players)!))
+		.toBe("Shared [Removed Ada []]");
 	expect(await send(actionLine("KICK", "Ada was kicked.", players)!)).toBe("Shared [Removed Ada []]");
 	expect(await send({kind: "KICK", message: "Legacy kick", values: {player: "Ada", action: "was kicked."}}))
 		.toBe("Shared [Legacy kick]");

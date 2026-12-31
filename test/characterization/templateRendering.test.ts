@@ -26,6 +26,43 @@ describe("partial host messages", () => {
 		expect(eventVariables("RESEARCH", {technologyLevel: null}).technology_level).toBe("");
 		expect(eventVariables("RESEARCH", {technologyLevel: 0}).technology_level).toBe("0");
 	});
+
+	it("omits emphasis only around a known blank, retaining zero and the older host fallback", () => {
+		const render = (technologyLevel?: number | null) => MessageTemplate.forEvent(
+			"RESEARCH", layout, "Done **{technology_level}**", {values: {technologyLevel}},
+		).render("Hub", "Original", 0);
+		expect(render(null)).toBe("Done ");
+		expect(render(0)).toBe("Done **0**");
+		expect(render()).toBe("[Hub] Original");
+	});
+
+	it("keeps literal separators, code and surrounding emphasis when a reason is blank", () => {
+		const kick = (text: string) => MessageTemplate.forEvent("KICK", layout, text, {
+			values: {player: "Ada", reason: null},
+		}).render("Hub", "Original", 0);
+		expect(kick("**{user}****{reason}**")).toBe("**Ada**");
+		expect(kick("*{user}**{reason}*")).toBe("*Ada*");
+		expect(kick("**{user}*****{reason}***")).toBe("**Ada**");
+		expect(kick("**{user}**{reason}**left**")).toBe("**Ada****left**");
+		expect(kick("_**{reason}**_ / ***{reason}***")).toBe(" / ");
+		expect(kick("**Reason: {reason}**")).toBe("**Reason: **");
+		expect(kick("a_{reason}_b \\*{reason}\\* `**{reason}**`")).toBe("a__b \\*\\* `** **`");
+	});
+});
+
+describe("saved plugin layouts", () => {
+	const code = "`**{content}**`";
+	it.each([
+		[code, undefined, "`Found x`"],
+		[layout, encodeOverride(code, true), "[Hub] `Found x`"],
+		[code, encodeOverride("Report {content}", true), "`Report Found x`"],
+		["**{content}**", undefined, "**Found `x`**"],
+	] as const)("matches the original preview and delivery for %s with override %s", (shared, override, expected) => {
+		const event = {template: "Found `x`", values: {}, override};
+		const preview = MessageTemplate.forPlugin(shared, override ?? null, {values: {}, mode: "preview"});
+		expect(preview.renderPlugin("Hub", event.template, 0)).toBe(expected);
+		expect(MessageTemplate.renderEvent(shared, event, {instanceName: "Hub", seconds: 0})).toBe(expected);
+	});
 });
 
 describe("template previews", () => {
@@ -61,6 +98,8 @@ describe("template previews", () => {
 			["Older host", "[Gleba] **`Ada`** was kicked. Reason: Spamming · 2 online"],
 		]);
 		expect(previews("KICK", "{user} was kicked")).toEqual([]);
+		expect(previews("KICK", "Removed {user} (**{reason}** / _{reason}_ / *{reason}*)")[0])
+			.toEqual(["No reason", "Removed Ada ( /  / )"]);
 		expect(previewCases("JOIN", "Welcome {user}")).toEqual([]);
 		expect(previews("RESEARCH", "{technology_name} [{technology_level}]")).toEqual([
 			["No level", "Automation 2 []"],

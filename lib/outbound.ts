@@ -82,6 +82,12 @@ export function researchLine(technology: string, level?: number) {
 	} as const;
 }
 
+function kickReason(action: string) {
+	// Factorio appends one full stop, even after punctuation supplied by the moderator.
+	const reason = /(?:^|\s)Reason:\s*(.*)$/s.exec(action)?.[1].trim().replace(/\.$/, "").trimEnd();
+	return reason && reason !== "unspecified" ? reason : null;
+}
+
 export function presenceLine(
 	kind: "JOIN" | "LEAVE" | "KICK", player: string, action: string, online: number,
 ): OutboundLine {
@@ -90,7 +96,7 @@ export function presenceLine(
 		values: {
 			player: playerName(player), online, action,
 			// Only current hosts report a known absence. Preserve the complete action for old templates.
-			...kind === "KICK" && {reason: /(?:^|\s)Reason:\s*(.*)$/s.exec(action)?.[1].trim() || null},
+			...kind === "KICK" && {reason: kickReason(action)},
 		},
 	};
 }

@@ -2,7 +2,7 @@ import {emojiText, type EmojiLookup} from "../items.js";
 import {escapeMarkup, escapeServerName, pluginText, TIMESTAMP_STYLES, type TimestampStyle} from "../markup.js";
 import {formatCount} from "../outbound.js";
 import {clockText, DEFAULT_TIMESTAMP_STYLE} from "./clocks.js";
-import {boldContent, inCode} from "./spans.js";
+import {boldContent, emptyEmphasis, inCode} from "./spans.js";
 import type {Formatters, Resolved, VariableKind, VariableResolver, VariableUse} from "./types.js";
 
 const fragment = Symbol("relay fragment");
@@ -22,9 +22,13 @@ export function sentence(text: string, strip = false): Fragment {
 
 const codeText = (text: string) => text.replace(/`/g, "") || " ";
 
-/** Discord displays escapes literally inside code. Unescape once, keeping ordinary chat markup intact. */
+const customEmoji = /<a?:[A-Za-z0-9_]{2,32}:\d{1,20}>/;
+const iconPrefix = new RegExp(`${customEmoji.source} `, "g");
+const verifiedIcon = new RegExp(`^${customEmoji.source}$`);
+
+/** Drop relay icons before unescaping so a tag typed by a player stays literal in code. */
 export function processedChat(text: string) {
-	return formatted(text, codeText(text.replace(/\\(.)/g, "$1")));
+	return formatted(text, codeText(text.replace(iconPrefix, "").replace(/\\(.)/g, "$1")));
 }
 
 /** A composed phrase can contain inline code and also be used inside a code span. */
@@ -54,7 +58,7 @@ export function formatters(lookup?: EmojiLookup): Formatters {
 		)),
 		pluginLabel: ({label, ref, icon: verified}, info, use) => {
 			if (use.inCode) { return formatted(codeText(label)); }
-			let icon = verified && /^<a?:[A-Za-z0-9_]{2,32}:\d{1,20}>$/.test(verified) ? verified : "";
+			let icon = verified && verifiedIcon.test(verified) ? verified : "";
 			if (lookup && ref) {
 				try { icon = emojiText(lookup(ref.category, ref.id)); } catch { /* Keep the label. */ }
 			}
@@ -93,14 +97,16 @@ export function formatFrame(
 		const field = resolver.resolve(name);
 		if (!field) { continue; }
 		const end = match.index + word.length;
-		const code = inCode(template, match.index, field.kind === "fragment" && field.value?.strip);
-		const bold = !code && field.kind === "fragment" && field.value !== null && field.value !== undefined
+		const part = field.kind === "fragment" ? field.value : undefined;
+		const code = inCode(template, match.index, part?.strip);
+		const bold = Boolean(part && (!code || part.strip)
 			&& match.index >= last + 2
-			&& template.startsWith("**", match.index - 2) && template.startsWith("**", end);
+			&& template.startsWith("**", match.index - 2) && template.startsWith("**", end));
 		const use = {bold, inCode: code, style: style as TimestampStyle | undefined};
 		const replacement = substitute(field, use, table, word);
 		if (replacement === undefined) { return; }
-		const trim = bold ? 2 : 0;
+		let trim = bold ? 2 : 0;
+		if (field.value === null && !code) { trim = emptyEmphasis(template, match.index, end); }
 		text += template.slice(last, match.index - trim);
 		position?.(field, text.length);
 		text += replacement;

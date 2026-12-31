@@ -36,6 +36,47 @@ describe("partial host messages", () => {
 		expect(render()).toBe("[Hub] Original");
 	});
 
+	it.each(["__", "~~", "||"])("removes %s only around a blank kick reason", mark => {
+		const render = (template: string) => MessageTemplate.forEvent("KICK", layout, template, {
+			values: {player: "Ada", reason: null},
+		}).render("Gleba", "Original", 0);
+		const blank = `${mark}{reason}${mark}`;
+		expect(render(`Removed {user} ${blank}`)).toBe("Removed Ada ");
+		expect(render(`${mark}{user}${mark}${blank}`)).toBe(`${mark}Ada${mark}`);
+		expect(render(`${mark}Reason: {reason}${mark}`)).toBe(`${mark}Reason: ${mark}`);
+	});
+
+	it.each(["preview", "delivery"] as const)("drops empty shared styles in %s", mode => {
+		const kick = (shared: string, reason?: string | null) => MessageTemplate.forEvent(
+			"KICK", shared, encodeOverride("{reason}", true), {mode, values: {reason}},
+		).render("Gleba", "Original", 0);
+		const bold = "[{instance_name}] **{content}**";
+		expect(kick(bold, null)).toBe("[Gleba] ");
+		expect(kick(bold, "spam")).toBe("[Gleba] **spam**");
+		expect(kick(bold)).toBe("[Gleba] **Original**");
+		expect(kick("**{instance_name}**{content}**next**", null)).toBe("**Gleba****next**");
+		expect(kick("||__**{content}**__||", null)).toBe("");
+	});
+
+	it("keeps the shared code span when the entire styled body is blank", () => {
+		const render = (reason?: string | null) => MessageTemplate.forEvent(
+			"KICK", "Result: `{content}`", encodeOverride("~~{reason}~~", true), {values: {reason}},
+		).render("Hub", "Original", 0);
+		expect(render(null)).toBe("Result: ` `");
+		expect(render("spam")).toBe("Result: `~~spam~~`");
+		expect(render()).toBe("Result: `Original`");
+	});
+
+	it("keeps zero and the original sentence distinct from an empty styled research body", () => {
+		const render = (technologyLevel?: number | null) => MessageTemplate.forEvent(
+			"RESEARCH", "[{instance_name}] _{content}_", encodeOverride("||__{technology_level}__||", true),
+			{values: {technologyLevel}},
+		).render("Gleba", "Original", 0);
+		expect(render(null)).toBe("[Gleba] ");
+		expect(render(0)).toBe("[Gleba] _||__0__||_");
+		expect(render()).toBe("[Gleba] _Original_");
+	});
+
 	it("keeps literal separators, code and surrounding emphasis when a reason is blank", () => {
 		const kick = (text: string) => MessageTemplate.forEvent("KICK", layout, text, {
 			values: {player: "Ada", reason: null},
@@ -46,6 +87,7 @@ describe("partial host messages", () => {
 		expect(kick("**{user}**{reason}**left**")).toBe("**Ada****left**");
 		expect(kick("_**{reason}**_ / ***{reason}***")).toBe(" / ");
 		expect(kick("**Reason: {reason}**")).toBe("**Reason: **");
+		expect(kick("\\|\\|{reason}\\|\\| `~~{reason}~~`")).toBe("\\|\\|\\|\\| `~~ ~~`");
 		expect(kick("a_{reason}_b \\*{reason}\\* `**{reason}**`")).toBe("a__b \\*\\* `** **`");
 	});
 });

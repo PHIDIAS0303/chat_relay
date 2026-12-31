@@ -100,9 +100,9 @@ const PAIRED: readonly (readonly [string, MarkupStyle])[] = [
 ];
 
 type Annotate = (text: string, start: number) => string;
-type Emphasis = (from: number, to: number, width: number) => void;
+type StyleSpan = (from: number, to: number, width: number) => void;
 
-function span(part: string, annotate: Annotate | undefined, start: number, emphasis?: Emphasis): Markup {
+function span(part: string, annotate: Annotate | undefined, start: number, onStyle?: StyleSpan): Markup {
 	if (part.startsWith("`")) {
 		const text = part.slice(1, -1);
 		return {style: "code", text: annotate ? annotate(text, start + 1) : text};
@@ -115,8 +115,8 @@ function span(part: string, annotate: Annotate | undefined, start: number, empha
 	}
 
 	function wrap(style: MarkupStyle, width: number) {
-		const children = parseMarkup(part.slice(width, -width), annotate, start + width, emphasis);
-		if (style === "bold" || style === "italic") { emphasis?.(start + width, start + part.length - width, width); }
+		const children = parseMarkup(part.slice(width, -width), annotate, start + width, onStyle);
+		onStyle?.(start + width, start + part.length - width, width);
 		return {style, children};
 	}
 
@@ -127,8 +127,8 @@ function span(part: string, annotate: Annotate | undefined, start: number, empha
 	return wrap("italic", 1);
 }
 
-/** Split a line into plain text and formatted spans. Report emphasis from the inside out, never inside code. */
-export function parseMarkup(text: string, annotate?: Annotate, offset = 0, emphasis?: Emphasis): Markup[] {
+/** Split a line into plain text and formatted spans. Report paired styles from the inside out, never inside code. */
+export function parseMarkup(text: string, annotate?: Annotate, offset = 0, onStyle?: StyleSpan): Markup[] {
 	const nodes: Markup[] = [];
 
 	// Mask escaped marks without changing offsets. Decode only plain text, never code or the outer template.
@@ -141,7 +141,7 @@ export function parseMarkup(text: string, annotate?: Annotate, offset = 0, empha
 		const part = text.slice(start, start + piece.length);
 		// Keep preview boundaries out of the syntax match, even for adjacent formatted spans.
 		if (index % 2) {
-			nodes.push(span(part, annotate, offset + start, emphasis));
+			nodes.push(span(part, annotate, offset + start, onStyle));
 		} else {
 			const plain = annotate ? annotate(part, offset + start) : part;
 			if (plain) { nodes.push(plain.replace(ESCAPED_MARK, "$1")); }

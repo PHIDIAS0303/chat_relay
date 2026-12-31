@@ -53,6 +53,25 @@ export function nextBetaVersion(baseVersion, publishedVersions = [], existingTag
 	return `${base}-beta.${max + 1n}`;
 }
 
+// Canaries are npm packages only. Keep them out of the Git tag and release-note parsers.
+function canaryRun(version) {
+	const match = /^(.+)-canary\.([1-9]\d*)$/.exec(version);
+	return match && stableVersion.test(match[1]) ? BigInt(match[2]) : 0n;
+}
+
+export function nextCanaryVersion(run, publishedVersions, existingTags) {
+	assert.match(run ?? "", /^[1-9]\d*$/, "Expected a positive workflow run number");
+	const number = BigInt(run);
+	// GitHub retries keep their run number, even if a stable release has since advanced the base.
+	if (publishedVersions.some(version => canaryRun(version) >= number)) { return; }
+	const base = resolveStableVersion("patch", "", publishedVersions, existingTags);
+	return `${base}-canary.${run}`;
+}
+
+function packageChannel(version) {
+	return canaryRun(version) ? "canary" : parseReleaseTag(version).channel;
+}
+
 export function extractReleaseNotes(changelog, version) {
 	const {version: parsed, channel} = parseReleaseTag(version);
 	const base = parsed.replace(/-(?:alpha|beta|rc)\.\d+$/, "");
@@ -80,7 +99,7 @@ export function extractReleaseNotes(changelog, version) {
 }
 
 export function stampPackageJson(text, version) {
-	parseReleaseTag(version);
+	packageChannel(version);
 	const updated = text.replace(/("version"\s*:\s*")([^"]+)(")/, `$1${version}$3`);
 	if (updated === text && JSON.parse(text).version !== version) {
 		throw new Error("Could not update version field in package.json");
@@ -126,8 +145,8 @@ function verifyFiles(source, stamped, version) {
 
 export async function repack(candidate, sha512, version, beta) {
 	assert.equal(hash("sha512", candidate), sha512, "Candidate SHA-512 mismatch");
-	const {channel} = parseReleaseTag(version);
-	assert.ok(channel === "beta" || channel === "latest", "Unsupported release channel");
+	const channel = packageChannel(version);
+	assert.ok(["canary", "beta", "latest"].includes(channel), "Unsupported release channel");
 	const work = await mkdtemp(join(tmpdir(), "chat-relay-repack-"));
 	try {
 		const directory = join(work, "source");
@@ -167,12 +186,31 @@ async function listGitTags() {
 	return stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 }
 
+async function writePackage(version, beta) {
+	const candidate = await readFile("candidate/chat_relay.tgz");
+	const result = await repack(candidate, process.env.CANDIDATE_SHA512, version, beta);
+	await mkdir("dist", {recursive: true});
+	await writeFile("dist/chat_relay.tgz", result, {flag: "wx"});
+}
+
 async function main() {
 	const [mode, rawBase, bump] = process.argv.slice(2);
-	const changelog = await readFile("CHANGELOG.md", "utf8");
 	const metadata = await fetchMetadata();
 	const npmVersions = Object.keys(metadata.versions);
 	const tags = await listGitTags();
+	if (mode === "canary") {
+		const version = nextCanaryVersion(process.env.GITHUB_RUN_NUMBER, npmVersions, tags);
+		if (!version) {
+			process.stdout.write("This run or a newer canary is already published. Skipping publication.\n");
+			return;
+		}
+		await writePackage(version);
+		if (process.env.GITHUB_OUTPUT) { await appendFile(process.env.GITHUB_OUTPUT, `version=${version}\n`); }
+		process.stdout.write(`Prepared ${packageName}@${version} for canary\n`);
+		return;
+	}
+
+	const changelog = await readFile("CHANGELOG.md", "utf8");
 	const base = mode === "candidate"
 		? resolveStableVersion(bump, rawBase, npmVersions, tags) : parseStableVersion(rawBase);
 	if (npmVersions.includes(base)) {
@@ -199,14 +237,11 @@ async function main() {
 		channel = "latest";
 		beta = {metadata, version: process.env.BETA_VERSION, bytes: await readFile("beta/chat_relay.tgz")};
 	} else {
-		throw new Error("Usage: node ci/promote.mjs <candidate|beta|production> <X.Y.Z> [patch|minor|major]");
+		throw new Error("Usage: node ci/promote.mjs canary | <candidate|beta|production> <X.Y.Z> [patch|minor|major]");
 	}
 
 	const notes = extractReleaseNotes(changelog, version);
-	const candidate = await readFile("candidate/chat_relay.tgz");
-	const result = await repack(candidate, process.env.CANDIDATE_SHA512, version, beta);
-	await mkdir("dist", {recursive: true});
-	await writeFile("dist/chat_relay.tgz", result, {flag: "wx"});
+	await writePackage(version, beta);
 	await writeFile("dist/release-notes.md", `${notes}\n`);
 
 	const tag = `v${version}`;

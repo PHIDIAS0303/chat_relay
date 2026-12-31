@@ -249,9 +249,10 @@ export default function RelayPage() {
 		mayWrite: canWriteController, onToken: token => set(null, TOKEN, token),
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
-	// Settings and Templates share one draft, so they share the bar that saves it.
+	// Keep pending checks with the draft across tab changes. Only the review bar follows the active tab.
 	const editing = shown && SHARED_DRAFT.has(tab);
 	const review = mayWrite && <SettingsReview
+		active={editing}
 		settings={settings}
 		events={events}
 		eventsReady={state === "ready"}
@@ -342,7 +343,7 @@ export default function RelayPage() {
 		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={async next => {
 			if (!leaveCommands.current || await leaveCommands.current()) { setTab(next); }
 		}} items={tabs.map(item => ({...item, children: panels[item.key]}))} /> : dashboard)}
-		{editing && review}
+		{review}
 	</PageLayout>;
 }
 

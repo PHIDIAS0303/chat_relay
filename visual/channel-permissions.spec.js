@@ -121,14 +121,54 @@ test("revocation hides Discord names and granting access resolves the current dr
 	expect(await page.evaluate(() => window.saveAttempts)).toBeUndefined();
 });
 
-test("revocation during confirmation stops the pending check and lets the editor review again", async ({page}) => {
-	await openDashboard(page);
+async function confirmWhileChecking(page, code) {
 	await page.evaluate(() => { window.holdInvite = true; });
-	await invite(page).fill("expired");
+	await invite(page).fill(code);
 	await invite(page).blur();
 	await page.waitForFunction(() => Boolean(window.finishInvite));
 	await button(page, "Apply").click();
 	await button(page, "Confirm save").click();
+}
+
+async function backDuringSave(page) {
+	await openDashboard(page, "commands");
+	await page.getByRole("tab", {name: "Commands"}).click();
+	await page.getByRole("tab", {name: "Settings"}).click();
+	await confirmWhileChecking(page, "welcome");
+	await page.goBack();
+	await expect(page.getByRole("tabpanel", {name: "Commands"})).toBeVisible();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+test("Back leaves a confirmed invite save running while access is unchanged", async ({page}) => {
+	await backDuringSave(page);
+	await page.evaluate(() => window.finishInvite());
+	await expect.poll(() => page.evaluate(() => window.controllerWrites)).toEqual({
+		"chat_relay.discord_invite": "welcome",
+	});
+	await page.goForward();
+	await expect(invite(page)).toHaveValue("welcome");
+	await expect(page.getByRole("alert")).toHaveCount(0);
+	await expect(button(page, "Apply")).toHaveCount(0);
+	expect(await page.evaluate(() => window.saveAttempts)).toBe(1);
+});
+
+test("revocation still cancels a pending save while Settings is hidden", async ({page}) => {
+	await backDuringSave(page);
+	await access(page, false);
+	await expect(explanation(page)).toBeAttached();
+	await page.evaluate(() => window.finishInvite());
+	await page.goForward();
+	await expect(page.getByRole("alert")).toContainText("Discord lookup access changed. Nothing was saved.");
+	await expect(invite(page)).toHaveValue("welcome");
+	await expect(button(page, "Apply")).toBeEnabled();
+	expect(await page.evaluate(() => window.saveAttempts)).toBeUndefined();
+	expect(await page.evaluate(() => window.deniedLookups)).toBe(0);
+});
+
+test("revocation during confirmation stops the pending check and lets the editor review again", async ({page}) => {
+	await openDashboard(page);
+	await confirmWhileChecking(page, "expired");
 	await access(page, false);
 	await expect(page.getByRole("dialog")).toBeHidden();
 	await expect(page.getByRole("alert")).toContainText("Discord lookup access changed. Nothing was saved.");

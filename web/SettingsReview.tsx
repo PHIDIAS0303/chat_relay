@@ -74,6 +74,7 @@ function reviewValue(field: string, value: Value, {channels, servers}: Lookups) 
 }
 
 interface SettingsReviewProps extends Pick<SaveOptions, "onTokenStored" | "onAllStored"> {
+	active: boolean;
 	settings: RelaySettings;
 	events: PluginTemplateNotice[];
 	eventsReady: boolean;
@@ -147,6 +148,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 	// Stop waiting for a Discord answer if access changes before the first write.
 	const cancelChecks = useRef<() => void>();
 	useLayoutEffect(() => () => cancelChecks.current?.(), [lookups]);
+	if (!props.active) { return null; }
 
 	const edits = [...settings.edits.values()];
 	const incomplete = rows.filter(row => row.cells.selection.assignment === "incomplete");

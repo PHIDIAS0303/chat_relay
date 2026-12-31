@@ -59,6 +59,7 @@ export function ServerSelect({name, shared, disabled, onChoose, row}: Pick<
 		known.push({id: row.place.guildId, name: row.place.guildName, icon: row.place.guildIcon});
 	}
 	const inherited = row.inherited ? known.find(server => server.id === row.server) : undefined;
+	const placeholder = servers.allowed ? "Server name or ID" : "Not checked";
 	const {searchProps, match} = useDiscordSearch(known);
 	const found = match.kind === "channel" ? match : null;
 
@@ -73,7 +74,7 @@ export function ServerSelect({name, shared, disabled, onChoose, row}: Pick<
 			...shared ? [] : [{value: OFF_CHOICE, name: "Off", label: "Off"}],
 		]}
 		value={row.inherited ? undefined : row.server ?? undefined}
-		placeholder={inherited ? <ServerLabel server={inherited} dimmed /> : "Server name or ID"}
+		placeholder={inherited ? <ServerLabel server={inherited} dimmed /> : placeholder}
 		title="Search by server name, server ID or channel ID"
 		loading={row.loading || list?.state === "asking"}
 		disabled={disabled || listed === null}

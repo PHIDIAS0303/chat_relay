@@ -1,6 +1,7 @@
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {test as base, expect} from "@playwright/test";
+import {Role} from "@clusterio/lib";
 import {loadTestPlugins, withController} from "../scripts/concurrency/controller.mjs";
 import {rehearse} from "../scripts/concurrency/live.mjs";
 import {withTwoTabs} from "../scripts/concurrency/tabs.mjs";
@@ -36,6 +37,43 @@ const current = ({controller}) => [
 	controller.instances.get(1).config.get(maintenance),
 	controller.instances.get(2).config.get(chat),
 ];
+
+test("an instance editor can reset a route without channel lookup permission", async ({browser, cluster}) => {
+	const {controller} = cluster;
+	const role = new Role(101, "Instance editor", "", new Set([
+		"core.control.connect", "core.instance.list", "core.instance.subscribe",
+		"core.instance.get_config", "core.instance.update_config",
+	]));
+	controller.roles.set(role);
+	const user = controller.users.getOrCreateUser("editor");
+	user.roleIds.clear();
+	user.roleIds.add(role.id);
+	user.saveRecord();
+	const target = {origin: cluster.origin, token: controller.users.signUserToken(user)};
+	const lookups = [];
+	await withTwoTabs(browser, target, {
+		...adapter,
+		async ready(page) {
+			await expect(button(page, "Reset Dev Two to default")).toBeVisible();
+		},
+		classify(frame) {
+			if (/^chat_relay:(BotStatus|CheckChannel|CheckInvite|ListServers|ListChannels)Request$/.test(frame.name)) {
+				lookups.push(frame.name);
+			}
+			return adapter.classify(frame);
+		},
+	}, async (a, b) => {
+		await expect(input(a.page)).toHaveCount(0);
+		await reset(a.page, "Dev Two");
+		await review(a.page);
+		expect(current(cluster)).toEqual([original, one, ops, two]);
+		await saved(a.page);
+		expect(a.writes).toEqual([{label: `2:${chat}`, result: "response"}]);
+		expect(b.writes).toEqual([]);
+		expect(current(cluster)).toEqual([original, one, ops, null]);
+		expect(lookups).toEqual([]);
+	});
+});
 
 for (const late of [false, true]) {
 	const when = late ? "after the last read" : "before confirmation";

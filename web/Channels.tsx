@@ -1,7 +1,7 @@
 import {Link} from "@clusterio/web_ui";
 import {BranchesOutlined, UndoOutlined} from "@ant-design/icons";
 import {Button, Radio, Typography} from "antd";
-import {ChannelCells} from "./ChannelInput.js";
+import {captions, ChannelCells} from "./ChannelInput.js";
 import type {ChannelRow} from "./useChannelRouting.js";
 
 const {Text} = Typography;
@@ -12,16 +12,6 @@ interface ChannelsProps {
 	separate: boolean;
 	onSeparate?: (enabled: boolean) => void;
 }
-
-const captions = {
-	unset: "No channel",
-	incomplete: "Choose a channel",
-	unknown: "Inherited",
-	inherited: "Inherited",
-	invalid: "Invalid channel",
-	off: "Off",
-	channel: "Custom",
-};
 
 export function Channels({rows, onRetry, separate, onSeparate}: ChannelsProps) {
 	return <section className="cr-panel cr-routing">

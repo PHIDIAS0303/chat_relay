@@ -1,7 +1,7 @@
 import {useContext, useEffect, useRef, useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import {LinkOutlined, MessageOutlined} from "@ant-design/icons";
-import {Button, Space, Spin, Tabs, Typography} from "antd";
+import {Alert, Button, Space, Spin, Tabs, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
@@ -249,9 +249,10 @@ export default function RelayPage() {
 		mayWrite: canWriteController, onToken: token => set(null, TOKEN, token),
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
-	// Settings and Templates share one draft, so they share the bar that saves it.
+	// Keep pending checks with the draft across tab changes. Only the review bar follows the active tab.
 	const editing = shown && SHARED_DRAFT.has(tab);
 	const review = mayWrite && <SettingsReview
+		active={editing}
 		settings={settings}
 		events={events}
 		eventsReady={state === "ready"}
@@ -276,6 +277,7 @@ export default function RelayPage() {
 			<div className="cr-dashboard">
 				<SavedTemplateWarning settings={settings}
 					open={field => openTab("templates", templateKind(field) ?? "")} />
+				<LookupAccessNotice canAskBot={canAskBot} />
 				{showBot && <div className="cr-connections">
 					<BotRow {...botProps} />
 					{canReadController && <section className="cr-panel">
@@ -290,7 +292,8 @@ export default function RelayPage() {
 					</section>}
 				</div>}
 
-				<Channels rows={channelRows} onRetry={settings.reload}
+				{/* Drop the pickers’ last known names when access changes. Drafts live on this page. */}
+				<Channels key={String(canAskBot)} rows={channelRows} onRetry={settings.reload}
 					separate={separate}
 					onSeparate={canWriteController ? enabled => set(null, SEPARATE_MAINTENANCE, enabled) : undefined}
 				/>
@@ -340,8 +343,15 @@ export default function RelayPage() {
 		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={async next => {
 			if (!leaveCommands.current || await leaveCommands.current()) { setTab(next); }
 		}} items={tabs.map(item => ({...item, children: panels[item.key]}))} /> : dashboard)}
-		{editing && review}
+		{review}
 	</PageLayout>;
+}
+
+function LookupAccessNotice({canAskBot}: {canAskBot: boolean}) {
+	if (canAskBot) { return null; }
+	return <Alert type="info" showIcon role="status" message={<>
+		You need <code>{CHECK_CHANNEL_PERMISSION}</code> to see bot status, choose Discord channels or check invites.
+	</>} />;
 }
 
 /** The bar covers an edit. A template that was saved like this would otherwise only show on its own tab. */

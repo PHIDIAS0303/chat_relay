@@ -4,6 +4,19 @@
 /* Match the offset Clusterio uses to pin its sidebar below the navigation bar. */
 .site-layout-content:has(> .cr-settings-header) { --cr-navigation-height: 64px; }
 
+.cr-bot-menu { min-width: 168px; }
+.cr-bot-menu .ant-dropdown-menu { box-shadow: none; }
+.cr-bot-menu .ant-dropdown-menu ~ .cr-sounds { border-top: 1px solid #393939; }
+
+.cr-sounds {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 10px 16px;
+	cursor: pointer;
+}
+
 .cr-settings-header {
 	position: sticky;
 	top: var(--cr-navigation-height, 0px);

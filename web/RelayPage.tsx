@@ -1,4 +1,4 @@
-import {useContext, useEffect, useRef, useState} from "react";
+import {useContext, useEffect, useRef, useState, type ReactElement} from "react";
 import {useSearchParams} from "react-router-dom";
 import {LinkOutlined, MessageOutlined} from "@ant-design/icons";
 import {Alert, Button, Space, Spin, Tabs, Typography} from "antd";
@@ -30,6 +30,7 @@ import {useTemplateStatus, type TemplateRouting} from "./useTemplateStatus.js";
 import {Channels} from "./Channels.js";
 import {SettingsReview} from "./SettingsReview.js";
 import {useDiscord} from "./useDiscord.js";
+import {useDashboardSounds} from "./useDashboardSounds.js";
 import {InviteField} from "./InviteInput.js";
 import {GamePrefixField} from "./GamePrefixField.js";
 import {TemplateField} from "./TemplateInput.js";
@@ -45,10 +46,7 @@ export type Tab = "settings" | "templates" | "emojis" | "commands";
 /** The tabs that are saved together. The others save each change by itself. */
 const SHARED_DRAFT: ReadonlySet<Tab> = new Set<Tab>(["settings", "templates"]);
 
-function SettingsHeader({tab, bot, showBot, mayWrite}: {
-	tab: Tab, bot: BotRowProps, showBot: boolean, mayWrite: boolean,
-}) {
-	const onSettings = tab === "settings";
+function StickyHeader({children}: {children: ReactElement}) {
 	const ref = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const header = ref.current!;
@@ -63,13 +61,19 @@ function SettingsHeader({tab, bot, showBot, mayWrite}: {
 			page.style.removeProperty("--cr-settings-height");
 		};
 	}, []);
-	return <div className="cr-settings-header" ref={ref}>
-		<PageHeader title="Chat Relay" extra={<Space wrap>
-			{/* Templates belong to the controller. Settings also has instance channels. */}
-			{!(onSettings ? mayWrite : bot.mayWrite) && <span className="cr-muted">Read only</span>}
-			{onSettings && showBot && <BotActions {...bot} />}
-		</Space>} />
-	</div>;
+	return <div className="cr-settings-header" ref={ref}>{children}</div>;
+}
+
+function RelayHeader({tab, editing, mayWrite, controls, onEditToken, sounds}: {
+	tab: Tab; editing: boolean; mayWrite: boolean;
+} & React.ComponentProps<typeof BotActions>) {
+	// Templates belong to the controller. Settings also has instance channels.
+	const readOnly = editing && !(tab === "settings" ? mayWrite : controls?.mayWrite);
+	const header = <PageHeader title="Chat Relay" extra={<Space wrap>
+		{readOnly && <span className="cr-muted">Read only</span>}
+		<BotActions controls={controls} onEditToken={onEditToken} sounds={sounds} />
+	</Space>} />;
+	return editing ? <StickyHeader>{header}</StickyHeader> : header;
 }
 
 type PluginOffers = Pick<PreviewProps, "events" | "variables">;
@@ -195,6 +199,7 @@ export default function RelayPage() {
 		canChooseServer,
 	} = useRelayPermissions();
 	const [instances] = useInstances();
+	const sounds = useDashboardSounds();
 	const [rotating, setRotating] = useState(false);
 	const leaveCommands = useRef<() => Promise<boolean>>();
 
@@ -279,7 +284,7 @@ export default function RelayPage() {
 					open={field => openTab("templates", templateKind(field) ?? "")} />
 				<LookupAccessNotice canAskBot={canAskBot} />
 				{showBot && <div className="cr-connections">
-					<BotRow {...botProps} />
+					<BotRow {...botProps} active={tab === "settings"} />
 					{canReadController && <section className="cr-panel">
 						<h3><LinkOutlined /><label htmlFor="cr-invite">Player invite</label></h3>
 						<InviteField
@@ -331,20 +336,32 @@ export default function RelayPage() {
 				.map(({id, name, status}) => ({id, name, running: status === "running"}))} />
 	</LookupContext.Provider>;
 	const panels = {settings: dashboard, templates: editor, emojis, commands};
-	return <PageLayout nav={nav}>
-		{editing
-			? <SettingsHeader tab={tab} mayWrite={mayWrite} showBot={showBot} bot={botProps} />
-			: <PageHeader title="Chat Relay" />}
+
+	async function changeTab(next: string) {
+		if (leaveCommands.current && !await leaveCommands.current()) { return false; }
+		setTab(next);
+		return true;
+	}
+
+	async function editToken(action: "rotate" | "remove") {
+		if (tab !== "settings" && !await changeTab("settings")) { return; }
+		if (action === "rotate") { setRotating(true); } else { set(null, TOKEN, ""); }
+	}
+
+	const page = <PageLayout nav={nav}>
+		<RelayHeader tab={tab} editing={editing} mayWrite={mayWrite} controls={shown && showBot ? botProps : undefined}
+			onEditToken={editToken} sounds={sounds.toggle} />
 		{!settings.loaded && <Spin />}
 		{settings.loaded && controllerUnread && <Paragraph type="danger">
 			Couldn’t read controller settings.{" "}
 			<Button type="link" size="small" className="cr-inline-link" onClick={settings.reload}>Try again</Button>
 		</Paragraph>}
-		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={async next => {
-			if (!leaveCommands.current || await leaveCommands.current()) { setTab(next); }
-		}} items={tabs.map(item => ({...item, children: panels[item.key]}))} /> : dashboard)}
+		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={changeTab}
+			items={tabs.map(item => ({...item, children: panels[item.key]}))} /> : dashboard)}
 		{review}
 	</PageLayout>;
+	// React capture includes our dialogs rendered in portals, without listening on other Clusterio pages.
+	return <div style={{display: "contents"}} {...sounds.handlers}>{page}</div>;
 }
 
 function LookupAccessNotice({canAskBot}: {canAskBot: boolean}) {

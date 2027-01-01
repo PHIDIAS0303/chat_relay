@@ -233,9 +233,14 @@ use **Emojis** for app and server emojis. With `chat_relay.commands.manage`, ope
 review who can run Factorio commands from Discord. **Settings** and **Templates** share your drafts.
 The config pages show only `Load Plugin` for the plugin.
 
+On any Chat Relay tab, open **Manage bot** and turn on **Sounds** at the bottom of the menu.
+You’ll hear quiet taps when you type and soft clicks when you press a button, open a dropdown or choose an option.
+Sounds are off by default. Your browser remembers the choice for this site, even if you discard a settings draft.
+No sound plays when you paste text or type a bot token.
+
 | Section | What it does |
 |---|---|
-| Discord bot | Open **Manage bot** at the top of Settings for connection and token actions. **Invite bot** opens Discord’s server picker. After authorization, **Refresh** checks bot status and reloads servers and channels without discarding edits. **Rotate token** replaces the token. **Remove token** clears it and disconnects the bot when you save. The stored token is never sent to the browser. |
+| Discord bot | Open **Manage bot** on any tab for connection and token actions. Token changes open in **Settings** for review. **Invite bot** opens Discord’s server picker. After authorization, **Refresh** checks bot status and reloads servers and channels without discarding edits. **Rotate token** replaces the token. **Remove token** clears it and disconnects the bot when you save. The stored token is never sent to the browser. |
 | Player invite | Shows where the Discord link for joining players leads and when it expires. |
 | Player chat | [Choose a chat direction](#choose-a-chat-direction) for the cluster. Turning chat off leaves enabled notifications on. |
 | In-game prefix | **Factorio preview** shows your draft with an iron plate icon when the mod pack includes one. Clear the field for `Ada: hello` or reset it for `[discord] Ada: hello`. A saved prefix longer than 10 characters falls back to `[discord]` until you shorten it. The outbound Discord template is independent. |

@@ -1,7 +1,8 @@
+import {useEffect, useRef, useState, type ReactElement} from "react";
 import {
 	DeleteOutlined, DownOutlined, KeyOutlined, PlusOutlined, ReloadOutlined, RobotOutlined,
 } from "@ant-design/icons";
-import {Avatar, Button, Dropdown, Input, Space, Spin, Typography, type MenuProps} from "antd";
+import {Avatar, Button, Dropdown, Input, Space, Spin, theme, Typography, type InputRef, type MenuProps} from "antd";
 import {ImageStatus} from "./ImageExport.js";
 import {ALL_SERVERS, useLookups} from "./DiscordLookupContext.js";
 import {useLookup} from "./SelectById.js";
@@ -62,7 +63,9 @@ export interface BotRowProps {
 	onRecheck: () => void;
 }
 
-function TokenField({bot, rotating, token, mayWrite, onToken, onRotate}: BotRowProps) {
+function TokenField({bot, rotating, token, mayWrite, onToken, onRotate, inputRef}: BotRowProps & {
+	inputRef: React.Ref<InputRef>;
+}) {
 	const connected = bot?.state === "connected";
 	const cancel = () => {
 		onToken(null);
@@ -74,7 +77,7 @@ function TokenField({bot, rotating, token, mayWrite, onToken, onRotate}: BotRowP
 			<Input.Password
 				aria-label="Bot token"
 				autoComplete="new-password"
-				autoFocus={rotating}
+				ref={inputRef}
 				value={token ?? ""}
 				status={bot?.state === "refused" && token === null ? "error" : undefined}
 				placeholder={connected ? "Paste a new bot token" : "Paste your bot token"}
@@ -103,7 +106,9 @@ function FirstServerHint() {
 	</p>;
 }
 
-export function BotActions({bot, answered, onRecheck, onRotate, onToken, mayWrite, token, rotating}: BotRowProps) {
+type EditToken = (action: "rotate" | "remove") => void;
+
+function botItems({bot, answered, onRecheck, mayWrite, token, rotating}: BotRowProps, editToken: EditToken) {
 	const invite = inviteFor(bot);
 	const items: MenuProps["items"] = [];
 	if (bot) {
@@ -116,26 +121,69 @@ export function BotActions({bot, answered, onRecheck, onRotate, onToken, mayWrit
 	if (answered && mayWrite && !rotating && token === null && bot?.state !== "no_token") {
 		if (items.length) { items.push({type: "divider"}); }
 		if (bot?.state === "connected") {
-			items.push({key: "rotate", icon: <KeyOutlined />, label: "Rotate token", onClick: () => onRotate(true)});
+			items.push({key: "rotate", icon: <KeyOutlined />, label: "Rotate token",
+				onClick: () => editToken("rotate")});
 		}
 		items.push({key: "remove", icon: <DeleteOutlined />, label: "Remove token", danger: true,
-			onClick: () => onToken("")});
+			onClick: () => editToken("remove")});
 	}
-	if (!items.length) { return null; }
-	return <Dropdown menu={{items}} trigger={["click"]} placement="bottomRight">
-		<Button loading={!answered}>Manage bot <DownOutlined /></Button>
+	return items;
+}
+
+export function BotActions({controls, onEditToken, sounds}: {
+	controls?: BotRowProps; onEditToken: EditToken; sounds: ReactElement;
+}) {
+	const items = controls ? botItems(controls, onEditToken) : [];
+	const {token: {colorBgElevated, borderRadiusLG, boxShadowSecondary}} = theme.useToken();
+	const [open, setOpen] = useState(false);
+	return <Dropdown menu={{items}} trigger={["click"]} placement="bottomRight"
+		open={open} onOpenChange={setOpen} autoFocus
+		popupRender={menu => <div className="cr-bot-menu" tabIndex={-1}
+			style={{background: colorBgElevated, borderRadius: borderRadiusLG, boxShadow: boxShadowSecondary}}
+			onFocus={event => {
+				if (event.target === event.currentTarget) {
+					event.currentTarget.querySelector<HTMLElement>('[role="menuitem"], [role="switch"]')?.focus();
+				}
+			}}
+			onKeyDown={event => {
+				// The dropdown normally closes on Tab. Let users move between the menu and its footer.
+				if (event.key !== "Tab") { return; }
+				const fromSwitch = event.target instanceof Element && event.target.matches('[role="switch"]');
+				if (event.shiftKey !== fromSwitch) { return; }
+				const next = event.currentTarget.querySelector<HTMLElement>(
+					fromSwitch ? '[role="menuitem"]' : '[role="switch"]:enabled'
+				);
+				if (next) { event.preventDefault(); event.stopPropagation(); next.focus(); }
+			}}>
+			{items.length > 0 && menu}
+			{sounds}
+		</div>}>
+		<Button aria-expanded={open} aria-haspopup={items.length ? "menu" : undefined}>
+			Manage bot <DownOutlined aria-hidden />
+		</Button>
 	</Dropdown>;
 }
 
-export function BotRow(props: BotRowProps) {
+export function BotRow({active, ...props}: BotRowProps & {active: boolean}) {
 	const {bot, answered, failed, rotating, token, mayWrite, onToken, onRotate, onRecheck} = props;
+	const input = useRef<InputRef>(null);
+	const undo = useRef<HTMLButtonElement>(null);
+	const removing = token === "";
+	useEffect(() => {
+		// Tabs keep hidden panels mounted. Wait for Settings to be visible before moving focus.
+		if (!active || !(rotating || removing)) { return; }
+		const target = removing ? undo : input;
+		const frame = requestAnimationFrame(() => target.current?.focus());
+		return () => cancelAnimationFrame(frame);
+	}, [active, rotating, removing]);
+
 	// The stored token is never read. Null cancels the edit and an explicit empty string clears it on save.
-	if (token === "") {
+	if (removing) {
 		return <section className="cr-panel">
 			<h3><RobotOutlined />Discord bot</h3>
 			<div className="cr-between">
 				<Text type="warning">Saving will remove the token and disconnect the bot.</Text>
-				<Button onClick={() => onToken(null)}>Undo removal</Button>
+				<Button ref={undo} onClick={() => onToken(null)}>Undo removal</Button>
 			</div>
 		</section>;
 	}
@@ -162,7 +210,7 @@ export function BotRow(props: BotRowProps) {
 			<Button size="small" onClick={onRecheck}>Try again</Button>
 			{mayWrite && <Button size="small" onClick={() => onRotate(true)}>Enter token</Button>}
 		</Space>}
-		{view === "field" && <TokenField {...props} />}
+		{view === "field" && <TokenField {...props} inputRef={input} />}
 		{view === "bot" && answered && inviteFor(bot) && <FirstServerHint />}
 		{connected && <BotWarning bot={bot} onRecheck={onRecheck} />}
 	</section>;

@@ -83,7 +83,7 @@ for (const width of [1040, 390]) {
 		await bar.getByText("Revert").click();
 		await expect(bar).toHaveCount(0);
 		await openTemplates(page);
-		await expect(header.getByRole("button")).toHaveCount(0);
+		await expect(header.getByRole("button")).toHaveText(["Manage bot"]);
 		const template = page.getByLabel("Message template", {exact: true});
 		await template.fill("{content}!");
 		await expect.poll(() => clearsBar(template)).toBe(true);
@@ -95,7 +95,7 @@ for (const width of [1040, 390]) {
 		await expect(header).toBeInViewport({ratio: 1});
 		expect(await page.evaluate(() => window.controllerWrites)).toBeUndefined();
 		await page.getByRole("tab", {name: "Emojis"}).click();
-		await expect(header.getByRole("button")).toHaveCount(0);
+		await expect(header.getByRole("button")).toHaveText(["Manage bot"]);
 	});
 
 	test(`dashboard at ${width}px`, async ({page}) => {

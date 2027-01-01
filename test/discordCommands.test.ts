@@ -419,7 +419,7 @@ describe("using a saved command", () => {
 		await save(kick);
 		expect(handler().ours("kick", guild)).toBe(true);
 		expect(handler().ours("kick", "100000000000000009")).toBe(false);
-		expect(handler().ours("factograph", guild)).toBe(false);
+		expect(handler().ours("otherbot", guild)).toBe(false);
 	});
 
 	it("sends one line to the instance and answers with the reply", async () => {

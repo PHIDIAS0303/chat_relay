@@ -287,7 +287,7 @@ See [local operations](local.md) for deployment, verification and recovery.
 
 Run **CI → Run workflow** with `release_bump` set to `none` and `release_version` blank.
 This runs the regular CI checks, validates the version and notes and uploads the tarball and `release-notes.md` together.
-It skips the release-only game test and both approval gates.
+It skips the two-host game test, both approval gates and canary publication.
 Select **Check npm trusted publishing** on upstream `main` to also test the OIDC exchange in
 `npm-publish`. The check uses the npm CLI's verbose success message because an anonymous dry run
 also exits successfully. It never prints the verbose log. An exchange confirms the workflow identity,
@@ -302,11 +302,32 @@ For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` a
 2. In GitHub repository settings, configure three environments:
    - `beta` — add maintainers as required reviewers for the **Approve beta** button.
    - `production` — add maintainers as required reviewers for the **Approve production** button.
-   - `npm-publish` — leave without manual reviewers (gated by `beta` and `production` above) so the single Trusted Publisher entry handles both channels.
+   - `npm-publish` — restrict deployments to the `main` branch and leave manual reviewers off.
+     All three npm channels use this environment. The separate approvals gate beta and production.
 3. In [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), authorize GitHub Actions for
    `PHIDIAS0303/chat_relay`, workflow `ci.yml`, environment `npm-publish`, with **direct publishing** enabled.
    Publishing uses OIDC without a stored npm token. Use npm 11.15 or newer on Node 24.
-4. Set the upstream Actions repository variable `CHAT_RELAY_PUBLISH` to `true` to allow releases.
+4. Set the upstream Actions repository variable `CHAT_RELAY_PUBLISH` to `true` to allow automatic
+   canaries and manual releases. To pause publishing, set it to `false` for new runs and cancel
+   any existing runs you want to stop, including releases waiting for approval.
+
+## Try the latest main build
+
+Install `@phidias0303/chat_relay@canary` to opt in. On an enabled push to upstream `main`,
+CI runs the two-host game test on the same tarball as the smoke and Lua tests. After the required
+checks and coverage upload pass, `publish-canary` downloads that artifact by ID, verifies its SHA-512
+and changes only the package version. It publishes to npm with provenance under `canary`.
+It leaves `beta` and `latest` alone and creates no Git tag or GitHub release.
+
+Canaries use `0.0.1-canary.<run_number>`. For example, a
+[workflow run number](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
+of 42 produces `0.0.1-canary.42`. This keeps `npm update` from selecting a canary for a beta install such as
+`^2.3.2-beta.1`. The older `0.0.0-stage` package also falls outside the canary range.
+To leave the canary channel, install `@phidias0303/chat_relay@beta` or `@phidias0303/chat_relay@latest`.
+
+Canaries require no release notes.
+Retrying a run skips publication if npm already has a canary from that run or a newer one.
+Pull requests and manual runs never publish canaries.
 
 ## Ship a version (Beta → Production in GitHub Actions)
 

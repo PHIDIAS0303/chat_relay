@@ -32,7 +32,9 @@ concurrency:
   group: >-
     ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{
       (inputs.release_version != '' || (inputs.release_bump || 'none') != 'none') && 'release' || 'check' }}
-  cancel-in-progress: ${{ inputs.release_version == '' && (inputs.release_bump || 'none') == 'none' }}
+  # Never interrupt an in-flight npm publish with a newer push.
+  cancel-in-progress: >-
+    ${{ github.event_name != 'push' && inputs.release_version == '' && (inputs.release_bump || 'none') == 'none' }}
 
 jobs:
   lua:
@@ -146,8 +148,12 @@ jobs:
           RELEASE_BUMP: ${{ inputs.release_bump }}
         run: node ci/promote.mjs candidate "$BASE_VERSION" "$RELEASE_BUMP"
 
-      - name: Run the two-host game test on the same release candidate
-        if: steps.release.outputs.version != ''
+      - name: Run the two-host game test on the same candidate
+        id: game
+        if: >-
+          steps.release.outputs.version != '' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+           github.repository == 'PHIDIAS0303/chat_relay' && vars.CHAT_RELAY_PUBLISH == 'true')
         run: node ci/game/test.mjs
 
       - name: Exercise the packed save module with Lua 5.2
@@ -206,7 +212,7 @@ jobs:
         run: echo "$CANDIDATE_SHA512  dist/chat_relay.tgz" | sha512sum --check
 
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || steps.game.outcome == 'success'
         id: packed
         with:
           name: release-${{ github.run_attempt }}
@@ -338,6 +344,47 @@ jobs:
           fi
           echo "npm accepted the workflow identity. No package was published."
 
+  publish-canary:
+    needs: [lua, test, package, visual, codecov]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'PHIDIAS0303/chat_relay' && vars.CHAT_RELAY_PUBLISH == 'true' &&
+      needs.package.outputs.artifact-id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+          path: candidate
+      - name: Stamp the canary version and verify the repacked files
+        id: meta
+        env:
+          CANDIDATE_SHA512: ${{ needs.package.outputs.sha512 }}
+        run: node ci/promote.mjs canary
+      - name: Publish canary to npm
+        if: steps.meta.outputs.version != ''
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          npm publish ./dist/chat_relay.tgz --ignore-scripts --access public --provenance --tag canary
+          {
+            echo "### Published canary $VERSION"
+            echo
+            echo "    $(sha512sum dist/chat_relay.tgz)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   approve-beta:
     needs: [lua, test, package, visual]
     if: >-
@@ -412,6 +459,7 @@ jobs:
 
   approve-production:
     needs: [publish-beta]
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: production

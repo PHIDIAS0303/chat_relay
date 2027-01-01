@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
-import {execFile} from "node:child_process";
+import {exec as execCommand, execFile} from "node:child_process";
 import {createHash, hash} from "node:crypto";
-import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {once} from "node:events";
+import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from "node:fs/promises";
+import {createServer} from "node:http";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
 import {promisify} from "node:util";
 import {checkPublished, checkSource, discover, status} from "./finalize.mjs";
 import {
-	extractReleaseNotes, nextBetaVersion, parseStableVersion, repack, resolveStableVersion, stampPackageJson,
+	extractReleaseNotes, nextBetaVersion, nextCanaryVersion, parseStableVersion, repack, resolveStableVersion,
+	stampPackageJson,
 } from "./promote.mjs";
 import {releaseInfo} from "./release.mjs";
 
@@ -224,7 +227,82 @@ test("beta retries advance only the chosen stable version across npm and Git tag
 	assert.equal(nextBetaVersion("2.3.2", [], ["v2.3.2-beta.9007199254740992"]), "2.3.2-beta.9007199254740993");
 });
 
-test("beta and stable preserve every file hash except the exact manifest version edit", async t => {
+test("canaries reserve their own version and never roll back the channel on a retry", () => {
+	const npm = ["0.0.0-stage", "2.3.1", "2.4.0-beta.9", "0.0.1-canary.9"];
+	assert.equal(nextCanaryVersion("10", npm), "0.0.1-canary.10");
+	assert.equal(nextCanaryVersion("9", npm), undefined);
+	assert.equal(nextCanaryVersion("8", npm), undefined);
+	for (const invalid of [undefined, "0", "01", "4.1", "12-beta.1"]) {
+		assert.throws(() => nextCanaryVersion(invalid, npm), /run number/);
+	}
+	assert.equal(resolveStableVersion("patch", "", npm), "2.3.2");
+	assert.equal(nextBetaVersion("2.3.2", npm), "2.3.2-beta.1");
+	assert.throws(() => releaseInfo({...pkg, version: "0.0.1-canary.10"}, "v0.0.1-canary.10", ""), /Invalid version/);
+	for (const invalid of ["2.3.2-canary.10", "0.0.0-canary.10", "0.0.1-canary.01", "0.0.1-canary.0"]) {
+		assert.throws(() => stampPackageJson(JSON.stringify(pkg), invalid), /Invalid version/);
+	}
+});
+
+test("npm update isolates canaries from beta and stable installs", async t => {
+	const cwd = await mkdtemp(join(tmpdir(), "relay-npm-update-"));
+	t.after(() => rm(cwd, {recursive: true, force: true}));
+	const {name} = pkg;
+	const published = ["0.0.0-stage", "2.3.1", "2.3.2-beta.1", "2.3.2-beta.2"];
+	const first = nextCanaryVersion("41", published);
+	const next = nextCanaryVersion("42", [...published, first]);
+	const tags = {latest: "2.3.1", beta: "2.3.2-beta.2", canary: next};
+	// One local registry, three aliases for the ranges npm saved when each channel was installed.
+	const server = createServer((request, response) => {
+		if (decodeURIComponent(request.url) !== `/${name}`) { response.writeHead(404).end(); return; }
+		const versions = Object.fromEntries([...published, first, next].map(version => [
+			version, {name, version, dist: {tarball: `${url}${version}.tgz`}},
+		]));
+		response.setHeader("Content-Type", "application/json");
+		response.end(JSON.stringify({name, versions, "dist-tags": tags}));
+	});
+	t.after(() => server.close());
+	await once(server.listen(0, "127.0.0.1"), "listening");
+	const url = `http://127.0.0.1:${server.address().port}/`;
+	const alias = version => `npm:${name}@^${version}`;
+	const dependencies = {latest: alias("2.3.1"), beta: alias("2.3.2-beta.1"), canary: alias(first)};
+	await writeFile(join(cwd, "package.json"), JSON.stringify({private: true, dependencies}));
+	await promisify(execCommand)("npm update --save --package-lock-only --ignore-scripts --no-audit --no-fund", {
+		cwd, timeout: 15000,
+		env: {
+			PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, npm_config_registry: url,
+			npm_config_cache: join(cwd, "cache"), npm_config_userconfig: join(cwd, "empty.npmrc"),
+		},
+	});
+	const {packages} = JSON.parse(await readFile(join(cwd, "package-lock.json"), "utf8"));
+	for (const [channel, expected] of Object.entries(tags)) {
+		assert.equal(packages[`node_modules/${channel}`].version, expected, channel);
+		assert.equal(packages[""].dependencies[channel], alias(expected), channel);
+	}
+});
+
+// Exercise the actual publisher input and outputs in a clean checkout with no release notes or credentials.
+async function prepareCanary(root, candidate, digest) {
+	const exec = promisify(execFile);
+	const cwd = join(root, "checkout");
+	await mkdir(join(cwd, "candidate"), {recursive: true});
+	await writeFile(join(cwd, "candidate/chat_relay.tgz"), candidate);
+	const output = join(cwd, "output");
+	const env = {
+		PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: root, TMPDIR: root,
+		GITHUB_RUN_NUMBER: "42", GITHUB_OUTPUT: output, CANDIDATE_SHA512: digest,
+	};
+	await exec("git", ["init", "--quiet"], {cwd, env});
+	const stub = encodeURIComponent('globalThis.fetch = async () => Response.json({versions: {"2.0.0": {}}})');
+	await exec(process.execPath, [
+		"--import", `data:text/javascript,${stub}`, join(import.meta.dirname, "promote.mjs"), "canary",
+	], {cwd, env});
+	assert.equal(await readFile(output, "utf8"), "version=0.0.1-canary.42\n");
+	assert.deepEqual(await readdir(join(cwd, "dist")), ["chat_relay.tgz"]);
+	assert.equal((await exec("git", ["tag", "--list"], {cwd, env})).stdout, "");
+	return readFile(join(cwd, "dist/chat_relay.tgz"));
+}
+
+test("canary, beta and stable preserve every file hash except the exact manifest version edit", async t => {
 	const root = await mkdtemp(join(tmpdir(), "relay-promotion-test-"));
 	t.after(() => rm(root, {recursive: true, force: true}));
 	const files = new Map([
@@ -245,7 +323,8 @@ test("beta and stable preserve every file hash except the exact manifest version
 	published.integrity = `sha512-${hash("sha512", beta, "base64")}`;
 	const reference = {version, metadata, bytes: beta};
 	const stable = await repack(candidate, digest, "2.1.0", reference);
-	for (const [target, input] of [[version, beta], ["2.1.0", stable]]) {
+	const canary = await prepareCanary(root, candidate, digest);
+	for (const [target, input] of [["0.0.1-canary.42", canary], [version, beta], ["2.1.0", stable]]) {
 		const archive = join(root, `${target}.tgz`);
 		await writeFile(archive, input);
 		const paths = (await tar("-tzf", archive)).toString().trimEnd().split(/\r?\n/);
@@ -262,6 +341,9 @@ test("beta and stable preserve every file hash except the exact manifest version
 	}
 	await writeFile(join(root, "package/dist/binary"), "tampered");
 	const changed = await pack();
+	await assert.rejects(repack(changed, digest, "0.0.1-canary.42"), /SHA-512 mismatch/);
+	await assert.rejects(repack(candidate, digest, "2.0.1", {...reference, version: "0.0.1-canary.42", bytes: canary}),
+		/approved beta/);
 	await assert.rejects(repack(changed, digest, version), /SHA-512 mismatch/);
 	await assert.rejects(repack(candidate, digest, "2.1.0"), /approved beta/);
 	await assert.rejects(repack(candidate, digest, "2.2.0", reference), /approved beta/);
@@ -270,9 +352,17 @@ test("beta and stable preserve every file hash except the exact manifest version
 	await assert.rejects(repack(changed, hash("sha512", changed), "2.1.0", reference), /files differ/);
 });
 
-test("CI tests a single candidate before approval and neither publisher rebuilds it", async () => {
+async function workflowJobs() {
 	const ci = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-	const job = name => ci.replaceAll("\r\n", "\n").split(`\n  ${name}:\n`)[1].split(/\n  [\w-]+:\n/)[0];
+	return name => {
+		const section = ci.replaceAll("\r\n", "\n").split(`\n  ${name}:\n`)[1];
+		assert.ok(section, `Missing workflow job ${name}`);
+		return section.split(/\n  [\w-]+:\n/)[0];
+	};
+}
+
+test("CI tests a single candidate and no publisher rebuilds it", async () => {
+	const job = await workflowJobs();
 	const candidate = job("package");
 	assert.match(candidate, /release-version: \$\{\{ steps\.release\.outputs\.version \}\}/);
 	assert.equal(candidate.match(/pnpm pack /g)?.length, 1);
@@ -283,17 +373,40 @@ test("CI tests a single candidate before approval and neither publisher rebuilds
 	assert.match(candidate, /pnpm pack .*chat_relay\.tgz[\s\S]*node ci\/package\.mjs/);
 	assert.match(candidate, /node ci\/package\.mjs[\s\S]*node ci\/game\/test\.mjs/);
 	assert.match(candidate, /node ci\/game\/test\.mjs[\s\S]*sha512sum --check[\s\S]*id: packed/);
-	for (const mode of ["beta", "production"]) {
+	for (const mode of ["canary", "beta", "production"]) {
 		const publish = job(`publish-${mode}`);
-		assert.match(publish, /BASE_VERSION: \$\{\{ needs\.package\.outputs\.release-version \}\}/);
+		if (mode !== "canary") {
+			assert.match(publish, /BASE_VERSION: \$\{\{ needs\.package\.outputs\.release-version \}\}/);
+		}
 		assert.doesNotMatch(publish, /inputs\.release_(?:version|bump)/);
 		assert.doesNotMatch(publish, /pnpm|npm (?:ci|install|pack)|test:game|test:package/);
 		assert.match(publish, /artifact-ids: \$\{\{ needs\.package\.outputs\.artifact-id \}\}/);
 		assert.match(publish, /needs\.package\.outputs\.sha512/);
-		assert.ok(publish.includes(`node ci/promote.mjs ${mode} `));
+		assert.ok(publish.includes(`node ci/promote.mjs ${mode}`));
 		assert.match(publish, /npm publish \.\/dist\/chat_relay\.tgz --ignore-scripts/);
 	}
 	assert.match(job("publish-production"), /needs\.publish-beta\.outputs\.artifact-id/);
+});
+
+test("only a green enabled upstream main push publishes a canary, with no GitHub writes", async () => {
+	const job = await workflowJobs();
+	const canary = job("publish-canary");
+	assert.match(canary, /needs: \[lua, test, package, visual, codecov\]/);
+	for (const guard of ["github.event_name == 'push'", "github.ref == 'refs/heads/main'",
+		"github.repository == 'PHIDIAS0303/chat_relay'", "vars.CHAT_RELAY_PUBLISH == 'true'"]) {
+		assert.ok(canary.split("runs-on:")[0].includes(guard), guard);
+		assert.ok(job("package").split("node ci/game/test.mjs")[0].includes(guard), guard);
+	}
+	assert.match(job("package"), /steps\.game\.outcome == 'success'[\s\S]*id: packed/);
+	assert.match(canary, /environment: npm-publish/);
+	assert.match(canary, /permissions:\s+contents: read\s+id-token: write\s+steps:/);
+	assert.match(canary, /persist-credentials: false/);
+	assert.match(canary, /if: steps\.meta\.outputs\.version != ''/);
+	assert.match(canary, /npm publish .*--provenance --tag canary/);
+	assert.doesNotMatch(canary, /git (?:tag|push)|gh release|GH_TOKEN|release-notes|contents: write/);
+	for (const approval of ["approve-beta", "approve-production"]) {
+		assert.match(job(approval), /if:\s+(?:>-\s+)?github\.event_name == 'workflow_dispatch'/);
+	}
 });
 
 test("ci.yml enforces two-button beta -> production promotion with no direct tag-push publish bypass", async () => {
@@ -301,6 +414,7 @@ test("ci.yml enforces two-button beta -> production promotion with no direct tag
 	assert.match(ci, /release_bump:\s+type: choice\s+default: none\s+options: \[none, patch, minor, major\]/);
 	// A bump and an explicit version can select the same release. Only checks get a separate group.
 	assert.match(ci.split("cancel-in-progress:")[0], /&& 'release' \|\| 'check'/);
+	assert.match(ci, /cancel-in-progress:\s+>-\s+\$\{\{ github\.event_name != 'push' &&/);
 	assert.match(ci, /approve-beta:[\s\S]*needs\.package\.outputs\.release-version != ''/);
 	assert.doesNotMatch(ci, /^\s+tags:/m);
 	assert.doesNotMatch(ci, /^  publish:/m);

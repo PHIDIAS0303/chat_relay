@@ -22,7 +22,8 @@ import type {Side} from "./lib/sides.js";
 import {Serial} from "./lib/serial.js";
 import {TEMPLATE_KINDS, TEMPLATES} from "./lib/templates.js";
 import type {Presence} from "./lib/transferBuffer.js";
-import {deliveryValues, withIcons, type PluginMessage} from "./lib/pluginEvents.js";
+import type {PluginMessage} from "./lib/pluginEvents.js";
+import {deliveryValues, withIcons} from "./lib/pluginV1.js";
 
 export type {RelayConfig} from "./lib/routes.js";
 

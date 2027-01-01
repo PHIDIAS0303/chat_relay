@@ -285,6 +285,8 @@ Permissions
 - `chat_relay.commands.manage` alone reveals the saved commands, and the roles and members of the Discord servers
   the bot is on.
 - `chat_relay.channel.check` reveals the bot's name, its servers, their channels, and where any invite leads.
+  Without it, Settings shows channel assignments without Discord names. Config editors can still change
+  the invite or reset a route. The dashboard checks the invite format locally but cannot verify its destination.
 - Whoever may edit an instance's config can point it at any channel the bot is in.
 
 Development

@@ -11,11 +11,14 @@ import type {CheckVerdict} from "../index.js";
 
 /** Where the lookup of one value stands. */
 export type Lookup<T> =
+	/** This account cannot ask. No request is pending and retrying will not help. */
+	| {readonly state: "denied"}
 	| {readonly state: "asking"}
 	| {readonly state: "answered", readonly result: T}
-	/** The request itself failed: the account may not ask, or the controller did not answer. */
+	/** A request was sent but failed, for example during a controller outage. */
 	| {readonly state: "failed"};
 
+const DENIED = {state: "denied"} as const;
 const ASKING = {state: "asking"} as const;
 const FAILED = {state: "failed"} as const;
 
@@ -27,19 +30,20 @@ export class LookupCache<T> {
 	private generation = 0;
 	private version = 0;
 
-	constructor(private readonly ask: (key: string) => Promise<T>) {}
+	constructor(private readonly ask: (key: string) => Promise<T>, readonly allowed = true) {}
 
 	get(key: string): Lookup<T> | undefined {
-		return this.entries.get(key);
+		return this.allowed ? this.entries.get(key) : DENIED;
 	}
 
 	/** Ask about a value, unless it was asked about already. */
 	request(key: string): void {
-		if (!this.entries.has(key)) { void this.refresh(key); }
+		if (!this.get(key)) { void this.refresh(key); }
 	}
 
 	/** Recheck in the background. Keep the previous verdict visible until the new answer arrives. */
 	refresh(key: string): Promise<void> {
+		if (!this.allowed) { return Promise.resolve(); }
 		const pending = this.asked.get(key);
 		if (pending) { return pending; }
 
@@ -120,6 +124,6 @@ export type Saveable = "yes" | "checking" | "no";
 
 export function saveable(lookup: Lookup<{readonly verdict: CheckVerdict}> | undefined): Saveable {
 	if (!lookup || lookup.state === "asking") { return "checking"; }
-	if (lookup.state === "failed") { return "yes"; }
+	if (lookup.state === "denied" || lookup.state === "failed") { return "yes"; }
 	return lookup.result.verdict === "refused" ? "no" : "yes";
 }

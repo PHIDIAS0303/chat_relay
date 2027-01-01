@@ -7,7 +7,7 @@ export const transferExample = (name: string) => example(name, transferLine("Ada
 export const transfer = {
 	id: "TRANSFER", label: "Player transfer", group: "Players", icon: "swap",
 	description: "Describe a player transfer.",
-	binding: {type: "paired", field: "chat_relay.template_player_transfers"},
+	binding: {type: "paired", field: "chat_relay.template_player_transfers", instances: "different"},
 	variables: {
 		user,
 		from_instance: {

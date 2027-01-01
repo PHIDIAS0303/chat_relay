@@ -62,11 +62,11 @@ function useChannelChoices(row: RowChannel, chat?: RowChannel) {
 	return {options, shown, searchProps, unavailable, loading: row.loading || list?.state === "asking"};
 }
 
-function channelPlaceholder(row: RowChannel, hiddenOverride: boolean, issue?: ChannelIssue) {
+function channelPlaceholder(row: RowChannel, hiddenOverride: boolean, issue?: ChannelIssue, uncheckedLabel?: string) {
 	if (row.inherited && row.place) { return channelLabel(row.place.channelName, row.place.kind); }
-	if (!hiddenOverride && row.server === OFF_CHOICE) { return "Off"; }
+	if (row.server === OFF_CHOICE && (!hiddenOverride || uncheckedLabel)) { return "Off"; }
 	const unavailable = hiddenOverride || (row.channel && issue && !row.place);
-	const text = issue?.label ?? (unavailable ? "Unavailable channel" : "Select channel");
+	const text = issue?.label ?? uncheckedLabel ?? (unavailable ? "Unavailable channel" : "Select channel");
 	return <span className="cr-channel-state">{text}</span>;
 }
 
@@ -75,23 +75,26 @@ interface ChannelSelectProps {
 	name: string;
 	disabled?: boolean;
 	issue?: ChannelIssue;
+	uncheckedLabel?: string;
 	chat?: RowChannel;
 	override?: boolean;
 	onChange: (value: string | null) => void;
 }
 
 /** The two channel dropdowns share the list of usable channels on the row's server. */
-export function ChannelSelect({name, disabled, row, issue, chat, override, onChange}: ChannelSelectProps) {
+export function ChannelSelect(props: ChannelSelectProps) {
+	const {name, disabled, row, issue, chat, override, uncheckedLabel, onChange} = props;
 	const {options, shown, searchProps, unavailable, loading} = useChannelChoices(row, chat);
 	const label = `${chat ? "Maintenance" : "Discord"} channel for ${name}`;
 	const hiddenOverride = Boolean(override && !shown && !loading);
 	const value = hiddenOverride ? "unavailable" : shown;
 	const editable = override && !disabled;
-	const placeholder = channelPlaceholder(row, hiddenOverride, issue);
+	const placeholder = channelPlaceholder(row, hiddenOverride, issue, uncheckedLabel);
 
 	const select = <Select
 		aria-label={label}
 		{...searchProps}
+		showSearch={uncheckedLabel === undefined}
 		options={options}
 		value={row.inherited ? undefined : value}
 		allowClear={editable}

@@ -19,6 +19,7 @@ export function useGuilds() {
 	const label = (id: string) => {
 		if (!id) { return "Choose a Discord server"; }
 		if (loading) { return `Loading… (${id})`; }
+		if (answer.state === "denied") { return `Not checked (${id})`; }
 		if (!list) { return `Discord did not answer (${id})`; }
 		return list.find(server => server.id === id)?.name ?? `Missing server (${id})`;
 	};

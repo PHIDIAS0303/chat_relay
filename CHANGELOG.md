@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v2.3.2
+
+### Features
+
+- In player chat and `/shout` templates, use `{message}` for the text without the sender. Pair it with `{user}` to place the name yourself. `{content}` keeps its existing behavior. #140
+- In kick templates, use `{reason}` for the reason alone. It stays blank when no reason was given. #140
+- In research templates, use `{technology_name}` and `{technology_level}` separately. The level stays blank for research without a level. Saved `{technology}` templates still show the name and level together. #140
+
+If an older host omits a requested kick or research field, Chat Relay uses the original game message.
+
 ## v2.3.1
 
 These notes cover the upgrade from 2.2.1. The plugin code is unchanged from 2.3.1-beta.1.

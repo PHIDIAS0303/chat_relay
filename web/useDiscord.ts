@@ -22,7 +22,7 @@ function connectionOf(bot: BotStatus | null) {
 	return bot ? `${bot.state}/${bot.userId ?? bot.name ?? ""}` : null;
 }
 
-function visibleChannels(rows: readonly ChannelRow[]) {
+export function visibleChannels(rows: readonly ChannelRow[]) {
 	const channelIds = new Set<string>();
 	for (const row of rows) {
 		const {selection, maintenance, defaultServer} = row.cells;
@@ -85,23 +85,30 @@ interface Status {
 	failed: boolean;
 }
 
+const NO_ACCESS: Status = {bot: null, answered: true, failed: false};
+
 /** Owns Discord status and shared lookup caches for one mounted dashboard. */
 export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 	const control = useContext(ControlContext);
 	const [status, setStatus] = useState<Status>({bot: null, answered: !canAskBot, failed: false});
 	const latest = useRef(0);
-	// One answer per channel and invite, shared by every row that shows it.
-	const lookups = useMemo<Lookups>(() => ({
-		channels: new LookupCache<ChannelCheckResult>(id => control.send(new CheckChannelRequest(id))),
-		invites: new LookupCache<InviteCheckResult>(code => control.send(new CheckInviteRequest(code))),
-		servers: new LookupCache<ServerListResult>(() => control.send(new ListServersRequest())),
-		serverChannels: new LookupCache<ChannelListResult>(id => control.send(new ListChannelsRequest(id))),
+	// Command roles and people use a different permission.
+	const commands = useMemo(() => ({
 		roles: new LookupCache<RoleListResult>(id => control.send(new ListRolesRequest(id))),
 		people: new LookupCache<PeopleResult>(key => {
 			const [server, ...text] = key.split("/");
 			return control.send(new FindPeopleRequest(server, text.join("/")));
 		}),
 	}), [control]);
+
+	// Changing access replaces both the answers and the destination of any late replies.
+	const lookups = useMemo<Lookups>(() => ({
+		...commands,
+		channels: new LookupCache<ChannelCheckResult>(id => control.send(new CheckChannelRequest(id)), canAskBot),
+		invites: new LookupCache<InviteCheckResult>(code => control.send(new CheckInviteRequest(code)), canAskBot),
+		servers: new LookupCache<ServerListResult>(() => control.send(new ListServersRequest()), canAskBot),
+		serverChannels: new LookupCache<ChannelListResult>(id => control.send(new ListChannelsRequest(id)), canAskBot),
+	}), [control, commands, canAskBot]);
 
 	// Pickers may refill the cache even when status checks fail. Invalidate before
 	// showing a different bot, including recovery from an unknown (null) bot.
@@ -132,10 +139,11 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 		if (canAskBot) {
 			void checkStatus();
 		} else {
-			reportBot(null);
+			lastConnection.current = undefined;
+			setStatus(NO_ACCESS);
 		}
 		return () => { latest.current += 1; };
-	}, [canAskBot, checkStatus, reportBot]);
+	}, [canAskBot, checkStatus]);
 
 	useEffect(() => {
 		if (status.bot?.state !== "connecting") { return undefined; }
@@ -160,5 +168,5 @@ export function useDiscord(canAskBot: boolean, rows: readonly ChannelRow[]) {
 		}
 	};
 
-	return {...status, lookups, refresh, tokenStored};
+	return {...(canAskBot ? status : NO_ACCESS), lookups, refresh, tokenStored};
 }

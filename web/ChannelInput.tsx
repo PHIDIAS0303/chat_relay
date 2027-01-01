@@ -1,12 +1,27 @@
 import {useEffect, useState} from "react";
 import type {ChannelCheckResult, ChannelPlace} from "../index.js";
 import type {Lookup} from "../lib/lookups.js";
-import {maintenanceRow, rowChannel, type RowChannel} from "../lib/places.js";
+import {maintenanceRow, rowChannel, type RowChannel, type Selection} from "../lib/places.js";
 import {useLookups} from "./DiscordLookupContext.js";
 import {useLookup} from "./SelectById.js";
 import {ChannelSelect, type ChannelIssue} from "./ChannelSelect.js";
 import {ServerSelect} from "./ServerSelect.js";
 import type {ChannelCellProps} from "./useChannelRouting.js";
+
+export const captions = {
+	unset: "No channel",
+	incomplete: "Choose a channel",
+	unknown: "Inherited",
+	inherited: "Inherited",
+	invalid: "Invalid channel",
+	off: "Off",
+	channel: "Custom",
+};
+
+/** The assignment is known from config even when its Discord name cannot be checked. */
+function assignmentLabel({assignment}: Selection) {
+	return assignment === "channel" ? "Configured" : captions[assignment];
+}
 
 /** Retain names during an outage. Only the dropdowns see these, never validation or delivery. */
 function useDisplayPlace(row: RowChannel): RowChannel {
@@ -23,7 +38,7 @@ function useDisplayPlace(row: RowChannel): RowChannel {
 
 function channelIssue(invalid: boolean, lookup?: Lookup<ChannelCheckResult>): ChannelIssue | undefined {
 	if (invalid) { return {status: "error", text: "Invalid channel ID."}; }
-	if (!lookup || lookup.state === "asking") { return undefined; }
+	if (!lookup || lookup.state === "asking" || lookup.state === "denied") { return undefined; }
 	if (lookup.state === "failed" || lookup.result.verdict === "unchecked") {
 		return {status: "warning", text: "Couldn’t verify this channel. Access will be checked again automatically."};
 	}
@@ -55,6 +70,7 @@ export function ChannelCells(props: ChannelCellProps) {
 		<td>
 			<span>Channel</span>
 			<ChannelSelect name={props.name} disabled={props.disabled} row={row} issue={issue}
+				uncheckedLabel={channels.allowed ? undefined : assignmentLabel(props.selection)}
 				override={props.selection.setting.kind === "channel"}
 				onChange={value => (value ? props.onChoose(value, row.server) : props.clearChannel(server ?? null))} />
 		</td>
@@ -92,6 +108,7 @@ function MaintenanceCell({selection, chat, name, disabled, onChange}: Maintenanc
 	return <td>
 		<span>Maintenance channel</span>
 		<ChannelSelect name={name} disabled={disabled} row={row} issue={issue} chat={chat}
+			uncheckedLabel={channels.allowed ? undefined : assignmentLabel(selection)}
 			override={own} onChange={onChange} />
 	</td>;
 }

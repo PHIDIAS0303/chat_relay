@@ -173,7 +173,7 @@ describe("somebody who uses a command", () => {
 	});
 
 	it.each([
-		["with another name", {commandName: "factograph"}],
+		["with another name", {commandName: "otherbot"}],
 		["for every Discord server", {commandGuildId: null}],
 		["of another Discord server", {commandGuildId: "100000000000000009"}],
 	])("leaves a command %s to the tool it belongs to", async (_what, over) => {
@@ -221,7 +221,7 @@ describe("somebody who types a value", () => {
 
 	it("gets none for a command of another tool", async () => {
 		suggest.mockClear();
-		const foreign = typing({commandName: "factograph"});
+		const foreign = typing({commandName: "otherbot"});
 		await ask(foreign);
 		expect(suggest).not.toHaveBeenCalled();
 		expect(foreign.respond).not.toHaveBeenCalled();

@@ -1,7 +1,7 @@
 import type {Choices} from "../lib/pluginSettings.js";
-import {SIDE_NAMES, type Side} from "../lib/sides.js";
+import {SIDES, SIDE_NAMES, type Side} from "../lib/sides.js";
 import {channelLabel} from "./ChannelLabel.js";
-import type {noticeTargets, Route} from "./useNoticeRoutes.js";
+import {destinations, type NoticeTarget, type Route} from "./noticeChoices.js";
 
 export interface Delivery {
 	choice: Choices[string];
@@ -11,7 +11,7 @@ export interface Delivery {
 interface Props {
 	deliveries: Delivery[];
 	separate: boolean;
-	targets: ReturnType<typeof noticeTargets>;
+	targets: NoticeTarget[];
 }
 
 /** Host alerts use the default row. All other alerts follow the individual instances. */
@@ -19,16 +19,14 @@ function selectedSides(deliveries: Delivery[], separate: boolean) {
 	const host = new Set<Side>();
 	const instances = new Set<Side>();
 	for (const delivery of deliveries) {
-		const {enabled, maintenance, both} = delivery.choice;
-		if (!enabled) { continue; }
 		const sides = delivery.host ? host : instances;
-		if (!separate || !maintenance || both) { sides.add("chat"); }
-		if (separate && maintenance) { sides.add("maintenance"); }
+		const selected = destinations(delivery.choice, separate);
+		SIDES.forEach((side, index) => { if (selected[index]) { sides.add(side); } });
 	}
 	return {host, instances};
 }
 
-function destinations({targets, separate, deliveries}: Props) {
+function deliverySummary({targets, separate, deliveries}: Props) {
 	const {host, instances} = selectedSides(deliveries, separate);
 	const channels = new Map<string, Exclude<Route, string>>();
 	const missing = new Set<Side>();
@@ -56,7 +54,7 @@ function destinations({targets, separate, deliveries}: Props) {
 
 /** Summarize the edited notifications once. Turning a notice off already says everything in the row. */
 export function NoticeDelivery(props: Props) {
-	const {channels, missing, problems, noInstances} = destinations(props);
+	const {channels, missing, problems, noInstances} = deliverySummary(props);
 	const issues: string[] = [];
 	if (noInstances) { issues.push("No instance routes to preview"); }
 	const uncertain = problems.has("unavailable") || problems.has("checking");

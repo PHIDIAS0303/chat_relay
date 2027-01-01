@@ -1,7 +1,7 @@
 import {useContext, useEffect, useRef, useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import {LinkOutlined, MessageOutlined} from "@ant-design/icons";
-import {Button, Space, Spin, Tabs, Typography} from "antd";
+import {Alert, Button, Space, Spin, Tabs, Typography} from "antd";
 import {BotActions, BotRow, type BotRowProps} from "./Bot.js";
 import {ControlContext, PageHeader, PageLayout, useAccount, useInstances} from "@clusterio/web_ui";
 import {
@@ -26,6 +26,7 @@ import {isDiscordId} from "../lib/channels.js";
 import {useLookup} from "./SelectById.js";
 import {ALL_SERVERS, LookupContext, type Lookups} from "./DiscordLookupContext.js";
 import {useChannelRouting, type Row} from "./useChannelRouting.js";
+import {useTemplateStatus, type TemplateRouting} from "./useTemplateStatus.js";
 import {Channels} from "./Channels.js";
 import {SettingsReview} from "./SettingsReview.js";
 import {useDiscord} from "./useDiscord.js";
@@ -248,9 +249,10 @@ export default function RelayPage() {
 		mayWrite: canWriteController, onToken: token => set(null, TOKEN, token),
 		onRotate: setRotating, images, onRecheck: () => { refresh(); refreshImages(); },
 	};
-	// Settings and Templates share one draft, so they share the bar that saves it.
+	// Keep pending checks with the draft across tab changes. Only the review bar follows the active tab.
 	const editing = shown && SHARED_DRAFT.has(tab);
 	const review = mayWrite && <SettingsReview
+		active={editing}
 		settings={settings}
 		events={events}
 		eventsReady={state === "ready"}
@@ -275,6 +277,7 @@ export default function RelayPage() {
 			<div className="cr-dashboard">
 				<SavedTemplateWarning settings={settings}
 					open={field => openTab("templates", templateKind(field) ?? "")} />
+				<LookupAccessNotice canAskBot={canAskBot} />
 				{showBot && <div className="cr-connections">
 					<BotRow {...botProps} />
 					{canReadController && <section className="cr-panel">
@@ -289,7 +292,8 @@ export default function RelayPage() {
 					</section>}
 				</div>}
 
-				<Channels rows={channelRows} onRetry={settings.reload}
+				{/* Drop the pickers’ last known names when access changes. Drafts live on this page. */}
+				<Channels key={String(canAskBot)} rows={channelRows} onRetry={settings.reload}
 					separate={separate}
 					onSeparate={canWriteController ? enabled => set(null, SEPARATE_MAINTENANCE, enabled) : undefined}
 				/>
@@ -313,7 +317,7 @@ export default function RelayPage() {
 	);
 	const editor = <LookupContext.Provider value={lookups}>
 		<Templates active={tab === "templates"} settings={settings} disabled={!canWriteController || settings.saving}
-			preview={preview}
+			preview={preview} routing={{rows: channelRows, separate, canAskBot, canReadInstances}}
 			bot={bot} state={state} retry={retry} event={event} choose={key => setTab("templates", key)} />
 	</LookupContext.Provider>;
 	const emojis = <LookupContext.Provider value={lookups}>
@@ -339,8 +343,15 @@ export default function RelayPage() {
 		{shown && (canReadController ? <Tabs id="cr" activeKey={tab} onChange={async next => {
 			if (!leaveCommands.current || await leaveCommands.current()) { setTab(next); }
 		}} items={tabs.map(item => ({...item, children: panels[item.key]}))} /> : dashboard)}
-		{editing && review}
+		{review}
 	</PageLayout>;
+}
+
+function LookupAccessNotice({canAskBot}: {canAskBot: boolean}) {
+	if (canAskBot) { return null; }
+	return <Alert type="info" showIcon role="status" message={<>
+		You need <code>{CHECK_CHANNEL_PERMISSION}</code> to see bot status, choose Discord channels or check invites.
+	</>} />;
 }
 
 /** The bar covers an edit. A template that was saved like this would otherwise only show on its own tab. */
@@ -372,16 +383,18 @@ function useAtlasShare(tab: Tab, shown: boolean, saving: boolean) {
 	return configured;
 }
 
-function Templates({active, settings, disabled, preview, event, choose, bot, state, retry}: {
+function Templates({active, settings, disabled, preview, event, choose, bot, state, retry, routing}: {
 	active: boolean;
+	routing: TemplateRouting;
 	settings: RelaySettings, disabled: boolean, preview: PreviewProps, bot: BotRowProps["bot"],
 	retry: () => void,
 	event: string, choose: (key: string) => void, state: ReturnType<typeof usePluginNotices>["state"],
 }) {
 	const {text, set} = settings;
 	const savedPings = settings.savedOf(null, PING_COORDINATES);
+	const statuses = useTemplateStatus(settings, preview.events, routing, active, state === "ready");
 	return <div className="cr-dashboard">
-		<TemplateField active={active}
+		<TemplateField active={active} statuses={statuses}
 			event={event} choose={choose} bot={bot} settings={settings} state={state} retry={retry}
 			value={text(null, TEMPLATE) ?? ""}
 			onOverride={(kind, value) => set(null, TEMPLATES[kind].field, value || null)}

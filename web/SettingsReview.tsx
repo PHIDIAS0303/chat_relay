@@ -1,4 +1,5 @@
-import {useSyncExternalStore} from "react";
+import {useLayoutEffect, useRef, useSyncExternalStore} from "react";
+import {ValidationError} from "@clusterio/lib";
 import {Button} from "antd";
 import {PLUGIN_TEMPLATES, storedTemplates} from "../lib/pluginTemplates.js";
 import {templateForField} from "../lib/templates.js";
@@ -19,6 +20,7 @@ import {
 } from "../lib/settings.js";
 import {NoticeDelivery, type Delivery} from "./NoticeDelivery.js";
 import {noticeTargets} from "./useNoticeRoutes.js";
+import {noticeChoice} from "./noticeChoices.js";
 import {ChangeReview, type Change} from "./ChangeReview.js";
 import {ALL_SERVERS, type Lookups} from "./DiscordLookupContext.js";
 import type {ChannelRow} from "./useChannelRouting.js";
@@ -72,6 +74,7 @@ function reviewValue(field: string, value: Value, {channels, servers}: Lookups) 
 }
 
 interface SettingsReviewProps extends Pick<SaveOptions, "onTokenStored" | "onAllStored"> {
+	active: boolean;
 	settings: RelaySettings;
 	events: PluginTemplateNotice[];
 	eventsReady: boolean;
@@ -142,6 +145,10 @@ export function SettingsReview(props: SettingsReviewProps) {
 	const {settings, rows, lookups, tab, openTab, onTokenStored, onAllStored, onDiscard} = props;
 	useSyncExternalStore(lookups.channels.subscribe, lookups.channels.getVersion);
 	useSyncExternalStore(lookups.invites.subscribe, lookups.invites.getVersion);
+	// Cancel a pending check on an access change. Leaving the page alone does not undo confirmation.
+	const cancelChecks = useRef<() => void>();
+	useLayoutEffect(() => { cancelChecks.current?.(); }, [lookups]);
+	if (!props.active) { return null; }
 
 	const edits = [...settings.edits.values()];
 	const incomplete = rows.filter(row => row.cells.selection.assignment === "incomplete");
@@ -167,16 +174,25 @@ export function SettingsReview(props: SettingsReviewProps) {
 
 	const save = async () => {
 		if (problem) { return; }
+		const cancelled = new Promise<null>(resolve => { cancelChecks.current = () => resolve(null); });
 		await settings.save({
 			isRefused: async edit => {
 				const lookup = lookupOf(edit, lookups);
-				if (lookup?.key) { await lookup.cache.settled(lookup.key); }
+				if (lookup?.key) {
+					const answer = await Promise.race([lookup.cache.settled(lookup.key), cancelled]);
+					if (answer === null) {
+						throw new ValidationError(
+							"Discord lookup access changed. Nothing was saved. Review your edits again.",
+						);
+					}
+				}
 				return isRefused(lookup);
 			},
 			nameOf: owner => rowName(rows, owner),
 			onTokenStored,
 			onAllStored,
 		});
+		cancelChecks.current = undefined;
 	};
 
 	const targets = edits.length ? noticeTargets(rows, lookups.channels) : [];
@@ -191,11 +207,7 @@ export function SettingsReview(props: SettingsReviewProps) {
 			if (edit.field === bothField && changed(maintenanceField)) { return []; }
 			const delivery = {
 				host: notice === NOTICES.HOST,
-				choice: {
-					enabled: settings.get(null, field) === true,
-					maintenance: settings.get(null, maintenanceField) === true,
-					both: settings.get(null, bothField) === true,
-				},
+				choice: noticeChoice(settings.get, notice),
 			};
 			if (edit.field === field) {
 				const routeChanged = changed(maintenanceField) || changed(bothField);

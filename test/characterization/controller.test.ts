@@ -1,6 +1,5 @@
 import type {InstanceStatus} from "@clusterio/lib";
 import {describe, expect, vi} from "vitest";
-import {DiscordBot} from "../../discord/index.js";
 import {ActiveModPackEvent, ChatEvent, PluginNoticesRequest} from "../../index.js";
 import {fromInstance, modPack} from "../controller.js";
 import {CHAT, it as base, NOW} from "../controllerFixtures.js";
@@ -81,7 +80,7 @@ describe("The controller shuts down", () => {
 		const order: string[] = [];
 		const stop = () => { order.push("demo stopped"); };
 		const {call, stop: stopController} = await start({}, {others: demoPlugin({subscribe: () => stop}).others});
-		vi.spyOn(DiscordBot.prototype, "close").mockImplementation(async () => { order.push("bot closed"); });
+		bot.close.mockImplementation(async () => { order.push("bot closed"); });
 		bot.send.mockImplementation(async (_channel, text) => {
 			await new Promise(resolve => { setTimeout(resolve, 1000); });
 			order.push(`posted ${text}`);

@@ -1,5 +1,4 @@
 import {describe, expect, vi} from "vitest";
-import {DiscordBot} from "../discord/index.js";
 import {ChatEvent, type ChatKind} from "../index.js";
 import type {Actor} from "../lib/chatMessages.js";
 import {TEMPLATES} from "../lib/templates.js";
@@ -16,7 +15,7 @@ const both = {
 const move = "**`Ada`** moved from Instance 1 to Instance 2 · 5 online";
 
 const it = base.extend("setup", ({start, bot}) => async (settings = {}, second = chat) => {
-	const close = vi.spyOn(DiscordBot.prototype, "close").mockResolvedValue();
+	const close = bot.close.mockResolvedValue();
 	const {send} = bot;
 	const cluster = await start(settings, {instances: [
 		{id: 1, settings: {"instance.assigned_host": 7}}, {id: 2, settings: {"chat_relay.channel_id": second}},
@@ -178,7 +177,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines().sort()).toEqual([[chat, "LEAVE"], [other, "JOIN"], [maintenance, "JOIN"]]);
 	});
 
-	it("does not share either name through a maintenance channel on another server", async ({setup}) => {
+	it("does not share either name through a maintenance channel on another server", async ({setup, bot}) => {
 		const {post, lines, controller, hooks, records} = await setup(both, other);
 		const inspect = vi.fn(async (id: string) => ({
 			label: "chat", problems: [],
@@ -187,7 +186,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 				guildName: "Test", channelName: "chat", guildIcon: null,
 			},
 		}));
-		vi.mocked(DiscordBot.prototype.inspector).mockReturnValue(inspect);
+		bot.inspector.mockReturnValue(inspect);
 		controller.config.set("chat_relay.default_server_id", guild);
 		await hooks.instanceConfigFieldChanged.invoke(records[0], "chat_relay.channel_id", chat, null);
 		await post(1, "LEAVE");
@@ -292,7 +291,9 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(lines()).toEqual(names.map(name => [chat, move.replace("Ada", name)]));
 	});
 
-	it.for([true, false])("says once why a maintenance channel gets no joins (detection: %s)", async (on, {setup}) => {
+	it.for([true, false])("says once why a maintenance channel gets no joins (detection: %s)", async (
+		on, {setup, bot},
+	) => {
 		const warned = (logger: {warn: unknown}) => vi.mocked(logger.warn as (text: string) => void).mock.calls
 			.filter(([text]) => text.includes("Skipping maintenance notices for Instance 1"));
 		const unset = await setup({...both, "chat_relay.default_maintenance_channel_id": null,
@@ -303,7 +304,7 @@ describe("detect moves from actor events without using rosters or cross-host tim
 		expect(warned(unset.logger)).toHaveLength(1);
 
 		const wrong = await setup({...both, "chat_relay.detect_transfers": on});
-		vi.mocked(DiscordBot.prototype.inspector).mockReturnValue(async (id: string) => ({
+		bot.inspector.mockReturnValue(async (id: string) => ({
 			label: "chat", problems: [], place: {
 				guildId: id === maintenance ? "elsewhere" : guild,
 				guildName: "Test", channelName: "chat", guildIcon: null,

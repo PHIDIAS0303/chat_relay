@@ -3,7 +3,7 @@ import type {DiscordMessage} from "../discord/index.js";
 import {ActiveModPackEvent, ChatEvent, ChatFromDiscordEvent} from "../index.js";
 import {AtlasClient} from "../lib/atlas.js";
 import {AtlasShareRequest} from "../lib/pings.js";
-import {fromInstance, modPack, writeInDiscord, type InstanceSetup} from "./controller.js";
+import {fromInstance, modPack, type InstanceSetup} from "./controller.js";
 import {CHAT, it as base, NOW, OTHER} from "./controllerFixtures.js";
 
 vi.mock("../lib/exportedIcons.js", () => import("./publishedIcons.js"));
@@ -159,13 +159,13 @@ describe("Lines from an instance", () => {
 
 describe("Lines from Discord", () => {
 	it.for([["[D]", "[D]"], [null, ""]] as const)("carry the in-game prefix %j as %j", async (
-		[prefix, sent], {start, bot},
+		[prefix, sent], {start},
 	) => {
-		const {controller} = await start(
+		const {controller, receiveDiscord} = await start(
 			{"chat_relay.in_game_prefix": prefix}, {instances: [{id: 1}, {id: 2, status: "stopped"}]},
 		);
 		const message: DiscordMessage = {channelId: CHAT, authorName: "Ada", content: "hello"};
-		await writeInDiscord(bot.connect.mock.contexts[0], message);
+		await receiveDiscord(message);
 		expect(controller.sendTo.mock.calls).toEqual([
 			[{instanceId: 1}, new ChatFromDiscordEvent("Ada", "hello", sent)],
 		]);

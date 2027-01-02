@@ -3,6 +3,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {ControllerConfig, InstanceConfig, isTargetVersion, type MigrationContext} from "@clusterio/lib";
 import {test, vi} from "vitest";
+import type {ControllerDeps} from "../controller.js";
 import {DiscordBot, type ChannelAccess} from "../discord/index.js";
 import type {InviteCheckResult} from "../index.js";
 import migrate from "../migration.js";
@@ -27,18 +28,27 @@ export const invited = (guildName: string): InviteCheckResult => ({
 function stubBot() {
 	const place = {guildId: GUILD, guildName: "Factory", guildIcon: null, channelName: "chat"};
 	const inspect = vi.fn(async (_channel: string): Promise<ChannelAccess> => ({label: "#chat", problems: [], place}));
-	const {prototype} = DiscordBot;
-	return {
-		inspect,
-		connect: vi.spyOn(prototype, "connect").mockResolvedValue(true),
-		listen: vi.spyOn(prototype, "listen").mockResolvedValue(true),
-		inspector: vi.spyOn(prototype, "inspector").mockReturnValue(inspect),
-		send: vi.spyOn(prototype, "send").mockResolvedValue({sent: 1}),
-		checkChannel: vi.spyOn(prototype, "checkChannel").mockResolvedValue({
-			verdict: "ok", brief: null, label: "#chat", problems: [], place,
-		}),
-		checkInvite: vi.spyOn(prototype, "checkInvite").mockResolvedValue(invited("Factory")),
+	const connect = vi.fn<DiscordBot["connect"]>(async () => true);
+	const listen = vi.fn<DiscordBot["listen"]>(async () => true);
+	const inspector = vi.fn<DiscordBot["inspector"]>(() => inspect);
+	const send = vi.fn<DiscordBot["send"]>(async () => ({sent: 1}));
+	const checkChannel = vi.fn<DiscordBot["checkChannel"]>(async () => ({
+		verdict: "ok", brief: null, label: "#chat", problems: [], place,
+	}));
+	const checkInvite = vi.fn<DiscordBot["checkInvite"]>(async () => invited("Factory"));
+	const close = vi.fn<DiscordBot["close"]>(async () => {});
+	const createBot: NonNullable<ControllerDeps["createBot"]> = (...args) => {
+		const instance = new DiscordBot(...args);
+		instance.connect = connect;
+		instance.listen = listen;
+		instance.inspector = inspector;
+		instance.send = send;
+		instance.checkChannel = checkChannel;
+		instance.checkInvite = checkInvite;
+		instance.close = close;
+		return instance;
 	};
+	return {inspect, connect, listen, inspector, send, checkChannel, checkInvite, close, createBot};
 }
 
 type Running = Awaited<ReturnType<typeof startController>>;
@@ -115,10 +125,17 @@ export const it = test
 		discord.addServer(GUILD, "Factory", [CHAT, OTHER]);
 		return discord;
 	})
+	/** Per-test bot factory override set only when the `bot` fixture is requested. */
+	.extend("botFactory", () => ({current: undefined as ControllerDeps["createBot"]}))
 	/** Replaces every method of the bot that reaches Discord, for tests of what the controller asks of the bot. */
-	.extend("bot", () => stubBot())
+	.extend("bot", ({botFactory}, {onCleanup}) => {
+		const stub = stubBot();
+		botFactory.current = stub.createBot;
+		onCleanup(() => { botFactory.current = undefined; });
+		return stub;
+	})
 	/** Starts a controller, which connects to `discord`. */
-	.extend("start", ({directory, clock, discord}, {onCleanup}) => {
+	.extend("start", ({directory, clock, discord, botFactory}, {onCleanup}) => {
 		const running: Running[] = [];
 		onCleanup(async () => {
 			// One that cannot stop must not keep the others running.
@@ -129,5 +146,8 @@ export const it = test
 			const failed = stopped.find(result => result.status === "rejected");
 			if (failed) { throw failed.reason; }
 		});
-		return starter(directory, running);
+		const baseStart = starter(directory, running);
+		return (settings: ClusterSetup["settings"] = {}, setup: Omit<ClusterSetup, "settings" | "config"> = {}) => (
+			baseStart(settings, {createBot: botFactory.current, ...setup})
+		);
 	});

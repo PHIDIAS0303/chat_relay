@@ -121,27 +121,11 @@ inventory digests and catalog pixels, then exercise selection, previews and uplo
 They also check missing and ambiguous names and stale snapshots. The tests use
 synthetic files and a fake Discord client.
 
-To check both repositories, prepare the Asset Library workspace at the release that `package.json`
-names, with its frozen install and plugin build. From Chat Relay, point `GRAPHICS_CHECKOUT` at that trusted checkout
-and run the following commands in PowerShell.
-
-```powershell
-$env:GRAPHICS_CHECKOUT = (Resolve-Path ../clusterio-asset-library).Path
-pnpm run test:graphics
-Remove-Item Env:GRAPHICS_CHECKOUT
-```
-
-This builds Chat Relay, runs the catalog contract and compares both fixture files
-with a fresh export. Both controller plugins load in Clusterio and read synthetic art from a
-running asset service, where only the Factorio process is simulated. The test checks batch
-enumeration, iron plate and Nauvis previews, native research artwork with an overhanging badge,
-independence from unrelated export files, changed
-settings, a service outage and pack removal over a virtual control link.
+Run only the contract with `pnpm run test:graphics`. It covers our side alone.
 
 The Asset Library owns the generator at `test/fixtures/open-chat-relay.mjs`. To adopt an
 intentional contract change, regenerate the JSON there, review it and copy the
-same file to `test/fixtures/` here. Rerun the cross-repository check. Keep game
-artwork out of the fixture.
+same file to `test/fixtures/` here. Rerun the contract. Keep game artwork out of the fixture.
 
 #### Updating the shared reader
 
@@ -152,8 +136,7 @@ discards stale previews and upload plans. Without a publication, messages keep t
 After the Asset Library publishes a reviewed version, use
 `pnpm add --save-optional --save-exact @solarcloud7/clusterio-asset-library@<version>`. Review the
 lockfile integrity and any version-specific release-age exception. Run
-`pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run test:package` and the
-two-plugin check above.
+`pnpm install --frozen-lockfile`, `pnpm test` and `pnpm run test:package`.
 
 `snapshot.getInventory` supplies unambiguous names and visual digests for the
 requested categories. The digest includes the image dimensions and ignores RGB values

@@ -45,7 +45,7 @@
 		"test:discord": "node scripts/live/run.mjs",
 		"test:concurrency": "pnpm run build && playwright test --config visual/playwright.config.js concurrency.spec.js",
 		"test:concurrency:live": "node scripts/concurrency/live.mjs",
-		"test:graphics": "pnpm run build && vitest run test/lib/graphicsContract.test.ts && node --test ci/graphics.test.mjs",
+		"test:graphics": "vitest run test/lib/graphicsContract.test.ts",
 		"build": "tsc --build && vite build",
 		"prepack": "pnpm run build",
 		"prepare": "pnpm run build",

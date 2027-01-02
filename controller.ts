@@ -64,7 +64,11 @@ const SETTINGS_CHECKED: ReadonlySet<string> = new Set([
 	TEMPLATE, INVITE, ...Object.values(TEMPLATES).map(item => item.field),
 ]);
 
-export async function createController(context: ControllerPluginContext) {
+export interface ControllerDeps {
+	createBot?: (...args: ConstructorParameters<typeof DiscordBot>) => DiscordBot;
+}
+
+export async function createController(context: ControllerPluginContext, deps: ControllerDeps = {}) {
 	const {controller, logger, plugin} = context;
 	const pending = new Set<Promise<void>>();
 	const track = (delivery: Promise<void>) => {
@@ -94,7 +98,8 @@ export async function createController(context: ControllerPluginContext) {
 	});
 
 	// The connection to Discord. A line that is written there arrives at the relay.
-	const bot = new DiscordBot(
+	const makeBot = deps.createBot ?? ((...args: ConstructorParameters<typeof DiscordBot>) => new DiscordBot(...args));
+	const bot = makeBot(
 		logger, message => relay.receive(message), () => relay.gatewayLost(), undefined, {
 			ours: (name, guild) => book.get(name)?.guild === guild,
 			use: use => desk.use(use),

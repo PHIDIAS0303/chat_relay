@@ -8,7 +8,7 @@ import {
 	PackIconDoctorRequest, RemoveEmojiRequest, TestNotificationRequest, type ChatKind,
 } from "../index.js";
 import {IconDoctorRequest} from "../lib/iconReport.js";
-import {fromInstance, operator, writeInDiscord} from "./controller.js";
+import {fromInstance, operator} from "./controller.js";
 import {CHAT, GUILD, it as base} from "./controllerFixtures.js";
 import fixture from "./fixtures/chat-relay-v1.json" with {type: "json"};
 import {connectTo, decode, pack, publishing, replay} from "./lib/graphicsFixture.js";
@@ -55,7 +55,7 @@ const it = base.extend("open", ({start, bot}) => async (
 	controller.users.set(user.id, user);
 	controller.wsServer.controlConnections.set(1, {user});
 	return {
-		send: bot.send, sendTo: controller.sendTo, inventory, remove, session, call,
+		send: bot.send, sendTo: controller.sendTo, inventory, remove, session, call, receiveDiscord: bot.receive,
 		problems: () => [...logger.warn.mock.calls, ...logger.error.mock.calls].flat(),
 		async say(message: string, kind: ChatKind, extra: object = {}, id = 1) {
 			const json = {instance_name: `Game ${id}`, datetime, message, kind, ...extra};
@@ -101,11 +101,10 @@ describe.each(scenarios)("when $name", ({library: state, connect, graphics, warn
 		if (connect) { vi.spyOn(AssetLibrary, "connect").mockRejectedValue(new Error("private")); }
 		const {file, saved} = await writeRegistry(directory);
 		const world = await open(graphics);
-		const {send, call, say} = world;
+		const {send, call, say, receiveDiscord} = world;
 
 		// Discord to the game.
-		const bot = send.mock.contexts[0] ?? (await say("Ada: hello", "CHAT"), send.mock.contexts[0]);
-		await writeInDiscord(bot, {channelId: CHAT, authorName: "Bob", content: "hi"});
+		await receiveDiscord({channelId: CHAT, authorName: "Bob", content: "hi"});
 		expect(world.sendTo.mock.calls.map(([, event]) => event)).toEqual(
 			[expect.any(ChatFromDiscordEvent), expect.any(ChatFromDiscordEvent)]);
 

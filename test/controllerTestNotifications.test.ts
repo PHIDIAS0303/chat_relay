@@ -1,5 +1,4 @@
 import {describe, expect, vi} from "vitest";
-import {DiscordBot} from "../discord/index.js";
 import {TestNotificationRequest} from "../index.js";
 import {fromControl, startController} from "./controller.js";
 import {CHAT, GUILD, it, OTHER} from "./controllerFixtures.js";
@@ -68,7 +67,7 @@ describe("Test notifications", () => {
 		[_event, change, message], {start, bot},
 	) => {
 		const {call, records} = await start();
-		const checked = await DiscordBot.prototype.checkChannel(CHAT);
+		const checked = await bot.checkChannel(CHAT);
 		bot.checkChannel.mockImplementationOnce(async () => {
 			change(records[0]);
 			return checked;

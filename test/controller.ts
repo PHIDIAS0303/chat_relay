@@ -5,8 +5,7 @@ import {
 } from "@clusterio/lib";
 import {Check as matches} from "@sinclair/typebox/value";
 import {vi} from "vitest";
-import {createController} from "../controller.js";
-import {DiscordBot, type DiscordMessage} from "../discord/index.js";
+import {createController, type ControllerDeps} from "../controller.js";
 import {plugin} from "../index.js";
 import type {IconPack} from "../lib/iconPack.js";
 import {PluginNoticesRequest} from "../lib/notices.js";
@@ -82,11 +81,13 @@ export interface ClusterSetup {
 	packs?: IconPack[];
 	/** What the controller entrypoints of other plugins return, by name. A promise is one that is still loading. */
 	others?: Record<string, unknown>;
+	/** Optional DiscordBot factory override for tests that inject fakes without prototype spying. */
+	createBot?: ControllerDeps["createBot"];
 }
 
 /** Load the controller plugin on a cluster in memory. Tests choose what the Discord bot answers. */
 export async function startController({
-	settings, config: saved, instances = [], packs = [], others = {},
+	settings, config: saved, instances = [], packs = [], others = {}, createBot,
 }: ClusterSetup = {}) {
 	const pluginInfos = Object.keys(others).map(name => pluginInfo({name, controllerEntrypoint: "controller"}));
 	addPluginConfigFields(pluginInfos);
@@ -128,7 +129,7 @@ export async function startController({
 		plugins: {
 			checkEnabled: (name: string) => Object.hasOwn(others, name), waitFor: async (name: string) => others[name],
 		},
-	}));
+	}), {createBot});
 	// Clusterio marks plugins as loaded only when all of them are. By then the controller has read what they offer.
 	const loading = Object.values(Object.getOwnPropertyDescriptors(others)).some(({value}) => value instanceof Promise);
 	if (!loading) { await handlers.get(PluginNoticesRequest)!(); }
@@ -160,16 +161,6 @@ export async function startController({
 	const stop = () => (stopped ??= hooks.shutdown.invoke());
 
 	return {controller, hooks, logger, call, records, changeStatus, delivered, stop};
-}
-
-/**
- * Hand the controller a line that somebody wrote in Discord. The controller makes its bot itself and the bot keeps the
- * callback private, so it is read by name.
- */
-export async function writeInDiscord(bot: unknown, message: DiscordMessage) {
-	if (!(bot instanceof DiscordBot)) { throw new Error("Expected the controller's bot"); }
-	const receive: (line: DiscordMessage) => Promise<void> = Reflect.get(bot, "onMessage");
-	await receive(message);
 }
 
 /** A mod pack as the cluster lists it. Only pack 42 has a catalog, see artwork(). */

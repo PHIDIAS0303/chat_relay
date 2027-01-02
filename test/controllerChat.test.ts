@@ -3,8 +3,9 @@ import type {DiscordMessage} from "../discord/index.js";
 import {ActiveModPackEvent, ChatEvent, ChatFromDiscordEvent} from "../index.js";
 import {AtlasClient} from "../lib/atlas.js";
 import {AtlasShareRequest} from "../lib/pings.js";
-import {fromInstance, modPack, writeInDiscord, type InstanceSetup} from "./controller.js";
+import {fromInstance, modPack, type InstanceSetup} from "./controller.js";
 import {CHAT, it as base, NOW, OTHER} from "./controllerFixtures.js";
+import {discordMessage} from "./discord/message.js";
 
 vi.mock("../lib/exportedIcons.js", () => import("./publishedIcons.js"));
 
@@ -165,9 +166,22 @@ describe("Lines from Discord", () => {
 			{"chat_relay.in_game_prefix": prefix}, {instances: [{id: 1}, {id: 2, status: "stopped"}]},
 		);
 		const message: DiscordMessage = {channelId: CHAT, authorName: "Ada", content: "hello"};
-		await writeInDiscord(bot.connect.mock.contexts[0], message);
+		await bot.receive(message);
 		expect(controller.sendTo.mock.calls).toEqual([
 			[{instanceId: 1}, new ChatFromDiscordEvent("Ada", "hello", sent)],
+		]);
+	});
+
+	it("reach the game through the default DiscordBot factory", async ({start, discord}) => {
+		vi.stubEnv("CHAT_RELAY_ICON_RECONCILE", "false");
+		const {controller} = await start(
+			{"chat_relay.in_game_prefix": "[D]"}, {instances: [{id: 1}]},
+		);
+		// start() awaits relay.start(), so the gateway is already open.
+		expect(discord.gateways).toHaveLength(1);
+		discord.gateways[0].emit("messageCreate", discordMessage({channelId: CHAT, cleanContent: "hello"}));
+		expect(controller.sendTo.mock.calls).toEqual([
+			[{instanceId: 1}, new ChatFromDiscordEvent("Ada", "hello", "[D]")],
 		]);
 	});
 });

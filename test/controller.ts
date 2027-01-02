@@ -5,14 +5,13 @@ import {
 } from "@clusterio/lib";
 import {Check as matches} from "@sinclair/typebox/value";
 import {vi} from "vitest";
-import loadController from "../controller.js";
+import {createController} from "../controller.js";
 import {DiscordBot, type DiscordMessage} from "../discord/index.js";
 import {plugin} from "../index.js";
 import type {IconPack} from "../lib/iconPack.js";
 import {PluginNoticesRequest} from "../lib/notices.js";
 import {anyField, controllerContext, pluginInfo} from "./fakes.js";
 import {mockLogger} from "./logger.js";
-import {watchDeliveries} from "./deliveries.js";
 
 addPluginConfigFields([plugin as PluginNodeEnvInfo]);
 
@@ -124,8 +123,7 @@ export async function startController({
 		sendTo: vi.fn(async (_dst: unknown, _message: unknown): Promise<unknown> => undefined),
 	};
 	const logger = {...mockLogger(), audit: vi.fn()};
-	const delivered = watchDeliveries();
-	await loadController(controllerContext({
+	const {whenIdle: delivered} = await createController(controllerContext({
 		controller, plugin: {name: "chat_relay"}, logger,
 		plugins: {
 			checkEnabled: (name: string) => Object.hasOwn(others, name), waitFor: async (name: string) => others[name],

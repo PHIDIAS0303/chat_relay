@@ -64,8 +64,14 @@ const SETTINGS_CHECKED: ReadonlySet<string> = new Set([
 	TEMPLATE, INVITE, ...Object.values(TEMPLATES).map(item => item.field),
 ]);
 
-export default async function(context: ControllerPluginContext) {
+export async function createController(context: ControllerPluginContext) {
 	const {controller, logger, plugin} = context;
+	const pending = new Set<Promise<void>>();
+	const track = (delivery: Promise<void>) => {
+		pending.add(delivery);
+		void delivery.finally(() => { pending.delete(delivery); });
+		return delivery;
+	};
 
 	const hostOf = (instance: Readonly<InstanceRecord>) => {
 		const id = instance.config.get("instance.assigned_host");
@@ -555,7 +561,7 @@ export default async function(context: ControllerPluginContext) {
 		if (!view.running) { transfers.flush(instance.id); }
 		if (instance.status !== "running" && instance.status !== "stopping") { sessions.delete(instance.id); }
 		// Clusterio waits for this hook. A status change must not wait for Discord, and neither must a host handshake.
-		void relay.instanceStatusChanged(view, prev ?? undefined, instance.status);
+		void track(relay.instanceStatusChanged(view, prev ?? undefined, instance.status));
 	});
 
 	controller.hooks.hostConnectionEvent.attach(plugin.name, async (connection, event) => {
@@ -567,7 +573,7 @@ export default async function(context: ControllerPluginContext) {
 				if (instance.config.get("instance.assigned_host") === connection.id) { transfers.flush(instance.id); }
 			}
 		}
-		void relay.hostEvent(oneLine(controller.hosts.get(connection.id)?.name ?? String(connection.id)), event);
+		void track(relay.hostEvent(oneLine(controller.hosts.get(connection.id)?.name ?? String(connection.id)), event));
 	});
 
 	controller.hooks.shutdown.attach(plugin.name, async () => {
@@ -578,7 +584,7 @@ export default async function(context: ControllerPluginContext) {
 
 	await relay.start();
 	const offered = discoverNotices(context, (instance, key, message, active) => (
-		relay.pluginNotice(viewOf(instance), key, message, active)
+		track(relay.pluginNotice(viewOf(instance), key, message, active))
 	), shutdown.signal, () => pluginTemplates, key => chosenNotices()[key]?.enabled === true);
 	notices = offered;
 	controller.handle(PluginNoticesRequest, () => offered());
@@ -627,4 +633,13 @@ export default async function(context: ControllerPluginContext) {
 	});
 	// A default can need the maintenance channels, which were checked without it.
 	void offered.ready.then(() => { if (Object.keys(offered.defaults()).length) { relay.noticesChanged(); } });
+	return {
+		async whenIdle() {
+			while (pending.size) { await Promise.all([...pending]); }
+		},
+	};
+}
+
+export default async function(context: ControllerPluginContext) {
+	await createController(context);
 }

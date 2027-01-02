@@ -4,7 +4,6 @@ import {AtlasShareRequest} from "../lib/pings.js";
 import {fromInstance} from "./controller.js";
 import {CHAT, OTHER} from "./controllerFixtures.js";
 import {it} from "./demoPlugin.js";
-import {settled} from "./settled.js";
 
 /* What an admin sees of another plugin and of the Atlas share, through the real controller. */
 
@@ -29,9 +28,16 @@ it("keeps the name of an instance on one line in what the relay posts and logs",
 	});
 	expect(controller.instances.get(1)!.config.get("instance.name")).toContain("\n");
 	expect(await found()).toEqual([{channel: CHAT, text: "[Nauvis # Big] Found it"}]);
-	const calls = [logger.verbose, logger.info, logger.warn].flatMap(({mock}) => mock.calls);
-	const lines = calls.map(([line]) => String(line));
-	expect(lines.filter(line => line.includes("# Big"))).toEqual([expect.stringContaining("Used by Nauvis # Big")]);
+	const levels = [logger.verbose, logger.info, logger.warn];
+	const named = () => levels.flatMap(({mock}) => mock.calls).map(([line]) => String(line))
+		.filter(line => line.includes("# Big"));
+	// The channels are checked in the background, before or after this point.
+	const checked = Promise.withResolvers<void>();
+	for (const level of levels) {
+		level.mockImplementation((line: unknown) => { if (String(line).includes("# Big")) { checked.resolve(); } });
+	}
+	if (!named().length) { await checked.promise; }
+	expect(named()).toEqual([expect.stringContaining("Used by Nauvis # Big")]);
 });
 
 describe("A server variable that a plugin offers", () => {
@@ -44,7 +50,6 @@ describe("A server variable that a plugin offers", () => {
 		for (const id of [1, 2]) {
 			await call(new ChatEvent("Nauvis", new Date().toISOString(), "Ada: hello", "CHAT"), fromInstance(id));
 		}
-		await settled();
 		expect(discord.messages).toEqual([
 			{channel: CHAT, text: "[Server 1] Ada: hello"}, {channel: CHAT, text: "[Server 2] Ada: hello"},
 		]);

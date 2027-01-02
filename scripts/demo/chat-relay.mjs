@@ -5,7 +5,7 @@ import {expect} from "@playwright/test";
 import {clearPicker, openDashboard, routeCheckbox} from "../../visual/helpers.js";
 import {withTwoTabs} from "../concurrency/tabs.mjs";
 import {
-	apply, button, conflict, input, original, prefix, review, saved, settingsAdapter,
+	apply, button, conflictNotice, input, original, prefix, review, saved, settingsAdapter,
 } from "../concurrency/settings.mjs";
 import {readJson} from "./capture.mjs";
 
@@ -129,7 +129,8 @@ async function competingSaves({browser, source, film}) {
 				await pause(2050);
 				await cue("Tab A saves [East] first.", {zoom: 1});
 				await b.interleave("prefix", () => click(confirm), () => saved(a.page));
-				await conflict(page, "In-game prefix");
+				await expect(conflictNotice(page, "In-game prefix")).toBeVisible();
+				await expect(dialog).toBeHidden();
 				await expect(input(page)).toHaveValue(second);
 				const refused = {label: "prefix", result: "responseError"};
 				const accepted = {label: "prefix", result: "response"};

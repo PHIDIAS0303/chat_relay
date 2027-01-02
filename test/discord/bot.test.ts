@@ -7,7 +7,6 @@ import {DiscordBot} from "../../discord/bot.js";
 import {registration} from "../../discord/commands.js";
 import {parseChannelSetting, type ChannelId} from "../../lib/channels.js";
 import {mockLogger} from "../logger.js";
-import {settled} from "../settled.js";
 import {discordTest, refusal, Reply, type DiscordRequest, type FakeDiscord} from "./fakeDiscord.js";
 import {discordMessage} from "./message.js";
 
@@ -348,15 +347,20 @@ describe("DiscordBot receiving", () => {
 	] as const)("hands over nothing for %s", async ([, over], {bot, onMessage, discord}) => {
 		await listening(bot);
 		discord.gateways[0].emit("messageCreate", written(over));
+		// Lines arrive in order, so the first one would be here before this one.
+		discord.gateways[0].emit("messageCreate", written({cleanContent: "after it"}));
 
-		await settled();
-		expect(onMessage).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(onMessage).toHaveBeenCalled());
+		expect(onMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({content: "after it"}));
 	});
 
 	it("removing a token disconnects both directions and ignores late gateway events", async (
 		{bot, world, onMessage, discord},
 	) => {
 		await listening(bot);
+		// An open gateway hands a line over at once. A late one that is ignored is therefore not still on its way.
+		discord.gateways[0].emit("messageCreate", written());
+		expect(onMessage).toHaveBeenCalledOnce();
 		await bot.connect(undefined);
 
 		expect(discord.gateways[0].destroyed).toBe(true);
@@ -364,8 +368,7 @@ describe("DiscordBot receiving", () => {
 		expect(await bot.send(CHANNEL, "hi")).toEqual({sent: 0});
 		expect(world.posts).toEqual([]);
 		discord.gateways[0].emit("messageCreate", written());
-		await settled();
-		expect(onMessage).not.toHaveBeenCalled();
+		expect(onMessage).toHaveBeenCalledOnce();
 	});
 
 	it("answers a command, and none from a gateway that was replaced", async ({bot, discord, onCommand}) => {
@@ -374,9 +377,14 @@ describe("DiscordBot receiving", () => {
 		discord.gateways[0].emit("interactionCreate", interaction);
 		await vi.waitFor(() => expect(interaction.editReply).toHaveBeenCalledTimes(1));
 		await bot.connect("token-2");
+		await bot.listen(true);
 		discord.gateways[0].emit("interactionCreate", interaction);
-		await settled();
-		expect(onCommand).toHaveBeenCalledTimes(1);
+		// Both take the same steps, so the late one would be answered before this one.
+		const next = usedCommand();
+		discord.gateways[1].emit("interactionCreate", next);
+		await vi.waitFor(() => expect(next.editReply).toHaveBeenCalledTimes(1));
+		expect(onCommand).toHaveBeenCalledTimes(2);
+		expect(interaction.editReply).toHaveBeenCalledTimes(1);
 	});
 
 	it("logs an answer that Discord did not take", async ({bot, discord, logger}) => {
@@ -390,11 +398,12 @@ describe("DiscordBot receiving", () => {
 
 	it("hands over nothing once it is closed", async ({bot, onMessage, discord}) => {
 		await listening(bot);
+		// An open gateway hands a line over at once. One that is ignored is therefore not still on its way.
+		discord.gateways[0].emit("messageCreate", written());
+		expect(onMessage).toHaveBeenCalledOnce();
 		await bot.close();
 		discord.gateways[0].emit("messageCreate", written());
-
-		await settled();
-		expect(onMessage).not.toHaveBeenCalled();
+		expect(onMessage).toHaveBeenCalledOnce();
 		expect(discord.gateways[0].destroyed).toBe(true);
 	});
 });
@@ -406,8 +415,13 @@ describe("The gateway for commands", () => {
 		expect(await bot.listen(false, true)).toBe(true);
 		expect(discord.gateways.map(({readsMessages}) => readsMessages)).toEqual([false]);
 		discord.gateways[0].emit("messageCreate", written());
-		await settled();
-		expect(onMessage).not.toHaveBeenCalled();
+		// The same line arrives once a gateway reads chat.
+		discord.addBot();
+		await bot.refreshIntent();
+		await bot.listen(true, true);
+		discord.gateways[1].emit("messageCreate", written());
+		await vi.waitFor(() => expect(onMessage).toHaveBeenCalled());
+		expect(onMessage).toHaveBeenCalledOnce();
 	});
 
 	it("still opens when chat is wanted too and the intent is missing", async ({bot, discord}) => {

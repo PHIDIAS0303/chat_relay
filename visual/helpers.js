@@ -1,5 +1,4 @@
 import {fileURLToPath} from "node:url";
-import {expect} from "@playwright/test";
 
 // A single pixel keeps proprietary game graphics out of the repository.
 export const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -11,6 +10,7 @@ export const previewCount = labels.length + 3; // Chat, transfers and reconnects
 
 export const routingTable = page => page.getByRole("table", {name: "Channel routing"});
 
+/** Opens the dashboard and waits until it has loaded. What it then shows is for the test to check. */
 export async function openDashboard(page, outage = "", options = {}) {
 	const {root = new URL("../dist/visual/", import.meta.url), realTime = false} = options;
 	page.on("pageerror", error => { throw error; });
@@ -29,28 +29,29 @@ export async function openDashboard(page, outage = "", options = {}) {
 	const motion = process.env.COMMANDS_MOTION === "on" ? "&motion=on" : "";
 	await page.goto(`/?outage=${outage}${motion}`);
 	if (outage.startsWith("no-channel-check")) {
-		await expect(routingTable(page).getByRole("row", {name: /Dev Two/})).toBeVisible();
+		await routingTable(page).getByRole("row", {name: /Dev Two/}).waitFor();
 		return;
 	}
 	if (outage === "new-bot") {
-		await expect(page.getByText("Connected", {exact: true})).toBeVisible();
+		await page.getByText("Connected", {exact: true}).waitFor();
 		await page.waitForFunction(() => Boolean(window.replyServers));
 		return;
 	}
 	if (outage === "no-instances" || outage === "hidden-instances") {
-		await expect(page.getByRole("row", {name: /Default/}).getByText("#chat", {exact: true})).toBeVisible();
+		await page.getByRole("row", {name: /Default/}).getByText("#chat", {exact: true}).waitFor();
 		return;
 	}
-	await expect(routingTable(page).getByText("#outpost", {exact: true})).toBeVisible();
+	await routingTable(page).getByText("#outpost", {exact: true}).waitFor();
 	if (!/^(missing-regular|missing-both|provider-defaults.*-single)$/.test(outage)) {
-		await expect(routingTable(page).getByText("#operations", {exact: true})).toHaveCount(3);
+		// Three routes show it. The last name is there once every channel has been looked up.
+		await routingTable(page).getByText("#operations", {exact: true}).nth(2).waitFor();
 	}
 }
 
 /** Open the tab with the message template editor and preview. */
 export async function openTemplates(page) {
 	await page.getByRole("tab", {name: "Templates"}).click();
-	await expect(page.getByRole("tabpanel", {name: "Templates"})).toBeVisible();
+	await page.getByRole("tabpanel", {name: "Templates"}).waitFor();
 }
 
 export async function previewAll(page) {
@@ -99,10 +100,9 @@ export async function selectItems(tab) {
 
 export async function openIcons(page, outage) {
 	await openDashboard(page, outage);
-	expect(await page.evaluate(() => window.packReads)).toBeUndefined();
 	await page.getByRole("tab", {name: "Emojis"}).click();
 	const dialog = page.getByRole("tabpanel", {name: "Emojis"});
-	await expect(dialog.locator(".ir-pack")).toBeVisible();
+	await dialog.locator(".ir-pack").waitFor();
 	await dialog.getByRole("button", {name: "All", exact: true}).click();
 	return dialog;
 }
@@ -112,6 +112,6 @@ export const syncAction = tab => tab.locator(".ir-actions .ir-primary");
 export async function chooseDestination(page, name) {
 	await page.locator(".ir-title .ant-select-selector").click();
 	const option = page.locator(".ant-select-item-option").filter({hasText: name});
-	await expect(option.locator(".ant-avatar")).toBeVisible();
+	await option.locator(".ant-avatar").waitFor();
 	await option.click();
 }

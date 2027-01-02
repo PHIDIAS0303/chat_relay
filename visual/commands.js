@@ -1,4 +1,3 @@
-import {expect} from "@playwright/test";
 import {openDashboard} from "./helpers.js";
 
 export const saved = page => page.evaluate(() => window.commandSave && {...window.commandSave});
@@ -8,7 +7,7 @@ export const click = (root, name) => button(root, name).click();
 export async function openCommands(page, outage = "commands") {
 	await openDashboard(page, outage);
 	await page.getByRole("tab", {name: "Commands"}).click();
-	await expect(button(page, "Add command")).toBeVisible();
+	await button(page, "Add command").waitFor();
 	return page.getByRole("tabpanel", {name: "Commands"});
 }
 
@@ -19,7 +18,7 @@ export async function pick(page, name) {
 	} else {
 		await page.getByRole("complementary").getByRole("button", {name: `/${name}`}).click();
 	}
-	await expect(page.getByRole("heading", {name: `/${name}`, exact: true})).toBeVisible();
+	await page.getByRole("heading", {name: `/${name}`, exact: true}).waitFor();
 }
 
 export async function choose(page, field, name) {

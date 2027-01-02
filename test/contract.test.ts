@@ -4,7 +4,6 @@ import type {Send} from "../lib/pluginApi.js";
 import currentForm from "./compat/chatRelay.mjs";
 import {runningInstance} from "./fakes.js";
 import {load} from "./pluginHost.js";
-import {settled} from "./settled.js";
 
 /* Both phases of the contract in docs/plugin-notifications.md. Each example goes through the real relay and the kit. */
 
@@ -31,7 +30,7 @@ async function both(offer: (subscribe: unknown) => unknown, act?: Act) {
 	const server = runningInstance();
 	const host = await load(() => real.plugin, {}, new Map([[1, server]]));
 	real.act(server);
-	await settled();
+	await host.delivered();
 	const tested = run();
 	const kit = connect("demo", tested.plugin);
 	tested.act(server);
@@ -156,7 +155,7 @@ describe("Executing an event", () => {
 			seen.send!(1);
 			expect(seen.ended).toBe(1);
 		}
-		await settled();
+		await host.delivered();
 		expect([host.sent, host.warnings()]).toEqual([[], []]);
 		expect([kit.calls, kit.problems]).toEqual([[], []]);
 	});
@@ -181,7 +180,7 @@ describe("The log", () => {
 		}, {}, new Map([[1, runningInstance()]]));
 		copy();
 		copy();
-		await settled();
+		await host.delivered();
 		expect([host.sent, host.warnings()]).toEqual([[], [
 			"[Chat Relay] demo: session_ended was sent with a copy of the server's record from controller.instances.",
 		]]);
@@ -189,12 +188,12 @@ describe("The log", () => {
 
 	it("stays quiet when the first form names no server, as before", async () => {
 		let emit: ((...args: unknown[]) => void) | undefined;
-		const {warnings, sent} = await load(() => ({chatRelayV1: {
+		const {warnings, sent, delivered} = await load(() => ({chatRelayV1: {
 			events: [{name: "done", label: "Done", description: "Done.", message: "Done", sample: {}}],
 			subscribe: (send: typeof emit) => { emit = send; return () => {}; },
 		}}));
 		for (const wrong of [undefined, null, {}]) { emit?.(wrong, "done", {}); }
-		await settled();
+		await delivered();
 		expect([emit, sent, warnings()]).toEqual([expect.any(Function), [], []]);
 	});
 
@@ -217,7 +216,7 @@ describe("The log", () => {
 			subscribe: (send: typeof emit) => { emit = send; return () => {}; },
 		}}), {}, new Map([[1, runningInstance()]]));
 		for (const name of ["Ada said hello", "fake\nline"]) { emit?.({...runningInstance()}, name, {}); }
-		await settled();
+		await host.delivered();
 		expect([emit, host.sent, host.warnings()]).toEqual([expect.any(Function), [], []]);
 		emit?.({...runningInstance()}, "done", {});
 		expect(host.warnings()).toEqual([expect.stringContaining("done was sent with a copy")]);
@@ -231,7 +230,7 @@ describe("The log", () => {
 			return {chatRelay: one()((send: Send<unknown>) => { ref.current = send; })};
 		}, {}, new Map([[1, server]]), key => { throw new Error(`private ${key}`); });
 		post();
-		await settled();
+		await host.delivered();
 		expect(host.warnings()).toEqual([
 			"[Chat Relay] demo: a message of session_ended could not be prepared or sent.",
 		]);
@@ -247,8 +246,7 @@ describe("The log", () => {
 	it("says when the plugin's cleanup failed", async () => {
 		const host = await load(() => ({chatRelay: one()(() => () => { throw new Error("private"); })}));
 		host.stop.abort();
-		await settled();
-		expect(host.warnings()).toEqual(["[Chat Relay] demo: its cleanup failed."]);
+		await vi.waitFor(() => expect(host.warnings()).toEqual(["[Chat Relay] demo: its cleanup failed."]));
 	});
 });
 
@@ -281,15 +279,19 @@ describe("The contract kit", () => {
 	});
 
 	it("ends every event once, also when one of them fails or a test stops it twice", async () => {
-		const ended: string[] = [];
-		const slow = async () => { await settled(); ended.push("slow"); };
+		const order: string[] = [];
+		const busy = Promise.withResolvers<void>();
+		const slow = async () => { await busy.promise; order.push("slow ended"); };
 		const events = {
 			broken: {subscribe: () => () => { throw new Error("private"); }, template: "Broken"},
 			slow: {subscribe: () => slow, template: "Slow"},
 		};
 		const kit = connect("demo", {chatRelay: {events}});
-		await Promise.all([kit.stop(), kit.stop()]);
-		expect(ended).toEqual(["slow"]);
+		const stopping = [kit.stop(), kit.stop()].map(stop => stop.then(() => { order.push("stopped"); }));
+		// A stop that did not wait would be done within this turn of the event loop.
+		setImmediate(busy.resolve);
+		await Promise.all(stopping);
+		expect(order).toEqual(["slow ended", "stopped", "stopped"]);
 		expect(kit.problems).toEqual(["the plugin's cleanup failed"]);
 	});
 });

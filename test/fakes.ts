@@ -4,6 +4,7 @@ import {
 } from "@clusterio/lib";
 import type {Ctl, CtlPluginContext} from "@clusterio/ctl";
 import type {InstancePluginContext} from "@clusterio/host";
+import {Check as matches} from "@sinclair/typebox/value";
 import type {BotLogger} from "../discord/index.js";
 import {Relay, type Cluster, type RelayBot, type RelayConfig} from "../relay.js";
 
@@ -34,6 +35,17 @@ interface ContextFake {
 }
 
 export const controllerContext = (fake: ContextFake) => fake as ControllerPluginContext;
+
+interface Answered<T> {
+	name: string;
+	Response: {jsonSchema: Parameters<typeof matches>[0], fromJSON: (json: never) => T};
+}
+/** An answer as it arrives. Clusterio's link refuses all of it when one value does not fit the schema. */
+export function overLink<T>({name, Response}: Answered<T>, answer: unknown): T {
+	const json: unknown = JSON.parse(JSON.stringify(answer));
+	if (!matches(Response.jsonSchema, json)) { throw new Error(`Invalid answer to ${name}`); }
+	return Response.fromJSON(json as never);
+}
 
 /** `instance` may name hooks and private parts that only some Clusterio versions have. */
 export const instanceContext = (fake: Pick<ContextFake, "plugin" | "logger"> & {instance: object, host: object}) => (

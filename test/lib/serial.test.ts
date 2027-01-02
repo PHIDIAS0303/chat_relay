@@ -1,9 +1,12 @@
-import {describe, expect, it} from "vitest";
+import {afterEach, describe, expect, it, vi} from "vitest";
 
 import {Serial} from "../../lib/serial.js";
 
 describe("Serial", () => {
+	afterEach(() => { vi.useRealTimers(); });
+
 	it("runs one at a time, in the order they were given", async () => {
+		vi.useFakeTimers();
 		const serial = new Serial();
 		const seen: string[] = [];
 		const task = (name: string, wait: number) => () => new Promise<string>((resolve) => {
@@ -14,9 +17,10 @@ describe("Serial", () => {
 			}, wait);
 		});
 
-		const results = await Promise.all([serial.run(task("a", 20)), serial.run(task("b", 1))]);
+		const results = Promise.all([serial.run(task("a", 20)), serial.run(task("b", 1))]);
+		await vi.runAllTimersAsync();
 
-		expect(results).toEqual(["a", "b"]);
+		expect(await results).toEqual(["a", "b"]);
 		expect(seen).toEqual(["a starts", "a ends", "b starts", "b ends"]);
 	});
 

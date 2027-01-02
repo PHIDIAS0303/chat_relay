@@ -1,5 +1,4 @@
 import {isDeepStrictEqual} from "node:util";
-import {expect} from "@playwright/test";
 import {withTwoTabs} from "./tabs.mjs";
 
 export const prefix = "chat_relay.in_game_prefix";
@@ -29,7 +28,7 @@ export function settingsAdapter(first, second, instances = false) {
 	return {
 		path: "/chat_relay",
 		async ready(page) {
-			await expect(input(page)).toHaveValue(original);
+			await input(page).waitFor();
 		},
 		classify({name, data}) {
 			if (reads.has(name)) { return undefined; }
@@ -56,41 +55,46 @@ export const button = (page, name) => page.getByRole("button", {name, exact: tru
 export const apply = page => button(page, "Apply");
 export const submit = page => button(page, "Confirm save").click();
 
+/** Opens the review of the draft. */
 export async function review(page) {
 	await apply(page).click();
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toBeVisible();
+	await dialog.waitFor();
 	return dialog;
 }
 
+/** Confirms the open review and waits until nothing is left to apply. */
 export async function saved(page) {
 	await submit(page);
-	await expect(page.getByRole("dialog")).toBeHidden();
-	await expect(apply(page)).toHaveCount(0);
+	await page.getByRole("dialog").waitFor({state: "hidden"});
+	await apply(page).waitFor({state: "detached"});
 }
 
-export async function conflict(page, label) {
-	await expect(page.getByText(`Changed since your review: ${label}.`, {exact: false})).toBeVisible();
-	await expect(page.getByRole("dialog")).toBeHidden();
-}
+export const conflictNotice = (page, label) => (
+	page.getByText(`Changed since your review: ${label}.`, {exact: false})
+);
 
-async function reviewPrefix(page, before, after) {
+async function reviewPrefix(page) {
 	const dialog = await review(page);
-	await expect(dialog.getByRole("cell")).toHaveText([JSON.stringify(before), JSON.stringify(after)]);
-	await expect(dialog.getByRole("row", {name: /In-game prefix/})).toBeVisible();
+	await dialog.getByRole("row", {name: /In-game prefix/}).waitFor();
+	return dialog.getByRole("cell").allTextContents();
 }
 
-// The same scenario runs against a new disposable controller or the explicitly selected local stack.
+/**
+ * Two tabs save another prefix. The second save is refused, reviewed again and then confirmed. Returns what both tabs
+ * showed and wrote and what was stored after each step. The caller decides what is right.
+ * The same scenario runs against a new disposable controller or the explicitly selected local stack.
+ */
 export async function prefixConflict(browser, target, {late, first, second, read}) {
+	const seen = {};
 	await withTwoTabs(browser, target, settingsAdapter(first, second), async (a, b) => {
+		const writes = () => structuredClone({a: a.writes, b: b.writes});
 		await input(a.page).fill(first);
 		await input(b.page).fill(second);
-		await reviewPrefix(a.page, original, first);
-		await reviewPrefix(b.page, original, second);
-		expect(await read()).toBe(original);
+		seen.drafted = {a: await reviewPrefix(a.page), b: await reviewPrefix(b.page), stored: await read()};
 		const saveA = async () => {
 			await saved(a.page);
-			expect(await read()).toBe(first);
+			seen.competing = {stored: await read()};
 		};
 		if (late) {
 			await b.interleave("prefix", () => submit(b.page), saveA);
@@ -98,16 +102,12 @@ export async function prefixConflict(browser, target, {late, first, second, read
 			await saveA();
 			await submit(b.page);
 		}
-		await conflict(b.page, "In-game prefix");
-		await expect(input(b.page)).toHaveValue(second);
-		const refused = late ? [{label: "prefix", result: "responseError"}] : [];
-		expect(b.writes).toEqual(refused);
-		expect(await read()).toBe(first);
-		await reviewPrefix(b.page, first, second);
-		expect(b.writes).toEqual(refused);
+		await conflictNotice(b.page, "In-game prefix").waitFor();
+		await b.page.getByRole("dialog").waitFor({state: "hidden"});
+		seen.refused = {draft: await input(b.page).inputValue(), writes: writes(), stored: await read()};
+		seen.reviewed = {b: await reviewPrefix(b.page), writes: writes()};
 		await saved(b.page);
-		expect(a.writes).toEqual([{label: "prefix", result: "response"}]);
-		expect(b.writes).toEqual([...refused, {label: "prefix", result: "response"}]);
-		expect(await read()).toBe(second);
+		seen.confirmed = {writes: writes(), stored: await read()};
 	});
+	return seen;
 }

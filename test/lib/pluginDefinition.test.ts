@@ -1,4 +1,5 @@
 import {readFile} from "node:fs/promises";
+import {setImmediate as nextTurn} from "node:timers/promises";
 import {describe, expect, it, vi} from "vitest";
 import {analyzeTemplate, insertPlaceholder} from "../../lib/templateEditor.js";
 import {BASE_VARIABLES} from "../../lib/baseVariables.js";
@@ -8,7 +9,6 @@ import type {Send} from "../../lib/pluginApi.js";
 import {pluginSchema, validatePluginTemplate} from "../../lib/pluginTemplates.js";
 import {encodeOverride} from "../../lib/templateMode.js";
 import {load} from "../pluginHost.js";
-import {settled} from "../settled.js";
 
 const session = {player: "Ada", built: 1250, removed: 50};
 type Session = typeof session;
@@ -116,7 +116,8 @@ describe("The chatRelay definition", () => {
 		const sending = await load(event({template: "{player} left", variables}));
 		await sending.send(session);
 		const loading = await load(event({template: "{player} left", variables, example: session}));
-		await settled();
+		// Node reports an unhandled rejection at the end of the turn in which it happened.
+		await nextTurn();
 		process.off("unhandledRejection", unhandled);
 		expect(unhandled).not.toHaveBeenCalled();
 		expect(sending.sent).toEqual(["[Nauvis]  left"]);

@@ -109,8 +109,8 @@ up also after a failure.
 - `clock` stands still until the test moves it with `vi.advanceTimersByTimeAsync`.
 - `directory` is an empty folder. `start` uses it and the clock.
 
-`demoPlugin()` in `test/demoPlugin.ts` is another plugin that offers one event. `settled()` in `test/settled.ts` yields
-to the event loop for pending test messages. Await the specific result when timing matters.
+`demoPlugin()` in `test/demoPlugin.ts` is another plugin that offers one event. Nothing waits for its message, so await
+`delivered()` from `start` before looking at Discord. Everything else that a test needs to wait for has its own promise.
 
 Use `it.for` instead of `it.each`, which does not pass fixtures. Give a case that is `null` as `[null]`, because Vitest
 otherwise shows it as `undefined` in the name.
@@ -264,7 +264,8 @@ client on a private virtual display joins Dev One, accepts a switch to Dev Two,
 connects again to Dev Two, then quits. Factorio reports both switches as
 `switching_servers`. The second connection exercises same-instance matching.
 The test checks the rosters and all four outgoing messages in order, including
-online counts, then watches for extra posts for another 31 seconds.
+online counts, then stops the controller. That releases every join and leave that it still holds, so an extra
+post would show up at once.
 The Discord stub captures delivery without credentials or network access.
 The regular `test:game` and hosted workflow require only the headless build.
 

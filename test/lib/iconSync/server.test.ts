@@ -1,5 +1,6 @@
 import {readdir} from "node:fs/promises";
 import {Check as matches} from "@sinclair/typebox/value";
+import {PNG} from "pngjs";
 import {describe, expect, it, vi} from "vitest";
 import {EmojiRateLimit} from "../../../discord/index.js";
 import {IconJobs} from "../../../lib/iconJobs.js";
@@ -229,13 +230,26 @@ describe("Server emoji synchronization", () => {
 		expect(upload).toHaveBeenCalledOnce();
 	});
 
+	it("sends each icon to the chosen server as a tile of 128 pixels under its readable name", async () => {
+		const {engine, listServer, upload} = withServer();
+		await engine.apply(admin, (await engine.plan(admin, target, [plate, unit], serverId)).id);
+		const sent = upload.mock.calls.map(([id, name, png]) => {
+			const {width, height} = PNG.sync.read(png);
+			return [id, name, width, height];
+		});
+		expect(sent).toEqual([[serverId, "iron_plate", 128, 128], [serverId, "processing_unit", 128, 128]]);
+		expect(new Set(listServer.mock.calls.flat())).toEqual(new Set([serverId]));
+	});
+
 	it("stops an apply inventory retry immediately when cancelled", async () => {
 		const {engine, listServer, upload} = withServer();
 		const plan = await engine.plan(admin, target, [plate], serverId);
 		const controller = new AbortController();
 		listServer.mockClear().mockImplementationOnce(async () => {
-			setTimeout(() => controller.abort(), 5);
-			throw new EmojiRateLimit(1000);
+			// Vitest cannot freeze this timer, which comes from node:timers/promises. The retry waits before the next
+			// turn of the event loop, and waiting it out would take 30 seconds.
+			setImmediate(() => controller.abort());
+			throw new EmojiRateLimit(30_000);
 		});
 		await expect(engine.apply(admin, plan.id, controller.signal)).rejects.toMatchObject({name: "AbortError"});
 		expect(listServer).toHaveBeenCalledOnce();

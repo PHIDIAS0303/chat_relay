@@ -2,11 +2,11 @@ import {writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import * as ctl from "@clusterio/ctl";
 import * as lib from "@clusterio/lib";
-import {Check as matches} from "@sinclair/typebox/value";
-import {expect, vi} from "vitest";
+import {vi} from "vitest";
 import {commands} from "../ctl.js";
 import {operator} from "./controller.js";
 import {it as base, type Start} from "./controllerFixtures.js";
+import {overLink} from "./fakes.js";
 
 type Cluster = Awaited<ReturnType<Start>>;
 export const read = "core.controller.get_config";
@@ -48,10 +48,10 @@ export const it = base.extend("terminal", async ({directory}, {onCleanup}) => {
 		controller.users.set(user.id, user);
 		controller.wsServer.controlConnections.set(1, {user});
 		const send = vi.fn(async (message: object) => {
-			const {permission, Response} = message.constructor as unknown as {
+			const Message = message.constructor as unknown as Parameters<typeof overLink>[0] & {
 				permission: string | ((operator: typeof user, request: {data: object}) => void),
-				Response?: {jsonSchema: Parameters<typeof matches>[0], fromJSON: (data: unknown) => unknown},
 			};
+			const {permission} = Message;
 			if (typeof permission === "string") {
 				user.checkPermission(permission);
 			} else {
@@ -59,25 +59,24 @@ export const it = base.extend("terminal", async ({directory}, {onCleanup}) => {
 			}
 			if (message instanceof lib.ControllerConfigGetRequest) { return controller.config.toRemote("control"); }
 			const data = await call(message);
-			if (!Response) { return data; }
-			const wire: unknown = JSON.parse(JSON.stringify(data));
-			expect(matches(Response.jsonSchema, wire), message.constructor.name).toBe(true);
-			return Response.fromJSON(wire);
+			return "Response" in Message ? overLink(Message, data) : data;
 		});
 		return {
 			send, user,
 			async run<T = {review: string}>(...args: string[]): Promise<T> {
 				// Refuse a missing command here, before yargs can exit the test runner.
 				const child = commands.get(args[0]);
-				expect(child instanceof lib.CommandTree ? child.get(args[1]) : child).toBeDefined();
+				if (!(child instanceof lib.CommandTree ? child.get(args[1]) : child)) {
+					throw new Error(`There is no command ${args.slice(0, 2).join(" ")}`);
+				}
 				const flags = ["--config", file, "--output", "json", "chat-relay", ...args];
 				const parsed = await parse(flags);
 				const link = {send, config: parsed.ctlConfig} as unknown as ctl.Ctl;
 				process.exitCode = 0;
 				print.mockClear();
 				await ctl.runCommand(parsed.args, parsed.rootCommands!, link);
-				expect(print).toHaveBeenCalledOnce();
-				return JSON.parse(print.mock.calls[0][0] as string);
+				// A script reads everything that is printed as one document.
+				return JSON.parse(print.mock.calls.flat().join("\n"));
 			},
 		};
 	};

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import {execFile, spawn} from "node:child_process";
 import {mkdir, writeFile} from "node:fs/promises";
-import {setTimeout as wait} from "node:timers/promises";
 import {promisify} from "node:util";
 
 const home = "/tmp/client";
@@ -27,7 +26,8 @@ async function startClient(game) {
 	], {stdio: ["ignore", "pipe", "ignore"]});
 }
 
-export async function checkTransfers({games, instance, events, until}) {
+/** Joins, switches, reconnects and quits with the full client. `stop` stops the controller. */
+export async function checkTransfers({games, instance, events, until, observe, stop}) {
 	const [first, second] = games;
 	const rcon = (game, command) => instance("send-rcon", String(game.id), command);
 	const expected = [
@@ -41,16 +41,16 @@ export async function checkTransfers({games, instance, events, until}) {
 	await until("both startup announcements", () => started().length === 2);
 	const start = events.length;
 	const posts = () => events.slice(start).filter(e => e.channelId);
-	const client = await startClient(first);
-	let output = "";
-	client.stdout.setEncoding("utf8").on("data", chunk => { output += chunk; });
-	const joined = () => output.match(/ to\(InGame\)/g)?.length ?? 0;
+	const client = observe(await startClient(first));
+	const joined = () => client.log.match(/ to\(InGame\)/g)?.length ?? 0;
 	const confirm = async (count, online) => {
 		await until(expected[count - 1].content, () => {
 			if (online && (client.exitCode !== null || client.signalCode)) {
 				throw new Error("Factorio client exited early");
 			}
-			if (/Connection refused/.test(output)) { throw new Error("Client connection refused, check the mod list"); }
+			if (/Connection refused/.test(client.log)) {
+				throw new Error("Client connection refused, check the mod list");
+			}
 			return posts().length >= count;
 		}, count === 1 ? 120 : 35);
 		assert.deepEqual(posts(), expected.slice(0, count));
@@ -71,23 +71,33 @@ export async function checkTransfers({games, instance, events, until}) {
 		// Connecting to the current address creates a fresh session on the same instance.
 		for (const source of games) {
 			const reply = await rcon(source, `/sc game.get_player("${player}").connect_to_server{` +
-				`address="${address(second)}",name="${second.name}"} rcon.print("requested")`);
+				`address="${address(second)}",name="${second.name}"} ` +
+				`log("switch from ${source.name}") rcon.print("requested")`);
 			assert.equal(reply.trim(), "requested");
-			await wait(800);
+			// The client runs the same command in the same tick, so its own log says when it has the dialog.
+			await until("the dialog of the client", () => client.log.includes(`switch from ${source.name}`), 20);
 			await promisify(execFile)("xdotool", ["key", "e"]);
 			await confirm(source === first ? 2 : 3, second);
 		}
 
-		// SIGTERM lets Factorio send Quit. Keep both hosts running past the longest hold window.
+		// SIGTERM lets Factorio send Quit.
 		client.kill("SIGTERM");
 		await confirm(4, null);
 		await until("client shutdown", () => client.exitCode !== null || client.signalCode);
 		assert.equal(client.exitCode, 0);
-		assert.equal(output.match(/Reason: SwitchingServers\./g)?.length, 2);
-		assert.match(output, /Reason: Quit\./);
-		await wait(31000);
+		assert.equal(client.log.match(/Reason: SwitchingServers\./g)?.length, 2);
+		assert.match(client.log, /Reason: Quit\./);
+
+		// A game sends its lines in order, so nothing else is on its way from it once this one arrives. The relay may
+		// still hold a join or leave for up to 30 seconds. It posts those when the controller stops.
+		for (const game of games) {
+			await rcon(game, "last line");
+			expected.push({channelId: game.channel, content: `[${game.name}] **\`<server>\`**: last line`});
+			await until(`the last line of ${game.name}`, () => posts().length >= expected.length, 10);
+		}
+		await stop();
 		assert.deepEqual(posts(), expected);
-		process.stdout.write("Verified all four posts with no duplicates after 31 seconds\n");
+		process.stdout.write("Verified all four posts with no duplicates and nothing held back\n");
 	} finally {
 		if (client.exitCode === null && !client.signalCode) { client.kill("SIGKILL"); }
 	}

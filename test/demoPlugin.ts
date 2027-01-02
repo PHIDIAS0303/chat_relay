@@ -1,6 +1,5 @@
 import type {ClusterSetup} from "./controller.js";
 import {it as base} from "./controllerFixtures.js";
-import {settled} from "./settled.js";
 
 interface DemoSetup extends Pick<ClusterSetup, "settings" | "instances"> {
 	/** Beside the `subscribe` function of its one event, `demo.found`. */
@@ -29,7 +28,7 @@ export const it = base
 			async found() {
 				const before = discord.messages.length;
 				demo.send(cluster.records[0]);
-				await settled();
+				await cluster.delivered();
 				return discord.messages.slice(before);
 			},
 		};

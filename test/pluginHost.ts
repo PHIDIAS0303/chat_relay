@@ -1,12 +1,10 @@
-import {Check as matches} from "@sinclair/typebox/value";
-import {expect, vi} from "vitest";
+import {vi} from "vitest";
 import {PluginNoticesRequest, PluginTemplatesRequest} from "../lib/notices.js";
 import {discoverNotices} from "../lib/pluginEvents.js";
 import type {Send} from "../lib/pluginApi.js";
 import type {PluginTemplates} from "../lib/pluginTemplates.js";
-import {controllerContext, postingRelay, runningInstance} from "./fakes.js";
+import {controllerContext, overLink, postingRelay, runningInstance} from "./fakes.js";
 import {mockLogger} from "./logger.js";
-import {settled} from "./settled.js";
 
 /** Load one other plugin, named demo, against the real relay. Only Discord is replaced. */
 export async function load(
@@ -43,19 +41,24 @@ export async function load(
 		},
 		plugins: {checkEnabled: () => true, waitFor: async () => api(ref)}, logger,
 	});
-	const list = discoverNotices(context, (_source, key, message, active) => (
-		relay.pluginNotice(instance, key, message, active)
-	), stop.signal, () => overrides, isOn);
+	const deliveries: Promise<void>[] = [];
+	const list = discoverNotices(context, (_source, key, message, active) => {
+		const delivery = relay.pluginNotice(instance, key, message, active);
+		deliveries.push(delivery);
+		return delivery;
+	}, stop.signal, () => overrides, isOn);
+	/** An event is taken or refused while it is sent, so afterwards only the accepted ones are still on their way. */
+	const delivered = async () => { await Promise.all(deliveries); };
 	await list.ready;
 	// Clusterio marks plugins as loaded only when all of them are.
 	loadedPlugins.add(plugin);
 	const rows = await list.templates();
-	// Clusterio refuses the whole list when one row is over a limit.
-	expect(matches(PluginTemplatesRequest.Response.jsonSchema, await list.offers())).toBe(true);
-	expect(matches(PluginNoticesRequest.Response.jsonSchema, await list())).toBe(true);
+	// Both lists have to reach the dashboard. One row over a limit would cost all of them.
+	overLink(PluginTemplatesRequest, await list.offers());
+	overLink(PluginNoticesRequest, await list());
 	const send = async (data?: unknown) => {
-		expect(ref.current?.(source, data)).toBeUndefined();
-		await settled();
+		ref.current?.(source, data);
+		await delivered();
 	};
-	return {rows, sent, send, stop, warnings: () => warn.mock.calls.map(call => String(call[0]))};
+	return {rows, sent, send, delivered, stop, warnings: () => warn.mock.calls.map(call => String(call[0]))};
 }

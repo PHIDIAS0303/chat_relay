@@ -1,7 +1,7 @@
 import {describe, expect, vi} from "vitest";
+import {PluginNoticesRequest} from "../../index.js";
 import {it as base} from "../controllerFixtures.js";
 import {demoPlugin} from "../demoPlugin.js";
-import {settled} from "../settled.js";
 
 // What happens today to the messages of other plugins, seen from such a plugin and from Discord. discoverNotices in
 // lib/pluginEvents.ts can be split without a change here. How many messages a plugin may send is promised in
@@ -9,7 +9,7 @@ import {settled} from "../settled.js";
 
 /** Starts the controller with a plugin named demo. `posted` returns what is posted for the events sent in it. */
 const it = base.extend("startWith", ({start, bot}) => async (demo: unknown) => {
-	const {controller, logged, stop} = await start({
+	const {controller, call, logged, stop} = await start({
 		"chat_relay.plugin_notifications": {"demo.found": {enabled: true, maintenance: false}},
 	}, {others: {demo}});
 	const posted = async (emit: () => void) => {
@@ -19,7 +19,7 @@ const it = base.extend("startWith", ({start, bot}) => async (demo: unknown) => {
 		return bot.send.mock.calls.map(([, text]) => text);
 	};
 	const aboutDemo = () => logged().filter(text => String(text).includes("demo"));
-	return {posted, server: controller.instances.get(1), aboutDemo, stop};
+	return {posted, server: controller.instances.get(1), aboutDemo, call, stop};
 });
 
 describe("A message of another plugin", () => {
@@ -51,11 +51,12 @@ describe("A message of another plugin", () => {
 describe("A plugin that is still loading when the controller shuts down", () => {
 	it("is never asked for its events, and nothing is logged about it", async ({startWith}) => {
 		const loading = Promise.withResolvers<unknown>();
-		const {stop, aboutDemo} = await startWith(loading.promise);
+		const {stop, call, aboutDemo} = await startWith(loading.promise);
 		const subscribe = vi.fn();
 		await stop();
 		loading.resolve(demoPlugin({subscribe}).others.demo);
-		await settled();
+		// This list is answered once every plugin has been read.
+		expect(await call(new PluginNoticesRequest())).toEqual([]);
 		expect(subscribe).not.toHaveBeenCalled();
 		expect(aboutDemo()).toEqual([]);
 	});

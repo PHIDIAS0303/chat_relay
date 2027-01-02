@@ -11,7 +11,6 @@ import type {startController} from "./controller.js";
 import {CHAT, it} from "./controllerFixtures.js";
 import {runCtl} from "./ctlHost.js";
 import {demoPlugin} from "./demoPlugin.js";
-import {settled} from "./settled.js";
 
 // Each test follows one admin through several features of the real controller, up to what Discord receives. The small
 // tests say what broke. These say that the parts fit together, also after a restart.
@@ -50,7 +49,7 @@ describe("An admin gives a plugin event another wording", () => {
 		const wording = () => templatesTab(cluster).wording();
 		const shown = async () => {
 			plugin.send(cluster.records[0], {what: "uranium"});
-			await settled();
+			await cluster.delivered();
 			return discord.messages.splice(0);
 		};
 		const line = (text: string) => [{channel: CHAT, text: `[Instance 1] ${text}`}];
@@ -84,7 +83,7 @@ describe("An admin sets up a plugin event and moves the settings to another clus
 		const plugin = demoPlugin(FOUND);
 		const found = async (cluster: Awaited<ReturnType<typeof start>>) => {
 			plugin.send(cluster.records[0], {what: "@everyone's ore"});
-			await settled();
+			await cluster.delivered();
 			return discord.messages.splice(0);
 		};
 		// The names in a message are text for Discord, so nobody is notified.
@@ -108,6 +107,7 @@ describe("An admin sets up a plugin event and moves the settings to another clus
 		await runCtl(second.controller.config, "import", {file});
 		expect(await found(second)).toEqual(shown);
 		expect(await found(await second.restart())).toEqual(shown);
-		expect(discord.requests.at(-1)).toMatchObject({token: "secret-two", body: {allowed_mentions: {parse: []}}});
+		const posts = discord.requests.filter(({method}) => method === "POST");
+		expect(posts.at(-1)).toMatchObject({token: "secret-two", body: {allowed_mentions: {parse: []}}});
 	});
 });

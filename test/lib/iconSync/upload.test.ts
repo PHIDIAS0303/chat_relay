@@ -1,5 +1,6 @@
 import {readdir} from "node:fs/promises";
 import {Check as matches} from "@sinclair/typebox/value";
+import {PNG} from "pngjs";
 import {describe, expect, it, vi} from "vitest";
 import {EmojiRateLimit} from "../../../discord/index.js";
 import {IconJobRequest, RemoveEmojiRequest} from "../../../index.js";
@@ -11,6 +12,16 @@ import {admin, app, directory, pilot, planet, plate, setup, temporaryCatalog, un
 temporaryCatalog();
 
 describe("Uploading the emojis of a review", () => {
+	it("sends each icon to the app as a tile of 128 pixels under its readable name", async () => {
+		const {engine, create} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, pilot)).id);
+		const sent = create.mock.calls.map(([name, png]) => {
+			const {width, height} = PNG.sync.read(png);
+			return [name, width, height];
+		});
+		expect(sent).toEqual([["iron_plate", 128, 128], ["processing_unit", 128, 128], ["nauvis", 128, 128]]);
+	});
+
 	it("rejects reassignment to identical artwork while rechecking inventory for an upload", async () => {
 		const {engine, list, state, create, registry} = setup();
 		const plan = await engine.plan(admin, 1, [plate]);

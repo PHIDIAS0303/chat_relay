@@ -13,7 +13,6 @@ import {editableBody, pickerFields, TEMPLATE_KINDS} from "../../lib/templates.js
 import {exportSettings, parseSettings} from "../../lib/transfer.js";
 import {fromInstance} from "../controller.js";
 import {CHAT, GUILD, it, NOW, OTHER} from "../controllerFixtures.js";
-import {settled} from "../settled.js";
 import {labReading} from "./labReading.js";
 
 // Clusterio constructs its schemas at startup. Change only the registration list before those imports run.
@@ -70,7 +69,6 @@ it("saves the editor draft, restarts and delivers the preview to the selected ch
 			instance_name: "Nauvis", datetime: NOW.toISOString(), message: "old host", kind, values,
 		})));
 		await cluster.call(event, fromInstance(1));
-		await settled();
 		return bot.send.mock.calls.map(([channel, message]) => [channel, message]);
 	};
 	const preview = (own: string | null) => exampleMessage(kind, "Nauvis", MessageTemplate.forEvent(

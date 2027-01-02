@@ -339,8 +339,8 @@ export class Relay {
 			.catch(this.logNoticeFailure);
 	}
 
-	// Notices are not awaited: the controller should not wait on Discord to finish a
-	// status change or a host handshake.
+	// Every notice resolves once Discord has answered or there was nothing to post. A failure is logged here, so a
+	// caller that does not wait for it loses nothing.
 	private readonly logNoticeFailure = (err: unknown) => {
 		this.logger.error(`[Chat Relay] Notice failed:\n${stackOf(err)}`);
 	};
@@ -514,7 +514,7 @@ export class Relay {
 		instance: InstanceView,
 		previous: lib.InstanceStatus | undefined,
 		status: lib.InstanceStatus,
-	): void {
+	): Promise<void> {
 		// Which instances are running is part of the directory.
 		this.forgetDirectory();
 
@@ -522,13 +522,13 @@ export class Relay {
 		if (previous === undefined || status === "deleted") { this.channelsChanged(); }
 
 		const seconds = Math.floor(Date.now() / 1000);
-		this.dispatch({kind: "INSTANCE", instance, previous, status, seconds}).catch(this.logNoticeFailure);
+		return this.dispatch({kind: "INSTANCE", instance, previous, status, seconds}).catch(this.logNoticeFailure);
 	}
 
 	/** A host connected or disconnected. It is not tied to one instance, so its lines go to the default channel. */
-	hostEvent(hostName: string, event: HostEvent): void {
+	hostEvent(hostName: string, event: HostEvent): Promise<void> {
 		const seconds = Math.floor(Date.now() / 1000);
-		this.dispatch({kind: "HOST", hostName, event, seconds}).catch(this.logNoticeFailure);
+		return this.dispatch({kind: "HOST", hostName, event, seconds}).catch(this.logNoticeFailure);
 	}
 
 	// ---------------------------------------------------------------- inbound

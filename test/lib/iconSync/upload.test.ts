@@ -1,16 +1,28 @@
 import {readdir} from "node:fs/promises";
 import {Check as matches} from "@sinclair/typebox/value";
+import {PNG} from "pngjs";
 import {describe, expect, it, vi} from "vitest";
 import {EmojiRateLimit} from "../../../discord/index.js";
 import {IconJobRequest, RemoveEmojiRequest} from "../../../index.js";
 import {IconJobs} from "../../../lib/iconJobs.js";
 import {IconRegistry} from "../../../lib/iconRegistry.js";
 import {IconReportSchema} from "../../../lib/iconReport.js";
+import {skipWaits} from "../skipWaits.js";
 import {admin, app, directory, pilot, planet, plate, setup, temporaryCatalog, unit} from "./setup.js";
 
 temporaryCatalog();
 
 describe("Uploading the emojis of a review", () => {
+	it("sends each icon to the app as a tile of 128 pixels under its readable name", async () => {
+		const {engine, create} = setup();
+		await engine.apply(admin, (await engine.plan(admin, 1, pilot)).id);
+		const sent = create.mock.calls.map(([name, png]) => {
+			const {width, height} = PNG.sync.read(png);
+			return [name, width, height];
+		});
+		expect(sent).toEqual([["iron_plate", 128, 128], ["processing_unit", 128, 128], ["nauvis", 128, 128]]);
+	});
+
 	it("rejects reassignment to identical artwork while rechecking inventory for an upload", async () => {
 		const {engine, list, state, create, registry} = setup();
 		const plan = await engine.plan(admin, 1, [plate]);
@@ -233,18 +245,21 @@ describe("Uploading the emojis of a review", () => {
 	});
 
 	it("bounds retries to explicit rate limits", async () => {
+		const waited = skipWaits();
 		const {engine, create} = setup();
-		create.mockRejectedValue(new EmojiRateLimit(1));
+		create.mockRejectedValue(new EmojiRateLimit(1000));
 		const plan = await engine.plan(admin, 1, [unit]);
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow("rate limit");
+		expect(waited()).toBe(2000);
 		expect(create).toHaveBeenCalledTimes(3);
 	});
 
 	it("rechecks permissions before a rate-limited retry", async () => {
+		skipWaits();
 		const {engine, create, state} = setup();
 		create.mockImplementationOnce(async () => {
 			state.allowed = false;
-			throw new EmojiRateLimit(1);
+			throw new EmojiRateLimit(1000);
 		});
 		const plan = await engine.plan(admin, 1, [unit]);
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow("denied");

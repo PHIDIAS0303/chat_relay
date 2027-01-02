@@ -5,7 +5,6 @@ import {ActiveModPackEvent, ChatEvent, PluginNoticesRequest} from "../../index.j
 import {fromInstance, modPack} from "../controller.js";
 import {CHAT, it as base, NOW} from "../controllerFixtures.js";
 import {demoPlugin} from "../demoPlugin.js";
-import {settled} from "../settled.js";
 
 // What the controller plugin does today, seen from outside: through its requests, its hooks, what Discord is asked and
 // what is logged. controller.ts can be split without a change here. The posting of held joins and leaves when transfer
@@ -17,7 +16,7 @@ const SET = {factorioVersion: "2.0.1", gamePort: 1000} as const;
 const it = base
 	/** Starts a server that is set to version 2.0.1, port 1000 and Pack 42. */
 	.extend("server", ({start, bot}) => async (status: InstanceStatus) => {
-		const {call, changeStatus, records: [record]} = await start({
+		const {call, changeStatus, delivered, records: [record]} = await start({
 			"chat_relay.message_template": "{instance_version} {instance_port} {instance_modpack}: {content}",
 			"controller.default_mod_pack_id": 42,
 		}, {
@@ -31,7 +30,7 @@ const it = base
 		const change = async (next: InstanceStatus, game: typeof PLAYED | typeof SET = PLAYED) => {
 			bot.send.mockClear();
 			await changeStatus(record, next, game);
-			await settled();
+			await delivered();
 			return posted();
 		};
 		return {call, change, posted};
@@ -47,15 +46,16 @@ const it = base
 describe("The controller starts", () => {
 	it("by connecting to Discord, and reads what other plugins offer after that", async ({start, bot}) => {
 		const order: string[] = [];
+		// The clock moves only after pending promise callbacks. A start that did not wait would read the plugin first.
+		vi.setTimerTickMode("nextTimerAsync");
 		bot.connect.mockImplementation(async () => {
 			order.push("connects");
-			await settled();
+			await new Promise(resolve => { setTimeout(resolve, 1000); });
 			order.push("connected");
 			return true;
 		});
 		const subscribe = () => { order.push("demo is asked for its events"); };
 		await start({}, {others: demoPlugin({subscribe}).others});
-		await settled();
 		expect(order).toEqual(["connects", "connected", "demo is asked for its events"]);
 	});
 
@@ -64,11 +64,8 @@ describe("The controller starts", () => {
 	) => {
 		const loading = Promise.withResolvers<unknown>();
 		const {call} = await start({}, {others: {demo: loading.promise}});
-		const answered = vi.fn();
-		const answer = call(new PluginNoticesRequest()).finally(answered);
-		await settled();
-		expect(answered).not.toHaveBeenCalled();
-
+		// The plugin loads after the question. An answer that did not wait would be an empty list.
+		const answer = call(new PluginNoticesRequest());
 		loading.resolve(demoPlugin({
 			template: "Found {what}", example: {what: "ore"}, label: "Ore found", description: "A drill found ore.",
 		}).others.demo);
@@ -86,16 +83,18 @@ describe("The controller shuts down", () => {
 		const {call, stop: stopController} = await start({}, {others: demoPlugin({subscribe: () => stop}).others});
 		vi.spyOn(DiscordBot.prototype, "close").mockImplementation(async () => { order.push("bot closed"); });
 		bot.send.mockImplementation(async (_channel, text) => {
-			await settled();
+			await new Promise(resolve => { setTimeout(resolve, 1000); });
 			order.push(`posted ${text}`);
 			return {sent: 1};
 		});
 		await call(new ChatEvent("Nauvis", NOW.toISOString(), "Ada left", "LEAVE", undefined, undefined, undefined,
 			{player: "Ada", online: 0}, {id: "1", name: "Ada", delayed: false}), fromInstance(1));
-		await settled();
-		expect(order).toEqual([]);
+		expect(bot.send).not.toHaveBeenCalled();
 
-		await stopController();
+		const stopping = stopController();
+		// The clock moves only after all pending promise callbacks. A shutdown that did not wait would be done by then.
+		await vi.advanceTimersByTimeAsync(1000);
+		await stopping;
 		expect(order).toEqual(["posted Ada left", "demo stopped", "bot closed"]);
 	});
 });
@@ -126,7 +125,6 @@ describe("The version, port and mod pack of a game", () => {
 	it("are the real version and port of a game that was running before the controller started", async ({server}) => {
 		const {call, posted} = await server("running");
 		await call(new ChatEvent("Nauvis", NOW.toISOString(), "Ada: hi", "CHAT"), fromInstance(1));
-		await settled();
 		expect(posted()).toEqual([[CHAT, "2.0.77 34200 Pack 42: Ada: hi"]]);
 	});
 });

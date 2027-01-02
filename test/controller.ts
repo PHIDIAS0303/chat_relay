@@ -5,13 +5,13 @@ import {
 } from "@clusterio/lib";
 import {Check as matches} from "@sinclair/typebox/value";
 import {vi} from "vitest";
-import loadController from "../controller.js";
+import {createController} from "../controller.js";
 import {DiscordBot, type DiscordMessage} from "../discord/index.js";
 import {plugin} from "../index.js";
 import type {IconPack} from "../lib/iconPack.js";
+import {PluginNoticesRequest} from "../lib/notices.js";
 import {anyField, controllerContext, pluginInfo} from "./fakes.js";
 import {mockLogger} from "./logger.js";
-import {settled} from "./settled.js";
 
 addPluginConfigFields([plugin as PluginNodeEnvInfo]);
 
@@ -80,7 +80,7 @@ export interface ClusterSetup {
 	config?: ControllerConfig;
 	instances?: InstanceSetup[];
 	packs?: IconPack[];
-	/** What the controller entrypoints of other plugins return, by name. */
+	/** What the controller entrypoints of other plugins return, by name. A promise is one that is still loading. */
 	others?: Record<string, unknown>;
 }
 
@@ -123,14 +123,15 @@ export async function startController({
 		sendTo: vi.fn(async (_dst: unknown, _message: unknown): Promise<unknown> => undefined),
 	};
 	const logger = {...mockLogger(), audit: vi.fn()};
-	await loadController(controllerContext({
+	const {whenIdle: delivered} = await createController(controllerContext({
 		controller, plugin: {name: "chat_relay"}, logger,
 		plugins: {
 			checkEnabled: (name: string) => Object.hasOwn(others, name), waitFor: async (name: string) => others[name],
 		},
 	}));
-	// Clusterio marks plugins as loaded only when all of them are.
-	await settled();
+	// Clusterio marks plugins as loaded only when all of them are. By then the controller has read what they offer.
+	const loading = Object.values(Object.getOwnPropertyDescriptors(others)).some(({value}) => value instanceof Promise);
+	if (!loading) { await handlers.get(PluginNoticesRequest)!(); }
 	for (const info of pluginInfos) { loadedPlugins.add(info); }
 
 	/**
@@ -158,7 +159,7 @@ export async function startController({
 	/** Shut the plugin down as Clusterio does. Only the first call does something. */
 	const stop = () => (stopped ??= hooks.shutdown.invoke());
 
-	return {controller, hooks, logger, call, records, changeStatus, stop};
+	return {controller, hooks, logger, call, records, changeStatus, delivered, stop};
 }
 
 /**

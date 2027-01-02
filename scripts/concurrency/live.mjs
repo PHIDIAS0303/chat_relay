@@ -39,7 +39,12 @@ async function runCheck(mode, directory, {origin, token, digest, persisted, wait
 	async function exercise(first, second) {
 		const browser = await chromium.launch();
 		try {
-			await prefixConflict(browser, {origin, token}, {late: true, first, second, read});
+			const seen = await prefixConflict(browser, {origin, token}, {late: true, first, second, read});
+			const refused = {label: "prefix", result: "responseError"};
+			const accepted = {label: "prefix", result: "response"};
+			assert.deepEqual(seen.refused, {draft: second, writes: {a: [accepted], b: [refused]}, stored: first});
+			assert.deepEqual(seen.reviewed.b, [first, second].map(value => JSON.stringify(value)));
+			assert.deepEqual(seen.confirmed, {writes: {a: [accepted], b: [refused, accepted]}, stored: second});
 		} finally {
 			await browser.close();
 		}

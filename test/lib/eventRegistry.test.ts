@@ -11,7 +11,6 @@ import {encodeOverride} from "../../lib/templateMode.js";
 import {controllerContext, runningInstance} from "../fakes.js";
 import {mockLogger} from "../logger.js";
 import {instance, setup} from "../relay/setup.js";
-import {settled} from "../settled.js";
 import {expectedEvents} from "../characterization/expectedEvents.js";
 
 describe("event registration", () => {
@@ -196,6 +195,7 @@ it("shares the controller registry, rendering and disposal across built-ins and 
 		template: "{server_list.name}/{server_list.name} {content}",
 		pluginNotices: {"stats.score": on, "ships.arrived": on, "old.sent": on},
 	});
+	const deliveries: Promise<void>[] = [];
 	const notices = discoverNotices(controllerContext({
 		controller: {
 			pluginInfos: infos, loadedPlugins: new Set(infos), config: {get: () => true},
@@ -203,7 +203,11 @@ it("shares the controller registry, rendering and disposal across built-ins and 
 		},
 		plugins: {checkEnabled: () => true, waitFor: async (key: keyof typeof plugins) => plugins[key]},
 		logger: mockLogger(),
-	}), (_instance, key, message, active) => relay.pluginNotice(game, key, message, active), stop.signal);
+	}), (_instance, key, message, active) => {
+		const delivery = relay.pluginNotice(game, key, message, active);
+		deliveries.push(delivery);
+		return delivery;
+	}, stop.signal);
 	await notices.ready;
 	const {catalog} = notices;
 	Object.assign(game, {details: {catalog, id: source.id}});
@@ -216,9 +220,9 @@ it("shares the controller registry, rendering and disposal across built-ins and 
 	expect(name).not.toHaveBeenCalled();
 	await relay.chat(game, 0, "joined", "JOIN");
 	score(source, {player: "B_ob", built: 1200, removed: 1});
-	await settled();
+	await Promise.all(deliveries);
 	arrival(source, {ship: "A_`1", from: "Gleba"});
-	await settled();
+	await Promise.all(deliveries);
 	await sendLegacy(source, "sent", {count: 1250});
 	expect(bot.sent.map(row => row.message)).toEqual([
 		"A\\_b/A\\_b joined", "A\\_b/A\\_b B\\_ob scored 1,199", "A\\_b/A\\_b `A_1` from Gleba",
@@ -232,7 +236,7 @@ it("shares the controller registry, rendering and disposal across built-ins and 
 	expect(catalog.providers.size).toBe(0);
 	await sendLegacy(source, "sent", {count: 30});
 	score(source, {player: "Ada", built: 1, removed: 0});
-	await settled();
+	await Promise.all(deliveries);
 	expect(bot.sent).toHaveLength(4);
 	await relay.chat(game, 0, "left", "LEAVE");
 	expect(bot.sent.at(-1)?.message).toBe("/ left");

@@ -4,7 +4,6 @@ import {beforeAll, describe, expect, it} from "vitest";
 import {connect, type ChatRelay, type Send} from "../../contract.js";
 import {instanceRecord, runningInstance} from "../fakes.js";
 import {load} from "../pluginHost.js";
-import {settled} from "../settled.js";
 
 /* Every piece of code in docs/plugin-notifications.md, run as it is written there. */
 
@@ -53,11 +52,11 @@ describe("The code in the guide", () => {
 		});
 		await end(session, {id: 1});
 		expect(work).toHaveLength(1);
-		const {rows, sent, warnings} = await load(() => api, {}, instances);
+		const {rows, sent, warnings, delivered} = await load(() => api, {}, instances);
 		expect(rows).toHaveLength(1);
 		await end(session, {id: 1});
 		await end(session, {id: 2});
-		await settled();
+		await delivered();
 		expect(work).toHaveLength(3);
 		expect(sent).toEqual(["[Nauvis] Ada built 1,250 and removed 50 (score 1,200)"]);
 		expect(warnings()).toEqual([]);
@@ -68,10 +67,10 @@ describe("The code in the guide", () => {
 			export const send = (...args) => announce(...args); export const events = {CODE};`);
 		const {options} = await use("defaults:", "export const options = {CODE};");
 		Object.assign(events.session_ended, options);
-		const {rows, sent} = await load(() => ({chatRelay: {events}}), {}, new Map([[1, source]]));
+		const {rows, sent, delivered} = await load(() => ({chatRelay: {events}}), {}, new Map([[1, source]]));
 		expect(rows[0].initial).toEqual({enabled: true, maintenance: true});
 		(send as Send<unknown>)(source, session);
-		await settled();
+		await delivered();
 		expect(sent).toEqual(["[Nauvis] Ada built 1,250 and removed 50"]);
 	});
 
@@ -112,9 +111,9 @@ describe("The code in the guide", () => {
 	it("supports older versions through one shared function", async () => {
 		const {start, send} = await use("return {", `let announce; export const send = (...args) => announce(...args);
 			export const start = () => { CODE };`);
-		const {sent} = await load(() => ({chatRelayV1: start().chatRelayV1}), {}, new Map([[1, source]]));
+		const {sent, delivered} = await load(() => ({chatRelayV1: start().chatRelayV1}), {}, new Map([[1, source]]));
 		send(source, session);
-		await settled();
+		await delivered();
 		expect(sent).toEqual(["[Nauvis] Ada built 1250"]);
 	});
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import {execFile, fork} from "node:child_process";
+import {execFile, fork, spawn} from "node:child_process";
+import {EventEmitter, on, once} from "node:events";
 import {mkdir, readFile, writeFile} from "node:fs/promises";
-import {setTimeout as wait} from "node:timers/promises";
+import {createInterface} from "node:readline";
 import {promisify} from "node:util";
 
 const url = "http://127.0.0.1:8080/";
@@ -28,25 +29,57 @@ async function command(app, ...args) {
 const ctl = (...args) => command("ctl", ...args);
 const instance = (...args) => ctl("instance", ...args);
 
-async function until(label, check, seconds = 45) {
-	const deadline = Date.now() + seconds * 1000;
-	while (Date.now() < deadline) {
-		const stopped = children.find(child => child.exitCode !== null || child.signalCode);
-		if (stopped) { throw new Error(`Process exited during ${label}`); }
-		if (await check()) { return; }
-		await wait(250);
-	}
-	throw new Error(`Timed out waiting for ${label}`);
-}
+// Says that a process printed something, sent a message or exited.
+const activity = new EventEmitter();
+const changed = () => activity.emit("change");
 
-function launch(app, cwd, execArgv = []) {
-	const child = fork(bin(app), ["run"], {cwd, execArgv, silent: true});
-	children.push(child);
+/** Keeps what a process prints in its `log`. */
+function observe(child) {
 	child.log = "";
 	for (const stream of [child.stdout, child.stderr]) {
-		stream.on("data", chunk => { child.log = (child.log + chunk).slice(-32000); });
+		stream?.setEncoding("utf8").on("data", chunk => {
+			child.log += chunk;
+			changed();
+		});
 	}
+	child.on("message", changed);
+	child.once("exit", changed);
 	return child;
+}
+
+/** Waits for the activity after which `check` holds. The time only limits how long a broken run can hang. */
+async function until(label, check, seconds = 45) {
+	const changes = on(activity, "change", {signal: AbortSignal.timeout(seconds * 1000)});
+	try {
+		while (true) {
+			const stopped = children.find(child => child.exitCode !== null || child.signalCode);
+			if (stopped) { throw new Error(`Process exited during ${label}`); }
+			if (check()) { return; }
+			await changes.next();
+		}
+	} catch (error) {
+		throw error.name === "AbortError" ? new Error(`Timed out waiting for ${label}`) : error;
+	} finally {
+		await changes.return();
+	}
+}
+
+// With verbose, the controller prints the state of each game.
+function launch(app, cwd, execArgv = []) {
+	const child = observe(fork(bin(app), ["--log-level", "verbose", "run"], {cwd, execArgv, silent: true}));
+	children.push(child);
+	return child;
+}
+
+/** Stops the controller as an operator does. It first posts every join and leave that it still holds. */
+async function stopController(controller) {
+	children.splice(children.indexOf(controller), 1);
+	const exited = once(controller, "exit");
+	controller.kill("SIGTERM");
+	await until("controller shutdown", () => controller.log.includes("Goodbye"));
+	// The channel to the fake Discord keeps the process alive. It closes after everything that was posted.
+	controller.send("hang up");
+	await exited;
 }
 
 async function setup(cwd) {
@@ -57,19 +90,31 @@ async function setup(cwd) {
 	]));
 }
 
+// The controller streams what every instance logs. A host does not print it.
+const clusterLog = [];
+function followLog() {
+	const child = spawn(process.execPath, [bin("ctl"), "--output", "json", "log", "follow", "--all"], {
+		cwd: directory, stdio: ["ignore", "pipe", "ignore"],
+	});
+	createInterface({input: child.stdout}).on("line", line => {
+		clusterLog.push(JSON.parse(line));
+		changed();
+	});
+	return child;
+}
+const instanceLog = game => clusterLog.filter(entry => entry.instance_id === game.id);
+
 // Wait for each delivery separately. The log must confirm the route without including the text.
 const expectedDeliveries = new Map(games.map(game => [game, 0]));
-async function deliveries(game) {
-	const log = await ctl("log", "query", "--instance", String(game.id), "--output", "json");
-	assert.ok(!/route-Alpha|route-Bravo|attack-\d|Ada: reconnected/.test(log), "Discord text in instance log");
-	return JSON.parse(log).filter(entry => entry.message === "[Chat Relay] Sent a Discord message to Factorio.").length;
-}
+const deliveries = game => (
+	instanceLog(game).filter(entry => entry.message === "[Chat Relay] Sent a Discord message to Factorio.").length
+);
 
 async function sendChat(controller, game, authorName, content) {
 	const expected = expectedDeliveries.get(game) + 1;
 	expectedDeliveries.set(game, expected);
 	controller.send({channelId: game.channel, authorName, content});
-	await until(`delivery ${expected} to ${game.name}`, async () => await deliveries(game) === expected, 20);
+	await until(`delivery ${expected} to ${game.name}`, () => deliveries(game) === expected, 20);
 }
 
 /** Alpha has our commands and Bravo does not. Neither may run what somebody writes in Discord. */
@@ -170,7 +215,8 @@ async function checkPings() {
 	process.stdout.write("Verified GPS formatting, routing, As typed and Off on two headless games\n");
 }
 
-// Chat Relay ignores technologies that a script unlocks, so use a real lab and silo.
+// Chat Relay ignores technologies that a script unlocks, so use a real lab and silo. The game itself launches the
+// rocket in the first tick in which it is ready.
 async function checkMilestones() {
 	const templates = {rocket_launched: "Launch number {count}!", research_finished: "{technology} is done"};
 	for (const [event, template] of Object.entries(templates)) {
@@ -197,13 +243,12 @@ async function checkMilestones() {
 		for _, technology in pairs(automation.prerequisites) do technology.researched = true end
 		assert(force.add_research(automation), "research")
 		silo.rocket_parts = silo.prototype.rocket_parts_required
+		script.on_nth_tick(7, function()
+			if silo.launch_rocket() then script.on_nth_tick(7, nil) end
+		end)
 		game.speed = 20
 		rcon.print("built")`.replace(/\s+/g, " "));
 	assert.match(built, /built/);
-	const launchRocket = `/sc
-		local silo = game.surfaces.nauvis.find_entities_filtered({name = "rocket-silo"})[1]
-		rcon.print(silo.launch_rocket())`.replace(/\s+/g, " ");
-	await until("rocket on the pad", async () => (await instance("send-rcon", "1", launchRocket)).includes("true"));
 	await until("research", () => posts("is done").length, 60);
 	await until("rocket launch", () => posts("Launch number").length, 60);
 	assert.deepEqual([...posts("is done"), ...posts("Launch number")], [
@@ -234,11 +279,15 @@ async function checkProvider() {
 		{channelId: bravo.channel, content: "[Bravo] Bob\\_\\* built 3 and removed 5 (score -2)"},
 	]);
 	await choose({enabled: false, maintenance: false});
-	await end(alpha, {player: "Off again", built: 1, removed: 0});
-	await wait(500);
+	// This session sends both events, first the one that is off. The message of the other one is the barrier.
+	await end(alpha, {player: "Off again", built: 1, removed: 2});
+	await until("the other event of the session", () => warnings().length >= 2, 10);
 	assert.equal(posts().length, 2);
 	// Its author turned this one on. Nobody has saved a choice for it yet.
-	assert.deepEqual(warnings(), [{channelId: bravo.channel, content: "[Bravo] Check Bob\\_\\*: removed 5"}]);
+	assert.deepEqual(warnings(), [
+		{channelId: bravo.channel, content: "[Bravo] Check Bob\\_\\*: removed 5"},
+		{channelId: alpha.channel, content: "[Alpha] Check Off again: removed 2"},
+	]);
 	process.stdout.write("Verified an event of another plugin: off, on, two servers and off again\n");
 }
 
@@ -248,20 +297,16 @@ async function checkRestart(controller, start) {
 	await ctl("controller", "config", "set-prop", "chat_relay.plugin_notifications",
 		"session_stats.mass_removal", JSON.stringify({enabled: false, maintenance: false}));
 	await setting("chat_relay.message_template", "<{session_stats.nickname}{gone.name}> {content}");
-	children.splice(children.indexOf(controller), 1);
-	const stopped = new Promise(resolve => { controller.once("exit", resolve); });
-	controller.kill("SIGTERM");
-	await until("controller shutdown", () => controller.log.includes("Goodbye"));
-	// The channel to the fake Discord keeps the process alive.
-	controller.disconnect();
-	await stopped;
+	await stopController(controller);
 	const next = start();
 	await until("controller restart", () => next.log.includes("Started controller"));
+	// The host connects again and reports its game. Commands and chat have a route from then on.
+	await until("Alpha after the restart", () => next.log.includes("Instance Alpha State: running"));
 	const before = events.length;
-	await until("chat after the restart", async () => {
-		await instance("send-rcon", "1", "restart-test").catch(() => {});
-		return events.slice(before).some(event => event.content?.includes("restart-test"));
-	});
+	await instance("send-rcon", "1", "restart-test");
+	await until("chat after the restart", () => (
+		events.slice(before).some(event => event.content?.includes("restart-test"))
+	));
 	const first = events.length;
 	const end = session => setting("session_stats.ended", JSON.stringify({instanceId: 1, ...session}));
 	await end({player: "Eve", built: 0, removed: 9});
@@ -324,7 +369,8 @@ async function run() {
 	await writeFile(path, JSON.stringify(config));
 	const startController = () => {
 		const child = launch("controller", directory, ["--import", "/suite/discord.mjs"]);
-		child.on("message", event => events.push(event));
+		// Before the listener of `observe`, so that a check already finds the event.
+		child.prependListener("message", event => events.push(event));
 		return child;
 	};
 	const controller = startController();
@@ -334,12 +380,17 @@ async function run() {
 	await ctl("controller", "config", "set", "chat_relay.notify_autosaves", "true");
 	await ctl("controller", "config", "set", "chat_relay.template_instance_status",
 		"{instance_version} {instance_port} {instance_whitelist} {instance_modpack} {content}");
+	const follower = followLog();
 	await Promise.all(games.map(game => startGame(game, control)));
 	await until("gateway", () => events.some(event => event.listening));
 	if (clientTest) {
 		const {checkTransfers} = await import("./client.mjs");
-		return checkTransfers({games, instance, events, until});
+		return checkTransfers({
+			games, instance, events, until, observe, stop: () => stopController(controller),
+		});
 	}
+	// Its first line proves that the stream is open before anything depends on it.
+	await until("the cluster log", () => clusterLog.length);
 	for (const game of games) {
 		const started = () => events.find(e => e.channelId === game.channel && e.content?.includes("STARTED"));
 		await until(`startup notice for ${game.name}`, started, 10);
@@ -364,7 +415,12 @@ async function run() {
 	const saves = autosaves();
 	assert.deepEqual(saves.map(e => e.channelId), [games[0].channel]);
 	assert.match(saves[0].content, /_autosave\d+\.zip/);
-	for (const game of games) { assert.equal(await deliveries(game), expectedDeliveries.get(game)); }
+	for (const game of games) {
+		assert.equal(deliveries(game), expectedDeliveries.get(game));
+		const log = JSON.stringify(instanceLog(game));
+		assert.ok(!/route-Alpha|route-Bravo|attack-\d|Ada: reconnected/.test(log), "Discord text in instance log");
+	}
+	follower.kill();
 	process.stdout.write("Verified two-host routing, hostile messages, gateway recovery and autosave filename\n");
 
 	// Change only this disposable game's next-start configuration. The running pack must still win.
@@ -388,7 +444,7 @@ try {
 	process.stderr.write(`${error.message.split("\n").filter(safe).slice(0, 6).join("\n")}\n`);
 	for (const child of children) {
 		process.stderr.write(`${child.log.split("\n").filter(safe)
-			.filter(s => /error|warn|started|failed|relay/i.test(s))
+			.filter(s => /error|warn|started|failed|relay/i.test(s) && !/verbose/i.test(s))
 			.slice(-8).map(line => line.slice(0, 200)).join("\n")}\n`);
 	}
 	process.exitCode = 1;

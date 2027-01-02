@@ -158,15 +158,16 @@ the library. Chat Relay installs an optional reader that connects to a
 ### Set up the Asset Library
 
 1. Install Chat Relay with optional dependencies enabled. For the matching
-   controller plugin, check out [Asset Library v0.10.1](https://github.com/solarcloud7/clusterio-asset-library/releases/tag/v0.10.1).
+   controller plugin, check out the [Asset Library release](https://github.com/solarcloud7/clusterio-asset-library/releases)
+   with the version under `optionalDependencies` in Chat Relay’s [package.json](../package.json).
    From that checkout run `pnpm install --frozen-lockfile` and
    `pnpm --filter @solarcloud7/clusterio-asset-library-plugin build`.
 2. Add `packages/plugin` as `asset_library` to the plugin lists on the
    controller and the machine running `clusterioctl`. Restart the controller.
    Game hosts can stay headless.
-3. Follow the [Asset Library setup guide](https://github.com/solarcloud7/clusterio-asset-library/blob/v0.10.1/docs/clusterio.md#setup)
+3. Follow the [Asset Library setup guide](https://github.com/solarcloud7/clusterio-asset-library/blob/main/docs/clusterio.md#setup)
    to configure the Factorio client files and default pack. If you run a
-   [separate service](https://github.com/solarcloud7/clusterio-asset-library/blob/v0.10.1/docs/clusterio.md#use-a-library-that-runs-elsewhere),
+   [separate service](https://github.com/solarcloud7/clusterio-asset-library/blob/main/docs/clusterio.md#use-a-library-that-runs-elsewhere),
    update it with the reader and plugin.
 4. Check the pack under **Asset Library → Items**, then return to
    **Chat Relay → Emojis** and choose **Refresh**.
@@ -205,7 +206,7 @@ verification, chat falls back to text after five minutes.
 ### Upgrade from Clusterio exports
 
 [Back up the registry](#docker-storage-and-recovery) before upgrading. If you
-used `graphics`, update Chat Relay first, then [move to asset_library](https://github.com/solarcloud7/clusterio-asset-library/blob/v0.10.1/docs/clusterio.md#move-from-the-graphics-plugin).
+used `graphics`, update Chat Relay first, then [move to asset_library](https://github.com/solarcloud7/clusterio-asset-library/blob/main/docs/clusterio.md#move-from-the-graphics-plugin).
 Reapply the plugin settings and permissions.
 
 Chat Relay 2.2 and earlier could use Clusterio exports. Existing emojis stay

@@ -6,7 +6,7 @@ import {loadTestPlugins, withController} from "../scripts/concurrency/controller
 import {rehearse} from "../scripts/concurrency/live.mjs";
 import {withTwoTabs} from "../scripts/concurrency/tabs.mjs";
 import {
-	apply, button, chat, conflict, input, maintenance, original, prefix, prefixConflict, review, saved,
+	apply, button, chat, conflictNotice, input, maintenance, original, prefix, prefixConflict, review, saved,
 	settingsAdapter, submit,
 } from "../scripts/concurrency/settings.mjs";
 
@@ -80,7 +80,21 @@ for (const late of [false, true]) {
 	test(`a concurrent prefix save ${when} preserves the draft and refreshes the next review`,
 		async ({browser, cluster}) => {
 			const read = () => cluster.controller.config.get(prefix);
-			await prefixConflict(browser, cluster, {late, first, second, read});
+			const accepted = {label: "prefix", result: "response"};
+			// The dashboard notices an early conflict itself. Only the controller can refuse a late one.
+			const refused = late ? [{label: "prefix", result: "responseError"}] : [];
+			expect(await prefixConflict(browser, cluster, {late, first, second, read})).toEqual({
+				drafted: {
+					a: [JSON.stringify(original), JSON.stringify(first)],
+					b: [JSON.stringify(original), JSON.stringify(second)], stored: original,
+				},
+				competing: {stored: first},
+				refused: {draft: second, writes: {a: [accepted], b: refused}, stored: first},
+				reviewed: {
+					b: [JSON.stringify(first), JSON.stringify(second)], writes: {a: [accepted], b: refused},
+				},
+				confirmed: {writes: {a: [accepted], b: [...refused, accepted]}, stored: second},
+			});
 		});
 }
 
@@ -92,7 +106,8 @@ test("the conflict notice leaves the next review and Revert clickable", async ({
 		await review(b.page);
 		await saved(a.page);
 		await submit(b.page);
-		await conflict(b.page, "In-game prefix");
+		await expect(conflictNotice(b.page, "In-game prefix")).toBeVisible();
+		await expect(b.page.getByRole("dialog")).toBeHidden();
 		for (const width of [1000, 390]) {
 			await b.page.setViewportSize({width, height: 720});
 			await apply(b.page).click({trial: true, timeout: 2000});
@@ -127,7 +142,8 @@ test("after a partial save, retry writes only the one remaining field", async ({
 			await saved(a.page);
 			expect(current(cluster)).toEqual([second, one, null, null]);
 		});
-		await conflict(b.page, "Dev One · Maintenance channel");
+		await expect(conflictNotice(b.page, "Dev One · Maintenance channel")).toBeVisible();
+		await expect(b.page.getByRole("dialog")).toBeHidden();
 		const partial = [{label: "prefix", result: "response"}, {label: both, result: "responseError"}];
 		expect(b.writes).toEqual(partial);
 		expect(current(cluster)).toEqual([second, one, null, null]);
@@ -168,7 +184,8 @@ test("when A clears the same override, B has no retry", async ({browser, cluster
 			await review(page);
 		}
 		await b.interleave(`2:${chat}`, () => submit(b.page), () => saved(a.page));
-		await conflict(b.page, "Dev Two · Chat channel");
+		await expect(conflictNotice(b.page, "Dev Two · Chat channel")).toBeVisible();
+		await expect(b.page.getByRole("dialog")).toBeHidden();
 		await expect(apply(b.page)).toHaveCount(0);
 		expect(b.writes).toEqual([{label: `2:${chat}`, result: "responseError"}]);
 		expect(current(cluster)).toEqual([original, one, ops, null]);

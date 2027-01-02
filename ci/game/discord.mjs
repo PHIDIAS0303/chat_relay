@@ -9,6 +9,8 @@ Object.assign(DiscordBot.prototype, {
 			} else if (message === "disconnect") {
 				this.connected = false;
 				this.onGatewayLost();
+			} else if (message === "hang up") {
+				process.disconnect();
 			} else if (this.connected) {
 				await this.onMessage(message);
 			}

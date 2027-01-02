@@ -6,7 +6,6 @@ import {ControllerSettingsSaveRequest} from "../lib/settingsMessages.js";
 import {CHAT} from "./controllerFixtures.js";
 import {demoPlugin} from "./demoPlugin.js";
 import {it, read} from "./remoteCtl.js";
-import {settled} from "./settled.js";
 
 const FOUND = {template: "Found {what}", example: {what: "ore"}};
 const LAYOUT = "[{instance_name}] {content}";
@@ -49,7 +48,7 @@ it("discovers the event, previews and saves one edit, and renders it after a res
 		events: [{delivery: "Chat", override: {mode: "body", text: "Delivery of {what}"}}],
 	});
 	demo.send(restored.records[0], {what: "uranium"});
-	await settled();
+	await restored.delivered();
 	expect(discord.messages).toEqual([{channel: CHAT, text: "[Instance 1] Delivery of uranium"}]);
 
 	const reset = ["events", "set", "demo.found", "--reset"];

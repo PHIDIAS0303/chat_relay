@@ -35,6 +35,12 @@ describe("Removing an individual app icon", () => {
 		}
 	});
 
+	it("counts every linked entry and pack before the emoji is removed", async () => {
+		const {report, request} = await removalSetup();
+		const row = report.rows.find(({emojiId}) => emojiId === request.id);
+		expect(row?.removal).toMatchObject({entries: 3, packs: 2});
+	});
+
 	it("removes one slot, all its bindings and no others, then permits a fresh add", async () => {
 		const {engine, restart, request, check, remove, report, registry, alias} = await removalSetup();
 		const queued = await engine.plan(admin, 1, [plate]);

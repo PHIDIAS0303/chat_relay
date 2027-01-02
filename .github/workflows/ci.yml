@@ -35,45 +35,81 @@ concurrency:
   cancel-in-progress: ${{ inputs.release_version == '' && (inputs.release_bump || 'none') == 'none' }}
 
 jobs:
+  # A pull request skips the jobs that read none of its files. Every other event runs them all.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      package: ${{ steps.filter.outputs.package }}
+      visual: ${{ steps.filter.outputs.visual }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - id: filter
+        run: node ci/changes.mjs
+
   lua:
     uses: ./.github/workflows/fmtk.yml
 
   # Pull requests and releases rely on this exact check name. Keep it on the supported
-  # Clusterio release so that upstream changes cannot block them.
+  # Clusterio release so that upstream changes cannot block them. It reads docs/, so it always runs.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      reports-id: ${{ steps.reports.outputs.artifact-id }}
     env:
       # Match the @clusterio development versions in package.json.
       CLUSTERIO_REF: v2.1.2
       NODE_VERSION: 24.x
-    steps: &workspace-steps
-      - name: Checkout Clusterio
+    steps:
+      - &checkout-clusterio
+        name: Checkout Clusterio
         uses: actions/checkout@v7
         with:
           repository: ${{ env.CLUSTERIO_REPOSITORY }}
           ref: ${{ env.CLUSTERIO_REF }}
-      - name: Checkout Chat Relay
+      - &checkout-plugin
+        name: Checkout Chat Relay
         uses: actions/checkout@v7
         with:
           path: external_plugins/chat_relay
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - &setup-pnpm
+        uses: pnpm/action-setup@v6
+      - &setup-node
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       # Stay at the Clusterio root so pnpm uses workspace links even when the plugin
       # has its own pnpm-workspace.yaml for standalone package builds.
-      - name: Install workspace dependencies
+      - &install
+        name: Install workspace dependencies
         run: pnpm install --no-frozen-lockfile
       # Type-checks the plugin and its page, then bundles the page.
-      - name: Build
+      - &build
+        name: Build
         run: pnpm --filter "@phidias0303/chat_relay" --fail-if-no-match run build
-      - name: Lint
+      - &lint
+        name: Lint
         run: pnpm --filter "@phidias0303/chat_relay" --fail-if-no-match run lint
-      # Type-checks the tests, then runs them.
-      - name: Test
-        run: pnpm --filter "@phidias0303/chat_relay" --fail-if-no-match test
-      - name: Verify Clusterio workspace links
+      - name: Check CLI and plugin API documentation
+        working-directory: external_plugins/chat_relay
+        run: node scripts/docs.mjs --check
+      # Type-checks the tests, then runs them. No other job of a pull request runs them again.
+      - name: Test with coverage and JUnit
+        id: tests
+        run: |
+          pnpm --filter "@phidias0303/chat_relay" --fail-if-no-match test \
+            --coverage --reporter=default --reporter=junit --outputFile.junit=coverage/junit.xml
+          test -s external_plugins/chat_relay/coverage/junit.xml
+          test -s external_plugins/chat_relay/coverage/lcov.info
+      - &verify-links
+        name: Verify Clusterio workspace links
         run: |
           for package in lib controller host ctl web_ui; do
             if [[ ! external_plugins/chat_relay/node_modules/@clusterio/$package -ef packages/$package ]]; then
@@ -81,25 +117,63 @@ jobs:
               exit 1
             fi
           done
+      - name: Summarize unit coverage
+        run: |
+          jq -r '.total | "Unit coverage — lines \(.lines.pct)%, branches \(.branches.pct)%, functions \(.functions.pct)%"' \
+            external_plugins/chat_relay/coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unit-coverage
+          path: external_plugins/chat_relay/coverage/
+          retention-days: 7
+
+      # Preserve the test report even when a Vitest assertion fails.
+      - uses: actions/upload-artifact@v7
+        id: reports
+        if: >-
+          !cancelled() && steps.tests.outcome != 'skipped' &&
+          (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) &&
+          hashFiles('external_plugins/chat_relay/coverage/junit.xml') != ''
+        with:
+          name: codecov-reports
+          path: |
+            external_plugins/chat_relay/coverage/lcov.info
+            external_plugins/chat_relay/coverage/junit.xml
+          retention-days: 1
+          if-no-files-found: error
 
   # Early warning for unreleased Clusterio changes and the newest Node LTS. A failure
-  # shows on this job without failing the run. Nothing may depend on it.
+  # shows on this job without failing the run. Nothing may depend on it. It repeats the
+  # whole suite, so pull requests leave it to main.
   test-clusterio-master:
-    if: github.ref_type != 'tag'
+    if: github.event_name != 'pull_request' && github.ref_type != 'tag'
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       CLUSTERIO_REF: master
       NODE_VERSION: lts/*
-    steps: *workspace-steps
+    steps:
+      - *checkout-clusterio
+      - *checkout-plugin
+      - *setup-pnpm
+      - *setup-node
+      - *install
+      - *build
+      - *lint
+      - name: Test
+        run: pnpm --filter "@phidias0303/chat_relay" --fail-if-no-match test
+      - *verify-links
 
+  # Only what the tarball itself can get wrong. The test job runs the tests of the source.
   package:
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     outputs:
       artifact-id: ${{ steps.packed.outputs.artifact-id }}
-      reports-id: ${{ steps.reports.outputs.artifact-id }}
+      bundle-id: ${{ steps.bundle.outputs.artifact-id }}
       sha512: ${{ steps.candidate.outputs.sha512 }}
       release-version: ${{ steps.release.outputs.version }}
 
@@ -130,9 +204,6 @@ jobs:
           pnpm pack --ignore-scripts --out dist/chat_relay.tgz
           echo "sha512=$(sha512sum dist/chat_relay.tgz | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
-      - name: Check CLI and plugin API documentation
-        run: node scripts/docs.mjs --check
-
       - name: Smoke-test the candidate in an isolated Clusterio installation
         run: node ci/package.mjs
 
@@ -159,35 +230,13 @@ jobs:
           lua5.2 test/player-events.lua "$RUNNER_TEMP/events.lua"
           lua5.2 test/print-commands.lua "$RUNNER_TEMP/commands.lua"
 
-      - name: Test with coverage and JUnit
-        id: tests
-        run: |
-          pnpm test --coverage --reporter=default --reporter=junit --outputFile.junit=coverage/junit.xml
-          test -s coverage/junit.xml
-          test -s coverage/lcov.info
-
-      - name: Summarize unit coverage
-        run: |
-          jq -r '.total | "Unit coverage — lines \(.lines.pct)%, branches \(.branches.pct)%, functions \(.functions.pct)%"' \
-            coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - name: Keep the built dashboard for the bundle report
+        uses: actions/upload-artifact@v7
+        id: bundle
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         with:
-          name: unit-coverage
-          path: coverage/
-          retention-days: 7
-
-      # Preserve the test report even when a Vitest assertion fails.
-      - uses: actions/upload-artifact@v7
-        id: reports
-        if: >-
-          !cancelled() && steps.tests.outcome != 'skipped' &&
-          (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) &&
-          hashFiles('coverage/junit.xml') != ''
-        with:
-          name: codecov-reports
+          name: codecov-bundle
           path: |
-            coverage/lcov.info
-            coverage/junit.xml
             dist/web/static/
             !dist/web/static/**/*.map
           retention-days: 1
@@ -219,9 +268,9 @@ jobs:
   # Only this job uses the Codecov environment. Never run the project's install,
   # build or test scripts with the upload token.
   codecov:
-    needs: package
+    needs: [test, package]
     if: >-
-      !cancelled() && needs.package.outputs.reports-id != '' &&
+      !cancelled() && needs.test.outputs.reports-id != '' &&
       github.repository == 'PHIDIAS0303/chat_relay' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'pull_request' &&
@@ -238,8 +287,16 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          artifact-ids: ${{ needs.package.outputs.reports-id }}
+          artifact-ids: ${{ needs.test.outputs.reports-id }}
           merge-multiple: true
+          path: coverage
+      # Absent when the pull request did not need the package job.
+      - uses: actions/download-artifact@v8
+        if: needs.package.result == 'success'
+        with:
+          artifact-ids: ${{ needs.package.outputs.bundle-id }}
+          merge-multiple: true
+          path: dist/web/static
       - name: Upload test results to Codecov
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
@@ -249,7 +306,7 @@ jobs:
           disable_search: true
           fail_ci_if_error: true
       - name: Upload coverage to Codecov
-        if: needs.package.result == 'success'
+        if: needs.test.result == 'success'
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -287,6 +344,8 @@ jobs:
 
   # Match the OS used for the checked-in Chromium screenshots and system fonts.
   visual:
+    needs: changes
+    if: needs.changes.outputs.visual == 'true'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -296,7 +355,8 @@ jobs:
         with:
           node-version: 24.x
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      # test:visual builds, so skip the build in prepare.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm exec playwright install chromium --only-shell
       - run: pnpm run test:visual
       - uses: actions/upload-artifact@v7
@@ -305,6 +365,23 @@ jobs:
           name: dashboard-visual-diffs
           path: dist/visual-results/
           retention-days: 7
+
+  # The check to require in a ruleset. It runs after a failure too, because GitHub counts a skipped check as passed.
+  required:
+    needs: [changes, lua, test, package, visual]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node ci/changes.mjs --required
 
   check-publisher:
     needs: [lua, test, package, visual]

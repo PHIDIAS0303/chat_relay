@@ -1,10 +1,12 @@
 import {readdir} from "node:fs/promises";
 import {Check as matches} from "@sinclair/typebox/value";
+import {PNG} from "pngjs";
 import {describe, expect, it, vi} from "vitest";
 import {EmojiRateLimit} from "../../../discord/index.js";
 import {IconJobs} from "../../../lib/iconJobs.js";
 import {IconRegistry} from "../../../lib/iconRegistry.js";
 import {IconReportSchema} from "../../../lib/iconReport.js";
+import {skipWaits} from "../skipWaits.js";
 import {
 	admin, app, directory, elsewhere, pilot, planet, plate, serverId, target, temporaryCatalog, unit, variant,
 	withServer,
@@ -202,15 +204,17 @@ describe("Server emoji synchronization", () => {
 	});
 
 	it("retries a limited second preflight without replaying the first upload or leaving pending entries", async () => {
+		const waited = skipWaits();
 		const {engine, upload, listServer} = withServer();
 		const plan = await engine.plan(admin, target, [plate, unit], serverId);
 		const send = upload.getMockImplementation()!;
 		upload.mockImplementationOnce(async (...args) => {
 			const emoji = await send(...args);
-			listServer.mockRejectedValueOnce(new EmojiRateLimit(2));
+			listServer.mockRejectedValueOnce(new EmojiRateLimit(2000));
 			return emoji;
 		});
 		await expect(engine.apply(admin, plan.id)).resolves.toMatchObject({created: 2});
+		expect(waited()).toBe(2000);
 		expect(upload).toHaveBeenCalledTimes(2);
 		const data = await new IconRegistry(directory, app, serverId).read();
 		expect(data.bindings).toHaveLength(2);
@@ -218,57 +222,76 @@ describe("Server emoji synchronization", () => {
 	});
 
 	it("recovers from rate limits on dashboard, review and apply inventory reads", async () => {
+		const waited = skipWaits();
 		const {engine, listServer, upload} = withServer();
-		listServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		listServer.mockRejectedValueOnce(new EmojiRateLimit(1000));
 		expect((await engine.doctor(target, serverId)).server?.id).toBe(serverId);
-		listServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		listServer.mockRejectedValueOnce(new EmojiRateLimit(1000));
 		const plan = await engine.plan(admin, target, [plate], serverId);
 		expect(upload).not.toHaveBeenCalled();
-		listServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		listServer.mockRejectedValueOnce(new EmojiRateLimit(1000));
 		await engine.apply(admin, plan.id);
 		expect(upload).toHaveBeenCalledOnce();
+		expect(waited()).toBe(3000);
+	});
+
+	it("sends each icon to the chosen server as a tile of 128 pixels under its readable name", async () => {
+		const {engine, listServer, upload} = withServer();
+		await engine.apply(admin, (await engine.plan(admin, target, [plate, unit], serverId)).id);
+		const sent = upload.mock.calls.map(([id, name, png]) => {
+			const {width, height} = PNG.sync.read(png);
+			return [id, name, width, height];
+		});
+		expect(sent).toEqual([[serverId, "iron_plate", 128, 128], [serverId, "processing_unit", 128, 128]]);
+		expect(new Set(listServer.mock.calls.flat())).toEqual(new Set([serverId]));
 	});
 
 	it("stops an apply inventory retry immediately when cancelled", async () => {
+		const waited = skipWaits();
 		const {engine, listServer, upload} = withServer();
 		const plan = await engine.plan(admin, target, [plate], serverId);
 		const controller = new AbortController();
 		listServer.mockClear().mockImplementationOnce(async () => {
-			setTimeout(() => controller.abort(), 5);
-			throw new EmojiRateLimit(1000);
+			setTimeout(() => controller.abort(), 1000);
+			throw new EmojiRateLimit(30_000);
 		});
 		await expect(engine.apply(admin, plan.id, controller.signal)).rejects.toMatchObject({name: "AbortError"});
+		expect(waited()).toBe(1000);
 		expect(listServer).toHaveBeenCalledOnce();
 		expect(upload).not.toHaveBeenCalled();
 	});
 
 	it("honors lost permissions when retrying a server preflight", async () => {
+		skipWaits();
 		const {engine, listServer, server, upload} = withServer();
 		const plan = await engine.plan(admin, target, [plate], serverId);
 		listServer.mockImplementationOnce(listServer.getMockImplementation()!).mockImplementationOnce(async () => {
 			server.canCreate = false;
-			throw new EmojiRateLimit(1);
+			throw new EmojiRateLimit(1000);
 		});
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow("Server inventory changed");
 		expect(upload).not.toHaveBeenCalled();
 	});
 
 	it("shares one bounded retry budget across preflight and create", async () => {
+		const waited = skipWaits();
 		const {engine, listServer, upload} = withServer();
 		const plan = await engine.plan(admin, target, [plate], serverId);
 		listServer.mockImplementationOnce(listServer.getMockImplementation()!)
-			.mockRejectedValueOnce(new EmojiRateLimit(1));
-		upload.mockRejectedValue(new EmojiRateLimit(1));
+			.mockRejectedValueOnce(new EmojiRateLimit(1000));
+		upload.mockRejectedValue(new EmojiRateLimit(1000));
 		await expect(engine.apply(admin, plan.id)).rejects.toBeInstanceOf(EmojiRateLimit);
+		expect(waited()).toBe(2000);
 		expect(upload).toHaveBeenCalledTimes(2);
 	});
 
 	it("revalidates Discord permissions after rate limiting before retrying a create", async () => {
+		skipWaits();
 		const {engine, upload, server} = withServer();
 		const plan = await engine.plan(admin, target, [plate], serverId);
 		upload.mockImplementationOnce(async () => {
 			server.canCreate = false;
-			throw new EmojiRateLimit(1);
+			throw new EmojiRateLimit(1000);
 		});
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow();
 		expect(upload).toHaveBeenCalledOnce();

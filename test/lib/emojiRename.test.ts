@@ -11,6 +11,7 @@ import {
 	REMOVE_EMOJI_PERMISSION, RENAME_EMOJI_PERMISSION, SERVER_EMOJI_PERMISSION,
 } from "../../index.js";
 import {checkedUser} from "../fakes.js";
+import {skipWaits} from "./skipWaits.js";
 import {EmojiRateLimit} from "../../discord/emojis.js";
 import {IconRegistry} from "../../lib/iconRegistry.js";
 import {IconSync} from "../../lib/iconSync.js";
@@ -184,7 +185,7 @@ describe("removing one external emoji", () => {
 		await expect(first).resolves.toEqual(renamed);
 		await expect(next).rejects.toThrow("changed");
 		expect(remove).not.toHaveBeenCalled();
-		removeServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		removeServer.mockRejectedValueOnce(new EmojiRateLimit(1000));
 		await expect(engine.remove(check, removal(guild))).rejects.toThrow(/^Could not confirm emoji removal/);
 		expect(removeServer).toHaveBeenCalledOnce();
 	});
@@ -228,15 +229,17 @@ describe("renaming external emojis", () => {
 	});
 
 	it("retries a limited inventory read with fresh permissions but never replays a rename", async () => {
+		const waited = skipWaits();
 		const {engine, check, list, inventory, renameServer} = await setup();
-		list.mockRejectedValueOnce(new EmojiRateLimit(1));
+		list.mockRejectedValueOnce(new EmojiRateLimit(1000));
 		expect((await engine.external(check)).emojis).toEqual([external]);
 		expect(list).toHaveBeenCalledTimes(2);
-		inventory.mockRejectedValueOnce(new EmojiRateLimit(1));
-		renameServer.mockRejectedValueOnce(new EmojiRateLimit(1));
+		inventory.mockRejectedValueOnce(new EmojiRateLimit(1000));
+		renameServer.mockRejectedValueOnce(new EmojiRateLimit(1000));
 		await expect(engine.rename(check, change(guild))).rejects.toThrow("Could not confirm");
 		expect(inventory).toHaveBeenCalledTimes(2);
 		expect(renameServer).toHaveBeenCalledOnce();
+		expect(waited()).toBe(2000);
 	});
 
 	it("requires the server name and ID to still match on rename", async () => {

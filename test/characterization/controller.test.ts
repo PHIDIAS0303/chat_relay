@@ -46,20 +46,16 @@ const it = base
 describe("The controller starts", () => {
 	it("by connecting to Discord, and reads what other plugins offer after that", async ({start, bot}) => {
 		const order: string[] = [];
-		const connecting = Promise.withResolvers<void>();
-		const answer = Promise.withResolvers<void>();
+		// The clock moves only after pending promise callbacks. A start that did not wait would read the plugin first.
+		vi.setTimerTickMode("nextTimerAsync");
 		bot.connect.mockImplementation(async () => {
 			order.push("connects");
-			connecting.resolve();
-			await answer.promise;
+			await new Promise(resolve => { setTimeout(resolve, 1000); });
 			order.push("connected");
 			return true;
 		});
 		const subscribe = () => { order.push("demo is asked for its events"); };
-		const starting = start({}, {others: demoPlugin({subscribe}).others});
-		await connecting.promise;
-		answer.resolve();
-		await starting;
+		await start({}, {others: demoPlugin({subscribe}).others});
 		expect(order).toEqual(["connects", "connected", "demo is asked for its events"]);
 	});
 
@@ -86,11 +82,8 @@ describe("The controller shuts down", () => {
 		const stop = () => { order.push("demo stopped"); };
 		const {call, stop: stopController} = await start({}, {others: demoPlugin({subscribe: () => stop}).others});
 		vi.spyOn(DiscordBot.prototype, "close").mockImplementation(async () => { order.push("bot closed"); });
-		const posting = Promise.withResolvers<void>();
-		const answer = Promise.withResolvers<void>();
 		bot.send.mockImplementation(async (_channel, text) => {
-			posting.resolve();
-			await answer.promise;
+			await new Promise(resolve => { setTimeout(resolve, 1000); });
 			order.push(`posted ${text}`);
 			return {sent: 1};
 		});
@@ -99,9 +92,8 @@ describe("The controller shuts down", () => {
 		expect(bot.send).not.toHaveBeenCalled();
 
 		const stopping = stopController();
-		await posting.promise;
-		expect(order).toEqual([]);
-		answer.resolve();
+		// The clock moves only after all pending promise callbacks. A shutdown that did not wait would be done by then.
+		await vi.advanceTimersByTimeAsync(1000);
 		await stopping;
 		expect(order).toEqual(["posted Ada left", "demo stopped", "bot closed"]);
 	});

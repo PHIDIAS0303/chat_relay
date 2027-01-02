@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from "vitest";
+import {describe, expect, it, onTestFinished, vi} from "vitest";
 import {connect} from "../contract.js";
 import type {Send} from "../lib/pluginApi.js";
 import currentForm from "./compat/chatRelay.mjs";
@@ -245,8 +245,10 @@ describe("The log", () => {
 
 	it("says when the plugin's cleanup failed", async () => {
 		const host = await load(() => ({chatRelay: one()(() => () => { throw new Error("private"); })}));
+		const warned = new Promise(resolve => { host.logger.warn.mockImplementationOnce(resolve); });
 		host.stop.abort();
-		await vi.waitFor(() => expect(host.warnings()).toEqual(["[Chat Relay] demo: its cleanup failed."]));
+		await warned;
+		expect(host.warnings()).toEqual(["[Chat Relay] demo: its cleanup failed."]);
 	});
 });
 
@@ -279,17 +281,21 @@ describe("The contract kit", () => {
 	});
 
 	it("ends every event once, also when one of them fails or a test stops it twice", async () => {
+		vi.useFakeTimers();
+		onTestFinished(() => { vi.useRealTimers(); });
 		const order: string[] = [];
-		const busy = Promise.withResolvers<void>();
-		const slow = async () => { await busy.promise; order.push("slow ended"); };
+		const slow = async () => {
+			await new Promise(resolve => { setTimeout(resolve, 1000); });
+			order.push("slow ended");
+		};
 		const events = {
 			broken: {subscribe: () => () => { throw new Error("private"); }, template: "Broken"},
 			slow: {subscribe: () => slow, template: "Slow"},
 		};
 		const kit = connect("demo", {chatRelay: {events}});
 		const stopping = [kit.stop(), kit.stop()].map(stop => stop.then(() => { order.push("stopped"); }));
-		// A stop that did not wait would be done within this turn of the event loop.
-		setImmediate(busy.resolve);
+		// The clock moves only after all pending promise callbacks, so a stop that did not wait would come first.
+		await vi.advanceTimersByTimeAsync(1000);
 		await Promise.all(stopping);
 		expect(order).toEqual(["slow ended", "stopped", "stopped"]);
 		expect(kit.problems).toEqual(["the plugin's cleanup failed"]);

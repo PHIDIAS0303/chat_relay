@@ -173,8 +173,10 @@ describe("Controller plugin notifications v1", () => {
 		broken.cleanup.mockRejectedValueOnce(new Error("private detail"));
 		const list = broken.discover();
 		expect(await list()).toHaveLength(1);
+		const warned = new Promise(resolve => { broken.warn.mockImplementationOnce(resolve); });
 		broken.signal.abort();
-		await vi.waitFor(() => expect(broken.warn).toHaveBeenCalledTimes(2));
+		await warned;
+		expect(broken.warn).toHaveBeenCalledTimes(2);
 		expect(JSON.stringify(broken.warn.mock.calls)).not.toContain("private detail");
 	});
 

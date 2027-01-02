@@ -1,4 +1,3 @@
-import {vi} from "vitest";
 import {PluginNoticesRequest, PluginTemplatesRequest} from "../lib/notices.js";
 import {discoverNotices} from "../lib/pluginEvents.js";
 import type {Send} from "../lib/pluginApi.js";
@@ -18,7 +17,6 @@ export async function load(
 	const source = runningInstance();
 	const instance = {id: 1, running: true, name: "Nauvis", channel: null, details: {version: "2.1.0"}};
 	const logger = mockLogger();
-	const warn = vi.spyOn(logger, "warn");
 	const bot = {send: async (_: string, line: string) => { sent.push(line); return {sent: 1}; }};
 	const on = {enabled: true, maintenance: false};
 	const cluster = {
@@ -60,5 +58,6 @@ export async function load(
 		ref.current?.(source, data);
 		await delivered();
 	};
-	return {rows, sent, send, delivered, stop, warnings: () => warn.mock.calls.map(call => String(call[0]))};
+	const warnings = () => logger.warn.mock.calls.map(([line]) => String(line));
+	return {rows, sent, send, delivered, stop, logger, warnings};
 }

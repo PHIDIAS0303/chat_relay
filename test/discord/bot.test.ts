@@ -347,10 +347,9 @@ describe("DiscordBot receiving", () => {
 	] as const)("hands over nothing for %s", async ([, over], {bot, onMessage, discord}) => {
 		await listening(bot);
 		discord.gateways[0].emit("messageCreate", written(over));
-		// Lines arrive in order, so the first one would be here before this one.
+		expect(onMessage).not.toHaveBeenCalled();
+		// The gateway hands a line over at once, so the first one is not still on its way.
 		discord.gateways[0].emit("messageCreate", written({cleanContent: "after it"}));
-
-		await vi.waitFor(() => expect(onMessage).toHaveBeenCalled());
 		expect(onMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({content: "after it"}));
 	});
 
@@ -381,8 +380,9 @@ describe("DiscordBot receiving", () => {
 		discord.gateways[0].emit("interactionCreate", interaction);
 		// Both take the same steps, so the late one would be answered before this one.
 		const next = usedCommand();
+		const answered = new Promise(resolve => { next.editReply.mockImplementationOnce(resolve); });
 		discord.gateways[1].emit("interactionCreate", next);
-		await vi.waitFor(() => expect(next.editReply).toHaveBeenCalledTimes(1));
+		await answered;
 		expect(onCommand).toHaveBeenCalledTimes(2);
 		expect(interaction.editReply).toHaveBeenCalledTimes(1);
 	});
@@ -415,12 +415,12 @@ describe("The gateway for commands", () => {
 		expect(await bot.listen(false, true)).toBe(true);
 		expect(discord.gateways.map(({readsMessages}) => readsMessages)).toEqual([false]);
 		discord.gateways[0].emit("messageCreate", written());
-		// The same line arrives once a gateway reads chat.
+		expect(onMessage).not.toHaveBeenCalled();
+		// The same line arrives at once when a gateway reads chat.
 		discord.addBot();
 		await bot.refreshIntent();
 		await bot.listen(true, true);
 		discord.gateways[1].emit("messageCreate", written());
-		await vi.waitFor(() => expect(onMessage).toHaveBeenCalled());
 		expect(onMessage).toHaveBeenCalledOnce();
 	});
 

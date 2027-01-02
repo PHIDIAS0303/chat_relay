@@ -20,17 +20,19 @@ development versions in `package.json`, update `CLUSTERIO_REF` in [ci.yml](../.g
 to match. `test-clusterio-master` runs the same suite against Clusterio's `master` branch on the newest
 Node LTS, outside pull requests. It warns of upcoming breakage and may fail without blocking a release.
 
-Use Node 24, the pnpm version in `package.json`, Lua 5.2 and Docker Compose with Linux containers.
+Use the Node version of the workflow and the pnpm version in `package.json`. Install with
+`pnpm install --frozen-lockfile`. `pnpm run verify` runs everything below except the Lua and game tests.
 
-```sh
-pnpm install --frozen-lockfile
-pnpm run docs:check
-pnpm run lint
-lua5.2 test/player-events.lua
-lua5.2 test/print-commands.lua
-pnpm run test:package
-pnpm test --coverage
-```
+| Check | Command | Also needs |
+| --- | --- | --- |
+| Build | `pnpm run build` | |
+| Lint | `pnpm run lint` | |
+| Unit and CI tests, types | `pnpm test` | |
+| Generated documentation | `pnpm run docs:check` | |
+| Save module | `lua5.2 test/player-events.lua` and `lua5.2 test/print-commands.lua` | Lua 5.2 |
+| Package in a clean installation | `pnpm run test:package` | Docker Compose with Linux containers |
+| [Dashboard](../README.md#dashboard-regression-tests) | `pnpm run test:visual` | Windows and Chromium |
+| [Real games](#full-game-tests) | `pnpm run test:game` | Docker with Linux x86-64 containers |
 
 `test:package` builds via `prepack` and installs `dist/chat_relay.tgz` in a clean container.
 The consumer pins Clusterio to the development versions and resolves the plugin's production dependencies
@@ -69,7 +71,7 @@ Major updates to React, its types, Ant Design and its icons are ignored because 
 provides those packages. Remove the matching `ignore` entry once the supported Clusterio release
 adopts the new major.
 
-Keep `@types/node` on the Node 24 line until the supported runtime changes. Review new Undici
+Keep `@types/node` on the major version of Node that CI uses until the supported runtime changes. Review new Undici
 majors manually. Before upgrading, verify that [the offline Discord tests](#requests-to-discord)
 intercept requests from both Node’s `fetch` and the Discord REST client. Dependabot can still
 propose minor and patch updates for both packages.
@@ -212,46 +214,39 @@ unsent. See the [settings adapter](../scripts/concurrency/settings.mjs) and
 
 ### Full game tests
 
-Run `pnpm run test:game` with Linux x86-64 containers. This integration test for
-[#7](https://github.com/PHIDIAS0303/chat_relay/issues/7) is optional for pull requests and
-[required before a release tag](#ship-a-version). It packs the checkout and uses the same
-Dockerfile as the smoke test. The container runs as an unprivileged user with no external network,
-no published ports, a read-only filesystem and disposable state in `/tmp`. It starts one Clusterio
-controller, two host processes and two real headless games. A controller-only Discord stub lets the
-test check per-channel delivery, gateway recovery and the autosave filename without credentials.
-RCON sends GPS tags through chat and `/shout` on patched and unpatched saves. The test checks
-the resulting Discord messages, the legacy **As typed** migration and original tags. With **Off**,
-it checks that a ping alone sends nothing and that a mixed message keeps its text.
-A powered lab finishes a technology and a silo launches a rocket on the patched save, to check their
-event templates. Joins, deaths and achievements need a connected player, so unit tests cover those.
-It also loads a small plugin from `ci/game/provider`, written only from the plugin guide.
+Both tests pack the checkout and play it on real games in one container. Only Discord is replaced. They are
+optional for pull requests, and the headless one is [required before a release](#ship-a-version). `pnpm test` does not
+run them, so run them after a change in `ci/game/`.
 
-Both game tests build with a unique temporary image tag. Each run removes its own tag on
-success or failure, including when a cache or client check fails. A cleanup error fails the
-check. Press Ctrl+C once to let the current Docker command finish and the harness clean up.
-The Factorio volumes, other image tags and Docker build cache stay available for reuse.
-
-On first use the [cache helper](../ci/game/test.mjs) downloads its pinned headless Factorio version from factorio.com into a named
-Docker volume. Repeated runs on the same Docker engine reuse that installation read-only. To use an
-existing volume, set `CHAT_RELAY_GAME_CACHE` to its name. The test expects
-`<version>/bin/x64/factorio` at the volume root and never populates a supplied volume.
-For example, in PowerShell with Surface Export's prepared cache, run
-
-```powershell
-$env:CHAT_RELAY_GAME_CACHE = "sx-rig-factorio-headless"
-pnpm run test:game
+```mermaid
+flowchart LR
+    subgraph container["One container: unprivileged, no network, read-only, state in /tmp"]
+        runner["run.mjs"] -->|"clusterioctl and RCON"| controller["Clusterio controller<br/>Chat Relay and ci/game/provider"]
+        stub["discord.mjs<br/>in place of the bot"] <--> controller
+        runner <-->|"messages between processes"| stub
+        controller <--> first["Host 1"] <--> gameA["Headless game 1"]
+        controller <--> second["Host 2"] <--> gameB["Headless game 2"]
+        client["Full client<br/>only in test:game:client"] -.->|"joins, switches, quits"| gameA & gameB
+    end
+    headless[("Headless volume")] -->|"read-only"| gameA & gameB
+    full[("Client volume")] -.->|"read-only"| client
 ```
 
-For a manual CI run, select **Actions → Two-host game test → Run workflow** on main.
-Hosted runners start with an empty cache. Ordinary PR jobs skip this download. Game binaries,
-saves and temporary credentials stay outside the package and workflow artifacts.
+| | `pnpm run test:game` | `pnpm run test:game:client` |
+| --- | --- | --- |
+| Games | One patched and one unpatched save, each with its own channel | Two patched saves that share a channel |
+| Player | None. RCON writes chat and `/shout` | A client on a virtual display joins, switches, connects again and quits |
+| Checks | Routing, hostile text, commands, GPS modes, research, a rocket, another plugin's events, gateway recovery, autosaves, mod packs, a controller restart | Both rosters and the order, counts and number of join, move, reconnect and leave messages |
+| Needs | Docker with Linux x86-64 containers | The same and a licensed Linux x86-64 client |
+| Runs | Locally, for a release and from **Actions → Two-host game test** on `main` | Locally |
 
-### Player transfer and reconnect test
+[ci/game/test.mjs](../ci/game/test.mjs) pins the Factorio version for both volumes. Deaths and achievements are left to
+the unit tests.
 
-Run `pnpm run test:game:client` locally with a licensed Linux x86-64 Factorio 2.1.25
-installation in an existing Docker volume. Set `CHAT_RELAY_CLIENT_VOLUME` to the
-volume with `bin/x64/factorio` and `data/` at its root. The headless cache above
-is separate. Both installations are mounted read-only. For example, in PowerShell
+| Variable | Names a Docker volume with | Without it |
+| --- | --- | --- |
+| `CHAT_RELAY_GAME_CACHE` | `<version>/bin/x64/factorio` at its root. It is never written to | The first run downloads the headless game into a volume of its own and later runs reuse it |
+| `CHAT_RELAY_CLIENT_VOLUME` | `bin/x64/factorio` and `data/` at its root | `test:game:client` stops |
 
 ```powershell
 $env:CHAT_RELAY_GAME_CACHE = "sx-rig-factorio-headless"
@@ -259,15 +254,8 @@ $env:CHAT_RELAY_CLIENT_VOLUME = "factorio-client"
 pnpm run test:game:client
 ```
 
-The test starts two disposable patched games sharing one test destination. A full
-client on a private virtual display joins Dev One, accepts a switch to Dev Two,
-connects again to Dev Two, then quits. Factorio reports both switches as
-`switching_servers`. The second connection exercises same-instance matching.
-The test checks the rosters and all four outgoing messages in order, including
-online counts, then stops the controller. That releases every join and leave that it still holds, so an extra
-post would show up at once.
-The Discord stub captures delivery without credentials or network access.
-The regular `test:game` and hosted workflow require only the headless build.
+Every run builds under its own image tag and removes it, also after a failure. Press Ctrl+C once and wait for that
+cleanup. Volumes and the build cache stay.
 
 See [local operations](local.md) for deployment, verification and recovery.
 
@@ -293,10 +281,12 @@ For a local rehearsal after `pnpm run test:package`, run `node ci/release.mjs` a
    - `npm-publish` — leave without manual reviewers (gated by `beta` and `production` above) so the single Trusted Publisher entry handles both channels.
 3. In [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), authorize GitHub Actions for
    `PHIDIAS0303/chat_relay`, workflow `ci.yml`, environment `npm-publish`, with **direct publishing** enabled.
-   Publishing uses OIDC without a stored npm token. Use npm 11.15 or newer on Node 24.
+   Publishing uses OIDC without a stored npm token. It needs npm 11.15 or newer.
 4. Set the upstream Actions repository variable `CHAT_RELAY_PUBLISH` to `true` to allow releases.
 
-## Ship a version (Beta → Production in GitHub Actions)
+## Ship a version
+
+One run in GitHub Actions publishes the beta, then the same files as the stable version. Only the version number differs.
 
 1. Merge the release changes and a nonempty `## vX.Y.Z` section in `CHANGELOG.md` into `main`.
    The checked-in version can still be the previous release. The workflow stamps versions inside the archives.

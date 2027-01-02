@@ -12,13 +12,13 @@ Keep small fixes lightweight. For a review, report findings in priority order wi
 
 ## Verify in proportion to risk
 
-- Use Node 24 and the pnpm pin in package.json. Start clean installs with `pnpm install --frozen-lockfile`. Run focused checks while iterating, then `pnpm run lint`, `pnpm run build` and `pnpm test` before handoff for code changes.
+- [Checks](docs/testing-and-releases.md#checks) lists every command and what it needs. Run focused checks while iterating. Before handing off a code change, run the linter, the build and the unit tests.
 - Before changing behavior, capture what works today in a focused characterization test. For a bug, reproduce the reported failure on the original revision, then run the same test after the fix. Record what failed and what now passes.
 - Identify the relevant boundary cases before implementation. Consider empty and invalid input, values at and just beyond limits, older saved settings, partial exports and unavailable services. Check what the user sees and what is persisted or sent.
 - For interactive changes, exercise keyboard edits within existing text, paste, cancel, confirmation and recovery where applicable. Check the next action after normalizing, truncating or rejecting an edit. Verify that drafts cause no unintended writes.
 - Share formatting and validation between previews and runtime where practical.
-- For dashboard changes run `pnpm run test:visual` on Windows with Chromium. Inspect desktop and narrow layouts. Review any screenshot differences before updating baselines.
-- For save module changes run `lua5.2 test/player-events.lua` and `lua5.2 test/print-commands.lua`. Before deployment or release run `pnpm run test:package` with Docker. The package smoke test does not run Factorio or contact Discord.
+- For dashboard changes run the dashboard tests. Inspect desktop and narrow layouts. Review any screenshot differences before updating baselines.
+- For save module changes run the Lua tests. Before deployment or release run the package test. It does not run Factorio or contact Discord, so changes in `ci/game/` need the game tests.
 - Review the full intended diff, including new files, for accidental secrets, unrelated changes and line-ending churn. Never print tokens, raw configuration or private chat.
 
 ## Before opening a code PR

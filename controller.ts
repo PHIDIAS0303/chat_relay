@@ -1,7 +1,7 @@
 import type {ControllerPluginContext, InstanceRecord} from "@clusterio/controller";
 import type * as lib from "@clusterio/lib";
 import {Address, ValidationError} from "@clusterio/lib";
-import {DiscordBot, type DiscordMessage} from "./discord/index.js";
+import {DiscordBot} from "./discord/index.js";
 import {registration} from "./discord/commands.js";
 import {ChannelDirectory, type InstanceView} from "./lib/channels.js";
 import {
@@ -639,8 +639,6 @@ export async function createController(context: ControllerPluginContext, deps: C
 	// A default can need the maintenance channels, which were checked without it.
 	void offered.ready.then(() => { if (Object.keys(offered.defaults()).length) { relay.noticesChanged(); } });
 	return {
-		bot,
-		receiveDiscord: (message: DiscordMessage) => relay.receive(message),
 		async whenIdle() {
 			while (pending.size) { await Promise.all([...pending]); }
 		},

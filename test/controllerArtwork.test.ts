@@ -40,7 +40,7 @@ const it = base.extend("open", ({start, bot}) => async (
 		list: async () => inventory, create: vi.fn(), rename: vi.fn(),
 	};
 	vi.spyOn(DiscordBot.prototype, "emojiSession").mockReturnValue(session);
-	const {controller, call, logger, receiveDiscord} = await start({
+	const {controller, call, logger} = await start({
 		"controller.default_mod_pack_id": pack.id, "chat_relay.notify_autosaves": true,
 		"chat_relay.message_template": "[{instance_name}] {content}",
 	}, {
@@ -55,7 +55,7 @@ const it = base.extend("open", ({start, bot}) => async (
 	controller.users.set(user.id, user);
 	controller.wsServer.controlConnections.set(1, {user});
 	return {
-		send: bot.send, sendTo: controller.sendTo, inventory, remove, session, call, receiveDiscord,
+		send: bot.send, sendTo: controller.sendTo, inventory, remove, session, call, receiveDiscord: bot.receive,
 		problems: () => [...logger.warn.mock.calls, ...logger.error.mock.calls].flat(),
 		async say(message: string, kind: ChatKind, extra: object = {}, id = 1) {
 			const json = {instance_name: `Game ${id}`, datetime, message, kind, ...extra};

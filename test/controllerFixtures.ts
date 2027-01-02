@@ -4,7 +4,7 @@ import {join} from "node:path";
 import {ControllerConfig, InstanceConfig, isTargetVersion, type MigrationContext} from "@clusterio/lib";
 import {test, vi} from "vitest";
 import type {ControllerDeps} from "../controller.js";
-import {DiscordBot, type ChannelAccess} from "../discord/index.js";
+import {DiscordBot, type ChannelAccess, type DiscordMessage} from "../discord/index.js";
 import type {InviteCheckResult} from "../index.js";
 import migrate from "../migration.js";
 import {startController, type ClusterSetup} from "./controller.js";
@@ -36,8 +36,19 @@ function stubBot() {
 		verdict: "ok", brief: null, label: "#chat", problems: [], place,
 	}));
 	const checkInvite = vi.fn<DiscordBot["checkInvite"]>(async () => invited("Factory"));
-	const close = vi.fn<DiscordBot["close"]>(async () => {});
+	const closedBots = new WeakSet<DiscordBot>();
+	const close = vi.fn<DiscordBot["close"]>(function(this: DiscordBot) {
+		closedBots.add(this);
+		return DiscordBot.prototype.close.call(this);
+	});
+	const isClosed = (instance: DiscordBot) => closedBots.has(instance);
+	let onMessage: ConstructorParameters<typeof DiscordBot>[1] | undefined;
+	const receive = async (message: DiscordMessage) => {
+		if (!onMessage) { throw new Error("Controller has not created a bot yet"); }
+		await onMessage(message);
+	};
 	const createBot: NonNullable<ControllerDeps["createBot"]> = (...args) => {
+		onMessage = args[1];
 		const instance = new DiscordBot(...args);
 		instance.connect = connect;
 		instance.listen = listen;
@@ -48,7 +59,9 @@ function stubBot() {
 		instance.close = close;
 		return instance;
 	};
-	return {inspect, connect, listen, inspector, send, checkChannel, checkInvite, close, createBot};
+	return {
+		inspect, connect, listen, inspector, send, checkChannel, checkInvite, close, createBot, receive, isClosed,
+	};
 }
 
 type Running = Awaited<ReturnType<typeof startController>>;

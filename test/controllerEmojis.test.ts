@@ -30,7 +30,7 @@ const EVERYTHING = [
 ];
 
 /** Ada may do everything. `world.during` runs while Discord is answering the next inventory request. */
-const setupWith = (start: Start) => async () => {
+const setupWith = (start: Start, bot: {isClosed(instance: DiscordBot): boolean}) => async () => {
 	// Only the requests under test read an inventory. The scheduled checks have tests of their own.
 	vi.stubEnv("CHAT_RELAY_ICON_RECONCILE", "false");
 	const emojis: Record<"app" | "server", ApplicationEmoji[]> = {
@@ -79,7 +79,7 @@ const setupWith = (start: Start) => async () => {
 	};
 	// A bot that was closed has no session, as for the real one.
 	vi.spyOn(DiscordBot.prototype, "emojiSession").mockImplementation(function(this: DiscordBot) {
-		return Reflect.get(this, "closed") ? undefined : session;
+		return bot.isClosed(this) ? undefined : session;
 	});
 	const cluster = await start({"controller.default_mod_pack_id": 42}, {packs: [modPack()]});
 	const ada = operator("ada", EVERYTHING);
@@ -113,7 +113,7 @@ const setupWith = (start: Start) => async () => {
 };
 type Setup = ReturnType<typeof setupWith>;
 type World = Awaited<ReturnType<Setup>>;
-const it = base.extend("setup", ({start, bot}) => setupWith(start));
+const it = base.extend("setup", ({start, bot}) => setupWith(start, bot));
 type Send = (request: object, src?: Address) => Promise<unknown>;
 
 /** Start a reviewed upload, and reject unless it completes. */

@@ -124,7 +124,7 @@ export async function startController({
 		sendTo: vi.fn(async (_dst: unknown, _message: unknown): Promise<unknown> => undefined),
 	};
 	const logger = {...mockLogger(), audit: vi.fn()};
-	const {whenIdle: delivered, bot, receiveDiscord} = await createController(controllerContext({
+	const {whenIdle: delivered} = await createController(controllerContext({
 		controller, plugin: {name: "chat_relay"}, logger,
 		plugins: {
 			checkEnabled: (name: string) => Object.hasOwn(others, name), waitFor: async (name: string) => others[name],
@@ -160,7 +160,7 @@ export async function startController({
 	/** Shut the plugin down as Clusterio does. Only the first call does something. */
 	const stop = () => (stopped ??= hooks.shutdown.invoke());
 
-	return {controller, hooks, logger, call, records, changeStatus, delivered, stop, bot, receiveDiscord};
+	return {controller, hooks, logger, call, records, changeStatus, delivered, stop};
 }
 
 /** A mod pack as the cluster lists it. Only pack 42 has a catalog, see artwork(). */

@@ -5,6 +5,7 @@ import {AtlasClient} from "../lib/atlas.js";
 import {AtlasShareRequest} from "../lib/pings.js";
 import {fromInstance, modPack, type InstanceSetup} from "./controller.js";
 import {CHAT, it as base, NOW, OTHER} from "./controllerFixtures.js";
+import {discordMessage} from "./discord/message.js";
 
 vi.mock("../lib/exportedIcons.js", () => import("./publishedIcons.js"));
 
@@ -159,15 +160,28 @@ describe("Lines from an instance", () => {
 
 describe("Lines from Discord", () => {
 	it.for([["[D]", "[D]"], [null, ""]] as const)("carry the in-game prefix %j as %j", async (
-		[prefix, sent], {start},
+		[prefix, sent], {start, bot},
 	) => {
-		const {controller, receiveDiscord} = await start(
+		const {controller} = await start(
 			{"chat_relay.in_game_prefix": prefix}, {instances: [{id: 1}, {id: 2, status: "stopped"}]},
 		);
 		const message: DiscordMessage = {channelId: CHAT, authorName: "Ada", content: "hello"};
-		await receiveDiscord(message);
+		await bot.receive(message);
 		expect(controller.sendTo.mock.calls).toEqual([
 			[{instanceId: 1}, new ChatFromDiscordEvent("Ada", "hello", sent)],
+		]);
+	});
+
+	it("reach the game through the default DiscordBot factory", async ({start, discord}) => {
+		vi.stubEnv("CHAT_RELAY_ICON_RECONCILE", "false");
+		const {controller, delivered} = await start(
+			{"chat_relay.in_game_prefix": "[D]"}, {instances: [{id: 1}]},
+		);
+		await vi.waitFor(() => { expect(discord.gateways).toHaveLength(1); });
+		discord.gateways[0].emit("messageCreate", discordMessage({channelId: CHAT, cleanContent: "hello"}));
+		await delivered();
+		expect(controller.sendTo.mock.calls).toEqual([
+			[{instanceId: 1}, new ChatFromDiscordEvent("Ada", "hello", "[D]")],
 		]);
 	});
 });

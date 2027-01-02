@@ -554,7 +554,8 @@ export default async function(context: ControllerPluginContext) {
 		const view = viewOf(instance, ending);
 		if (!view.running) { transfers.flush(instance.id); }
 		if (instance.status !== "running" && instance.status !== "stopping") { sessions.delete(instance.id); }
-		relay.instanceStatusChanged(view, prev ?? undefined, instance.status);
+		// Clusterio waits for this hook. A status change must not wait for Discord, and neither must a host handshake.
+		void relay.instanceStatusChanged(view, prev ?? undefined, instance.status);
 	});
 
 	controller.hooks.hostConnectionEvent.attach(plugin.name, async (connection, event) => {
@@ -566,7 +567,7 @@ export default async function(context: ControllerPluginContext) {
 				if (instance.config.get("instance.assigned_host") === connection.id) { transfers.flush(instance.id); }
 			}
 		}
-		relay.hostEvent(oneLine(controller.hosts.get(connection.id)?.name ?? String(connection.id)), event);
+		void relay.hostEvent(oneLine(controller.hosts.get(connection.id)?.name ?? String(connection.id)), event);
 	});
 
 	controller.hooks.shutdown.attach(plugin.name, async () => {

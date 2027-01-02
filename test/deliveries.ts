@@ -1,12 +1,15 @@
 import {vi} from "vitest";
 import {Relay} from "../relay.js";
 
-// Private, because nothing in the controller waits for a notice. Tests only wait for it and check what Discord shows.
-const dispatcher = Relay.prototype as unknown as {dispatch(event: object): Promise<void>};
-
-/** Returns a function that waits until Discord has answered every message that was started. */
+/**
+ * Returns a function that waits for every notice that was started, also one that is not posted. The controller makes
+ * its relay itself and does not wait for notices, so this keeps the promises that it was given.
+ */
 export function watchDeliveries() {
-	const dispatch = vi.spyOn(dispatcher, "dispatch");
-	// The relay logs a failure itself.
-	return async () => { await Promise.allSettled(dispatch.mock.results.map(({value}) => value)); };
+	const {prototype} = Relay;
+	const notices = [
+		vi.spyOn(prototype, "pluginNotice"), vi.spyOn(prototype, "instanceStatusChanged"),
+		vi.spyOn(prototype, "hostEvent"),
+	];
+	return async () => { await Promise.all(notices.flatMap(({mock}) => mock.results.map(({value}) => value))); };
 }

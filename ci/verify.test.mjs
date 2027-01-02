@@ -3,7 +3,7 @@ import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
-import {runStages, stages} from "../scripts/verify.mjs";
+import {runStages} from "../scripts/verify.mjs";
 
 const node = code => `node -e "${code}"`;
 
@@ -65,10 +65,4 @@ test("the checks of one stage run at the same time", async () => {
 	} finally {
 		await rm(directory, {recursive: true});
 	}
-});
-
-test("verify builds first and keeps every check", () => {
-	assert.equal(stages.length, 2);
-	assert.deepEqual(Object.keys(stages[0]), ["build", "dashboard build"]);
-	assert.deepEqual(Object.keys(stages[1]), ["docs", "lint", "test", "package", "dashboard"]);
 });

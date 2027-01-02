@@ -10,7 +10,7 @@ import {finished} from "node:stream/promises";
 const workers = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 4)));
 
 // The first stage is the only one that writes what the others read.
-export const stages = [
+const stages = [
 	{
 		// Packing builds the plugin and its page. The package test installs this file.
 		build: "pnpm pack --out dist/chat_relay.tgz",

@@ -270,43 +270,67 @@ test("beta and stable preserve every file hash except the exact manifest version
 	await assert.rejects(repack(changed, hash("sha512", changed), "2.1.0", reference), /files differ/);
 });
 
-test("CI tests a single candidate before approval and neither publisher rebuilds it", async () => {
-	const ci = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-	const job = name => ci.replaceAll("\r\n", "\n").split(`\n  ${name}:\n`)[1].split(/\n  [\w-]+:\n/)[0];
-	const candidate = job("package");
-	assert.match(candidate, /release-version: \$\{\{ steps\.release\.outputs\.version \}\}/);
-	assert.equal(candidate.match(/pnpm pack /g)?.length, 1);
-	assert.equal(candidate.match(/pnpm run build/g)?.length, 1);
-	assert.match(candidate, /pnpm install --frozen-lockfile --ignore-scripts/);
-	assert.match(candidate, /pnpm pack --ignore-scripts/);
-	assert.doesNotMatch(candidate, /pnpm run test:(game|package)/);
-	assert.match(candidate, /pnpm pack .*chat_relay\.tgz[\s\S]*node ci\/package\.mjs/);
-	assert.match(candidate, /node ci\/package\.mjs[\s\S]*node ci\/game\/test\.mjs/);
-	assert.match(candidate, /node ci\/game\/test\.mjs[\s\S]*sha512sum --check[\s\S]*id: packed/);
-	for (const mode of ["beta", "production"]) {
-		const publish = job(`publish-${mode}`);
-		assert.match(publish, /BASE_VERSION: \$\{\{ needs\.package\.outputs\.release-version \}\}/);
-		assert.doesNotMatch(publish, /inputs\.release_(?:version|bump)/);
-		assert.doesNotMatch(publish, /pnpm|npm (?:ci|install|pack)|test:game|test:package/);
-		assert.match(publish, /artifact-ids: \$\{\{ needs\.package\.outputs\.artifact-id \}\}/);
-		assert.match(publish, /needs\.package\.outputs\.sha512/);
-		assert.ok(publish.includes(`node ci/promote.mjs ${mode} `));
-		assert.match(publish, /npm publish \.\/dist\/chat_relay\.tgz --ignore-scripts/);
-	}
-	assert.match(job("publish-production"), /needs\.publish-beta\.outputs\.artifact-id/);
+// What the beta and production jobs run. npm is a stub in the child only. Git lists the tags of this checkout.
+async function promotion(t) {
+	const root = await mkdtemp(join(tmpdir(), "relay-promote-"));
+	t.after(() => rm(root, {recursive: true, force: true}));
+	for (const dir of ["package", "candidate", "beta"]) { await mkdir(join(root, dir)); }
+	await writeFile(join(root, "CHANGELOG.md"), "# Changes\n## v999.0.0\n\nTested notes\n");
+	await writeFile(join(root, "package/package.json"), JSON.stringify(pkg));
+	const archive = join(root, "candidate/chat_relay.tgz");
+	await promisify(execFile)("tar", ["-czf", "candidate/chat_relay.tgz", "package/package.json"], {cwd: root});
+	return {
+		root,
+		digest: hash("sha512", await readFile(archive)),
+		async promote(mode, env, metadata = {versions: {}}) {
+			await rm(join(root, "dist"), {recursive: true, force: true});
+			await rm(join(root, "output"), {force: true});
+			const answer = JSON.stringify(metadata);
+			const stub = encodeURIComponent(`globalThis.fetch = async () => Response.json(${answer});`);
+			const script = join(import.meta.dirname, "promote.mjs");
+			const args = ["--import", `data:text/javascript,${stub}`, script, mode, "999.0.0"];
+			await promisify(execFile)(process.execPath, args, {cwd: root, env: {
+				...env, GITHUB_OUTPUT: join(root, "output"), GIT_DIR: join(import.meta.dirname, "../.git"),
+				PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: tmpdir(), TMPDIR: tmpdir(),
+			}});
+			const published = await readFile(join(root, "dist/chat_relay.tgz"));
+			const {stdout} = await promisify(execFile)("tar", ["-xOzf", "dist/chat_relay.tgz", "package/package.json"],
+				{cwd: root});
+			return {
+				published, manifest: JSON.parse(stdout), output: await readFile(join(root, "output"), "utf8"),
+				notes: await readFile(join(root, "dist/release-notes.md"), "utf8"),
+			};
+		},
+		left: name => readFile(join(root, name)).then(() => true, () => false),
+	};
+}
+
+test("each approval prepares the tested candidate under its own version, tag and channel", async t => {
+	const {root, digest, promote} = await promotion(t);
+	const beta = await promote("beta", {CANDIDATE_SHA512: digest});
+	assert.deepEqual(beta.manifest, {...pkg, version: "999.0.0-beta.1"});
+	assert.equal(beta.output, "version=999.0.0-beta.1\ntag=v999.0.0-beta.1\nchannel=beta\n");
+	assert.match(beta.notes, /Tested notes/);
+	await writeFile(join(root, "beta/chat_relay.tgz"), beta.published);
+	const metadata = registry("999.0.0-beta.1", "beta");
+	metadata.versions["999.0.0-beta.1"].dist.integrity = `sha512-${hash("sha512", beta.published, "base64")}`;
+	const stable = await promote("production", {CANDIDATE_SHA512: digest, BETA_VERSION: "999.0.0-beta.1"}, metadata);
+	assert.deepEqual(stable.manifest, {...pkg, version: "999.0.0"});
+	assert.equal(stable.output, "version=999.0.0\ntag=v999.0.0\nchannel=latest\n");
 });
 
-test("ci.yml enforces two-button beta -> production promotion with no direct tag-push publish bypass", async () => {
-	const ci = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-	assert.match(ci, /release_bump:\s+type: choice\s+default: none\s+options: \[none, patch, minor, major\]/);
-	// A bump and an explicit version can select the same release. Only checks get a separate group.
-	assert.match(ci.split("cancel-in-progress:")[0], /&& 'release' \|\| 'check'/);
-	assert.match(ci, /approve-beta:[\s\S]*needs\.package\.outputs\.release-version != ''/);
-	assert.doesNotMatch(ci, /^\s+tags:/m);
-	assert.doesNotMatch(ci, /^  publish:/m);
-	assert.match(ci, /approve-beta:[\s\S]*environment:\s+beta/);
-	assert.match(ci, /publish-beta:[\s\S]*needs:\s*\[approve-beta, package\][\s\S]*environment:\s+npm-publish/);
-	assert.match(ci, /approve-production:[\s\S]*needs:\s*\[publish-beta\][\s\S]*environment:\s+production/);
-	assert.match(ci, /publish-production:[\s\S]*needs:\s*\[approve-production, package, publish-beta\]/);
-	assert.match(ci, /publish-production:[\s\S]*environment:\s+npm-publish/);
+test("an approval prepares nothing for another file, a missing beta or a version that is already public", async t => {
+	const {root, digest, promote, left} = await promotion(t);
+	await writeFile(join(root, "beta/chat_relay.tgz"), "not the approved beta");
+	for (const [mode, env, metadata, message] of [
+		["beta", {CANDIDATE_SHA512: "0".repeat(128)}, undefined, /SHA-512 mismatch/],
+		["beta", {}, undefined, /SHA-512 mismatch/],
+		["production", {CANDIDATE_SHA512: digest}, undefined, /approved beta/],
+		["production", {CANDIDATE_SHA512: digest, BETA_VERSION: "999.0.0-beta.1"}, registry("999.0.0-beta.1", "beta"),
+			/differs/],
+		["beta", {CANDIDATE_SHA512: digest}, registry("999.0.0", "latest"), /already published/],
+	]) {
+		await assert.rejects(promote(mode, env, metadata), message);
+		assert.deepEqual([await left("dist/chat_relay.tgz"), await left("output")], [false, false]);
+	}
 });

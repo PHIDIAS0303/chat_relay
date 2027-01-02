@@ -7,14 +7,18 @@ extracts the save module from the tested tarball and runs it under Lua 5.2. Synt
 runtime errors and failed assertions stop publication.
 
 To block merges as well, require pull requests and passing status checks in a GitHub ruleset
-for `main`. Select the Lua lint, workspace test, package, visual and changelog checks from a
-completed PR run. The release workflow alone cannot enforce branch protection.
+for `main`. Select `required` and the changelog check from a completed PR run. The release
+workflow alone cannot enforce branch protection.
+
+A pull request skips `package` and `visual` when it changes none of the files they read.
+[ci/changes.mjs](../ci/changes.mjs) has the rules, and a file without a rule runs both. `required`
+accepts such a skip and fails for anything else that did not pass. Pushes to `main` and manual runs
+always run every job.
 
 The `test` check builds against the supported Clusterio release. When moving the `@clusterio`
 development versions in `package.json`, update `CLUSTERIO_REF` in [ci.yml](../.github/workflows/ci.yml)
-to match. `test-clusterio-master` runs the same steps against Clusterio's `master` branch on the newest
-Node LTS. It warns of upcoming breakage and may fail without blocking a merge or release. Leave it out
-of the required checks.
+to match. `test-clusterio-master` runs the same suite against Clusterio's `master` branch on the newest
+Node LTS, outside pull requests. It warns of upcoming breakage and may fail without blocking a release.
 
 Use Node 24, the pnpm version in `package.json`, Lua 5.2 and Docker Compose with Linux containers.
 
@@ -44,14 +48,14 @@ artifact and open `index.html` for details. The dashboard has [separate browser 
 
 ### Codecov
 
-The package job runs Vitest once. To reproduce its coverage and test reports locally, run
+The `test` job runs Vitest once per pull request. To reproduce its coverage and test reports locally, run
 `pnpm test --coverage --reporter=default --reporter=junit --outputFile.junit=coverage/junit.xml`.
 This writes LCOV to `coverage/lcov.info` and JUnit to `coverage/junit.xml`. No upload token is needed.
 
 On pushes to upstream `main` and pull requests from branches in the upstream repository,
 the Codecov job reads `CODECOV_TOKEN` from the GitHub environment named `secrets`.
-It uploads test results even when an assertion fails. On a successful package check, it also
-reports coverage and measures the built dashboard files without source maps.
+It uploads test results even when an assertion fails. It reports coverage once `test` passes and
+measures the built dashboard files of `package` without source maps.
 Fork and Dependabot PRs still run the tests and skip the authenticated job.
 The npm publishing environment is separate.
 

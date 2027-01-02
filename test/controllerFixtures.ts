@@ -36,12 +36,10 @@ function stubBot() {
 		verdict: "ok", brief: null, label: "#chat", problems: [], place,
 	}));
 	const checkInvite = vi.fn<DiscordBot["checkInvite"]>(async () => invited("Factory"));
-	const closedBots = new WeakSet<DiscordBot>();
 	const close = vi.fn<DiscordBot["close"]>(function(this: DiscordBot) {
-		closedBots.add(this);
 		return DiscordBot.prototype.close.call(this);
 	});
-	const isClosed = (instance: DiscordBot) => closedBots.has(instance);
+	const isClosed = (instance: DiscordBot) => close.mock.contexts.includes(instance);
 	let onMessage: ConstructorParameters<typeof DiscordBot>[1] | undefined;
 	const receive = async (message: DiscordMessage) => {
 		if (!onMessage) { throw new Error("Controller has not created a bot yet"); }

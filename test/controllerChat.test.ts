@@ -174,12 +174,12 @@ describe("Lines from Discord", () => {
 
 	it("reach the game through the default DiscordBot factory", async ({start, discord}) => {
 		vi.stubEnv("CHAT_RELAY_ICON_RECONCILE", "false");
-		const {controller, delivered} = await start(
+		const {controller} = await start(
 			{"chat_relay.in_game_prefix": "[D]"}, {instances: [{id: 1}]},
 		);
-		await vi.waitFor(() => { expect(discord.gateways).toHaveLength(1); });
+		// start() awaits relay.start(), so the gateway is already open.
+		expect(discord.gateways).toHaveLength(1);
 		discord.gateways[0].emit("messageCreate", discordMessage({channelId: CHAT, cleanContent: "hello"}));
-		await delivered();
 		expect(controller.sendTo.mock.calls).toEqual([
 			[{instanceId: 1}, new ChatFromDiscordEvent("Ada", "hello", "[D]")],
 		]);

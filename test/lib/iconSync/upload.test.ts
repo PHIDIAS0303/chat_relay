@@ -7,6 +7,7 @@ import {IconJobRequest, RemoveEmojiRequest} from "../../../index.js";
 import {IconJobs} from "../../../lib/iconJobs.js";
 import {IconRegistry} from "../../../lib/iconRegistry.js";
 import {IconReportSchema} from "../../../lib/iconReport.js";
+import {skipWaits} from "../skipWaits.js";
 import {admin, app, directory, pilot, planet, plate, setup, temporaryCatalog, unit} from "./setup.js";
 
 temporaryCatalog();
@@ -244,18 +245,21 @@ describe("Uploading the emojis of a review", () => {
 	});
 
 	it("bounds retries to explicit rate limits", async () => {
+		const waited = skipWaits();
 		const {engine, create} = setup();
-		create.mockRejectedValue(new EmojiRateLimit(1));
+		create.mockRejectedValue(new EmojiRateLimit(1000));
 		const plan = await engine.plan(admin, 1, [unit]);
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow("rate limit");
+		expect(waited()).toBe(2000);
 		expect(create).toHaveBeenCalledTimes(3);
 	});
 
 	it("rechecks permissions before a rate-limited retry", async () => {
+		skipWaits();
 		const {engine, create, state} = setup();
 		create.mockImplementationOnce(async () => {
 			state.allowed = false;
-			throw new EmojiRateLimit(1);
+			throw new EmojiRateLimit(1000);
 		});
 		const plan = await engine.plan(admin, 1, [unit]);
 		await expect(engine.apply(admin, plan.id)).rejects.toThrow("denied");
